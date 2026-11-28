@@ -55,10 +55,9 @@ final class CatalogueProvidersTest extends TestCase
         $this->server?->stop();
     }
 
-    public function testBasetensGlm52EndpointsAreTextOnly(): void
+    public function testBasetensGlm52EndpointIsTextOnly(): void
     {
         $this->assertSame(['text'], self::model('baseten', 'zai-org/GLM-5.2')->input);
-        $this->assertSame(['text'], self::model('baseten', 'zai-org/GLM-5.2-Fast')->input);
     }
 
     public function testMiniMaxM31FlashTakesAdaptiveThinkingAndCannotBeSwitchedOff(): void

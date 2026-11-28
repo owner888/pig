@@ -124,7 +124,7 @@ final class OpenRouterImagesTest extends TestCase
         $images = Models::allOfType(ModelType::Image);
 
         // The catalogue's count as last generated from models.dev: it moves when OpenRouter's list does.
-        $this->assertCount(72, $images);
+        $this->assertCount(71, $images);
 
         foreach ($images as $model) {
             $this->assertSame(['openrouter', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1'], [$model->provider, $model->api, $model->baseUrl], $model->id);
