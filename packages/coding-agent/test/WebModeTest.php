@@ -2200,8 +2200,9 @@ final class WebModeTest extends TestCase
     }
 
     /**
-     * `/api/file`'s URL ends in `file`, so a download of a non-image was saved as `file.ext`: the
-     * response names the file it serves.
+     * `/api/file`'s URL ends in `file`, so a download of a non-image was saved as `file.ext`: every
+     * response names the file it serves, whatever its type, and stays `inline`, so an image still
+     * shows in the page instead of downloading.
      */
     public function testAFileServedForPreviewCarriesItsOwnName(): void
     {
@@ -2212,8 +2213,10 @@ final class WebModeTest extends TestCase
         mkdir($dir);
         $file = "{$dir}/trainer-setup-0.1.0 \"中\".exe";
         file_put_contents($file, 'MZ');
+        $image = "{$dir}/chart.png";
+        file_put_contents($image, 'PNG');
 
-        Async::run(function () use ($server, $http, $port, $file): void {
+        Async::run(function () use ($server, $http, $port, $file, $image): void {
             $server->start();
             $res = $http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode($file)));
 
@@ -2224,9 +2227,13 @@ final class WebModeTest extends TestCase
                 "inline; filename=\"trainer-setup-0.1.0 _____.exe\"; filename*=UTF-8''" . rawurlencode(basename($file)),
                 $res->header('content-disposition'),
             );
+
+            $res = $http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode($image)));
+            $this->assertSame(['image/png', "inline; filename=\"chart.png\"; filename*=UTF-8''chart.png"], [$res->header('content-type'), $res->header('content-disposition')]);
             $server->stop();
         });
 
+        unlink($image);
         unlink($file);
         rmdir($dir);
     }
