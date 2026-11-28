@@ -3642,9 +3642,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
+            "input": 1.0,
+            "output": 5.2,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1000000,
