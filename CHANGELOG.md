@@ -45,6 +45,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- A file downloaded from `pig web` (a link to a non-image the agent produced) was saved as `file.ext` instead of its own name: `/api/file` named nothing, so the browser took the URL's last segment. The response now carries `Content-Disposition` with the file's name (`filename*` for non-ASCII names), images still showing inline (`HttpServer::fileHeaders()`).
+
 ## [2.0.44] - 2026-11-27
 
 ### Fixed

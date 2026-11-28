@@ -1137,14 +1137,8 @@ final class HttpServer
             // the host's `/etc` is the container's `/etc` there.
             $user = $this->userOf($req);
             if (($runtime = $this->sandboxOf($user)) !== null) {
-                $mime = match (strtolower(pathinfo((string) $filePath, PATHINFO_EXTENSION))) {
-                    'png' => 'image/png',
-                    'jpg', 'jpeg' => 'image/jpeg',
-                    'gif' => 'image/gif',
-                    'webp' => 'image/webp',
-                    default => 'application/octet-stream',
-                };
-                Async::spawn(static function () use ($conn, $runtime, $user, $filePath, $mime): void {
+                $fileHeaders = self::fileHeaders((string) $filePath);
+                Async::spawn(static function () use ($conn, $runtime, $user, $filePath, $fileHeaders): void {
                     try {
                         [$exit, $bytes] = \Pig\Tui\Process::runAsync($runtime->shell($user)->exec(['cat', '--', (string) $filePath]), 60.0);
                     } catch (\Pig\Agent\AgentError) {
@@ -1152,7 +1146,7 @@ final class HttpServer
                         $bytes = '';
                     }
                     $exit === 0
-                        ? $conn->sendResponse(200, ['Content-Type' => $mime, 'Cache-Control' => 'max-age=86400'], $bytes)
+                        ? $conn->sendResponse(200, $fileHeaders, $bytes)
                         : $conn->sendResponse(404, ['Content-Type' => 'text/plain'], 'File not found');
                 });
 
@@ -1161,18 +1155,7 @@ final class HttpServer
 
             $realPath = realpath($filePath);
             if ($realPath && is_file($realPath)) {
-                $ext = strtolower(pathinfo($realPath, PATHINFO_EXTENSION));
-                $mime = match ($ext) {
-                    'png' => 'image/png',
-                    'jpg', 'jpeg' => 'image/jpeg',
-                    'gif' => 'image/gif',
-                    'webp' => 'image/webp',
-                    default => 'application/octet-stream',
-                };
-                $conn->sendResponse(200, [
-                    'Content-Type' => $mime,
-                    'Cache-Control' => 'max-age=86400',
-                ], file_get_contents($realPath));
+                $conn->sendResponse(200, self::fileHeaders($realPath), file_get_contents($realPath));
 
                 return;
             }
@@ -2085,6 +2068,32 @@ final class HttpServer
                 $client->send($line);
             }
         }
+    }
+
+    /**
+     * `/api/file`'s headers. The URL's last segment is `file`, so without `Content-Disposition` a
+     * browser saves a download as `file` (`file.ext` on Windows); the header carries the real name,
+     * `filename*` (RFC 6266 / 5987) for any name and an ASCII `filename` for clients without it.
+     * `inline` keeps images showing in the page.
+     *
+     * @return array<string, string>
+     */
+    private static function fileHeaders(string $path): array
+    {
+        $name = basename($path);
+        $ascii = preg_replace('/[^\x20-\x7e]|["\\\\]/', '_', $name);
+
+        return [
+            'Content-Type' => match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
+                'png' => 'image/png',
+                'jpg', 'jpeg' => 'image/jpeg',
+                'gif' => 'image/gif',
+                'webp' => 'image/webp',
+                default => 'application/octet-stream',
+            },
+            'Content-Disposition' => "inline; filename=\"{$ascii}\"; filename*=UTF-8''" . rawurlencode($name),
+            'Cache-Control' => 'max-age=86400',
+        ];
     }
 
     /**

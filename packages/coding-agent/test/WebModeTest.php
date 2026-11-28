@@ -2199,6 +2199,38 @@ final class WebModeTest extends TestCase
         });
     }
 
+    /**
+     * `/api/file`'s URL ends in `file`, so a download of a non-image was saved as `file.ext`: the
+     * response names the file it serves.
+     */
+    public function testAFileServedForPreviewCarriesItsOwnName(): void
+    {
+        $port = 28206;
+        $server = $this->server($port);
+        $http = new HttpClient();
+        $dir = sys_get_temp_dir() . '/pig-file-name-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $file = "{$dir}/trainer-setup-0.1.0 \"中\".exe";
+        file_put_contents($file, 'MZ');
+
+        Async::run(function () use ($server, $http, $port, $file): void {
+            $server->start();
+            $res = $http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode($file)));
+
+            $this->assertSame(200, $res->status);
+            $this->assertSame('MZ', $res->body->all());
+            $this->assertSame('application/octet-stream', $res->header('content-type'));
+            $this->assertSame(
+                "inline; filename=\"trainer-setup-0.1.0 _____.exe\"; filename*=UTF-8''" . rawurlencode(basename($file)),
+                $res->header('content-disposition'),
+            );
+            $server->stop();
+        });
+
+        unlink($file);
+        rmdir($dir);
+    }
+
     // ---- Web Push -------------------------------------------------------------------------------
 
     /**
