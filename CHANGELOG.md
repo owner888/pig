@@ -53,7 +53,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
-- Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`).
+- Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`). Its `--host` / `--port` reading is `Daemon::hostAndPort()`, so a package's command takes them the same way.
 
 ## [2.0.45] - 2026-11-29
 

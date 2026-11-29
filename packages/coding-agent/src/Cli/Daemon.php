@@ -249,6 +249,45 @@ final class Daemon
         exit(127);
     }
 
+    /**
+     * `--host H` / `--host=H` and `--port N` / `--port=N` / `-p N` among a daemon command's
+     * arguments, over the defaults given; the last one said wins, so a `restart` can put the
+     * running daemon's in front and still be overridden. `pig web` and a package's command read
+     * them alike.
+     *
+     * @param list<string> $args
+     * @return array{string, int, ?string} host, port, and a complaint when one was malformed
+     */
+    public static function hostAndPort(array $args, string $host, int $port): array
+    {
+        for ($i = 0; $i < count($args); $i++) {
+            $arg = $args[$i];
+
+            if ($arg === '--port' || $arg === '-p') {
+                $value = $args[++$i] ?? '';
+                if (!ctype_digit($value) || (int) $value < 1 || (int) $value > 65535) {
+                    return [$host, $port, "--port wants a number from 1 to 65535, not '{$value}'"];
+                }
+                $port = (int) $value;
+            } elseif (str_starts_with($arg, '--port=')) {
+                $value = substr($arg, 7);
+                if (!ctype_digit($value) || (int) $value < 1 || (int) $value > 65535) {
+                    return [$host, $port, "--port wants a number from 1 to 65535, not '{$value}'"];
+                }
+                $port = (int) $value;
+            } elseif ($arg === '--host') {
+                $host = $args[++$i] ?? '';
+                if ($host === '') {
+                    return [$host, $port, '--host wants an address'];
+                }
+            } elseif (str_starts_with($arg, '--host=')) {
+                $host = substr($arg, 7);
+            }
+        }
+
+        return [$host, $port, null];
+    }
+
     public static function alive(int $pid): bool
     {
         if (self::hasPosix()) {

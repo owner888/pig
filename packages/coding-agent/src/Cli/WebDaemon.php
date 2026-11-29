@@ -221,7 +221,7 @@ final class WebDaemon
     private function start(array $args): int
     {
         $daemon = in_array('-d', $args, true) || in_array('--daemon', $args, true);
-        [$host, $port, $problem] = self::hostAndPort($args);
+        [$host, $port, $problem] = Daemon::hostAndPort($args, self::DEFAULT_HOST, self::DEFAULT_PORT);
 
         if ($problem !== null) {
             fwrite($this->err, Style::red("Error: {$problem}\n"));
@@ -421,7 +421,7 @@ final class WebDaemon
         }
 
         // Keep the host and port the running daemon was started with unless `restart` was
-        // given new ones: `hostAndPort()` reads left to right, so `$args` after these wins.
+        // given new ones: `Daemon::hostAndPort()` reads left to right, so `$args` after these wins.
         if ($previous !== null) {
             $args = ['--host', $previous[0], '--port', (string) $previous[1], ...$args];
         }
@@ -446,7 +446,7 @@ final class WebDaemon
             return 1;
         }
 
-        [$host, $port, $problem] = self::hostAndPort($args);
+        [$host, $port, $problem] = Daemon::hostAndPort($args, self::DEFAULT_HOST, self::DEFAULT_PORT);
         if ($problem !== null) {
             fwrite($this->err, Style::red("Error: {$problem}\n"));
 
@@ -770,42 +770,6 @@ final class WebDaemon
 
     // ---- helpers ---------------------------------------------------------------------------
 
-    /**
-     * @param list<string> $args
-     * @return array{string, int, ?string} host, port, and a complaint when one was malformed
-     */
-    private static function hostAndPort(array $args): array
-    {
-        $host = self::DEFAULT_HOST;
-        $port = self::DEFAULT_PORT;
-
-        for ($i = 0; $i < count($args); $i++) {
-            $arg = $args[$i];
-
-            if ($arg === '--port' || $arg === '-p') {
-                $value = $args[++$i] ?? '';
-                if (!ctype_digit($value) || (int) $value < 1 || (int) $value > 65535) {
-                    return [$host, $port, "--port wants a number from 1 to 65535, not '{$value}'"];
-                }
-                $port = (int) $value;
-            } elseif (str_starts_with($arg, '--port=')) {
-                $value = substr($arg, 7);
-                if (!ctype_digit($value) || (int) $value < 1 || (int) $value > 65535) {
-                    return [$host, $port, "--port wants a number from 1 to 65535, not '{$value}'"];
-                }
-                $port = (int) $value;
-            } elseif ($arg === '--host') {
-                $host = $args[++$i] ?? '';
-                if ($host === '') {
-                    return [$host, $port, '--host wants an address'];
-                }
-            } elseif (str_starts_with($arg, '--host=')) {
-                $host = substr($arg, 7);
-            }
-        }
-
-        return [$host, $port, null];
-    }
 
     /** @param resource $to */
     private function help($to = STDOUT): void
