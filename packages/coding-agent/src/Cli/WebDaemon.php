@@ -17,6 +17,9 @@ use Pig\Tui\Style;
  * the subcommand and the daemon, over `--mode web` exactly as it stands. The session pool and
  * the per-tab children are steps ② and ③ and change what runs *inside* the daemon, not this.
  *
+ * The fork, the pid file and the stop are `Daemon`, which an extension's command uses too
+ * (`CliContext::daemon()`); the reasons are kept here, where they were found.
+ *
  * Five decisions, each the smaller of two:
  *
  * - **The daemon is `pig --mode web` re-exec'd, not a second mode.** `start -d` double-forks,
@@ -70,9 +73,6 @@ final class WebDaemon
     public const int DEFAULT_PORT = 8088;
     public const string DEFAULT_HOST = '127.0.0.1';
 
-    /** How long `stop` waits for SIGTERM before reaching for SIGKILL. */
-    private const float STOP_TIMEOUT = 3.0;
-
     /** The launchd job's label, and the plist's file name. */
     public const string LAUNCHD_LABEL = 'dev.pigagent.web';
 
@@ -92,6 +92,9 @@ final class WebDaemon
      * @param string|null $platform `PHP_OS_FAMILY` when null; a test says `Darwin`
      */
     private readonly string $binary;
+
+    /** The fork, the pid file and the stop — `web.pid` and `web.log` under the home. */
+    private readonly Daemon $daemon;
 
     /** @var resource */
     private mixed $err;
@@ -113,6 +116,7 @@ final class WebDaemon
         // nothing. Found live: `start -d` printed ✔, the grandchild's exec failed on `/bin/pig`,
         // and `status` two seconds later said "not running".
         $this->binary = realpath($binary) ?: $binary;
+        $this->daemon = new Daemon('web', $this->home, $this->exec);
     }
 
     /** @param list<string> $argv */
@@ -163,12 +167,12 @@ final class WebDaemon
 
     public function pidFile(): string
     {
-        return ($this->home ?? Config::home()) . '/web.pid';
+        return $this->daemon->pidFile();
     }
 
     public function logFile(): string
     {
-        return ($this->home ?? Config::home()) . '/web.log';
+        return $this->daemon->logFile();
     }
 
     /**
@@ -177,21 +181,7 @@ final class WebDaemon
      */
     public function runningPid(): ?int
     {
-        $file = $this->pidFile();
-
-        if (!is_file($file)) {
-            return null;
-        }
-
-        $pid = (int) trim((string) file_get_contents($file));
-
-        if ($pid <= 0 || !self::alive($pid)) {
-            unlink($file);
-
-            return null;
-        }
-
-        return $pid;
+        return $this->daemon->runningPid();
     }
 
     /**
@@ -250,10 +240,10 @@ final class WebDaemon
         if (!$daemon) {
             // Foreground: become `pig --mode web`. No pid file, because there is a terminal
             // holding this one and Ctrl+C is its `stop`.
-            return $this->exec($argv);
+            return $this->daemon->exec($argv);
         }
 
-        if (!self::hasPosix()) {
+        if (!Daemon::hasPosix()) {
             fwrite($this->err, Style::red("Error: `pig web start -d` needs ext-posix (for setsid). Run `pig web start` in the foreground, or install the extension.\n"));
 
             return 1;
@@ -271,7 +261,7 @@ final class WebDaemon
         $first = $this->needsAccount($home);
 
         try {
-            $pid = $this->daemonise($argv, $host, $port);
+            $pid = $this->daemon->start($argv, [$host, (string) $port]);
         } catch (\RuntimeException $e) {
             fwrite($this->err, Style::red("Error: {$e->getMessage()}\n"));
 
@@ -295,27 +285,13 @@ final class WebDaemon
             return 0;
         }
 
-        if (!self::hasPosix()) {
+        if (!Daemon::hasPosix()) {
             fwrite($this->err, Style::red("Error: `pig web stop` needs ext-posix (for kill). The daemon is pid {$pid}; `kill {$pid}` stops it.\n"));
 
             return 1;
         }
 
-        posix_kill($pid, SIGTERM);
-
-        $deadline = microtime(true) + self::STOP_TIMEOUT;
-        while (self::alive($pid) && microtime(true) < $deadline) {
-            usleep(50_000);
-        }
-
-        if (self::alive($pid)) {
-            posix_kill($pid, SIGKILL);
-            usleep(100_000);
-        }
-
-        if (is_file($this->pidFile())) {
-            unlink($this->pidFile());
-        }
+        $this->daemon->stop();
 
         echo Style::green("✔ Web UI daemon stopped") . Style::dim(" (pid {$pid})") . "\n";
 
@@ -792,141 +768,7 @@ final class WebDaemon
         return 1;
     }
 
-    // ---- the daemon ------------------------------------------------------------------------
-
-    /**
-     * Double-fork into the background and exec `$argv` there; returns the daemon's pid to the
-     * parent. The grandchild never returns from here.
-     *
-     * @param list<string> $argv
-     */
-    private function daemonise(array $argv, string $host = self::DEFAULT_HOST, int $port = self::DEFAULT_PORT): int
-    {
-        // The pid has to travel back from the grandchild, and the parent cannot `wait()` for a
-        // grandchild. A pipe is the channel: the grandchild writes its pid before exec and the
-        // parent reads it after the middle child has exited.
-        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
-        if ($pair === false) {
-            throw new \RuntimeException('Could not create a pipe to the daemon.');
-        }
-        [$parentEnd, $childEnd] = $pair;
-
-        $first = pcntl_fork();
-        if ($first === -1) {
-            throw new \RuntimeException('fork() failed.');
-        }
-
-        if ($first > 0) {
-            // Parent: reap the middle child, then read the grandchild's pid.
-            fclose($childEnd);
-            pcntl_waitpid($first, $status);
-            $pid = (int) trim((string) fgets($parentEnd));
-            fclose($parentEnd);
-
-            if ($pid <= 0) {
-                throw new \RuntimeException("The daemon did not start; see {$this->logFile()}.");
-            }
-
-            // The pid arrives *before* the exec, so a daemon whose exec failed has already
-            // reported itself alive. Give it a moment and ask the kernel: a ✔ for a process
-            // that is gone is the first version of this, and it cost a live run to find.
-            usleep(300_000);
-            if (!self::alive($pid)) {
-                if (is_file($this->pidFile())) {
-                    unlink($this->pidFile());
-                }
-                $tail = is_file($this->logFile()) ? trim((string) file_get_contents($this->logFile())) : '';
-
-                throw new \RuntimeException("The daemon exited at once" . ($tail !== '' ? ": {$tail}" : "; see {$this->logFile()}."));
-            }
-
-            return $pid;
-        }
-
-        // Middle child: new session, fork again, exit — so the grandchild is not a session
-        // leader and can never reacquire a controlling terminal.
-        //
-        // Output the parent had buffered (`ob_start()`) came over with the fork, and `exit()`
-        // flushes it: the parent's own lines printed a second time, by a process that never said
-        // them. Dropped here, before either child can exit.
-        while (ob_get_level() > 0) {
-            ob_end_clean();
-        }
-
-        fclose($parentEnd);
-        posix_setsid();
-
-        $second = pcntl_fork();
-        if ($second === -1) {
-            exit(1);
-        }
-        if ($second > 0) {
-            exit(0);
-        }
-
-        // Grandchild: the daemon. Write the pid file (with its host and port so `status` and
-        // `restart` know where it listens) and tell the parent, then point the three standard
-        // streams at the log and become `pig --mode web`.
-        $pid = getmypid();
-        file_put_contents($this->pidFile(), "{$pid}\n{$host}\n{$port}\n");
-        fwrite($childEnd, $pid . "\n");
-        fclose($childEnd);
-
-        chdir('/');
-        umask(0022);
-
-        $log = $this->logFile();
-        fclose(STDIN);
-        fclose(STDOUT);
-        fclose(STDERR);
-        // Reopened in order, so they land on fds 0, 1, 2 — the ones the exec'd process inherits.
-        $GLOBALS['__pig_stdin'] = fopen('/dev/null', 'r');
-        $GLOBALS['__pig_stdout'] = fopen($log, 'w');
-        $GLOBALS['__pig_stderr'] = fopen($log, 'a');
-
-        $this->exec($argv);
-    }
-
-    /**
-     * Replace this process with `$argv`; never returns on success. Separate so a test can
-     * hand in a closure and watch what would have been exec'd.
-     *
-     * @param list<string> $argv
-     */
-    private function exec(array $argv): never
-    {
-        if ($this->exec !== null) {
-            ($this->exec)($argv);
-        }
-
-        // `pcntl_exec` wants the program and its arguments apart, and PHP scripts are run through
-        // the interpreter — `$argv[0]` is `bin/pig`, not an ELF.
-        $php = PHP_BINARY;
-        pcntl_exec($php, $argv);
-
-        // Only reached when exec failed.
-        fwrite(STDERR, "exec failed: {$php} " . implode(' ', $argv) . "\n");
-        exit(127);
-    }
-
     // ---- helpers ---------------------------------------------------------------------------
-
-    private static function alive(int $pid): bool
-    {
-        if (self::hasPosix()) {
-            return posix_kill($pid, 0) || posix_get_last_error() === 1; // EPERM: alive, not ours
-        }
-
-        // Without posix: `kill -0` through the shell. Same question, slower.
-        exec('kill -0 ' . $pid . ' 2>/dev/null', $out, $code);
-
-        return $code === 0;
-    }
-
-    private static function hasPosix(): bool
-    {
-        return function_exists('posix_setsid') && function_exists('posix_kill');
-    }
 
     /**
      * @param list<string> $args

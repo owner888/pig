@@ -110,6 +110,11 @@ pig -e git:github.com/user/pig-tools             # 只在这一次运行里试�
 
 `composer.json` 里可选的 `extra.pig.image` / `extra.pig.video`（仓库内路径或 `https://` 地址）给卡片加预览，pig 本体忽略它们。`extra.pig.changelogPath`（默认 `CHANGELOG.md`，`""` 表示不显示）会在包版本变化后 pig 第一次启动时显示在 "Extension Updates" 下。去掉 topic 就下架。只收录 GitHub——别的 git 托管上的包能装，但市场里搜不到。
 
+包还可以带自己的命令：`extra.pig.cli` 把命令名映射到包里的一个 PHP 文件，文件返回
+`fn (array $args, Pig\CodingAgent\Cli\CliContext $cli): int`，`pig <name> …` 就运行它——`pig vless start -d`
+就是 `pig-vless` 的。`$cli->daemon()` 给它一份 `~/.pig/agent/` 下的 pid 文件和日志，和 `pig web start -d` 一样。
+pig 自己的子命令优先，项目里的包只在项目已被信任时才算。
+
 settings 里的条目可以收窄要加载的内容，语法与 pi 相同——省略某类=全部加载，`[]`=一个不要，`!glob` 排除，`+path` / `-path` 精确增减一个文件：
 
 ```json
@@ -251,6 +256,14 @@ pig 会话里的一轮对话，背后是 pig 自己的工具、hooks 和扩展�
 /vless status     # 配置、状态，以及给手机的 vless:// 链接
 /vless stop       # 关掉；会话结束也会关
 /vless restart
+```
+
+服务器上没人开会话时，在 shell 里用同样的命令——`start -d` 放到后台，和 `pig web start -d` 一样：
+
+```bash
+pig vless start -d   # pid 和日志在 ~/.pig/agent/vless.pid、vless.log
+pig vless status
+pig vless stop
 ```
 
 第一个会话会把 `vless.listen`（`0.0.0.0:10086`）和自动生成的 `vless.uuid` 写进 `settings.json`；要 TLS 加 `vless.cert` / `vless.key`（PEM），要 WebSocket 加 `vless.wsPath`（如 `"/vless"`）。详见[让手机通过 pig 上网](https://pigagent.dev/docs/latest/vless)。

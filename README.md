@@ -119,6 +119,11 @@ URL) give the card a preview; pig itself ignores them. `extra.pig.changelogPath`
 for none) is shown under "Extension Updates" the first time pig starts after the package's version changes. Removing the topic removes the package. Only GitHub is
 indexed — packages on other hosts install fine but are not listed.
 
+A package can bring its own command: `extra.pig.cli` maps a name to a PHP file in the package that returns
+`fn (array $args, Pig\CodingAgent\Cli\CliContext $cli): int`, and `pig <name> …` runs it — `pig vless start -d`
+is `pig-vless`'s. `$cli->daemon()` gives it a pid file and a log under `~/.pig/agent/`, as `pig web start -d` has.
+pig's own subcommands come first, and a project's packages count only once the project is trusted.
+
 The settings entry can narrow what loads, with pi's syntax — omit a type to load all of it, `[]`
 for none, `!glob` to exclude, `+path` / `-path` for one exact file:
 
@@ -270,6 +275,14 @@ The `pig-vless` package (`pig install git:github.com/owner888/pig-vless`) opens 
 /vless status     # configuration, state, and the vless:// link for the phone
 /vless stop       # close it; the session ending does this too
 /vless restart
+```
+
+On a server, with nobody in a session, the same from the shell — `start -d` in the background, as `pig web start -d`:
+
+```bash
+pig vless start -d   # pid and log in ~/.pig/agent/vless.pid, vless.log
+pig vless status
+pig vless stop
 ```
 
 The first session writes `vless.listen` (`0.0.0.0:10086`) and a generated `vless.uuid` into `settings.json`; add `vless.cert` / `vless.key` (PEM) for TLS, and `vless.wsPath` (e.g. `"/vless"`) for WebSocket. Details: [Proxy a Phone Through pig](https://pigagent.dev/docs/latest/vless).

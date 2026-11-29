@@ -443,6 +443,29 @@ packages, manifest, filters, both scopes, and git against a bare repository reac
 `GIT_CONFIG_*` `url.<dir>.insteadOf`, so no network), `PackageCommandsTest` (the parser),
 `ConfigSelectorTest` (what a toggle writes, in each scope).
 
+**`pig <name> …` is a package's own command, declared in its manifest** — pig's own; upstream's
+extensions add slash commands and flags, never a word after `pi`. The developer asked for it so a
+package that runs a service (`pig-vless`) can be started on a server with nobody in a session:
+`pig vless start -d`. `extra.pig.cli` maps a name to a file in the package that returns
+`fn (array $args, Cli\CliContext $cli): int` (`PackageManifest::$cli`, `Cli\PackageCli`). Three
+things decided:
+
+- **Declared, not `registerCliCommand()` from the factory.** Telling `pig vless start -d` from
+  `pig fix the bug` has to happen before `Arguments::parse()` (`-d` is an unknown short option, an
+  error there), and asking the extensions would run every factory twice — once to look, once for the
+  session — which is an MCP server connected twice (`ExtensionLoader::load()`). Reading the packages'
+  `composer.json` runs nothing. So a single-file extension in `~/.pig/agent/extensions` cannot add
+  one; a package can, and `pig install ./dir` makes any directory one.
+- **After pig's own subcommands, and the project's packages only once trusted.** `auth`, the
+  package commands, `web` and `mcp` are matched first, so none can be taken over; the project is
+  not asked about, because a command is not a session and a cloned repository must not decide what
+  `pig vless` runs. The first package to declare a name has it; the file must be inside the package.
+- **`start -d` is `Cli\Daemon`, the recipe `pig web start -d` already had**, moved out of
+  `WebDaemon` rather than copied: `CliContext::daemon()` gives a command `<home>/<name>.pid` and
+  `.log`, and the background process is the same command exec'd (`[$cli->binary, $name, 'start']`).
+  That exec'd process finds its own pid in the pid file — written before the exec — so a command's
+  "already running" check skips `getmypid()`; `pig-vless` found it.
+
 - The gallery at pigagent.dev/packages is GitHub topic `pig-package` (the smart-book site's
   `PigPackageGalleryService`), not anything pig reads; `extra.pig.image` / `extra.pig.video` exist
   only for it, so `PackageManifest` does not parse them — do not add write-only fields for the site.

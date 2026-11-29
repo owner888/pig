@@ -45,6 +45,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### New Features
+
+- **A package's own command: `pig <name> …`** — a package declares `"cli": {"vless": "./cli/vless.php"}` under `extra.pig` in its `composer.json`, and `pig vless start -d` runs that file with the arguments after the name and a `Pig\CodingAgent\Cli\CliContext` (where it was typed, the `pig` that ran it, and `daemon()` for a pid file and a log of its own). Found from the packages' manifests alone, so no extension factory runs to look; pig's own subcommands come first, and a project's packages count only once the project is trusted. A word no package declares is the start of a message, as before. `pig --help` lists it.
+
+### Changed
+
+- Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`).
+
 ## [2.0.45] - 2026-11-29
 
 ### Fixed

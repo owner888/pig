@@ -238,6 +238,27 @@ if (($argv[1] ?? '') === 'mcp') {
     exit(\PigMcp\McpCli::main(array_slice($argv, 2), $startCwd));
 }
 
+// `pig <name> …` for a command an installed package declares (`"cli"` in its manifest) — after
+// pig's own, so none of those can be taken over. Finding it reads the packages' manifests and runs
+// nothing; a word no package declares is the start of a message, as it always was.
+if (preg_match('/^[a-zA-Z0-9]/', $argv[1] ?? '') === 1) {
+    try {
+        $packageCommand = \Pig\CodingAgent\Cli\PackageCli::find($argv[1], $startCwd);
+    } catch (RuntimeException $error) {
+        fwrite(STDERR, Style::red('Error: ' . $error->getMessage() . "\n"));
+
+        exit(1);
+    }
+
+    if ($packageCommand !== null) {
+        exit(\Pig\CodingAgent\Cli\PackageCli::run(
+            $packageCommand,
+            array_slice($argv, 2),
+            new \Pig\CodingAgent\Cli\CliContext($argv[1], $startCwd, realpath($argv[0]) ?: $argv[0]),
+        ));
+    }
+}
+
 $arguments = Arguments::parse(array_slice($argv, 1));
 $options = $arguments->options;
 
@@ -276,6 +297,7 @@ if (isset($options['help'])) {
       auth <command>    log in or out, print credentials, or check provider readiness (pig auth --help)
       mcp               add, remove and check MCP servers (pig mcp --help)
       web               the browser UI as a server: start [-d], stop, status, restart, install (pig web --help)
+      <name> …          a command an installed package brings, e.g. `pig vless start -d`
 
     Options:
       --provider <name> the provider to look --model up in (requires --model)

@@ -10,7 +10,8 @@ namespace Pig\CodingAgent\Packages;
  *
  *     "extra": { "pig": { "extensions": ["./src/Extension.php"], "skills": ["./resources/skills"],
  *                         "prompts": ["./prompts/*.md"], "themes": ["./themes/*.json"],
-                         "changelogPath": "./docs/CHANGELOG.md" } }
+ *                         "changelogPath": "./docs/CHANGELOG.md",
+ *                         "cli": { "vless": "./cli/vless.php" } } }
  *
  * Paths are relative to the package root; an entry may be a glob, or a `!`, `+`, `-` override
  * pattern as the settings use them. A field that is not a list of strings is as good as absent.
@@ -19,6 +20,11 @@ namespace Pig\CodingAgent\Packages;
  * `changelogPath` is upstream's `pi.changelogPath`: the changelog shown after an update, read
  * from `CHANGELOG.md` when absent and from nowhere when `""`. An `extra.pig` holding only that
  * lists no resources, so the conventional directories still count (`hasResourceFields()`).
+ *
+ * `cli` is pig's own, upstream has none: `pig <name> …` runs that file's command
+ * (`Cli\PackageCli`). A map of command name to a file relative to the package root; an entry whose
+ * name could not be a command, or whose file is not a string, is left out. Not a resource — nothing
+ * is collected, filtered or switched off by `pig config` — so it is no part of `hasResourceFields()`.
  */
 final readonly class PackageManifest
 {
@@ -34,6 +40,8 @@ final readonly class PackageManifest
         public ?array $prompts = null,
         public ?array $themes = null,
         public ?string $changelogPath = null,
+        /** @var array<string, string> command name → file, relative to the package root */
+        public array $cli = [],
     ) {
     }
 
@@ -68,8 +76,21 @@ final readonly class PackageManifest
         }
 
         $changelogPath = $pig['changelogPath'] ?? null;
+        $cli = [];
 
-        return new self($fields['extensions'], $fields['skills'], $fields['prompts'], $fields['themes'], is_string($changelogPath) ? $changelogPath : null);
+        foreach (is_array($pig['cli'] ?? null) ? $pig['cli'] : [] as $name => $file) {
+            if (is_string($name) && self::isCommandName($name) && is_string($file) && $file !== '') {
+                $cli[$name] = $file;
+            }
+        }
+
+        return new self($fields['extensions'], $fields['skills'], $fields['prompts'], $fields['themes'], is_string($changelogPath) ? $changelogPath : null, $cli);
+    }
+
+    /** A command name as `registerCommand()` takes one: letters, digits, dots, dashes and underscores. */
+    public static function isCommandName(string $name): bool
+    {
+        return preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/', $name) === 1;
     }
 
     /**
