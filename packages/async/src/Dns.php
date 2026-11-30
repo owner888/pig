@@ -121,7 +121,7 @@ final class Dns
         }
 
         stream_set_blocking($pipes[1], false);
-        $loop = Loop::get();
+        $loop = Loop::scheduler();
         $output = '';
         $timer = null;
         $watcher = null;
@@ -180,7 +180,7 @@ final class Dns
             return self::answer($lookup->await(), $host);
         }
 
-        $loop = Loop::get();
+        $loop = Loop::scheduler();
         $mine = new Deferred();
         $timer = null;
         $listener = null;

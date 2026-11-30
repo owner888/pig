@@ -19,9 +19,9 @@ use Throwable;
  * Singleton on purpose: a CLI agent has exactly one loop, and threading a $loop
  * argument through every call site buys nothing.
  */
-final class Loop
+final class Loop implements Scheduler
 {
-    private static ?self $instance = null;
+    private static ?Scheduler $scheduler = null;
 
     /** @var array<string, array{stream: resource, callback: Closure}> */
     private array $readers = [];
@@ -132,9 +132,29 @@ final class Loop
         }
     }
 
+    /** The native loop, for standalone hosts that own the thread. */
     public static function get(): self
     {
-        return self::$instance ??= new self();
+        $scheduler = self::scheduler();
+        if (!$scheduler instanceof self) {
+            throw new AsyncError('The host scheduler owns this thread; there is no native loop to drive');
+        }
+        return $scheduler;
+    }
+
+    /** The scheduler used by sockets, futures and timers. Defaults to the native loop. */
+    public static function scheduler(): Scheduler
+    {
+        return self::$scheduler ??= new self();
+    }
+
+    /** Install a host scheduler before the first async operation; never migrate live watchers. */
+    public static function useScheduler(Scheduler $scheduler): void
+    {
+        if (self::$scheduler !== null && self::$scheduler !== $scheduler) {
+            throw new AsyncError('The async scheduler has already been selected');
+        }
+        self::$scheduler = $scheduler;
     }
 
     /**
@@ -144,7 +164,7 @@ final class Loop
      */
     public static function reset(): void
     {
-        self::$instance = null;
+        self::$scheduler = null;
     }
 
     /**
@@ -156,6 +176,7 @@ final class Loop
      * @param resource $stream
      * @return string watcher id for cancel()
      */
+    #[\Override]
     public function onReadable($stream, Closure $callback): string
     {
         $id = 'r' . self::$nextId++;
@@ -179,6 +200,7 @@ final class Loop
      * @param resource $stream
      * @return string watcher id for cancel()
      */
+    #[\Override]
     public function onWritable($stream, Closure $callback): string
     {
         $id = 'w' . self::$nextId++;
@@ -194,6 +216,7 @@ final class Loop
     }
 
     /** Disarm a reader, a writer, a timer or a sleep callback. Unknown ids are a no-op. */
+    #[\Override]
     public function cancel(string $id): void
     {
         $reader = $this->readers[$id] ?? null;
@@ -257,12 +280,14 @@ final class Loop
      * This is the only way a completed Future may resume a suspended Fiber:
      * resuming one that has not suspended yet raises FiberError.
      */
+    #[\Override]
     public function defer(Closure $callback): void
     {
         $this->queue[] = $callback;
     }
 
     /** @return string watcher id for cancel() */
+    #[\Override]
     public function delay(float $seconds, Closure $callback): string
     {
         $id = 't' . self::$nextId++;

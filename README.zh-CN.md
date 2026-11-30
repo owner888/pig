@@ -389,7 +389,7 @@ Logger::timeEnd('benchmark');
 
 `pig` 在 `packages/` 目录下按清晰的职责分层组织：
 
-- `packages/async/` (`Pig\Async\`): 协程运行时、非阻塞 TLS Socket、Future、Deferred 与基于 Fiber 的事件循环。
+- `packages/async/` (`Pig\Async\`): 协程运行时、非阻塞 TLS Socket、Future、Deferred、基于 Fiber 的原生事件循环，以及供其他宿主嵌入的调度器接口。
 - `packages/ai/` (`Pig\Ai\`): 统一 LLM 协议驱动（Anthropic、OpenAI Completions、OpenAI Responses、Gemini、Vertex AI、Mistral、Amazon Bedrock ConverseStream——SigV4 签名与 AWS 凭据链均为纯 PHP 实现——Azure OpenAI Responses、ChatGPT Codex 后端，以及 pi 自己的 `pi-messages` 协议），以及 `Pig\Ai\Extension\`——扩展自带 provider 时实现的 `Provider`/`StreamApi`/`OauthFlow`。
 - `packages/agent-core/` (`Pig\Agent\`): Agent 核心循环、工具生命周期与 JSON Schema 参数校验。
 - `packages/tui/` (`Pig\Tui\`): 差异化终端渲染引擎、ANSI 样式与键盘输入事件解析器。

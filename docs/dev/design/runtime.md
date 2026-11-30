@@ -31,6 +31,10 @@ Deliberate deviations from upstream, both to spare every consumer an unpacking s
 `string | Content[]`, and `Context` takes `messages` first because PHP wants required parameters
 before optional ones.
 
+## A scheduler may belong to the host
+
+The network stack is also copied into MyPHP and split into two standalone Composer packages: `owner888/php-async` owns the runtime and `owner888/php-http` owns the protocols and depends on it. Socket readiness, one-shot timers, and deferred Future/abort callbacks use `Loop::scheduler()`, a five-method `Scheduler` interface. Pig selects its own `Loop` and still has exactly one native poller for TUI, sockets, timers and subprocesses. An embedding server can install its own scheduler with `Loop::useScheduler()` before any async work: it registers the HTTP sockets and timers directly with the host and calls the transport inside a host Fiber. No secondary polling loop or nested `Async::run()` is started. A second scheduler selection is an error; native-only helpers (`Loop::get()`, `Async::run()`, sleep/stall diagnostics) are not used by an external host. GUI hosts that cannot supply portable readiness watchers can continue to drive the native `Loop::turn()` as before.
+
 ## HTTP/2: one connection, many requests
 
 `Http\HttpClient::send()` offers `h2` and `http/1.1` in every TLS handshake — direct, or inside a

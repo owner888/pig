@@ -608,7 +608,7 @@ final class Http2Connection
     /** Suspend until the reader has read something, or this wait is called off. */
     private function awaitActivity(float $timeout, ?AbortSignal $signal): void
     {
-        $loop = Loop::get();
+        $loop = Loop::scheduler();
         $deferred = new Deferred();
         $this->waiters[] = $deferred;
         $timer = null;

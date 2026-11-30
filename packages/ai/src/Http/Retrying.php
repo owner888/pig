@@ -142,13 +142,13 @@ final class Retrying
         }
 
         $done = new Deferred();
-        $timer = Loop::get()->delay($seconds, static function () use ($done): void {
+        $timer = Loop::scheduler()->delay($seconds, static function () use ($done): void {
             if (!$done->isComplete()) {
                 $done->complete(true);
             }
         });
         $listener = $signal?->onAbort(static function (string $reason) use ($done, $timer): void {
-            Loop::get()->cancel($timer);
+            Loop::scheduler()->cancel($timer);
 
             if (!$done->isComplete()) {
                 $done->error(new AbortError($reason));

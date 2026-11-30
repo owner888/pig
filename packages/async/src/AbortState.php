@@ -42,7 +42,7 @@ final class AbortState
         if ($this->aborted) {
             // Late subscriber: fire it anyway, so a listener attached after the fact
             // cannot silently miss the abort it exists to handle.
-            Loop::get()->defer(fn () => $listener($this->reason));
+            Loop::scheduler()->defer(fn () => $listener($this->reason));
 
             return $id;
         }
@@ -72,7 +72,7 @@ final class AbortState
         foreach ($listeners as $listener) {
             // Deferred for the same reason future callbacks are: a listener that resumes
             // a fiber must not run inside the aborting caller's stack.
-            Loop::get()->defer(static fn () => $listener($reason));
+            Loop::scheduler()->defer(static fn () => $listener($reason));
         }
     }
 }

@@ -348,7 +348,7 @@ final class Socket
     /** Suspend until the socket is readable or writable, or the wait is called off. */
     private function awaitReady(bool $forWriting, float $timeout, ?AbortSignal $signal): void
     {
-        $loop = Loop::get();
+        $loop = Loop::scheduler();
         $deferred = new Deferred();
         $watcher = null;
         $timer = null;
@@ -416,9 +416,11 @@ final class Socket
             // (`Loop::onSleep()`): the connection rarely survives the sleep, and waiting out the
             // timeout after waking is what left a run standing still. "Timed out" in the message
             // is what makes it a retryable error to the agent, as an idle timeout is.
-            $sleeper = $loop->onSleep(static fn (float $slept) => $settle(
-                new SocketError(sprintf('Socket timed out: the computer slept for %ds while waiting, and the connection is not trusted after that', (int) round($slept))),
-            ));
+            if ($loop instanceof Loop) {
+                $sleeper = $loop->onSleep(static fn (float $slept) => $settle(
+                    new SocketError(sprintf('Socket timed out: the computer slept for %ds while waiting, and the connection is not trusted after that', (int) round($slept))),
+                ));
+            }
         }
 
         if ($signal !== null) {

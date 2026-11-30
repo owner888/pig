@@ -53,6 +53,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
+- The shared HTTP stack now schedules socket readiness, timers and Future completions through `Pig\Async\Scheduler`; an embedding host can supply its own scheduler before use without running a second event loop. Pig keeps its existing native loop and remains dependency-free.
 - Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`). Its `--host` / `--port` reading is `Daemon::hostAndPort()`, so a package's command takes them the same way.
 
 ## [2.0.45] - 2026-11-29

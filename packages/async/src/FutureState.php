@@ -80,7 +80,7 @@ final class FutureState
         $this->observed = true;
 
         if ($this->complete) {
-            Loop::get()->defer(fn () => $callback($this->error, $this->result));
+            Loop::scheduler()->defer(fn () => $callback($this->error, $this->result));
 
             return;
         }
@@ -103,7 +103,7 @@ final class FutureState
         foreach ($callbacks as $callback) {
             // Never synchronously: a callback that resumes a Fiber must run after the
             // fiber has suspended, and a callback must not run inside the completer's stack.
-            Loop::get()->defer(fn () => $callback($this->error, $this->result));
+            Loop::scheduler()->defer(fn () => $callback($this->error, $this->result));
         }
     }
 }

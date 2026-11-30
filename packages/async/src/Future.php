@@ -71,12 +71,17 @@ final class Future
             $fiber->resume($result);
         });
 
-        Loop::get()->noteSuspend();
+        $scheduler = Loop::scheduler();
+        if ($scheduler instanceof Loop) {
+            $scheduler->noteSuspend();
+        }
 
         try {
             return Fiber::suspend();
         } finally {
-            Loop::get()->noteResume();
+            if ($scheduler instanceof Loop) {
+                $scheduler->noteResume();
+            }
         }
     }
 

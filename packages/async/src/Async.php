@@ -16,8 +16,8 @@ use Throwable;
  */
 final class Async
 {
-    /** @var list<Future<mixed>> */
-    private static array $spawned = [];
+    /** @var list<Future<mixed>>|null Only tracked by a standalone run. */
+    private static ?array $spawned = null;
 
     /**
      * Run $main as the root coroutine and drive the loop until it returns.
@@ -28,7 +28,10 @@ final class Async
      */
     public static function run(Closure $main): mixed
     {
-        $loop = Loop::get();
+        $loop = Loop::scheduler();
+        if (!$loop instanceof Loop) {
+            throw new AsyncError('The host scheduler owns this thread; run work inside its Fiber instead of Async::run()');
+        }
         $spawnedBefore = self::$spawned;
         self::$spawned = [];
 
@@ -92,10 +95,12 @@ final class Async
             }
         });
 
-        Loop::get()->defer(static fn () => $fiber->start());
+        Loop::scheduler()->defer(static fn () => $fiber->start());
 
         $future = $deferred->future;
-        self::$spawned[] = $future;
+        if (self::$spawned !== null) {
+            self::$spawned[] = $future;
+        }
 
         return $future;
     }
@@ -121,7 +126,7 @@ final class Async
     public static function delay(float $seconds): void
     {
         $deferred = new Deferred();
-        Loop::get()->delay($seconds, static fn () => $deferred->complete(null));
+        Loop::scheduler()->delay($seconds, static fn () => $deferred->complete(null));
         $deferred->future->await();
     }
 }
