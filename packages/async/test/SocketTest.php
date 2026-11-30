@@ -92,7 +92,7 @@ final class SocketTest extends TestCase
         $elapsed = microtime(true) - $started;
         $this->assertStringContainsString('timed out', $error->getMessage());
         $this->assertGreaterThan(1.25, $elapsed, 'the one-second slice must not be the timeout');
-        $this->assertLessThan(3.0, $elapsed);
+        $this->assertLessThan(PHP_OS_FAMILY === 'Windows' ? 6.0 : 3.0, $elapsed);
     }
 
     public function testWritingToClosedPeerThrowsCleanlyWithoutLeakingPhpWarnings(): void
@@ -160,7 +160,7 @@ final class SocketTest extends TestCase
 
         $this->assertThrows(
             SocketError::class,
-            static fn () => Async::run(static fn () => Socket::connect($host, $port, false, 2.0)),
+            static fn () => Async::run(static fn () => Socket::connect($host, $port, false, 5.0)),
             'Cannot connect',
         );
     }

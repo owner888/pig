@@ -82,7 +82,7 @@ final class LoopTest extends TestCase
     public function testATurnRunsWhatIsReadyAndDoesNotWaitForATimer(): void
     {
         $loop = Loop::get();
-        [$read, $write] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$read, $write] = self::socketPair();
         fwrite($write, 'payload');
         $seen = [];
 
@@ -133,8 +133,8 @@ final class LoopTest extends TestCase
         $loop = Loop::get();
         // Both peers must stay in scope: drop one and it is garbage collected, which
         // puts the surviving end at EOF and makes it permanently "readable".
-        [$idleRead, $idlePeer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
-        [$busyRead, $busyWrite] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$idleRead, $idlePeer] = self::socketPair();
+        [$busyRead, $busyWrite] = self::socketPair();
         fwrite($busyWrite, 'payload');
 
         $fired = [];
@@ -234,7 +234,7 @@ final class LoopTest extends TestCase
             $signals++;
         });
 
-        [$stream, $peer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$stream, $peer] = self::socketPair();
         $loop->onReadable($stream, function (): void {
         });
 
@@ -260,7 +260,7 @@ final class LoopTest extends TestCase
     public function testAWatcherOnAClosedStreamNamesItself(): void
     {
         $loop = Loop::get();
-        [$stream, $peer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$stream, $peer] = self::socketPair();
         $watcher = $loop->onReadable($stream, function (): void {
         });
         fclose($stream);
@@ -272,7 +272,7 @@ final class LoopTest extends TestCase
     public function testCancellingAWatcherAfterItsStreamWasClosedIsSafe(): void
     {
         $loop = Loop::get();
-        [$stream, $peer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$stream, $peer] = self::socketPair();
         $watcher = $loop->onReadable($stream, function (): void {
         });
 
@@ -392,7 +392,7 @@ final class LoopTest extends TestCase
         } elseif ($kind === 'timer') {
             Loop::get()->delay(0.0, $thrower);
         } else {
-            $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+            $pair = self::socketPair();
             $id = '';
 
             // Cancelled from inside, before the throw: a watcher left armed fires on every tick
@@ -590,5 +590,17 @@ final class LoopTest extends TestCase
         $timeout = (new \ReflectionMethod($loop, 'pollTimeout'))->invoke($loop);
 
         $this->assertLessThanOrEqual(5.0, $timeout);
+    }
+
+    /** @return array{0: resource, 1: resource} */
+    private static function socketPair(): array
+    {
+        $domain = PHP_OS_FAMILY === 'Windows' ? STREAM_PF_INET : STREAM_PF_UNIX;
+        $pair = stream_socket_pair($domain, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        if ($pair === false) {
+            throw new RuntimeException('stream_socket_pair() failed');
+        }
+
+        return $pair;
     }
 }

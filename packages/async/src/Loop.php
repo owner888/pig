@@ -708,7 +708,8 @@ final class Loop implements Scheduler
      */
     private function waitSelect(array $read, array $write, ?float $timeout): array
     {
-        $except = null;
+        // On Windows, Winsock reports failed non-blocking connect() via $except rather than $write.
+        $except = \PHP_OS_FAMILY === 'Windows' && $write !== [] ? $write : null;
         $seconds = $timeout === null ? null : (int) $timeout;
         $microseconds = $timeout === null ? 0 : (int) round(($timeout - (int) $timeout) * 1_000_000);
 
@@ -748,7 +749,12 @@ final class Loop implements Scheduler
             return [[], []];
         }
 
-        return [array_keys($read), array_keys($write)];
+        $writeIds = array_keys($write);
+        if (is_array($except) && $except !== []) {
+            $writeIds = array_values(array_unique([...$writeIds, ...array_keys($except)]));
+        }
+
+        return [array_keys($read), $writeIds];
     }
 
     /**
