@@ -42,6 +42,15 @@ has no overlay mode), #11775 (CR-only SSE lines — `SseParser` already splits o
 (codemode scripts declaring their own `tools` or `console` — a JavaScript redeclaration error; in
 pig's PHP sandbox `$tools = …` is an ordinary assignment).
 
+A terminal that goes away (#12317) is noticed by `ProcessTerminal`, since PHP has no `error` event
+on its std streams: a read or write that fails with one of upstream's `DEAD_TERMINAL_ERROR_CODES`
+(`EIO`, `EPIPE`, `ENOTCONN`, `ENOTTY`, read from the `errno=… <strerror>` of PHP's warning), or an
+end of input — pig's addition: a raw-mode terminal's input only ends when it hangs up, and a read of
+nothing at every turn would spin the loop. From then on nothing is read or written, and
+`onTerminalLost()` tells `InteractiveMode`, whose `handleTerminalLost()` is upstream's. Upstream's
+other half — an uncaught `EPIPE` no longer taken for a dead terminal — needs nothing here: pig never
+read uncaught errors that way. Upstream's signal shutdown exits 0 and prints nothing; so does pig's.
+
 Upstream changes that are Windows-only, which pig does not run on natively (WSL is pig on Linux):
 #11964 (native exit codes from Windows PowerShell 5.1), #11972 (`find` path patterns matched with
 minimatch on Windows, for any fd version) and #12369/#12707 (Git Bash commands passed in an

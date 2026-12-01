@@ -37,6 +37,26 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
     /** Terminal settings as they were before we touched them, for `stty` to restore. */
     private ?string $savedState = null;
 
+    /**
+     * Upstream's `DEAD_TERMINAL_ERROR_CODES`, as the text `strerror()` gives each on Linux and macOS
+     * — the one form PHP reports a failed read or write in. "EIO: tty reads/ioctls from an orphaned
+     * background process group, or writes after hangup. ENOTTY: the tty was revoked (macOS) and
+     * stdin is no longer a terminal. EPIPE: writes after the reader closed."
+     */
+    private const array DEAD_TERMINAL_ERRORS = [
+        'input/output error' => 'EIO',
+        'broken pipe' => 'EPIPE',
+        'transport endpoint is not connected' => 'ENOTCONN',
+        'socket is not connected' => 'ENOTCONN',
+        'inappropriate ioctl for device' => 'ENOTTY',
+    ];
+
+    /** Set once the terminal is gone; from then on nothing is read from it or written to it. */
+    private ?TerminalLostError $lost = null;
+
+    /** @var (Closure(TerminalLostError): void)|null */
+    private ?Closure $onLost = null;
+
     private ?string $inputWatcher = null;
 
     private ?Closure $onResize = null;
@@ -199,23 +219,60 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
 
         stream_set_blocking($this->input, false);
 
-        $this->inputWatcher = Loop::get()->onReadable($this->input, function () use ($onInput): void {
-            $data = fread($this->input, 65536);
+        $this->inputWatcher = Loop::get()->onReadable($this->input, fn () => $this->readInput($onInput));
+    }
 
-            if ($data === false || $data === '') {
-                return;
-            }
+    /**
+     * One read of the input, when the loop says it is readable: what it holds goes to $onInput
+     * once the support query's replies are taken out and a lone ESC has had its window. A read that
+     * fails the way a dead terminal fails, or an end of input, is the terminal going away.
+     *
+     * @param Closure(string): void $onInput
+     */
+    private function readInput(Closure $onInput): void
+    {
+        $failure = null;
+        set_error_handler(static function (int $errno, string $message) use (&$failure): bool {
+            $failure = $message;
 
-            $data = $this->takeProgramStatusReplies($data);
-
-            $data = $this->holdLoneEscape($data, $onInput);
-
-            if ($data === null || $data === '') {
-                return;
-            }
-
-            $onInput(self::normalizeNativeInput($data));
+            return true;
         });
+
+        try {
+            $data = fread($this->input, 65536);
+        } finally {
+            restore_error_handler();
+        }
+
+        if ($data === false) {
+            $code = self::deadTerminalCode($failure);
+
+            if ($code !== null) {
+                $this->lose("read {$code}");
+            }
+
+            return;
+        }
+
+        if ($data === '') {
+            // A raw-mode terminal never ends its input — Ctrl+D is a byte — so an end of input
+            // is a hangup. Readable at every turn from here on, it would spin the loop.
+            if (feof($this->input)) {
+                $this->lose('read EOF');
+            }
+
+            return;
+        }
+
+        $data = $this->takeProgramStatusReplies($data);
+
+        $data = $this->holdLoneEscape($data, $onInput);
+
+        if ($data === null || $data === '') {
+            return;
+        }
+
+        $onInput(self::normalizeNativeInput($data));
     }
 
     /**
@@ -395,10 +452,12 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
         try {
             $this->flush();
         } finally {
-            if ($this->savedState !== null) {
+            // A dead terminal has no settings to give back, and `stty` would only fail on it.
+            if ($this->savedState !== null && $this->lost === null) {
                 $this->stty($this->savedState);
-                $this->savedState = null;
             }
+
+            $this->savedState = null;
         }
     }
 
@@ -417,9 +476,71 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
         $this->write($sequence);
         $this->flush();
 
-        if ($this->savedState !== null) {
+        if ($this->savedState !== null && $this->lost === null) {
             $this->stty($this->savedState);
-            $this->savedState = null;
+        }
+
+        $this->savedState = null;
+    }
+
+    /**
+     * Called once, from the loop, when the terminal goes away — see `TerminalLostError`. By then
+     * nothing is read from it and every write is dropped, so whoever is told can shut down without
+     * the terminal failing under it; upstream's interactive mode listens for the std streams'
+     * `error` events instead, which PHP does not have.
+     *
+     * @param Closure(TerminalLostError): void $callback
+     */
+    public function onTerminalLost(Closure $callback): void
+    {
+        $this->onLost = $callback;
+    }
+
+    /** Why the terminal went away, or null while it is there. */
+    public function lost(): ?TerminalLostError
+    {
+        return $this->lost;
+    }
+
+    /** The code of a dead terminal's error in PHP's warning (`… failed with errno=5 Input/output error`), else null. */
+    private static function deadTerminalCode(?string $failure): ?string
+    {
+        if ($failure === null || preg_match('/errno=\d+ (.+)$/', $failure, $matches) !== 1) {
+            return null;
+        }
+
+        return self::DEAD_TERMINAL_ERRORS[strtolower(trim($matches[1]))] ?? null;
+    }
+
+    /** The terminal is gone: stop reading and writing, drop what was waiting, and say so once. */
+    private function lose(string $reason): void
+    {
+        if ($this->lost !== null) {
+            return;
+        }
+
+        $this->lost = new TerminalLostError($reason);
+
+        if ($this->inputWatcher !== null) {
+            Loop::get()->cancel($this->inputWatcher);
+            $this->inputWatcher = null;
+        }
+
+        if ($this->escapeTimer !== null) {
+            Loop::get()->cancel($this->escapeTimer);
+            $this->escapeTimer = null;
+        }
+
+        $this->clearProgressTimer();
+        $this->pending = '';
+        $this->pendingAt = 0;
+        $this->cancelDrain();
+        $this->onDrained = [];
+
+        if ($this->onLost !== null) {
+            $onLost = $this->onLost;
+            $lost = $this->lost;
+            Loop::get()->defer(static fn () => $onLost($lost));
         }
     }
 
@@ -448,6 +569,11 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
         // thing a person debugging with it cannot afford.
         if ($this->writeLogPath !== '') {
             file_put_contents($this->writeLogPath, $data, FILE_APPEND);
+        }
+
+        // Nobody is left to read it; a write to a dead terminal only fails again.
+        if ($this->lost !== null) {
+            return;
         }
 
         // Behind what is already waiting, never past it.
@@ -581,10 +707,31 @@ final class ProcessTerminal implements Terminal, BufferedTerminal
         $length = strlen($data);
 
         while ($offset < $length) {
-            $count = fwrite($this->output, substr($data, $offset, self::WRITE_SLICE));
+            $failure = null;
+            set_error_handler(static function (int $errno, string $message) use (&$failure): bool {
+                $failure = $message;
+
+                return true;
+            });
+
+            try {
+                $count = fwrite($this->output, substr($data, $offset, self::WRITE_SLICE));
+            } finally {
+                restore_error_handler();
+            }
 
             if ($count === false) {
-                throw new TuiError("Writing to the terminal failed after {$offset} of {$length} bytes");
+                $code = self::deadTerminalCode($failure);
+
+                if ($code !== null) {
+                    // Taken as written: there is nowhere for the rest to go, and a caller waiting for
+                    // it to drain would wait for ever.
+                    $this->lose("write {$code}");
+
+                    return $length;
+                }
+
+                throw new TuiError("Writing to the terminal failed after {$offset} of {$length} bytes" . ($failure !== null ? ": {$failure}" : ''));
             }
 
             if ($count === 0) {

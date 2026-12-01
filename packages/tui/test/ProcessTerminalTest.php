@@ -300,6 +300,72 @@ final class ProcessTerminalTest extends TestCase
         return (new \ReflectionMethod(ProcessTerminal::class, 'takeProgramStatusReplies'))->invoke($terminal, $data);
     }
 
+    // ---- a terminal that goes away (upstream #12317) -------------------------------------------
+
+    public function testAWriteToATerminalThatWentAwayLosesItOnceAndDropsEveryWriteAfter(): void
+    {
+        \Pig\Async\Loop::reset();
+        [$output, $screen] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        fclose($screen);
+        $terminal = new ProcessTerminal(STDIN, $output);
+        $told = [];
+        $terminal->onTerminalLost(static function (\Pig\Tui\TerminalLostError $error) use (&$told): void {
+            $told[] = $error->getMessage();
+        });
+
+        // Nothing thrown: the frame that found the terminal gone is taken as written.
+        $terminal->write("frame\n");
+        $terminal->write('another');
+        $terminal->flush();
+        \Pig\Async\Loop::get()->run();
+
+        $this->assertSame(['write EPIPE'], $told, 'said once, from the loop');
+        $this->assertSame('write EPIPE', $terminal->lost()?->getMessage());
+        $this->assertFalse($terminal->hasPendingOutput());
+        \Pig\Async\Loop::reset();
+    }
+
+    public function testTheInputEndingIsTheTerminalGoingAway(): void
+    {
+        \Pig\Async\Loop::reset();
+        [$input, $other] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+        fwrite($other, 'ab');
+        fclose($other);
+        stream_set_blocking($input, false);
+        $terminal = new ProcessTerminal($input, fopen('php://memory', 'w+'));
+        $told = [];
+        $terminal->onTerminalLost(static function (\Pig\Tui\TerminalLostError $error) use (&$told): void {
+            $told[] = $error->getMessage();
+        });
+        $keys = [];
+        $read = new \ReflectionMethod(ProcessTerminal::class, 'readInput');
+        $onInput = static function (string $data) use (&$keys): void {
+            $keys[] = $data;
+        };
+
+        $read->invoke($terminal, $onInput);
+        $read->invoke($terminal, $onInput);
+        \Pig\Async\Loop::get()->run();
+
+        $this->assertSame(['ab'], $keys, 'what came before the end is still input');
+        $this->assertSame(['read EOF'], $told);
+        \Pig\Async\Loop::reset();
+    }
+
+    public function testAFailedWriteThatIsNotADeadTerminalIsStillAnError(): void
+    {
+        $terminal = new ProcessTerminal(STDIN, fopen('php://memory', 'r'));
+
+        try {
+            $terminal->write('x');
+            $this->fail('a read-only stream refused the write');
+        } catch (\Pig\Tui\TuiError $error) {
+            $this->assertStringContainsString('Writing to the terminal failed', $error->getMessage());
+        }
+
+        $this->assertNull($terminal->lost());
+    }
+
     /**
      * Write $data through a ProcessTerminal into a draining reader, and read it back.
      *

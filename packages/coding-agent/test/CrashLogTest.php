@@ -102,4 +102,15 @@ final class CrashLogTest extends TestCase
         $this->assertStringContainsString('(Grapheme split failed)', $notice);
         $this->assertStringContainsString('Run /bug', $notice);
     }
+
+    /** Upstream #12317: a lost terminal is not a crash, and the notice says what to do instead. */
+    public function testALostTerminalIsToldAsAnExitAndNotACrash(): void
+    {
+        $notice = CrashLog::notice(['timestamp' => '2026-10-01T08:00:00Z', 'kind' => 'terminal_lost', 'message' => 'write EPIPE']);
+
+        $this->assertStringContainsString('pig exited on 2026-10-01', $notice);
+        $this->assertStringContainsString('because its terminal went away (write EPIPE)', $notice);
+        $this->assertStringContainsString('Use /resume', $notice);
+        $this->assertStringNotContainsString('/bug', $notice);
+    }
 }

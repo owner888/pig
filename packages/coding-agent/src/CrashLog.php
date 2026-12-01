@@ -17,8 +17,10 @@ use Throwable;
  * everything — the one place in `coding-agent` that is allowed to — and `read()` answers `[]` for
  * a file it cannot make sense of.
  *
- * Two kinds here, where upstream has one. `fatal_error` is what `bin/pig`'s uncaught-exception
- * handler writes on the way out. `loop_error` is a throw the event loop's handler caught — a
+ * Three kinds. `fatal_error` is what `bin/pig`'s uncaught-exception handler writes on the way out.
+ * `terminal_lost` (upstream's, #12317) is pig exiting because its terminal went away: not a pig bug,
+ * written down so the next start can say why pig disappeared, since the dead terminal was where it
+ * would have said so. `loop_error` is a throw the event loop's handler caught — a
  * render that died, a callback that threw — which pig *survives* (docs/dev/traps/runtime.md, the entry on
  * `Loop::setErrorHandler`) and draws as a red line. It is recorded all the same, because a thing
  * the loop had to catch is a pig bug by definition, and the person who sees the red line is
@@ -148,6 +150,10 @@ final class CrashLog
     public static function notice(array $crash): string
     {
         $when = date('Y-m-d H:i', strtotime($crash['timestamp']) ?: time());
+
+        if (($crash['kind'] ?? null) === 'terminal_lost') {
+            return "pig exited on {$when} because its terminal went away ({$crash['message']}). Use /resume to continue that session.";
+        }
 
         return "pig crashed on {$when} ({$crash['message']}). Run /bug to report it; the crash details are attached automatically.";
     }

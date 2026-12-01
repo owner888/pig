@@ -153,6 +153,7 @@ use Pig\Tui\Components\WindowedContainer;
 use Pig\Tui\Container;
 use Pig\Tui\Process;
 use Pig\Tui\ProcessTerminal;
+use Pig\Tui\TerminalLostError;
 use Pig\Tui\Style;
 use Pig\Tui\Terminal;
 use Pig\Tui\TUI;
@@ -302,6 +303,25 @@ final class InteractiveMode
      * `process.exit(1)`; `bin/pig` reads it once the loop has ended.
      */
     private int $exitCode = 0;
+
+    /**
+     * Upstream's `TERMINAL_LOST_EXIT_TIMEOUT_MS`: "How long session cleanup may run after the terminal
+     * is lost. Nobody is left to press Ctrl+C or close the window, so a hung session_shutdown handler
+     * must not keep a headless pi alive (#4144)."
+     */
+    private const float TERMINAL_LOST_EXIT_TIMEOUT = 5.0;
+
+    /** Upstream's `isShuttingDown`, for the two shutdowns nobody typed: a signal and a lost terminal. */
+    private bool $shuttingDown = false;
+
+    /** Upstream's `terminalLost`. */
+    private bool $terminalLost = false;
+
+    /** stop() has run to the end: the loop is stopping and there is nothing left to wait for. */
+    private bool $stopped = false;
+
+    /** @var array<int, mixed> SIGTERM and SIGHUP's handlers before this mode took them, put back by stop() */
+    private array $previousSignalHandlers = [];
 
     /**
      * Set while `bin/pig`'s runtime factory builds the session for another directory: the old one
@@ -688,6 +708,7 @@ final class InteractiveMode
         $this->bindEditor();
         $this->paintBorder();
         $this->reportLoopFailures();
+        $this->watchTerminalAndSignals();
         $this->watchCommandKey();
         $this->listenToSession();
 
@@ -962,13 +983,23 @@ final class InteractiveMode
         $this->stop();
     }
 
-    public function stop(): void
+    /**
+     * @param bool $sessionFirst upstream's signal shutdown: the session is let go of (`session_shutdown`,
+     *        the aborted turn saved) before the terminal is touched, because a dead or stalled
+     *        terminal must not keep extensions from cleaning up
+     */
+    public function stop(bool $sessionFirst = false): void
     {
         if (!$this->running) {
             return;
         }
 
         $this->running = false;
+
+        if ($sessionFirst) {
+            $this->releaseSession();
+        }
+
         // `PIG_STALL_LOG` is about a screen that does not answer; from here there is no screen,
         // and letting go of the session (its hooks, MCP servers, the transcript written back) is
         // allowed to take its time. Off before console output comes back on, or the quit itself
@@ -1006,9 +1037,21 @@ final class InteractiveMode
         // are waiting on. `bin/pig` prints the resume hint after this.
         $this->stopInteractiveTui($this->settings->fullscreenExitOutput());
 
-        // After the screen, before the session is let go of, so a hook that wants to write
-        // something down still has a session to read. Nothing is drawn any more, so a hook that
-        // complains here complains to stderr through whatever it uses itself.
+        if (!$sessionFirst) {
+            $this->releaseSession();
+        }
+
+        $this->restoreSignalHandlers();
+        $this->stopped = true;
+        Loop::get()->stop();
+    }
+
+    /** `session_shutdown`, the tools told, and the session disposed — upstream's `runtimeHost.dispose()`. */
+    private function releaseSession(): void
+    {
+        // After the screen on a quit, before the session is let go of, so a hook that wants to
+        // write something down still has a session to read. Nothing is drawn any more, so a hook
+        // that complains here complains to stderr through whatever it uses itself.
         $this->extensionRunner?->emit(new SessionShutdownEvent('quit'));
 
         // A tool that fails while letting go is reported to stderr: there is no screen.
@@ -1017,7 +1060,108 @@ final class InteractiveMode
         }
 
         $this->session->dispose();
-        Loop::get()->stop();
+    }
+
+    /**
+     * Upstream's `registerSignalHandlers()` and its stream `error` handler, for a real terminal:
+     * SIGTERM and SIGHUP shut down the way a quit does but session first, and a terminal that goes
+     * away ends pig through `handleTerminalLost()`. pig used to exit at once on either signal
+     * (`AgentSession`'s fallback), so `session_shutdown` never ran and extensions' processes were
+     * left behind (upstream #5080).
+     */
+    private function watchTerminalAndSignals(): void
+    {
+        $terminal = $this->renderer->terminal;
+
+        if (!$terminal instanceof ProcessTerminal) {
+            return;
+        }
+
+        $terminal->onTerminalLost($this->handleTerminalLost(...));
+
+        if (!function_exists('pcntl_signal')) {
+            return;
+        }
+
+        pcntl_async_signals(true);
+
+        foreach ([SIGTERM, SIGHUP] as $signal) {
+            $this->previousSignalHandlers[$signal] = pcntl_signal_get_handler($signal);
+            // On the loop rather than in the handler: an async signal lands between any two
+            // opcodes, the middle of a frame included.
+            pcntl_signal($signal, fn () => Loop::get()->defer($this->shutdownFromSignal(...)));
+        }
+    }
+
+    private function restoreSignalHandlers(): void
+    {
+        foreach ($this->previousSignalHandlers as $signal => $handler) {
+            pcntl_signal($signal, $handler);
+        }
+
+        $this->previousSignalHandlers = [];
+    }
+
+    /**
+     * Upstream's `shutdown({fromSignal: true})`: the session first, then the terminal, and the
+     * resume command kept (OSC 7577), since a terminal closing is when it is needed. Nothing is
+     * printed after: `quietExit()`.
+     */
+    private function shutdownFromSignal(): void
+    {
+        if ($this->shuttingDown || !$this->running) {
+            return;
+        }
+
+        $this->shuttingDown = true;
+        $this->stop(sessionFirst: true);
+    }
+
+    /**
+     * Upstream's `handleTerminalLost()` (#12317): "No output can be shown and no input can arrive
+     * anymore, so running on would leave a headless process nobody can reach." Like the signal
+     * shutdown it settles the session and emits `session_shutdown`, so the aborted turn is saved and
+     * extensions stop their work, but it writes nothing to the terminal — `ProcessTerminal` drops
+     * every write by now — and records the loss instead, for the next start to say why pig
+     * disappeared. A shutdown already under way (SIGHUP) finishes on its own and records nothing.
+     * Either way pig exits with 129 (128 + SIGHUP), after at most five seconds.
+     */
+    private function handleTerminalLost(TerminalLostError $error): void
+    {
+        // Told after a shutdown finished — the signal's, whose last writes found the terminal gone —
+        // there is nothing left to bound.
+        if ($this->terminalLost || $this->stopped) {
+            return;
+        }
+
+        $this->terminalLost = true;
+        $this->exitCode = 129;
+        $deadline = Loop::get()->delay(self::TERMINAL_LOST_EXIT_TIMEOUT, static function (): never {
+            exit(129);
+        });
+
+        if ($this->shuttingDown || !$this->running) {
+            return;
+        }
+
+        $this->shuttingDown = true;
+
+        if (!$this->session->isIncognito()) {
+            CrashLog::record('terminal_lost', $error, $this->session->store()?->path, $this->cwd);
+        }
+
+        $this->stop(sessionFirst: true);
+        // Settled: `bin/pig` exits with 129 from here, without waiting out the deadline.
+        Loop::get()->cancel($deadline);
+    }
+
+    /**
+     * True when pig was ended by a signal or by its terminal going away: `bin/pig` then prints
+     * nothing on the way out, as upstream's signal and terminal-lost shutdowns print nothing.
+     */
+    public function quietExit(): bool
+    {
+        return $this->shuttingDown;
     }
 
     // ---- putting it on the screen ------------------------------------------------------

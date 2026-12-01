@@ -1545,14 +1545,18 @@ if ($mode === 'rpc') {
         $running->run();
     });
 
-    // The first thing a person sees after quitting is their own shell, so the screen is
-    // handed back the way it was found.
-    echo "\n";
+    // A signal or a lost terminal ends pig without a word, as upstream's do: the terminal is gone
+    // or going, and the resume command is the terminal's to keep (OSC 7577).
+    if (!$running->quietExit()) {
+        // The first thing a person sees after quitting is their own shell, so the screen is
+        // handed back the way it was found.
+        echo "\n";
 
-    $resume = $running->resumeCommand();
+        $resume = $running->resumeCommand();
 
-    if ($resume !== null && (!function_exists('posix_isatty') || posix_isatty(STDOUT))) {
-        echo Style::dim('To resume this session: '), $resume, "\n";
+        if ($resume !== null && (!function_exists('posix_isatty') || posix_isatty(STDOUT))) {
+            echo Style::dim('To resume this session: '), $resume, "\n";
+        }
     }
 
     // Upstream's `handleFatalRuntimeError()` ends the program with 1.

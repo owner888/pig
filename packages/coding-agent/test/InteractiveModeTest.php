@@ -303,6 +303,46 @@ final class InteractiveModeTest extends TestCase
 
     // ---- crashes --------------------------------------------------------------------------------
 
+    /** Upstream #12317: the session is settled and pig exits with 129, saying nothing to the dead terminal. */
+    public function testALostTerminalSettlesTheSessionRecordsWhyAndExitsWith129(): void
+    {
+        $shutdowns = 0;
+        $api = new ExtensionApi('.', 'test.php');
+        $api->on('session_shutdown', static function () use (&$shutdowns): void {
+            $shutdowns++;
+        });
+        $this->start(store: true, extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd));
+        $lost = new \ReflectionMethod(InteractiveMode::class, 'handleTerminalLost');
+
+        $lost->invoke($this->mode, new \Pig\Tui\TerminalLostError('write EPIPE'));
+        $lost->invoke($this->mode, new \Pig\Tui\TerminalLostError('write EIO'));
+
+        $this->assertSame(1, $shutdowns, 'session_shutdown ran, once');
+        $this->assertSame(129, $this->mode->exitCode());
+        $this->assertTrue($this->mode->quietExit(), 'nothing printed on the way out');
+        $records = \Pig\CodingAgent\CrashLog::read();
+        $this->assertCount(1, $records);
+        $this->assertSame(['terminal_lost', 'write EPIPE'], [$records[0]['kind'], $records[0]['message']]);
+    }
+
+    /** Upstream #5080: SIGTERM and SIGHUP shut down the way a quit does, the session first. */
+    public function testASignalShutsDownWithSessionShutdownAndNoCrashRecord(): void
+    {
+        $shutdowns = 0;
+        $api = new ExtensionApi('.', 'test.php');
+        $api->on('session_shutdown', static function () use (&$shutdowns): void {
+            $shutdowns++;
+        });
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd));
+
+        (new \ReflectionMethod(InteractiveMode::class, 'shutdownFromSignal'))->invoke($this->mode);
+
+        $this->assertSame(1, $shutdowns);
+        $this->assertSame(0, $this->mode->exitCode());
+        $this->assertTrue($this->mode->quietExit());
+        $this->assertSame([], \Pig\CodingAgent\CrashLog::read());
+    }
+
     public function testSlashBugAsksBeforeItWritesAnything(): void
     {
         // `/bug` read `$this->terminalUi`, a property this class has never had — the field is
