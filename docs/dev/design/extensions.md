@@ -800,7 +800,7 @@ with the arguments:
 `models.generateImages()`), and the reason is scope rather than difficulty. Upstream's runs the
 session's credentials through the catalogue's image and classifier models, with the usage added to
 the tool result. The layer under it is in `pig/ai` now — `Models::findOfType()`/`allOfType()`,
-`Models::classify()` and `Models::generateImages()` over the `openrouter-images` and System One APIs
+`Models::classify()` and `Models::generateImages()` over OpenRouter's two image APIs and System One
 (see the trap on classifiers and image models) — so what is missing is the namespace and its
 argument checks, docs and image-result handling in `pig-codemode`. Meanwhile a script reaches image
 generation as `$tools->generate_image([...])` from `pig-antigravity`. The developer's call was to

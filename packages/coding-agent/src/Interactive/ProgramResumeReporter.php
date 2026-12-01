@@ -41,7 +41,8 @@ final class ProgramResumeReporter
     /**
      * Upstream's `getResumeArgs()`: the arguments that open the session in a new process, or null
      * while the session has no file to open. `--agent-dir` and `--session-dir` when those are not
-     * the default, because a terminal runs the command without the environment pig was started in.
+     * the default, because a terminal runs the command without the environment pig was started in;
+     * the session's ID, or its path when the file is not in the session directory.
      *
      * @return list<string>|null
      */
@@ -65,8 +66,11 @@ final class ProgramResumeReporter
             $args[] = $sessionDir;
         }
 
+        // Upstream 9063e9d1: "An ID only finds files in the session directory; a file opened from
+        // elsewhere is resumed by its path" (`pig --session /some/file.jsonl`).
+        $inSessionDir = dirname($store->path) === dirname(SessionManager::sessionStore()->locationFor($store->cwd, $store->id));
         $args[] = '--session';
-        $args[] = $store->id;
+        $args[] = $inSessionDir ? $store->id : $store->path;
 
         return $args;
     }

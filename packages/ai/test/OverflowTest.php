@@ -115,6 +115,12 @@ final class OverflowTest extends TestCase
         $this->assertTrue(Overflow::happened(self::failed('413: {"code":"plugin_request_too_large","message":"request too large"}')));
     }
 
+    /** Upstream #12625: OpenCode Go's 48 MiB request body limit, sent as HTTP 400. */
+    public function testOpenCodeGosBodySizeLimitIsAnOverflow(): void
+    {
+        $this->assertTrue(Overflow::happened(self::failed('400: {"type":"error","error":{"type":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: req_1)"}}')));
+    }
+
     /**
      * Upstream #12343: the code inside a longer identifier is somebody else's error, and taking it
      * for an overflow sent an unrelated 400 into compact-and-retry.

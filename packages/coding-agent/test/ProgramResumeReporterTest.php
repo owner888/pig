@@ -235,6 +235,17 @@ final class ProgramResumeReporterTest extends TestCase
         $this->assertSame(['--session', $session->id], array_slice($command['argv'] ?? [], -2));
     }
 
+    /** Upstream 9063e9d1: `--session <id>` only finds files in the session directory. */
+    public function testAFileFromOutsideTheSessionDirectoryIsResumedByItsPath(): void
+    {
+        $path = $this->home . '/kept/elsewhere.jsonl';
+        $session = SessionManager::create('/work/project', $path);
+        $session->append(new UserMessage([new TextContent('hi')]));
+        $session->append(new AssistantMessage([new TextContent('hello')], Api::AnthropicMessages, 'anthropic', 'm', new Usage(), StopReason::Stop));
+
+        $this->assertSame(['pig', '--agent-dir', $this->home, '--session', $path], ProgramResumeReporter::resumeArgs($session));
+    }
+
     /** Upstream #12595: a terminal resumes the command without the environment pig was started in. */
     public function testCarriesAnAgentDirAndASessionDirThatAreNotTheDefault(): void
     {

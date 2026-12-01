@@ -10,7 +10,10 @@ namespace Pig\Ai;
  */
 enum ImageApi: string
 {
-    /** Image generation over OpenRouter's chat completions endpoint (`Providers\OpenRouterImages`). */
+    /** Image generation over OpenRouter's chat completions endpoint (`Providers\OpenRouterChatImages`). */
+    case OpenRouterChatImages = 'openrouter-chat-images';
+
+    /** Image generation over OpenRouter's `POST /images` endpoint (`Providers\OpenRouterImages`). */
     case OpenRouterImages = 'openrouter-images';
 
     /**

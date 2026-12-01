@@ -511,6 +511,9 @@ final class TuiMainScreenTest extends TestCase
             $tui = new TuiMainScreen($terminal, $showHardwareCursor);
             $input = new Input();
             $input->setValue('abc');
+            // `setValue()` puts the cursor after the value (upstream #12676); Ctrl+A brings it onto
+            // a character, as upstream's own version of this test does.
+            $input->handleInput("\x01");
             $tui->addChild($input);
             $tui->setFocus($input);
             $tui->start();
@@ -521,7 +524,6 @@ final class TuiMainScreenTest extends TestCase
         };
 
         $fake = $drawn(false);
-        // `setValue()` leaves the cursor on the first character.
         $this->assertStringContainsString("\x1b[7ma\x1b[27m", $fake);
         $this->assertStringNotContainsString(FakeCursor::START, $fake);
 

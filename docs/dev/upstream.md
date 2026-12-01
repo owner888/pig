@@ -38,11 +38,14 @@ after the shell exited — `Tools\Run` resolves once the shell exits rather than
 its background children hold), #9274 (a diff dropping the removed line's indent — `DiffView` builds
 each side from its own tokens), #11514 (reordering the same active tools — `ToolLoadout` keeps
 registration order), #11853 (extension overlays left behind on `/reload` — `ExtensionUi::custom()`
-has no overlay mode) and #11775 (CR-only SSE lines — `SseParser` already splits on them).
+has no overlay mode), #11775 (CR-only SSE lines — `SseParser` already splits on them) and #11878
+(codemode scripts declaring their own `tools` or `console` — a JavaScript redeclaration error; in
+pig's PHP sandbox `$tools = …` is an ordinary assignment).
 
 Upstream changes that are Windows-only, which pig does not run on natively (WSL is pig on Linux):
-#11964 (native exit codes from Windows PowerShell 5.1) and #11972 (`find` path patterns matched with
-minimatch on Windows, for any fd version). And 244e5f5d, which restores `GrepOperations.readFile` as
+#11964 (native exit codes from Windows PowerShell 5.1), #11972 (`find` path patterns matched with
+minimatch on Windows, for any fd version) and #12369/#12707 (Git Bash commands passed in an
+environment variable, because Cygwin's argument parsing cuts them). And 244e5f5d, which restores `GrepOperations.readFile` as
 a deprecated, ignored hook: pig's `GrepOperations` never had one.
 
 Upstream's Radius — the `radius.pi.dev` gateway's sign-in, catalogue, `pi-messages` protocol and

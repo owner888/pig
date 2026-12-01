@@ -351,6 +351,29 @@ final class MarkdownTest extends TestCase
         $this->assertSame('│ quoted', $rows[0]);
     }
 
+    /**
+     * Upstream #12663: a theme colour closes with `\x1b[39m`, which takes the quote's colour with
+     * it. After a list bullet and an inline span the quote's colour comes back, and the message's
+     * default style does not apply inside the quote at all.
+     */
+    public function testAQuoteKeepsItsColourAfterBulletsAndSpans(): void
+    {
+        $theme = new MarkdownTheme(...[
+            ...get_object_vars(MarkdownTheme::default()),
+            'quote' => static fn (string $t): string => "\x1b[33m{$t}\x1b[39m",
+            'italic' => static fn (string $t): string => "\x1b[3m{$t}\x1b[23m",
+            'listBullet' => static fn (string $t): string => "\x1b[36m{$t}\x1b[39m",
+            'code' => static fn (string $t): string => "\x1b[35m{$t}\x1b[39m",
+        ]);
+        $markdown = new Markdown("> a `c` alpha\n>\n> - bravo\n>\n> 1. charlie", 0, 0, $theme, new DefaultTextStyle(colour: static fn (string $t): string => "\x1b[31m{$t}\x1b[39m"));
+        $rows = implode("\n", $markdown->render(40));
+
+        $this->assertStringContainsString("\x1b[39m\x1b[33m\x1b[3m alpha", $rows);
+        $this->assertStringContainsString("- \x1b[39m\x1b[33m\x1b[3mbravo", $rows);
+        $this->assertStringContainsString("1. \x1b[39m\x1b[33m\x1b[3mcharlie", $rows);
+        $this->assertStringNotContainsString("\x1b[31m", $rows);
+    }
+
     public function testEveryLineOfAWrappedQuoteKeepsItsBorder(): void
     {
         $rows = $this->rows('> ' . str_repeat('quoted words ', 6), 30);

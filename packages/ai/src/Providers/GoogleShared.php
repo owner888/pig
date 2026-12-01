@@ -873,7 +873,9 @@ final class GoogleShared
             return false;
         }
 
-        return preg_match('#^[A-Za-z0-9+/]+={0,2}$#D', $signature) === 1;
+        // The proto3 JSON mapping accepts both standard and URL-safe base64, and some
+        // Gemini-compatible hosts return URL-safe signatures (upstream #12637).
+        return preg_match('#^[A-Za-z0-9+/_-]+={0,2}$#D', $signature) === 1;
     }
 
     /**

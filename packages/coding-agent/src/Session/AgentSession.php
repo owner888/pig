@@ -2476,10 +2476,7 @@ final class AgentSession
         }
 
         if ($streamingBehavior !== null && $this->isStreaming()) {
-            if ($streamingBehavior !== 'steer' && $streamingBehavior !== 'followUp') {
-                throw new AgentError("No such streamingBehavior: '{$streamingBehavior}'. There is steer and followUp.");
-            }
-
+            self::assertStreamingBehavior($streamingBehavior);
             $disposition = $this->queueUserInput($text, $images, $streamingBehavior, $source);
 
             if ($preflightResult !== null) {
@@ -2519,11 +2516,6 @@ final class AgentSession
             // Before the stored prompt is expanded, as upstream has it: an `input` handler sees
             // `/review foo.php`, which is what was typed, and not forty lines of template.
             $input = $this->runInputHandlers($text, $images, $source, null);
-
-            if ($input !== null) {
-                [$text, $images] = $input;
-                $text = $this->expandFileCommand($text);
-            }
         } finally {
             $this->promptPreflight--;
         }
@@ -2535,6 +2527,30 @@ final class AgentSession
 
             return;
         }
+
+        [$text, $images] = $input;
+
+        // Upstream #12186: an `input` handler can suspend this fiber, and a prompt sent meanwhile
+        // may have started a run. Starting a second would fail after `before_agent_start` ran and
+        // `nextTurn` messages were taken, and settle while the first still runs; so this one is
+        // queued into that run by its `streamingBehavior`, or refused without one. Nothing
+        // suspends between this check and `startRun()` marking the run active.
+        if ($this->isStreaming()) {
+            if ($streamingBehavior === null) {
+                throw new AgentError("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
+            }
+
+            self::assertStreamingBehavior($streamingBehavior);
+            $disposition = $this->queuePrompt($text, $images, $streamingBehavior);
+
+            if ($preflightResult !== null) {
+                $preflightResult($disposition);
+            }
+
+            return;
+        }
+
+        $text = $this->expandFileCommand($text);
 
         // Returns when the prompt has settled — after its retries, its summary and whatever was
         // queued behind it — so `bin/pig -p` exits with the answer and not with the 503 before it.
@@ -3018,6 +3034,27 @@ final class AgentSession
         }
 
         [$text, $images] = $input;
+
+        return $this->queuePrompt($text, $images, $behavior);
+    }
+
+    /** @throws AgentError for a `$streamingBehavior` that is neither steer nor followUp */
+    private static function assertStreamingBehavior(string $streamingBehavior): void
+    {
+        if ($streamingBehavior !== 'steer' && $streamingBehavior !== 'followUp') {
+            throw new AgentError("No such streamingBehavior: '{$streamingBehavior}'. There is steer and followUp.");
+        }
+    }
+
+    /**
+     * Upstream's `_queuePrompt()`: a prompt its `input` handlers have seen, queued into the
+     * running run as a steer or a follow-up.
+     *
+     * @param list<ImageContent> $images
+     * @return 'queued'
+     */
+    private function queuePrompt(string $text, array $images, string $behavior): string
+    {
         // Upstream #11782: a queued message's images get the resize an idle prompt's do, and the
         // hints after its text — sent at full size they could be over a provider's limit, and they
         // were saved and replayed that way. Upstream rewrites the message in place when it is
@@ -3645,10 +3682,12 @@ final class AgentSession
         }
 
         // Upstream's `collectEntriesForBranchSummary()`: from the old leaf back to the deepest
-        // entry the two positions share. Read before the move, and read even when nothing asked
+        // entry it shares with the new leaf. Read before the move, and read even when nothing asked
         // for a summary: a hook is told what is being left behind whether or not anyone is
-        // writing it down.
-        $collected = BranchSummarization::collectEntriesForBranchSummary($this->store, $oldLeaf, $entryId);
+        // writing it down. To the new leaf, not the point picked (upstream #12576): a message
+        // somebody typed leaves the conversation too, so it is summarised with the rest of the
+        // branch — what the abandoned branch was asked to do.
+        $collected = BranchSummarization::collectEntriesForBranchSummary($this->store, $oldLeaf, $target);
 
         // One controller, with the caller's signal forwarded into it, so the hook and the
         // summariser have one `aborted()` to ask — as `compactNow()` does. Held as the session's

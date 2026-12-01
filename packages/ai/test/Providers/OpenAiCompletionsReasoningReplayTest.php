@@ -231,19 +231,20 @@ final class OpenAiCompletionsReasoningReplayTest extends TestCase
         $this->assertSame('OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', $message->errorMessage);
     }
 
-    public function testAnEmptyStopIsFlaggedForANativeReasonItsProviderCallsAFailure(): void
+    public function testMalformedResponseIsMatchedCaseInsensitivelyOnAWhitespaceOnlyStop(): void
     {
         $message = $this->stream([
             ['choices' => [['delta' => ['content' => '  ']]]],
-            ['choices' => [['delta' => [], 'finish_reason' => 'stop', 'native_finish_reason' => 'OTHER']]],
+            ['choices' => [['delta' => [], 'finish_reason' => 'stop', 'native_finish_reason' => 'malformed_response']]],
         ], openRouter: true);
 
         $this->assertSame(StopReason::Error, $message->stopReason);
     }
 
-    public function testAnEmptyStopWithACleanNativeReasonEndsQuietlyWhateverItsCase(): void
+    public function testAnEmptyStopWithAnyOtherNativeReasonEndsQuietly(): void
     {
-        foreach (['end_turn', 'End_Turn'] as $native) {
+        // Only MALFORMED_RESPONSE is flagged; OTHER and SAFETY are not retried (upstream 4bd98dd6).
+        foreach (['end_turn', 'OTHER', 'SAFETY'] as $native) {
             $this->server = new CannedServer();
             $message = $this->stream([
                 ['choices' => [['delta' => [], 'finish_reason' => 'stop', 'native_finish_reason' => $native]]],

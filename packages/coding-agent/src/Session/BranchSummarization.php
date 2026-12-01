@@ -78,15 +78,15 @@ final class BranchSummarization
         TEXT;
 
     /**
-     * What moving from `$oldLeafId` to `$targetId` leaves behind — upstream's
+     * What moving the leaf from `$oldLeafId` to `$newLeafId` leaves behind — upstream's
      * `collectEntriesForBranchSummary()`.
      *
      * The deepest entry on both paths is the common ancestor; everything on the old path below it
      * is what is being left, oldest first. Compactions are not a boundary: a summary on the old
      * branch is part of what it was, and its prose becomes context like any other message. A null
-     * old leaf leaves nothing; a null target is the empty path, which shares nothing.
+     * old leaf leaves nothing; a null new leaf (the root) is the empty path, which shares nothing.
      */
-    public static function collectEntriesForBranchSummary(SessionManager $session, ?string $oldLeafId, ?string $targetId): CollectEntriesResult
+    public static function collectEntriesForBranchSummary(SessionManager $session, ?string $oldLeafId, ?string $newLeafId): CollectEntriesResult
     {
         if ($oldLeafId === null) {
             return new CollectEntriesResult([], null);
@@ -100,11 +100,11 @@ final class BranchSummarization
         }
 
         $commonAncestorId = null;
-        $targetPath = $session->pathEntries($targetId);
+        $newLeafPath = $session->pathEntries($newLeafId);
 
-        for ($index = count($targetPath) - 1; $index >= 0; $index--) {
-            if (isset($onOldPath[$targetPath[$index]->id])) {
-                $commonAncestorId = $targetPath[$index]->id;
+        for ($index = count($newLeafPath) - 1; $index >= 0; $index--) {
+            if (isset($onOldPath[$newLeafPath[$index]->id])) {
+                $commonAncestorId = $newLeafPath[$index]->id;
 
                 break;
             }

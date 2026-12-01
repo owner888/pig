@@ -55,6 +55,9 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
+- Changed OpenRouter's chat-completions image API from `openrouter-images` to `openrouter-chat-images` (`ImageApi::OpenRouterChatImages`, `Providers\OpenRouterChatImages`); `openrouter-images` now names OpenRouter's `POST /images` endpoint. A model in `models.json` or an extension that says `openrouter-images` for a chat-completions image model now goes to `/images`. A list saved in `models-store.json` before the rename is rewritten on restore, as upstream does (upstream 9a815637, a523974e).
+- Changed OpenRouter's image requests to go through `Providers\JsonRequest::post()`, upstream's `postJsonRequest()`, instead of the `openai` SDK's request: no Stainless headers or SDK default timeout, and a refusal reads `<status>: <body>` (upstream 47396cfb, 7c6aa911).
+- Changed an empty OpenRouter `stop` to be retried only when its `native_finish_reason` is `MALFORMED_RESPONSE`, instead of keeping a copy of OpenRouter's unpublished list of clean stop reasons; `OTHER`, `SAFETY` and the rest end the turn as `stop` with the raw reason recorded (upstream 4bd98dd6).
 - The shared HTTP stack now schedules socket readiness, timers and Future completions through `Pig\Async\Scheduler`; an embedding host can supply its own scheduler before use without running a second event loop. Pig keeps its existing native loop and remains dependency-free.
 - Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`). Its `--host` / `--port` reading is `Daemon::hostAndPort()`, so a package's command takes them the same way.
 - Changed chat completions to send reasoning models' system messages as `system` everywhere except OpenAI's own API; Groq's Qwen answered `developer` with a 400. `supportsDeveloperRole` still overrides (upstream #12134).
@@ -83,6 +86,8 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Added the `openrouter-images` API, OpenRouter's `POST /images`, for the image models OpenRouter does not serve on `/chat/completions` (FLUX, Seedream, Recraft, GPT Image and most others); the prompt is the text parts, images go as `input_references`, `aspectRatio` and `size` as `aspect_ratio` and `resolution`. The catalogue puts a model on it when OpenRouter lists only that endpoint for it: 57 of the 71 image models (upstream c80b089f).
+- Added a JSON Schema for `mcp.json`, published at `https://pigagent.dev/schemas/mcp.schema.json`: name it in the file's `$schema` and an editor completes it and flags a mistyped field, which the loader keeps without a word. pig's has no `auth` field and no project override entries, which pig's MCP does not read (upstream #12563).
 - Added `compat.supportsReasoningReplay` for `bedrock-converse-stream`, false for Bedrock's Kimi K3 models, which AWS documents as failing with `InternalServerException` when earlier reasoning is sent back (upstream #12555).
 - Added GPT-6.2 Astra and GPT-6.2 Sol on `openai`, `azure` and `openai-codex` (long-context pricing tier, tool search, mid-conversation effort, no `off`); Azure serves 1.05M, Codex 500K (Sol) and 272K (Astra) (upstream e56d35ce, cead615b).
 - Added the `gpt-6-luna-decisions` classifier for GitHub Copilot, at the account's `/v1/decisions` (upstream #12495).
@@ -95,6 +100,14 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Fixed
 
+- Fixed automatic retry missing three transient errors: a gateway's `upstream_error: upstream SSE stream failed` (upstream #12605), Bedrock's token throttle `Throttling error: Too many tokens, please wait before trying again.` (upstream #12573), and Gemini's `Provider stopped with: MALFORMED_RESPONSE` on the native Google and Vertex APIs (upstream #12622).
+- Fixed OpenCode Go's 48 MiB request limit (HTTP 400 `decoded body exceeds 50331648 bytes`) being retried as a transient error until the retries ran out, and every later prompt failing the same way; it is a context overflow now, so the session compacts and goes on (upstream #12625).
+- Fixed Google thought signatures in URL-safe base64, which some Gemini-compatible hosts return, being dropped on replay, so every follow-up to a tool call was a `400 INVALID_ARGUMENT` on Gemini 3 (upstream #12637).
+- Fixed quotes losing their colour after a list bullet or an inline span on the same line, and taking the message's default colour for their text, LaTeX blocks included: a quote's children now render in the quote's style, as upstream's (upstream #12663).
+- Fixed prefilled inputs (`/model <term>`, `/login <provider>`, session rename, `/tree` labels, an extension's `input()` with a value) putting the cursor before the text, so `/model son` then `net` searched `netson`; `Input::setValue()` puts it after the value, is one undo step, and ends the typing, kill or yank before it (upstream #12676, 1baa4244).
+- Fixed `/tree` summaries leaving out the message picked when going back to something typed: it leaves the conversation and goes back to the editor, so it is summarised with the rest of the branch, and `session_before_tree` gets it in `entriesToSummarize` with its parent as `commonAncestorId` (upstream #12576).
+- Fixed two prompts reaching an idle session together — released from an async `input` handler — both starting a run, the second failing with "Agent is already processing" after `before_agent_start` ran; it is queued into the first run by its `streamingBehavior`, or refused without one (upstream #12186).
+- Fixed the resume command (on exit and OSC 7577) giving the session's ID for a file opened from outside the session directory, which `--session <id>` cannot find; it gives the file's path (upstream 9063e9d1).
 - Fixed SSE streams rescanning an incomplete line on every chunk, which made a large event take time quadratic in its size (a 4 MiB line took about 9 s, now about 0.02 s). A CR at the end of a chunk now ends its line at once, so CR-only events on an open stream are no longer held back (upstream #12451).
 - Fixed the MCP Streamable HTTP size limit measuring each network chunk instead of the SSE event, so an event arriving in many small chunks could grow without bound; a stream that ends without a final blank line still delivers its last event, and a failed stream is closed (upstream #12451).
 - Fixed MCP Streamable HTTP treating an SSE response that echoes the request id as a string (`"1"` for `1`) as unanswered, which resumed with GET and then failed a request that had been answered (upstream #12430).

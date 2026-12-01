@@ -10,6 +10,7 @@ use Pig\Ai\Extension\ApiKeyCredential;
 use Pig\Ai\Extension\Provider;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\Extension\RefreshModelsContext;
+use Pig\Ai\ImageApi;
 use Pig\Ai\ImageModel;
 use Pig\Ai\Model;
 use Pig\Ai\ModelJson;
@@ -270,7 +271,7 @@ final class ModelRefresh
     private static function openRouter(Auth $auth, ?string $baseUrl, bool $allowNetwork, AbortSignal $signal): void
     {
         $stored = self::read($auth, 'openrouter');
-        $saved = $stored === null ? [] : RemoteCatalog::models('openrouter', $stored['models']);
+        $saved = $stored === null ? [] : self::migrateOpenRouterChatImageApi(RemoteCatalog::models('openrouter', $stored['models']));
         // An empty list — nothing saved yet, or one saved before the list held models — is the
         // built-in catalog.
         Models::useProviderCatalog('openrouter', $saved === [] ? null : $saved, replace: true);
@@ -302,7 +303,7 @@ final class ModelRefresh
                 $catalog = RemoteCatalog::read('openrouter', $response, $body);
 
                 if (RemoteCatalog::isNewer($catalog['lastModified'], Models::builtinGeneratedAt())) {
-                    $remote = RemoteCatalog::models('openrouter', $catalog['models']);
+                    $remote = self::migrateOpenRouterChatImageApi(RemoteCatalog::models('openrouter', $catalog['models']));
                 }
             }
         }
@@ -345,6 +346,30 @@ final class ModelRefresh
         }
 
         return RemoteCatalog::models($provider, $entry['models']);
+    }
+
+    /**
+     * Upstream's `migrateOpenRouterChatImageApi()` (a523974e): a saved OpenRouter list from before
+     * the rename, where `openrouter-images` meant the chat completions image API, gets
+     * `openrouter-chat-images`. `openrouter-images` now means `POST /images`, so a stale list would
+     * send chat-only image models there until the next network refresh, which print mode never runs.
+     * "A list saved after the rename always holds `openrouter-chat-images` models, so a list with
+     * image models but none of those is old."
+     *
+     * @param list<Model|ClassifierModel|ImageModel> $models
+     * @return list<Model|ClassifierModel|ImageModel>
+     */
+    private static function migrateOpenRouterChatImageApi(array $models): array
+    {
+        $isApi = static fn (ImageApi $api): \Closure => static fn ($model): bool => $model instanceof ImageModel && $model->api === $api;
+
+        if (array_filter($models, $isApi(ImageApi::OpenRouterImages)) === [] || array_filter($models, $isApi(ImageApi::OpenRouterChatImages)) !== []) {
+            return $models;
+        }
+
+        return array_map(static fn ($model) => $model instanceof ImageModel && $model->api === ImageApi::OpenRouterImages
+            ? new ImageModel(...[...get_object_vars($model), 'api' => ImageApi::OpenRouterChatImages])
+            : $model, $models);
     }
 
     /**

@@ -12,6 +12,7 @@ use Pig\Ai\Extension\RefreshModelsContext;
 use Pig\Async\AbortController;
 use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\ModelRefresh;
+use Pig\Ai\ImageApi;
 use Pig\Ai\ModelJson;
 use Pig\Ai\Models;
 use Pig\Ai\ModelType;
@@ -177,6 +178,35 @@ final class ModelRefreshTest extends TestCase
         $this->assertSame([[$kept->id, 4321]], array_map(static fn ($m): array => [$m->id, $m->contextWindow], $openrouter));
         // Its image models are the saved list's too, which has none.
         $this->assertSame([], array_values(array_filter(Models::allOfType(ModelType::Image), static fn ($m): bool => $m->provider === 'openrouter')));
+    }
+
+    /** Upstream a523974e: a list saved when `openrouter-images` meant chat completions. */
+    public function testAnOpenRouterListSavedBeforeTheImageApiRenameIsRestoredOnTheChatImageApi(): void
+    {
+        $image = array_values(array_filter(Models::allOfType(ModelType::Image), static fn ($m): bool => $m->provider === 'openrouter'))[0];
+        $old = [...ModelJson::encode($image), 'api' => 'openrouter-images'];
+        file_put_contents("{$this->home}/models-store.json", json_encode(['openrouter' => ['models' => [$old], 'checkedAt' => 1]]));
+
+        ModelRefresh::refresh(Auth::discover("{$this->home}/auth.json"), ['openrouter'], allowNetwork: false);
+
+        $images = array_values(array_filter(Models::allOfType(ModelType::Image), static fn ($m): bool => $m->provider === 'openrouter'));
+        $this->assertSame([[$image->id, ImageApi::OpenRouterChatImages]], array_map(static fn ($m): array => [$m->id, $m->api], $images));
+    }
+
+    public function testAListSavedAfterTheRenameKeepsOpenRouterImagesForPostImages(): void
+    {
+        $image = array_values(array_filter(Models::allOfType(ModelType::Image), static fn ($m): bool => $m->provider === 'openrouter'))[0];
+        $chat = [...ModelJson::encode($image), 'api' => 'openrouter-chat-images'];
+        $images = [...ModelJson::encode($image), 'id' => 'images-endpoint', 'api' => 'openrouter-images'];
+        file_put_contents("{$this->home}/models-store.json", json_encode(['openrouter' => ['models' => [$chat, $images], 'checkedAt' => 1]]));
+
+        ModelRefresh::refresh(Auth::discover("{$this->home}/auth.json"), ['openrouter'], allowNetwork: false);
+
+        $restored = array_values(array_filter(Models::allOfType(ModelType::Image), static fn ($m): bool => $m->provider === 'openrouter'));
+        $this->assertSame(
+            [[$image->id, ImageApi::OpenRouterChatImages], ['images-endpoint', ImageApi::OpenRouterImages]],
+            array_map(static fn ($m): array => [$m->id, $m->api], $restored),
+        );
     }
 
     public function testAnOpenRouterListSavedBeforeItHeldModelsLeavesTheCatalogAsBuilt(): void

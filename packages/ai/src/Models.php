@@ -604,6 +604,7 @@ final class Models
             $requestOptions = new ImagesOptions(...[...($options ?? new ImagesOptions())->args(), 'apiKey' => $apiKey]);
 
             return match ($model->api) {
+                ImageApi::OpenRouterChatImages => (new Providers\OpenRouterChatImages())->generateImages($model, $context, $requestOptions),
                 ImageApi::OpenRouterImages => (new Providers\OpenRouterImages())->generateImages($model, $context, $requestOptions),
                 ImageApi::Extension => (Extension\ProviderRegistry::imageApiFor($model)
                     ?? throw new ProviderError("No extension provides image generation for {$model->provider}/{$model->id}. Is its extension loaded?"))

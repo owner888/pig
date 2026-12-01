@@ -5,14 +5,16 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Schemas;
 
 /**
- * The JSON Schemas of pig's four configuration files — upstream's published configuration schemas
- * (#9880, #10751), served from pigagent.dev where upstream's are served from pi.dev.
+ * The JSON Schemas of pig's configuration files — upstream's published configuration schemas
+ * (#9880, #10751, and `mcp.json`'s from #12563), served from pigagent.dev where upstream's are
+ * served from pi.dev.
  *
  * `packages/coding-agent/schemas/` holds them: `models.schema.json`, `settings.schema.json`,
- * `keybindings.schema.json` and `theme.schema.json`. A file may name its schema in `$schema`
- * (`"$schema": "https://pigagent.dev/schemas/settings.schema.json"`) so an editor completes and
- * checks it; pig accepts the key in all four files and never treats it as a setting, a binding or
- * a provider.
+ * `keybindings.schema.json`, `theme.schema.json` and `mcp.schema.json`. A file may name its schema in
+ * `$schema` (`"$schema": "https://pigagent.dev/schemas/settings.schema.json"`) so an editor completes
+ * and checks it; pig accepts the key in every one of them and never treats it as a setting, a
+ * binding, a provider or a server. `mcp.json` is not checked against its schema at runtime, as
+ * upstream's is not: the schema is for the editor, and `McpServers::validate()` stays the check.
  *
  * **The JSON is the source here.** Upstream writes its schemas in typebox and generates the files
  * from them (`npm run generate:schemas`); pig has no typebox, so the files are kept by hand and read
@@ -27,8 +29,8 @@ final class ConfigSchemas
     /** Where the schemas are published; each is `<base>/<name>.schema.json`. */
     public const string BASE_URL = 'https://pigagent.dev/schemas';
 
-    /** The four, in upstream's order. */
-    public const array NAMES = ['models', 'settings', 'keybindings', 'theme'];
+    /** In upstream's order. */
+    public const array NAMES = ['models', 'settings', 'keybindings', 'theme', 'mcp'];
 
     /** @var array<string, array<string, mixed>> */
     private static array $loaded = [];

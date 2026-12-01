@@ -117,47 +117,21 @@ final class Input implements Component, Focusable, InputHandler, MouseHandler
     }
 
     /**
-     * Replace the value. The cursor stays where it was, clamped to the new end.
-     *
-     * Upstream's behaviour, kept: a caller that wants the cursor at the end says so,
-     * and one restoring a draft mid-edit would not want it moved.
-     *
-     * **And snapped to a grapheme boundary, which upstream's clamp cannot be.** The docblock at
-     * the top of this class promises the cursor is only ever on one, and every other method here
-     * leans on it — `min()` alone breaks that promise the moment the new value is a different
-     * shape: cursor 4 in `abcdef`, then `setValue('你好')`, and 4 is the middle of `好`.
-     * `Graphemes::split()` of half a character answers false, which comes back as
-     * `Grapheme split failed` out of `render()` or out of the next keystroke — inside the
-     * renderer or the loop's input callback, where nothing catches it. Upstream is clamping
-     * UTF-16 code units, where the same slip lands between surrogate halves and JavaScript
-     * tolerates it; PHP's bytes do not.
+     * Replace the value and put the cursor after it, as `Editor::setText()` does, so typing
+     * continues a prefilled value (upstream #12676: `/model son` then `net` used to give `netson`).
+     * The change is one undo step, and typing, kills and yank-pop after it do not continue edits
+     * from before it (upstream 1baa4244). The end of the value is always a grapheme boundary.
      */
     public function setValue(string $value): void
     {
-        $this->value = $value;
-        $this->cursor = self::boundaryAt($value, min($this->cursor, strlen($value)));
-    }
+        $this->lastAction = null;
 
-    /**
-     * The grapheme boundary at or before a byte offset.
-     *
-     * Before rather than after, because the cursor sits *in front of* a character: an offset
-     * inside one belongs at that character's start, where a Backspace deletes the whole of what
-     * is behind it rather than a fragment.
-     */
-    private static function boundaryAt(string $text, int $offset): int
-    {
-        $at = 0;
-
-        foreach (Graphemes::split($text) as $grapheme) {
-            if ($at + strlen($grapheme) > $offset) {
-                return $at;
-            }
-
-            $at += strlen($grapheme);
+        if ($value !== $this->value) {
+            $this->pushUndo();
         }
 
-        return $at;
+        $this->value = $value;
+        $this->cursor = strlen($value);
     }
 
     public function cursor(): int

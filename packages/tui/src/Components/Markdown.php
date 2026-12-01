@@ -56,6 +56,15 @@ final class Markdown implements Component
     private ?string $stylePrefix = null;
 
     /**
+     * Upstream's `InlineStyleContext` inside a blockquote: while a quote renders its children this
+     * is the quote style's opening codes. "Default message style should not apply inside
+     * blockquotes", so plain text is left unstyled and every styled span — and a list bullet —
+     * is followed by this instead of the default style, keeping the quote's colour after a theme
+     * colour's `\x1b[39m` (upstream #12663). Null outside a quote.
+     */
+    private ?string $quoteStylePrefix = null;
+
+    /**
      * Upstream's `cachedTokens`: a parse depends on the text alone, so a new width or theme lays
      * the same tokens out again instead of parsing again. Upstream holds them in a `WeakRef` — a
      * token tree is several times its text, and a long transcript keeps a component per message —
@@ -421,13 +430,20 @@ final class Markdown implements Component
 
         $border = ($this->theme->quoteBorder)('│ ');
         $inner = $width - 2;
+        $quoteStyle = fn (string $text): string => ($this->theme->quote)(($this->theme->italic)($text));
+        $outer = $this->quoteStylePrefix;
+        $this->quoteStylePrefix = self::openingCodes($quoteStyle);
 
-        foreach ($token->children as $index => $child) {
-            foreach ($this->block($child, $inner, $token->children[$index + 1] ?? null) as $line) {
-                foreach (TextWrap::wrap($line, $inner) as $wrapped) {
-                    $lines[] = $border . ($this->theme->quote)(($this->theme->italic)($wrapped));
+        try {
+            foreach ($token->children as $index => $child) {
+                foreach ($this->block($child, $inner, $token->children[$index + 1] ?? null) as $line) {
+                    foreach (TextWrap::wrap($line, $inner) as $wrapped) {
+                        $lines[] = $border . $quoteStyle($wrapped);
+                    }
                 }
             }
+        } finally {
+            $this->quoteStylePrefix = $outer;
         }
 
         // A quote's own trailing blank would be a bare `│` with nothing beside it.
@@ -470,7 +486,9 @@ final class Markdown implements Component
                 continue;
             }
 
-            $lines[] = $indent . ($this->theme->listBullet)($bullet) . array_shift($body);
+            // Upstream's `listBullet(marker) + (styleContext?.stylePrefix ?? "")`: in a quote the
+            // bullet's colour reset would otherwise leave the item's first line uncoloured.
+            $lines[] = $indent . ($this->theme->listBullet)($bullet) . ($this->quoteStylePrefix ?? '') . array_shift($body);
 
             foreach ($body as $line) {
                 // A continuation lines up under the text, not under the bullet — unless
@@ -746,12 +764,12 @@ final class Markdown implements Component
         return $text . ($this->theme->linkUrl)(" ({$token->href})");
     }
 
-    /** Plain text, wearing whatever the block's default style is. */
+    /** Plain text, wearing whatever the block's default style is — none inside a quote. */
     private function styled(string $text): string
     {
         $style = $this->defaultStyle;
 
-        if ($style === null) {
+        if ($style === null || $this->quoteStylePrefix !== null) {
             return $text;
         }
 
@@ -776,6 +794,10 @@ final class Markdown implements Component
      */
     private function defaultStylePrefix(): string
     {
+        if ($this->quoteStylePrefix !== null) {
+            return $this->quoteStylePrefix;
+        }
+
         if ($this->stylePrefix !== null) {
             return $this->stylePrefix;
         }
@@ -786,11 +808,18 @@ final class Markdown implements Component
             return '';
         }
 
-        $marker = "\x00";
-        $styled = $this->styled($marker);
-        $at = strpos($styled, $marker);
-        $this->stylePrefix = $at === false ? '' : substr($styled, 0, $at);
+        $this->stylePrefix = self::openingCodes($this->styled(...));
 
         return $this->stylePrefix;
+    }
+
+    /** Upstream's `getStylePrefix()`: what $style puts in front of a marker. */
+    private static function openingCodes(\Closure $style): string
+    {
+        $marker = "\x00";
+        $styled = $style($marker);
+        $at = strpos($styled, $marker);
+
+        return $at === false ? '' : substr($styled, 0, $at);
     }
 }

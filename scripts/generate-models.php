@@ -2009,6 +2009,8 @@ function classifierRows(?string $decisionsFile, ?string $openRouterDecisionsFile
 /**
  * OpenRouter's image models, keyed `provider/id` — the image half of `buildOpenRouterCatalog()`:
  * every model of the `?output_modalities=image` listing whose output modalities include `image`,
+ * on `openrouter-images` (`POST /images`) when its `endpoints` list `/api/v1/images` and not
+ * `/api/v1/chat/completions`, else on `openrouter-chat-images` (upstream c80b089f),
  * its input modalities (text when it lists none), its price per million — `openRouterImageCost()`,
  * which adds `image_output` as `imageOutput` (ccda1f74: "Image tokens often cost 10x or more the
  * `completion` rate that the same response's text and reasoning tokens cost"). A listing that cannot
@@ -2042,9 +2044,11 @@ function imageRows(?string $file): array
         $pricing = is_array($model['pricing'] ?? null) ? $model['pricing'] : [];
         [$prices] = openRouterCost($pricing);
         $input = openRouterModalities($model['architecture']['input_modalities'] ?? null);
+        $endpoints = is_array($model['endpoints'] ?? null) ? $model['endpoints'] : [];
+        $usesImagesEndpoint = in_array('/api/v1/images', $endpoints, true) && !in_array('/api/v1/chat/completions', $endpoints, true);
         $rows['openrouter/' . $model['id']] = [
             'name' => (string) ($model['name'] ?? $model['id']),
-            'api' => ImageApi::OpenRouterImages,
+            'api' => $usesImagesEndpoint ? ImageApi::OpenRouterImages : ImageApi::OpenRouterChatImages,
             'baseUrl' => 'https://openrouter.ai/api/v1',
             'input' => $input !== [] ? $input : ['text'],
             'output' => $output,

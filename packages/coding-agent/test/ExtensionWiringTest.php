@@ -434,6 +434,25 @@ final class ExtensionWiringTest extends TestCase
         unlink($store->path);
     }
 
+    public function testGoingBackToSomethingTypedSummarisesItWithTheBranch(): void
+    {
+        // Upstream #12576: the new leaf is the message's parent, so the message leaves the
+        // conversation; it used to be left out of what was collected, and the summary never said
+        // what the abandoned branch had been asked to do.
+        [$session, $store] = $this->savedConversation(['session_before_tree' => $this->record('session_before_tree')]);
+        [, $answer, $typed, $reply] = array_column($store->branch(), 'id');
+
+        $jump = $session->goTo($typed);
+
+        [, $event] = $this->seen[0];
+        $this->assertSame($answer, $event->preparation->commonAncestorId);
+        $this->assertSame([$typed, $reply], array_map(static fn ($entry): string => $entry->id, $event->preparation->entriesToSummarize));
+        $this->assertSame('two', $jump->editorText);
+        $this->assertSame($answer, $store->leaf());
+
+        unlink($store->path);
+    }
+
     // ---- the branch that was left behind -----------------------------------------------
 
     public function testAPromptWhileTheTreeIsBeingNavigatedIsRefused(): void
@@ -502,6 +521,65 @@ final class ExtensionWiringTest extends TestCase
         $this->assertSame('three', $session->messages()[array_key_last($session->messages()) - 1]->content[0]->text ?? null);
 
         unlink($store->path);
+    }
+
+    public function testTwoPromptsReleasedTogetherFromAnInputHandlerStartOneRun(): void
+    {
+        // Upstream #12186: both prompts passed the idle check before either started its run, and
+        // the second then failed with "already processing" after taking the first one's place.
+        $gate = new \Pig\Async\Deferred();
+        $session = $this->session(['first', 'second'], ['input' => static function () use ($gate) {
+            $gate->future->await();
+
+            return null;
+        }]);
+        $verdicts = [];
+        $tell = static function (string $verdict) use (&$verdicts): void {
+            $verdicts[] = $verdict;
+        };
+
+        Async::run(static function () use ($session, $gate, $tell): void {
+            $one = Async::spawn(static fn () => $session->prompt('one', streamingBehavior: 'followUp', preflightResult: $tell));
+            $two = Async::spawn(static fn () => $session->prompt('two', streamingBehavior: 'followUp', preflightResult: $tell));
+            Async::delay(0.01);
+            $gate->complete(null);
+            $one->await();
+            $two->await();
+        });
+
+        $this->assertSame(['started', 'queued'], $verdicts);
+        $texts = array_map(static fn ($message): ?string => $message->content[0]->text ?? null, $session->messages());
+        $this->assertSame(['one', 'first', 'two', 'second'], $texts);
+    }
+
+    public function testTheSecondOfTwoPromptsWithoutAStreamingBehaviorIsRefusedAndTheFirstRuns(): void
+    {
+        $gate = new \Pig\Async\Deferred();
+        $session = $this->session(['first'], ['input' => static function () use ($gate) {
+            $gate->future->await();
+
+            return null;
+        }]);
+        $refused = null;
+
+        Async::run(static function () use ($session, $gate, &$refused): void {
+            $one = Async::spawn(static fn () => $session->prompt('one'));
+            $two = Async::spawn(static function () use ($session, &$refused): void {
+                try {
+                    $session->prompt('two');
+                } catch (\Pig\Agent\AgentError $error) {
+                    $refused = $error->getMessage();
+                }
+            });
+            Async::delay(0.01);
+            $gate->complete(null);
+            $one->await();
+            $two->await();
+        });
+
+        $this->assertSame("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.", $refused);
+        $this->assertFalse($session->isStreaming());
+        $this->assertCount(2, $session->messages());
     }
 
     public function testNoSummaryIsWrittenUnlessOneIsAskedFor(): void

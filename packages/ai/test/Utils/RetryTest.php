@@ -61,6 +61,11 @@ final class RetryTest extends TestCase
         yield 'upstream provider error' => ['The upstream provider returned an error'];
         yield 'gateway forward' => ['unable to forward upstream response'];
         yield 'http2 stream' => ['HTTP/2 stream failed'];
+        // Regression for upstream #12605.
+        yield 'upstream sse stream' => ['upstream_error: upstream SSE stream failed'];
+        // Bedrock's ThrottlingException, for tokens as well as requests (upstream #12573).
+        yield 'bedrock token throttle' => ['Throttling error: Too many tokens, please wait before trying again.'];
+        yield 'bedrock request throttle' => ['Throttling error: Too many requests, please wait before trying again.'];
         yield 'node-fetch reason' => ['request to https://oauth2.googleapis.com/token failed, reason: '];
         // pig's own transport, where Node would have said `fetch failed` or `other side closed`.
         yield 'peer closed on write' => ['Write failed: Connection closed by peer'];
@@ -78,6 +83,8 @@ final class RetryTest extends TestCase
         // `finish_reason: "error"`, classified here rather than in the provider's message (upstream #12455).
         yield 'finish_reason error' => ['Provider finish_reason: error'];
         yield 'mistral stopped with error' => ['Provider stopped with: error'];
+        // Gemini's transient malformed-response stop on the native Google adapters (upstream #12622).
+        yield 'google malformed response' => ['Provider stopped with: MALFORMED_RESPONSE'];
         yield 'openrouter empty response' => ['Provider returned an empty response'];
         yield 'openrouter empty stop with a failing native reason' => ['OpenRouter returned an empty response (native_finish_reason: error)'];
         // More temporary provider failures (upstream a00a5048).
@@ -134,6 +141,11 @@ final class RetryTest extends TestCase
         yield 'anthropic invalid request' => ['{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}'];
         // A refusal ends the stream with a finish reason other than `error`.
         yield 'content filter' => ['Provider finish_reason: content_filter'];
+        // The Bedrock throttle prefix must start the message (upstream #12573).
+        yield 'throttling prefix mid-message' => ['Validation error: unexpected Throttling error: prefix'];
+        // A non-transient native Google finish reason (upstream #12622). Upstream lists
+        // MALFORMED_FUNCTION_CALL here too; pig retries it (traps/providers.md).
+        yield 'google safety' => ['Provider stopped with: SAFETY'];
         // The quota exclusions are checked before the retryable patterns.
         yield 'api_error quota' => ['{"type":"error","error":{"type":"api_error","message":"Monthly quota exceeded"}}'];
         // A plain "provider unavailable" is often a lasting routing error.

@@ -46,6 +46,7 @@ final class Overflow
      * - MiniMax: "invalid params, context window exceeds limit"
      * - Kimi For Coding: "Your request exceeded model token limit: X (requested: Y)"
      * - DS4: "Prompt has X tokens, but the configured context size is Y tokens"
+     * - OpenCode Go: `400: {..."message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes ..."}`
      * - Mistral: "Prompt contains X tokens ... too large for model with Y maximum context length"
      * - z.ai: `{"code":"1261","message":"Prompt too long"}`, `{"code":"1261","message":"Prompt exceeds max length"}` (CN)
      * - DashScope/Qwen: "Range of input length should be [1, X]"
@@ -57,6 +58,7 @@ final class Overflow
         ['/prompt (?:is )?too long/i', 'Anthropic and z.ai token overflow'],
         ['/prompt exceeds max length/i', 'z.ai CN endpoint token overflow'],
         ['/(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i', 'Anthropic request byte-size error code, not a longer identifier'],
+        ['/decoded body exceeds \\d+ bytes/i', 'OpenCode Go request byte-size limit, sent as HTTP 400'],
         ['/input is too long for requested model/i', 'Amazon Bedrock'],
         ['/exceeds the context window/i', 'OpenAI (Completions & Responses API)'],
         // `(?: tokens?)?` inside the parentheses is pig's, for Ollama's MLX runner: "input length (282201

@@ -7,6 +7,7 @@ namespace Pig\CodingAgent\Test;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Pig\CodingAgent\Keybindings;
+use Pig\CodingAgent\McpServers;
 use Pig\CodingAgent\Schemas\ConfigSchemas;
 use Pig\CodingAgent\Schemas\SchemaErrors;
 use Pig\CodingAgent\Session\BranchSummarization;
@@ -32,7 +33,7 @@ final class ConfigSchemasTest extends TestCase
         'title', 'description', 'default', 'deprecated', 'examples', 'readOnly', 'writeOnly',
     ];
 
-    public function testTheFourSchemasArePublishedUnderPigagentDev(): void
+    public function testTheSchemasArePublishedUnderPigagentDev(): void
     {
         foreach (ConfigSchemas::NAMES as $name) {
             $schema = ConfigSchemas::load($name);
@@ -385,6 +386,54 @@ final class ConfigSchemasTest extends TestCase
         $this->assertSame(['ctrl+l'], $keybindings->keysFor('app.model.select'));
         $this->assertCount(1, $keybindings->problems());
         $this->assertStringContainsString('ctrl+not-a-key', $keybindings->problems()[0]);
+    }
+
+    /**
+     * Upstream #12563: `mcp.json`'s schema agrees with `McpServers::validate()` on what it accepts and
+     * what it refuses, and flags the mistyped keys the loader keeps without a word.
+     */
+    public function testMcpSchemaAgreesWithTheServerValidator(): void
+    {
+        $schema = ConfigSchemas::load('mcp');
+        $accepted = [
+            'stdio' => ['command' => 'npx', 'args' => ['-y', 'server'], 'env' => ['TOKEN' => '${TOKEN}'], 'cwd' => '~/work', 'exposure' => 'direct', 'toolExposure' => ['write_*' => 'hidden']],
+            'typed-stdio' => ['type' => 'stdio', 'command' => 'server', 'timeout' => 30, 'protocol' => '2026-07-28', 'enabled' => false],
+            'http' => ['url' => 'https://mcp.example.com/mcp', 'headers' => ['Authorization' => 'Bearer x'], 'description' => 'Docs'],
+            'oauth' => ['type' => 'streamable-http', 'url' => 'http://localhost:3000/mcp', 'oauth' => [
+                'clientId' => 'id', 'clientSecret' => '!pass mcp', 'callbackPort' => 8123, 'callbackUrl' => 'http://127.0.0.1:8123/cb',
+                'scope' => 'read write', 'authServerMetadataUrl' => 'https://auth.example.com/.well-known/oauth-authorization-server',
+            ]],
+            'cimd' => ['url' => 'https://mcp.example.com/mcp', 'oauth' => ['clientRegistration' => 'cimd', 'callbackUrl' => 'http://localhost/callback']],
+            'older-name' => ['command' => 'server', 'exposure' => 'codemode-deferred'],
+        ];
+
+        foreach ($accepted as $name => $entry) {
+            $this->assertIsArray(McpServers::validate($name, $entry), $name);
+            $this->assertSame([], SchemaErrors::of($schema, ['$schema' => ConfigSchemas::url('mcp'), 'mcpServers' => [$name => $entry], 'autoEnableCodemode' => false], assoc: true), $name);
+        }
+
+        $refused = [
+            'exposure' => ['command' => 'server', 'exposure' => 'always'],
+            'timeout' => ['command' => 'server', 'timeout' => 0],
+            'protocol' => ['command' => 'server', 'protocol' => '2025-06-18'],
+            'url' => ['url' => 'ftp://example.com/mcp'],
+            'callbackPort' => ['url' => 'https://example.com/mcp', 'oauth' => ['callbackPort' => 70000]],
+            'callbackUrl' => ['url' => 'https://example.com/mcp', 'oauth' => ['callbackUrl' => 'https://example.com/callback']],
+            'clientName' => ['url' => 'https://example.com/mcp', 'oauth' => ['clientName' => ' ']],
+            'clientRegistration' => ['url' => 'https://example.com/mcp', 'oauth' => ['clientRegistration' => 'manual']],
+            'authServerMetadataUrl' => ['url' => 'https://example.com/mcp', 'oauth' => ['authServerMetadataUrl' => 'http://auth.example.com/meta']],
+            'neither' => ['args' => ['x']],
+        ];
+
+        foreach ($refused as $name => $entry) {
+            $this->assertIsString(McpServers::validate($name, $entry), $name);
+            $this->assertNotSame([], SchemaErrors::of($schema, ['mcpServers' => [$name => $entry]], assoc: true), $name);
+        }
+
+        // Kept by the loader, flagged by the schema: a mistyped field and a mistyped root key.
+        $this->assertIsArray(McpServers::validate('typo', ['command' => 'server', 'exposur' => 'direct']));
+        $this->assertNotSame([], SchemaErrors::of($schema, ['mcpServers' => ['typo' => ['command' => 'server', 'exposur' => 'direct']]], assoc: true));
+        $this->assertNotSame([], SchemaErrors::of($schema, ['mcpSevers' => []], assoc: true));
     }
 
     // ---- helpers ------------------------------------------------------------------------------

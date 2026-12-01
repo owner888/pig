@@ -1018,7 +1018,7 @@ final class GoogleTest extends TestCase
             $this->assistant([
                 new ThinkingContent('mine', 'U0lHMQ'),
                 new TextContent('so', 'not-base64!'),
-                new ToolCall('c1', 'read', [], 'U0lH-TE='),
+                new ToolCall('c1', 'read', [], 'U0lH.TE='),
             ]),
             new ToolResultMessage('c1', 'read', [new TextContent('ok')]),
         ]);
@@ -1030,6 +1030,21 @@ final class GoogleTest extends TestCase
         $this->assertSame(['thought' => true, 'text' => 'mine'], $parts[0]);
         $this->assertSame(['text' => 'so'], $parts[1]);
         $this->assertArrayNotHasKey('thoughtSignature', $parts[2]);
+    }
+
+    public function testAUrlSafeBase64SignatureGoesBackUnchanged(): void
+    {
+        // Upstream #12637: the proto3 JSON mapping takes URL-safe base64 as well, and some
+        // Gemini-compatible hosts sign with it; dropping it made every follow-up to a call a 400.
+        $context = new Context([
+            new UserMessage('hi'),
+            $this->assistant([new ToolCall('c1', 'read', [], 'AY89a18tFAnVDb0ig_7rIyoV')]),
+            new ToolResultMessage('c1', 'read', [new TextContent('ok')]),
+        ]);
+
+        $this->send($context);
+
+        $this->assertSame('AY89a18tFAnVDb0ig_7rIyoV', $this->server->receivedJson()['contents'][1]['parts'][0]['thoughtSignature']);
     }
 
     public function testATextBlocksSignatureGoesBackAsThePartsThoughtSignature(): void

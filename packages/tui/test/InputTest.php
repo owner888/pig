@@ -279,24 +279,30 @@ final class InputTest extends TestCase
         $this->assertSame('first half second half', $this->input->value());
     }
 
-    public function testSettingAShorterValueLeavesTheCursorOnACharacterAndNotInsideOne(): void
+    /** Upstream #12676: a shorter value replacing a longer one puts the cursor at its end, a boundary. */
+    public function testSettingAShorterValuePutsTheCursorAtItsEnd(): void
     {
         $this->given('abcdef');
         $this->type(["\x1b[D", "\x1b[D"]);
-        $this->assertSame(4, $this->input->cursor());
 
-        // Four bytes into `你好` is the middle of `好`. The class docblock promises the cursor is
-        // only ever on a grapheme boundary, and every method here relies on it: `Graphemes::split`
-        // of half a character answers false, which `Width` and this component both raise as
-        // `Grapheme split failed` — out of `render()` or out of a key handler, where nothing
-        // catches it. So the clamp snaps back to the start of the character the offset landed in.
         $this->input->setValue('你好');
 
-        $this->assertSame(3, $this->input->cursor());
-        $this->assertSame(1, Width::visible(substr('你好', 0, $this->input->cursor())) / 2);
-        $this->assertNotNull(self::cursorAt($this->input, 20));
+        $this->assertSame(strlen('你好'), $this->input->cursor());
         $this->type("\x7f");
-        $this->assertSame('好', $this->input->value());
+        $this->assertSame('你', $this->input->value());
+    }
+
+    /** Upstream 1baa4244: setValue is an undo step and ends the typing before it. */
+    public function testSetValueIsAnUndoStepAndEndsTheEditBeforeIt(): void
+    {
+        $this->type(str_split('abc'));
+        $this->input->setValue('');
+        $this->type(str_split('xyz'));
+
+        $this->type("\x1f");
+        $this->assertSame('', $this->input->value(), 'undo removes what was typed after the clear');
+        $this->type("\x1f");
+        $this->assertSame('abc', $this->input->value(), 'and then brings back the cleared value');
     }
 
     public function testTheLineIsAlwaysExactlyTheTerminalWidth(): void
@@ -336,12 +342,15 @@ final class InputTest extends TestCase
         $this->assertStringContainsString(FakeCursor::renderFakeCursor('a'), $this->input->render(20)[0]);
     }
 
-    public function testSetValueLeavesTheCursorWhereItWas(): void
+    /** Upstream #12676: typing and Backspace continue a prefilled value. */
+    public function testSetValuePutsTheCursorAfterTheValue(): void
     {
-        $this->input->setValue('hello');
+        $this->input->setValue('son');
+        $this->type(str_split('net'));
+        $this->assertSame('sonnet', $this->input->value());
 
-        // Upstream clamps rather than jumping to the end, and so does this.
-        $this->assertSame(0, $this->input->cursor());
+        $this->type("\x7f");
+        $this->assertSame('sonne', $this->input->value());
     }
 
     public function testACursorPastTheEndStillGetsACell(): void
