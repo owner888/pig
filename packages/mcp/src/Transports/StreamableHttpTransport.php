@@ -10,6 +10,7 @@ use Pig\Ai\Http\HttpTransport;
 use Pig\Ai\Http\HttpError;
 use Pig\Ai\Http\Request;
 use Pig\Ai\Http\Response;
+use Pig\Ai\Http\SseEvent;
 use Pig\Ai\Http\SseParser;
 use Pig\Async\AbortController;
 use Pig\Async\AbortSignal;
@@ -338,6 +339,16 @@ final class StreamableHttpTransport extends TransportEvents
         return preg_match('/(?:^|[\s,])error="?insufficient_scope"?/i', $response->header('www-authenticate') ?? '') === 1;
     }
 
+    /**
+     * The client's request ids are integers. Some servers echo them back as strings ("1" for 1);
+     * map a canonical decimal string to its integer so it matches, like upstream's
+     * `normalizeOwnRequestId()` (#12205) and other MCP clients do. Every other id is left as it is.
+     */
+    private static function normalizeOwnRequestId(int|float|string $id): int|float|string
+    {
+        return is_string($id) && preg_match('/^(?:0|[1-9][0-9]*)\z/', $id) === 1 ? (int) $id : $id;
+    }
+
     /** Statuses worth retrying when a stream fails to (re)open. */
     private static function isTransientStatus(int $status): bool
     {
@@ -366,41 +377,68 @@ final class StreamableHttpTransport extends TransportEvents
     {
         $parser = new SseParser();
 
-        foreach ($response->body as $chunk) {
-            if (strlen($chunk) > $this->maxMessageBytes) {
-                throw new RuntimeException("MCP SSE event exceeds {$this->maxMessageBytes} bytes");
+        try {
+            foreach ($response->body as $chunk) {
+                foreach ($parser->feed($chunk) as $event) {
+                    $this->handleSseEvent($event, $cursor, $onMessage);
+                }
+
+                // The event still being read, so one that never ends cannot grow without bound.
+                if ($parser->pendingBytes() > $this->maxMessageBytes) {
+                    throw new RuntimeException("MCP SSE event exceeds {$this->maxMessageBytes} bytes");
+                }
             }
+        } catch (Throwable $error) {
+            // Stop reading what is left of a stream given up on, as upstream cancels it (#11729).
+            $response->body->close();
 
-            foreach ($parser->feed($chunk) as $event) {
-                $cursor['received'] = true;
-
-                if ($event->id !== null) {
-                    $cursor['lastEventId'] = $event->id;
-                }
-
-                if ($event->retry !== null) {
-                    $cursor['retry'] = $event->retry / 1000;
-                }
-
-                // Events without data prime resumption; other event types are not JSON-RPC.
-                if (trim($event->data) === '' || ($event->type !== '' && $event->type !== 'message')) {
-                    continue;
-                }
-
-                try {
-                    $message = JsonRpc::parse(json_decode($event->data, true, 512, JSON_THROW_ON_ERROR));
-                } catch (Throwable $error) {
-                    $this->emitError($error);
-                    continue;
-                }
-
-                if ($onMessage !== null) {
-                    $onMessage($message);
-                }
-
-                $this->emitMessage($message);
-            }
+            throw $error;
         }
+
+        foreach ($parser->end() as $event) {
+            $this->handleSseEvent($event, $cursor, $onMessage);
+        }
+    }
+
+    /**
+     * @param array{lastEventId: ?string, retry: ?float, received: bool} $cursor
+     * @param Closure(array<string, mixed>): void|null $onMessage
+     */
+    private function handleSseEvent(SseEvent $event, array &$cursor, ?Closure $onMessage): void
+    {
+        // An event that arrived whole within one chunk is measured here.
+        if (strlen($event->data) > $this->maxMessageBytes) {
+            throw new RuntimeException("MCP SSE event exceeds {$this->maxMessageBytes} bytes");
+        }
+
+        $cursor['received'] = true;
+
+        if ($event->id !== null) {
+            $cursor['lastEventId'] = $event->id;
+        }
+
+        if ($event->retry !== null) {
+            $cursor['retry'] = $event->retry / 1000;
+        }
+
+        // Events without data prime resumption; other event types are not JSON-RPC.
+        if (trim($event->data) === '' || ($event->type !== '' && $event->type !== 'message')) {
+            return;
+        }
+
+        try {
+            $message = JsonRpc::parse(json_decode($event->data, true, 512, JSON_THROW_ON_ERROR));
+        } catch (Throwable $error) {
+            $this->emitError($error);
+
+            return;
+        }
+
+        if ($onMessage !== null) {
+            $onMessage($message);
+        }
+
+        $this->emitMessage($message);
     }
 
     /**
@@ -413,7 +451,7 @@ final class StreamableHttpTransport extends TransportEvents
         $cursor = ['lastEventId' => null, 'retry' => null, 'received' => false];
         $answered = false;
         $onMessage = static function (array $message) use (&$answered, $requestId): void {
-            if (JsonRpc::isResponse($message) && $message['id'] === $requestId) {
+            if (JsonRpc::isResponse($message) && self::normalizeOwnRequestId($message['id']) === $requestId) {
                 $answered = true;
             }
         };

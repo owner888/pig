@@ -137,6 +137,45 @@ final class TruncateTest extends TestCase
         $this->assertSame(str_repeat('Z', 10), $cut->content, 'the end of it, which is the part that matters');
     }
 
+    /** @return iterable<string, array{string, string}> */
+    public static function blankLineEndings(): iterable
+    {
+        // The newlines after the line count against the limit, so the piece is that much shorter.
+        yield 'LF' => ["\n", "ZZZZZEND\n\n"];
+        yield 'CRLF' => ["\r\n", "ZZZEND\r\n\r\n"];
+    }
+
+    /** Upstream #12355: only blank lines after an over-long line left only the blank lines. */
+    #[DataProvider('blankLineEndings')]
+    public function testAnOverLongLineFollowedByBlankLinesStillShowsItsEnd(string $eol, string $expected): void
+    {
+        $cut = Truncate::tail("head{$eol}" . str_repeat('Z', 20) . "END{$eol}{$eol}", 50, 10);
+
+        $this->assertTrue($cut->lastLinePartial);
+        $this->assertSame($expected, $cut->content);
+        $this->assertSame(3, $cut->outputLines);
+        $this->assertSame(10, $cut->outputBytes, 'the whole budget, newlines included');
+    }
+
+    public function testATrailingNewlineAfterAnOverLongLineStillShowsItsEnd(): void
+    {
+        // `ok\n` + a long line + `\n`: the empty last element was kept first, and the long line
+        // then came back with nothing — "(no output)" in bash.
+        $cut = Truncate::tail("ok\n" . str_repeat('Z', 20) . "\n", 50, 10);
+
+        $this->assertTrue($cut->lastLinePartial);
+        $this->assertSame(str_repeat('Z', 9) . "\n", $cut->content);
+    }
+
+    public function testBlankLinesAloneAreNotFilledFromALineThatIsNotAtTheEnd(): void
+    {
+        // A whole line already kept means the cut stops at the line boundary as before.
+        $cut = Truncate::tail(str_repeat('Z', 20) . "\nab\n", 50, 10);
+
+        $this->assertFalse($cut->lastLinePartial);
+        $this->assertSame("ab\n", $cut->content);
+    }
+
     public function testACutEndOfLineStartsOnACharacterAndNotInsideOne(): void
     {
         // Cutting mid-character produces invalid UTF-8, which the JSON encoder on the way to the

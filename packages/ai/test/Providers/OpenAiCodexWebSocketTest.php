@@ -10,11 +10,13 @@ use Pig\Ai\Api;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\Context;
 use Pig\Ai\Model;
+use Pig\Ai\Providers\CachedWebSocketConnection;
 use Pig\Ai\Providers\OpenAiCodexResponses;
 use Pig\Ai\Providers\OpenAiCodexResponsesOptions;
 use Pig\Ai\StopReason;
 use Pig\Ai\Stream;
 use Pig\Ai\TextContent;
+use Pig\Ai\Timestamp;
 use Pig\Ai\UserMessage;
 use Pig\Async\Async;
 use Pig\Async\Loop;
@@ -101,6 +103,44 @@ final class OpenAiCodexWebSocketTest extends TestCase
         self::assertSame(1, $stats['fullContextRequests']);
     }
 
+    public function testAConnectionOlderThan45MinutesIsReplacedBeforeTheNextTurn(): void
+    {
+        // The server closes a connection at 60 minutes, even mid-answer (upstream #12124).
+        $base = $this->server->start($this->answering(['First', 'Second']));
+        $age = static function (): void {
+            $cache = new \ReflectionProperty(OpenAiCodexResponses::class, 'websocketSessionCache');
+            $sessions = $cache->getValue();
+            $old = $sessions['sess-age']['acc_123'];
+            $aged = new CachedWebSocketConnection($old->socket, $old->busy, Timestamp::nowMs() - 46 * 60 * 1000);
+            $aged->idleSince = $old->idleSince;
+            $aged->continuation = $old->continuation;
+            $sessions['sess-age']['acc_123'] = $aged;
+            $cache->setValue(null, $sessions);
+        };
+        $this->converse($base, [['Hi'], ['Hi', 'First', 'And then?']], 'sess-age', beforeLaterTurns: $age);
+
+        self::assertCount(2, $this->server->upgrades, 'a fresh connection for the second turn');
+        self::assertSame([0, 1], array_column($this->server->messages, 'connection'));
+        [, $second] = $this->server->bodies();
+        self::assertArrayNotHasKey('previous_response_id', $second);
+    }
+
+    public function testTheSystemPromptIsTheLeadingInputItemAndNotInstructions(): void
+    {
+        // From GPT-6.2 on, the backend appends `instructions` after `input`, so the system prompt
+        // was never served from the prompt cache (upstream #12273).
+        $base = $this->server->start($this->answering(['First', 'Second']));
+        $this->converse($base, [['Hi']], 'sess-system', 'websocket');
+        $this->converse($base, [['Hi']], 'sess-system', 'websocket', systemPrompt: null);
+
+        [$withPrompt, $withoutPrompt] = $this->server->bodies();
+        $user = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'Hi']]];
+        self::assertArrayNotHasKey('instructions', $withPrompt);
+        self::assertSame([['role' => 'system', 'content' => 'Be brief.'], $user], $withPrompt['input']);
+        self::assertArrayNotHasKey('instructions', $withoutPrompt);
+        self::assertSame([$user], $withoutPrompt['input']);
+    }
+
     public function testPlainWebSocketSendsTheWholeConversationEachTime(): void
     {
         $base = $this->server->start($this->answering(['First', 'Second']));
@@ -108,7 +148,8 @@ final class OpenAiCodexWebSocketTest extends TestCase
 
         [, $second] = $this->server->bodies();
         self::assertArrayNotHasKey('previous_response_id', $second);
-        self::assertCount(3, $second['input']);
+        // The system prompt, then the three messages.
+        self::assertCount(4, $second['input']);
     }
 
     public function testARefusedHandshakeFallsBackToSseAndTheSessionStaysThere(): void
@@ -190,7 +231,8 @@ final class OpenAiCodexWebSocketTest extends TestCase
         self::assertCount(3, $bodies);
         self::assertArrayHasKey('previous_response_id', $bodies[1]);
         self::assertArrayNotHasKey('previous_response_id', $bodies[2]);
-        self::assertCount(3, $bodies[2]['input']);
+        // The system prompt, then the three messages.
+        self::assertCount(4, $bodies[2]['input']);
     }
 
     /**
@@ -244,21 +286,25 @@ final class OpenAiCodexWebSocketTest extends TestCase
      * @param list<list<string>> $turns
      * @return list<AssistantMessage>
      */
-    private function converse(string $base, array $turns, string $sessionId, ?string $transport = null, ?int $websocketConnectTimeoutMs = null): array
+    private function converse(string $base, array $turns, string $sessionId, ?string $transport = null, ?int $websocketConnectTimeoutMs = null, ?Closure $beforeLaterTurns = null, ?string $systemPrompt = 'Be brief.'): array
     {
         $model = new Model('gpt-5.5', 'GPT-5.5', Api::OpenAiCodexResponses, 'openai-codex', "{$base}/backend-api", 272000, 128000);
         $results = [];
         $answers = [];
 
-        Async::run(function () use ($model, $turns, $sessionId, $transport, $websocketConnectTimeoutMs, &$results, &$answers): void {
-            foreach ($turns as $turn) {
+        Async::run(function () use ($model, $turns, $sessionId, $transport, $websocketConnectTimeoutMs, $beforeLaterTurns, $systemPrompt, &$results, &$answers): void {
+            foreach ($turns as $index => $turn) {
+                if ($index > 0 && $beforeLaterTurns !== null) {
+                    $beforeLaterTurns();
+                }
+
                 $messages = [];
 
                 foreach ($turn as $i => $text) {
                     $messages[] = $i % 2 === 0 ? new UserMessage($text) : $answers[intdiv($i, 2)];
                 }
 
-                $stream = Stream::start($model, new Context($messages, 'Be brief.'), new OpenAiCodexResponsesOptions(
+                $stream = Stream::start($model, new Context($messages, $systemPrompt), new OpenAiCodexResponsesOptions(
                     apiKey: self::TOKEN,
                     sessionId: $sessionId,
                     transport: $transport,

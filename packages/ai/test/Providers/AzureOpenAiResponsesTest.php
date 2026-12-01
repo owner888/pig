@@ -28,6 +28,9 @@ use Pig\Async\Loop;
  *
  * Not compared: the user agent beyond its being pig's where upstream's is pi's, and the
  * `x-stainless-*` headers that describe the runtime (`os`, `arch`, `runtime`, `runtime-version`).
+ *
+ * Recorded before upstream #12367; `a2`'s and `a3`'s request bodies are edited to what upstream
+ * sends since, replayed tool calls with `status: "completed"`.
  */
 final class AzureOpenAiResponsesTest extends TestCase
 {

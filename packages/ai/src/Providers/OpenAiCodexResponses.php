@@ -29,7 +29,6 @@ use Pig\Ai\Utils\AssistantMessageEventStream;
 use Pig\Ai\Utils\ConstrainedSampling;
 use Pig\Ai\Utils\ProviderHeaders;
 use Pig\Ai\Utils\JsJson;
-use Pig\Ai\Utils\Text;
 use Pig\Ai\Utils\TextDecoder;
 use Pig\Ai\Utils\Transcript;
 use Pig\Ai\Utils\Uuid;
@@ -50,8 +49,8 @@ use Throwable;
  * - **The key is a ChatGPT OAuth access token** (`Utils\Oauth\OpenAiCodex`), and the account it
  *   belongs to — the JWT's `https://api.openai.com/auth.chatgpt_account_id` claim — goes beside it
  *   as `chatgpt-account-id`, with `originator: pi`.
- * - **The leading system prompt is `instructions`**, not an input item ("You are a helpful
- *   assistant." when there is none), and the body always says `store: false`, `text.verbosity`,
+ * - **The leading system prompt is the first input item**, as the Codex CLI sends it, not
+ *   top-level `instructions` (upstream #12273), and the body always says `store: false`, `text.verbosity`,
  *   `include: ["reasoning.encrypted_content"]`, `tool_choice` (`auto`) and `parallel_tool_calls`.
  *   There is no `max_output_tokens`: the backend takes none.
  * - **Its own retry loop**, not `retryProviderRequest()`: `maxRetries` attempts (none by default),
@@ -110,8 +109,13 @@ final class OpenAiCodexResponses
     /** Upstream's `SESSION_WEBSOCKET_CACHE_TTL_MS`: how long a session's connection waits unused. */
     private const int SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
 
-    /** Upstream's `SESSION_WEBSOCKET_MAX_AGE_MS`: how old a connection may be and still be reused. */
-    private const int SESSION_WEBSOCKET_MAX_AGE_MS = 55 * 60 * 1000;
+    /**
+     * Upstream's `SESSION_WEBSOCKET_MAX_AGE_MS`: how old a connection may be and still be reused.
+     * The server closes a socket after 60 minutes, even mid-response, and the in-flight response
+     * is lost. New requests open a fresh socket after 45 minutes, leaving 15 minutes for long
+     * responses.
+     */
+    private const int SESSION_WEBSOCKET_MAX_AGE_MS = 45 * 60 * 1000;
 
     /**
      * Upstream's `websocketSessionCache`: each session's connection, by account. Process-wide, as
@@ -522,7 +526,7 @@ final class OpenAiCodexResponses
                     $model,
                     Transcript::normalizeContext(new Context([$builder->snapshot()])),
                     self::CODEX_TOOL_CALL_PROVIDERS,
-                    ['includeSystemPrompt' => false, 'grammarToolInputProperties' => $grammar],
+                    ['grammarToolInputProperties' => $grammar],
                 );
                 $entry->continuation = [
                     'lastRequestBody' => $body,
@@ -986,8 +990,11 @@ final class OpenAiCodexResponses
             OpenAiResponsesShared::getResponsesToolSupport($compat?->supportsMidConvoSystemMessages ?? false, $supportsAdditionalTools, $supportsToolSearch),
         );
         $toolOptions = ['strict' => null, 'supportsStrictMode' => $supportsStrictMode, 'supportsOpenAIGrammarTools' => $supportsGrammarTools];
+        // Upstream's comment: "The system prompt goes into a leading developer item, not top-level
+        // `instructions`, as in Codex. From GPT-6.2 on, the backend appends `instructions` after
+        // `input`, so every new turn changed the prompt before the system prompt and it was never
+        // served from the prompt cache (#12273)."
         $messages = OpenAiResponsesShared::convertResponsesMessages($model, $context, self::CODEX_TOOL_CALL_PROVIDERS, [
-            'includeSystemPrompt' => false,
             'grammarToolInputProperties' => $grammar,
             'supportsMidConvoSystemMessages' => $compat?->supportsMidConvoSystemMessages ?? false,
             'supportsAdditionalTools' => $supportsAdditionalTools,
@@ -995,14 +1002,11 @@ final class OpenAiCodexResponses
             'toolOptions' => $toolOptions,
         ]);
 
-        $initialSystemMessage = Transcript::getInitialSystemMessage($context->messages);
-        $instructions = $initialSystemMessage !== null ? Text::getSystemMessageText($initialSystemMessage) : '';
         $textVerbosity = $options?->textVerbosity;
         $body = [
             'model' => $model->id,
             'store' => false,
             'stream' => true,
-            'instructions' => $instructions !== '' ? $instructions : 'You are a helpful assistant.',
             'input' => $messages,
             'text' => ['verbosity' => $textVerbosity !== null && $textVerbosity !== '' ? $textVerbosity : 'low'],
             'include' => ['reasoning.encrypted_content'],

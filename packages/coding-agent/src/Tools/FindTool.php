@@ -47,15 +47,15 @@ final class FindTool implements AgentTool, ReplayableTool
         return new Tool(
             'find',
             "Find files by glob pattern. A pattern with no '/' matches a file name at any "
-                . "depth — '*.php' finds every PHP file. A pattern with a '/' matches a path — "
-                . "'src/*.php' finds PHP files directly inside any src directory, and "
-                . "'src/**/*Test.php' finds them at any depth under one. Returns paths relative to "
+                . "depth — '*.php' finds every PHP file. A pattern with a '/' is relative to the "
+                . "search directory — 'src/*.php' finds PHP files directly inside its src directory, "
+                . "and '**/src/*.php' inside any src directory. Returns paths relative to "
                 . "the search directory. Respects .gitignore. Cut off at {$limit} results or "
                 . "{$bytes}, whichever comes first.",
             [
                 'type' => 'object',
                 'properties' => [
-                    'pattern' => ['type' => 'string', 'description' => 'Glob pattern to match against the path'],
+                    'pattern' => ['type' => 'string', 'description' => "Glob pattern relative to the search directory, e.g. 'src/**/*.ts'. Without '/', e.g. '*.ts', it matches file names at any depth"],
                     'path' => ['type' => 'string', 'description' => 'Directory to search; defaults to the working directory'],
                     'limit' => ['type' => 'number', 'description' => 'Most results to return'],
                 ],
@@ -125,6 +125,9 @@ final class FindTool implements AgentTool, ReplayableTool
             '--glob',
             '--color=never',
             ...self::matching($pattern),
+            // fd's smart case looks at the whole pattern, the search path in front of it included,
+            // so it is decided here from the pattern as written (upstream #12116).
+            ...(self::anchored($pattern) && $pattern === mb_strtolower($pattern, 'UTF-8') ? ['--ignore-case'] : []),
             // Hidden files are searched, but .gitignore still applies: a dotfile is
             // often exactly what is being looked for, and node_modules never is.
             '--hidden',
@@ -136,7 +139,7 @@ final class FindTool implements AgentTool, ReplayableTool
             // One result past the limit tells "exactly N matches" apart from "more than N" (upstream #7121).
             '--max-results', (string) ($limit + 1),
             '--',
-            self::pattern($pattern),
+            self::pattern($pattern, $root),
             $root,
         ];
 
@@ -252,20 +255,27 @@ final class FindTool implements AgentTool, ReplayableTool
         return str_contains($pattern, '/') ? ['--full-path'] : [];
     }
 
+    /** A path pattern that is not absolute: relative to the search root, like grep's `glob`. */
+    private static function anchored(string $pattern): bool
+    {
+        return str_contains($pattern, '/') && !str_starts_with($pattern, '/');
+    }
+
     /**
      * The pattern as fd wants it.
      *
-     * A --full-path glob has to match the path from its start, and fd walks from the
-     * search root, so an unanchored pattern needs a '**\/' in front of it or it matches
-     * only things directly in the root.
+     * A --full-path glob is matched against the absolute path, so a relative path pattern is put
+     * after the search root, its glob characters escaped. A `**\/` in front instead matched
+     * through the directories above the root: with the project in `/tmp/src/app`, `src/**\/*.ts`
+     * found every `.ts` file in it (upstream #12116). `**\/src/*.ts` still finds any `src`.
      */
-    private static function pattern(string $pattern): string
+    private static function pattern(string $pattern, string $root): string
     {
-        if (!str_contains($pattern, '/') || str_starts_with($pattern, '**/') || str_starts_with($pattern, '/')) {
+        if (!self::anchored($pattern)) {
             return $pattern;
         }
 
-        return '**/' . $pattern;
+        return addcslashes($root, '\\*?[]{}') . '/' . $pattern;
     }
 
     /**

@@ -36,6 +36,30 @@
     },
     {
         "type": "chat",
+        "id": "LiquidAI/LFM2.5-24B-A2B",
+        "name": "LFM2.5-24B-A2B",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": true,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.05,
+            "output": 0.7,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 128000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "MiniMaxAI/MiniMax-M2.5",
         "name": "MiniMax-M2.5",
         "api": "openai-completions",
@@ -246,6 +270,30 @@
     },
     {
         "type": "chat",
+        "id": "Qwen/Qwen3-14B",
+        "name": "Qwen3 14B",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": true,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.17,
+            "output": 0.34,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 40960,
+        "maxTokens": 32768,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "Qwen/Qwen3-235B-A22B-Instruct-2507",
         "name": "Qwen3 235B-A22B Instruct 2507",
         "api": "openai-completions",
@@ -256,12 +304,12 @@
             "text"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.55,
+            "input": 0.15,
+            "output": 0.75,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 262144,
+        "contextWindow": 131072,
         "maxTokens": 16384,
         "compat": {
             "supportsDeveloperRole": false,
@@ -280,8 +328,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.12,
-            "output": 0.5,
+            "input": 0.18,
+            "output": 0.75,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -328,12 +376,12 @@
             "text"
         ],
         "cost": {
-            "input": 0.08,
-            "output": 0.28,
+            "input": 0.14,
+            "output": 0.4,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 40960,
+        "contextWindow": 20000,
         "maxTokens": 16384,
         "compat": {
             "supportsDeveloperRole": false,
@@ -376,12 +424,12 @@
             "text"
         ],
         "cost": {
-            "input": 0.3,
-            "output": 1.0,
+            "input": 0.35,
+            "output": 1.5,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 262144,
+        "contextWindow": 256000,
         "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
@@ -424,7 +472,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.09,
+            "input": 0.1,
             "output": 1.1,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
@@ -449,12 +497,12 @@
             "image"
         ],
         "cost": {
-            "input": 0.2,
-            "output": 0.88,
+            "input": 0.21,
+            "output": 1.9,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 262144,
+        "contextWindow": 131072,
         "maxTokens": 32768,
         "compat": {
             "supportsDeveloperRole": false,
@@ -554,8 +602,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.26,
-            "output": 2.6,
+            "input": 0.39,
+            "output": 3.9,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -738,8 +786,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.89,
+            "input": 0.114,
+            "output": 0.857,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1065,6 +1113,30 @@
     },
     {
         "type": "chat",
+        "id": "deepseek-ai/DeepSeek-V3-0324",
+        "name": "DeepSeek V3 0324",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": false,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 2.625,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 131072,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "deepseek-ai/DeepSeek-V3.1",
         "name": "DeepSeek-V3.1",
         "api": "openai-completions",
@@ -1233,8 +1305,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.89,
-            "output": 1.5069,
+            "input": 0.76909,
+            "output": 1.5851,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1379,8 +1451,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.15,
+            "input": 0.35,
+            "output": 0.45,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1484,8 +1556,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.0675,
-            "output": 0.225,
+            "input": 0.07,
+            "output": 0.24,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1519,8 +1591,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.142,
-            "output": 0.238,
+            "input": 0.34,
+            "output": 0.1,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1704,8 +1776,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.02,
-            "output": 0.04,
+            "input": 0.05,
+            "output": 0.08,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1752,8 +1824,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.32,
+            "input": 0.22,
+            "output": 0.5,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -2261,7 +2333,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.06,
+            "input": 0.05,
             "output": 0.16,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
@@ -2506,8 +2578,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.07,
-            "output": 0.281,
+            "input": 0.05,
+            "output": 0.2,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -2836,8 +2908,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.5625,
-            "output": 1.8,
+            "input": 0.0069,
+            "output": 2.61,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -2869,8 +2941,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.0699,
-            "output": 1.4,
+            "input": 0.0698,
+            "output": 1.32,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },

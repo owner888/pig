@@ -196,9 +196,12 @@ final class SystemClipboard implements Clipboard
             return true;
         }
 
+        // `-t text/plain`: this only ever sends plain text, and without a type wl-copy guesses one
+        // from the content (`def foo` is application/x-ruby), which Klipper drops (upstream #12374).
+        $wlCopy = ['wl-copy', '-t', 'text/plain'];
         $commands = Env::isSet('WAYLAND_DISPLAY')
-            ? [['wl-copy'], ['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input']]
-            : [['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input'], ['wl-copy']];
+            ? [$wlCopy, ['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input']]
+            : [['xclip', '-selection', 'clipboard'], ['xsel', '--clipboard', '--input'], $wlCopy];
 
         foreach ($commands as $command) {
             // Detached: the writer that stays behind to own the clipboard must not be stopped with

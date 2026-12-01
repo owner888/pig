@@ -114,6 +114,8 @@ const DIRECT = [
     'amazon-bedrock' => ['AMAZON_BEDROCK_MODELS', Api::BedrockConverseStream, 'https://bedrock-runtime.us-east-1.amazonaws.com'],
     // `BuiltinCatalog::CATALOGUE_PROVIDERS`' models.dev providers. Fireworks' and the OpenCodes' api is per
     // model (`rowsFor()`), as is their base URL (`BuiltinCatalog`).
+    // Upstream #11800: Ant Ling's models are models.dev's `bailing` entry.
+    'ant-ling' => ['ANT_LING_MODELS', Api::OpenAiCompletions, 'https://api.ant-ling.com/v1'],
     'baseten' => ['BASETEN_MODELS', Api::OpenAiCompletions, 'https://inference.baseten.co/v1'],
     'cloudflare-workers-ai' => ['CLOUDFLARE_WORKERS_AI_MODELS', Api::OpenAiCompletions, Cloudflare::CLOUDFLARE_WORKERS_AI_BASE_URL],
     'fireworks' => ['FIREWORKS_MODELS', Api::AnthropicMessages, 'https://api.fireworks.ai/inference'],
@@ -127,11 +129,11 @@ const DIRECT = [
     'nvidia' => ['NVIDIA_MODELS', Api::OpenAiCompletions, 'https://integrate.api.nvidia.com/v1'],
     'opencode' => ['OPENCODE_MODELS', Api::OpenAiCompletions, 'https://opencode.ai/inference/openai/v1'],
     'opencode-go' => ['OPENCODE_GO_MODELS', Api::OpenAiCompletions, 'https://opencode.ai/inference/go/openai/v1'],
-    'qwen-token-plan' => ['QWEN_TOKEN_PLAN_MODELS', Api::OpenAiCompletions, 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1'],
-    'qwen-token-plan-cn' => ['QWEN_TOKEN_PLAN_CN_MODELS', Api::OpenAiCompletions, 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'],
-    'qwen-token-plan-individual' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS', Api::OpenAiCompletions, 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1'],
+    'qwen-token-plan' => ['QWEN_TOKEN_PLAN_MODELS', Api::OpenAiCompletions, 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1'],
+    'qwen-token-plan-cn' => ['QWEN_TOKEN_PLAN_CN_MODELS', Api::OpenAiCompletions, 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1'],
+    'qwen-token-plan-individual' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS', Api::OpenAiCompletions, 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1'],
     // Upstream #7989: the Individual plan's catalog on the China endpoint.
-    'qwen-token-plan-individual-cn' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS', Api::OpenAiCompletions, 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1'],
+    'qwen-token-plan-individual-cn' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS', Api::OpenAiCompletions, 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1'],
     'together' => ['TOGETHER_MODELS', Api::OpenAiCompletions, 'https://api.together.ai/v1'],
     'xiaomi' => ['XIAOMI_MODELS', Api::OpenAiCompletions, 'https://api.xiaomimimo.com/v1'],
     'xiaomi-token-plan-ams' => ['XIAOMI_TOKEN_PLAN_AMS_MODELS', Api::OpenAiCompletions, 'https://token-plan-ams.xiaomimimo.com/v1'],
@@ -150,6 +152,7 @@ const DIRECT = [
  * (`data.zai?.models[modelId]?.cost ?? m.cost`), the plan's own entry being the fallback.
  */
 const SOURCE = [
+    'ant-ling' => 'bailing',
     'zai' => 'zai-coding-plan',
     'zai-coding-cn' => 'zhipuai-coding-plan',
     'fireworks' => 'fireworks-ai',
@@ -161,6 +164,15 @@ const SOURCE = [
     'qwen-token-plan-cn' => 'alibaba-token-plan-cn',
     'qwen-token-plan-individual-cn' => 'alibaba-token-plan-cn',
 ];
+
+/**
+ * Upstream's Bedrock `FLAT_REASONING_EFFORT_FAMILIES` (#12551): "Families whose AWS model cards
+ * document a flat `reasoning_effort` in Converse's additionalModelRequestFields. Converse forwards
+ * that field without validating it, and other families take effort elsewhere or not at all, so only
+ * these get models.dev effort levels. Do not add Nova 2 (reasoningConfig.maxReasoningEffort) or Grok
+ * (no Converse effort field), although models.dev lists effort values for both."
+ */
+const BEDROCK_FLAT_REASONING_EFFORT_FAMILIES = ['moonshotai.kimi-k3', 'zai.glm-5.3'];
 
 /**
  * Upstream's `isGlm52` in `processZaiModels()`: the two GLM-5.2 ids whose effort map, when they
@@ -346,6 +358,16 @@ const API_COLUMN_TABLES = ['COPILOT_MODELS', 'AZURE_MODELS', 'CLOUDFLARE_AI_GATE
 
 /** The providers whose models.dev entry marks a retired model `deprecated`, and upstream leaves it out. */
 const DEPRECATED_LEFT_OUT = [
+    // "models.dev has marked Groq models deprecated only after Groq shut them down, then deletes them
+    // weeks later, e.g. llama-3.3-70b-versatile: shut down 2026-08-16, marked 2026-10-21." (#12453)
+    'groq',
+    'ant-ling',
+    // "models.dev marks models dropped from the Token Plan lists deprecated, e.g. qwen3.8-max-preview,
+    // deepseek-v3.2 and deepseek-v4-flash." (#12112)
+    'qwen-token-plan',
+    'qwen-token-plan-cn',
+    'qwen-token-plan-individual',
+    'qwen-token-plan-individual-cn',
     'github-copilot',
     'together',
     'baseten',
@@ -403,23 +425,26 @@ const QWEN_TOKEN_PLAN_FALLBACK_THINKING_LEVEL_MAP = ['minimal' => null, 'low' =>
 
 const QWEN_TOKEN_PLAN_REASONING_EFFORT_FALLBACK_MODEL_IDS = ['glm-5', 'glm-5.1'];
 
-/** Upstream's `QWEN_TOKEN_PLAN_EXCLUDED_MODEL_IDS`: "Retired preview id — models.dev may still list it after GA ships." */
-const QWEN_TOKEN_PLAN_EXCLUDED_MODEL_IDS = ['qwen3.8-max-preview'];
-
 /**
- * Upstream's `QWEN_TOKEN_PLAN_INDIVIDUAL_MODEL_IDS`: "QwenCloud Token Plan Individual text-model
- * allowlist, verified 2026-09-03. Retired models remain excluded above even if the public catalog lags."
+ * Upstream's `INDIVIDUAL_MODEL_IDS`: "Token Plan Individual (Personal) text-model allowlist, verified
+ * 2026-11-25 against both regions' docs. It shares the international endpoint with a narrower
+ * catalog; qwen-token-plan-individual-cn uses it on the China endpoint. The dynamic "auto" router is
+ * not listed: it has no fixed model metadata."
  */
 const QWEN_TOKEN_PLAN_INDIVIDUAL_MODEL_IDS = [
     'deepseek-v4-flash-0731',
     'deepseek-v4-pro',
     'deepseek-v4-pro-0813',
+    'deepseek-v4.1-flash',
+    'deepseek-v4.1-flash-1017',
     'glm-5.2',
+    'glm-5.3',
     'qwen3.6-flash',
     'qwen3.7-max',
     'qwen3.7-plus',
     'qwen3.8-flash',
     'qwen3.8-max',
+    'qwen4-max',
 ];
 
 /** The aliases upstream folds into `kimi-for-coding`. */
@@ -522,16 +547,6 @@ const HAND_KEPT_CLASSIFIERS = [
 ];
 
 /**
- * Upstream's hand-written `antLingModels`. The compat (`antLingCompat`, and the Ring row's thinking
- * format) and the Ring level map are `BuiltinCatalog`'s.
- */
-const ANT_LING_ROWS = [
-    'Ling-2.6-1T' => ['name' => 'Ling 2.6 1T', 'reasoning' => false, 'images' => false, 'context' => 262_144, 'output' => 65_536, 'input' => 0.06, 'out' => 0.25, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
-    'Ling-2.6-flash' => ['name' => 'Ling 2.6 Flash', 'reasoning' => false, 'images' => false, 'context' => 262_144, 'output' => 65_536, 'input' => 0.01, 'out' => 0.02, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
-    'Ring-2.6-1T' => ['name' => 'Ring 2.6 1T', 'reasoning' => true, 'images' => false, 'context' => 262_144, 'output' => 65_536, 'input' => 0.06, 'out' => 0.25, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
-];
-
-/**
  * What models.dev gets wrong, and what it does not carry yet.
  *
  * Upstream's own corrections, ported with their reasons rather than their values alone, because a
@@ -557,7 +572,8 @@ const OVERRIDES = [
             'name' => 'Claude Opus 5.5', 'reasoning' => true, 'images' => true,
             'context' => 1_000_000, 'output' => 128_000,
             'input' => 4.0, 'out' => 20.0, 'cacheRead' => 0.2, 'cacheWrite' => 5.0,
-            'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'],
+            // `CLAUDE_55_THINKING_LEVELS`; "off" is `withClaudeThinkingToggle()`'s (#12429).
+            'thinkingLevelMap' => ['minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'],
         ],
     ],
     'github-copilot/gpt-6-sol' => [
@@ -574,18 +590,6 @@ const OVERRIDES = [
         'row' => [
             'name' => 'GPT-6 Luna', 'reasoning' => true, 'images' => true, 'context' => 1_000_000, 'output' => 128_000,
             ...OPENAI_STANDARD_COSTS['gpt-6-luna'], 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]],
-        ],
-    ],
-    // Upstream: "Add missing Mistral Medium 3.5 model until models.dev includes it", with
-    // `getEffortThinkingLevelMap([{type: "effort", values: ["none", "high"]}])` and a 256k window.
-    'mistral/mistral-medium-3.5' => [
-        'kind' => 'add',
-        'why' => 'upstream adds it until models.dev lists it',
-        'row' => [
-            'name' => 'Mistral Medium 3.5', 'reasoning' => true, 'images' => true,
-            'context' => 262_144, 'output' => 262_144,
-            'input' => 1.5, 'out' => 7.5, 'cacheRead' => 0.0, 'cacheWrite' => 0.0,
-            'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null],
         ],
     ],
     // Upstream's own hand-added rows: "Add Claude Opus 5.5 until models.dev includes it" and the same
@@ -641,15 +645,6 @@ const OVERRIDES = [
         'row' => [
             'name' => 'OpenRouter: Fusion', 'api' => Api::OpenAiCompletions, 'reasoning' => true, 'images' => false,
             'context' => 1_000_000, 'output' => 30_000, 'input' => 0.0, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0,
-        ],
-    ],
-    'openai/gpt-5-chat-latest' => [
-        'kind' => 'add',
-        'why' => 'models.dev does not list it',
-        'row' => [
-            'name' => 'GPT-5 Chat Latest', 'reasoning' => false, 'images' => true,
-            'context' => 128_000, 'output' => 16_384,
-            'input' => 1.25, 'out' => 10.0, 'cacheRead' => 0.125, 'cacheWrite' => 0.0,
         ],
     ],
     // Upstream's `missingOpenAiModels` ("Add missing gpt models"): each at the 272k window and
@@ -865,7 +860,7 @@ function catalogue(?string $file): array
  *   the catalogue has that id), K3 reasoning whatever models.dev says, `KIMI_CODING_IMPLIED_COSTS`
  *   where models.dev says zero, and no tiers.
  * - **moonshotai** and **moonshotai-cn**: Kimi K3 reasoning and at `KIMI_K3_COST`, and no tiers.
- * - **qwen-token-plan**, **-cn** and **-individual**: not `QWEN_TOKEN_PLAN_EXCLUDED_MODEL_IDS`, the
+ * - **qwen-token-plan**, **-cn** and **-individual**: deprecated models left out, the
  *   Individual plan only `QWEN_TOKEN_PLAN_INDIVIDUAL_MODEL_IDS`; the map the efforts', or
  *   `QWEN_TOKEN_PLAN_FALLBACK_THINKING_LEVEL_MAP` for GLM-5 and 5.1.
  *
@@ -930,8 +925,7 @@ function rowsFor(array $catalogue, string $provider, array $nvidiaIds = []): arr
         }
 
         if (in_array($provider, ['qwen-token-plan', 'qwen-token-plan-cn', 'qwen-token-plan-individual', 'qwen-token-plan-individual-cn'], true)
-            && (in_array($id, QWEN_TOKEN_PLAN_EXCLUDED_MODEL_IDS, true)
-                || (str_starts_with($provider, 'qwen-token-plan-individual') && !in_array($id, QWEN_TOKEN_PLAN_INDIVIDUAL_MODEL_IDS, true)))) {
+            && str_starts_with($provider, 'qwen-token-plan-individual') && !in_array($id, QWEN_TOKEN_PLAN_INDIVIDUAL_MODEL_IDS, true)) {
             continue;
         }
 
@@ -1008,6 +1002,9 @@ function rowsFor(array $catalogue, string $provider, array $nvidiaIds = []): arr
             'minimax', 'minimax-cn' => getEffortThinkingLevelMap($reasoningOptions),
             'qwen-token-plan', 'qwen-token-plan-cn', 'qwen-token-plan-individual', 'qwen-token-plan-individual-cn' => getEffortThinkingLevelMap($reasoningOptions)
                 ?? (in_array($id, QWEN_TOKEN_PLAN_REASONING_EFFORT_FALLBACK_MODEL_IDS, true) ? QWEN_TOKEN_PLAN_FALLBACK_THINKING_LEVEL_MAP : null),
+            'amazon-bedrock' => array_filter(BEDROCK_FLAT_REASONING_EFFORT_FAMILIES, static fn (string $family): bool => str_contains($id, $family)) !== []
+                ? getEffortThinkingLevelMap($reasoningOptions)
+                : null,
             default => null,
         };
         $in = (float) ($cost['input'] ?? 0);
@@ -1229,6 +1226,58 @@ function getEffortThinkingLevelMap(array $options): ?array
     }
 
     return $map;
+}
+
+/**
+ * Upstream's `cannotTurnThinkingOff()` (#12429), for every row of a table: a Claude row whose
+ * Anthropic models.dev entry lists reasoning options and no thinking toggle gets
+ * `noThinkingToggle`, which `BuiltinCatalog` turns into `off: null`. "Such models reject
+ * `thinking: {type: "disabled"}` on every host (Opus 5.5, Sonnet 5.5, Fable 5.x), but most other
+ * hosts' entries list no toggle on any Claude model. Hosts built from models.dev name Anthropic's
+ * entry in `canonical_id`" — `canonical_model_id` in `api.json`. A row with none (OpenRouter's,
+ * Vercel's, Cloudflare's gateway, Anthropic's own) is looked up by its host's spelling of
+ * Anthropic's id (`anthropicModelId()`).
+ *
+ * @param array<string, array<string, mixed>> $rows
+ * @param array<string, mixed> $catalogue
+ * @return array<string, array<string, mixed>>
+ */
+function withClaudeThinkingToggle(array $rows, array $catalogue, string $provider): array
+{
+    $hostModels = $catalogue[SOURCE[$provider] ?? $provider]['models'] ?? [];
+
+    foreach ($rows as $id => $row) {
+        $canonical = $hostModels[$id]['canonical_model_id'] ?? null;
+        $canonicalId = is_string($canonical) ? $canonical : 'anthropic/' . anthropicModelId((string) $id);
+
+        if (!str_starts_with($canonicalId, 'anthropic/')) {
+            continue;
+        }
+
+        $options = $catalogue['anthropic']['models'][substr($canonicalId, strlen('anthropic/'))]['reasoning_options'] ?? null;
+
+        if (!is_array($options)) {
+            continue;
+        }
+
+        $toggle = array_filter($options, static fn (mixed $option): bool => is_array($option) && ($option['type'] ?? null) === 'toggle');
+
+        if ($toggle === []) {
+            $rows[$id]['noThinkingToggle'] = true;
+        }
+    }
+
+    return $rows;
+}
+
+/** Upstream's `anthropicModelId()`: the `anthropic/` prefix, a `-batch`/`-fast` variant and the dots gone. */
+function anthropicModelId(string $modelId): string
+{
+    return (string) preg_replace(
+        ['#^~?anthropic/#', '/[-:](?:batch|fast)$/', '/(\d)\.(\d)/'],
+        ['', '', '$1-$2'],
+        strtolower($modelId),
+    );
 }
 
 /** Upstream's `roundCost()`: `Number(value.toFixed(6))`. */
@@ -2176,6 +2225,11 @@ function render(array $rows, string $constant): string
             $cells[] = "'strictMode' => true";
         }
 
+        // A Claude model that cannot turn thinking off — see `withClaudeThinkingToggle()`.
+        if (($row['noThinkingToggle'] ?? false) === true) {
+            $cells[] = "'noThinkingToggle' => true";
+        }
+
         // What `BuiltinCatalog` picks Baseten's and Fireworks' compat by, and an OpenCode `@ai-sdk/alibaba` model's.
         foreach (['supportsToggle', 'supportsEffort'] as $flag) {
             if (($row[$flag] ?? false) === true) {
@@ -2374,10 +2428,10 @@ $nvidiaIds = nvidiaIds($catalogue, $nvidiaFrom);
 
 foreach (DIRECT as $provider => [$constant]) {
     printf("%s\n", $provider);
-    $rows = catalogueTemporaryOverrides(
+    $rows = withClaudeThinkingToggle(catalogueTemporaryOverrides(
         openAiTemporaryOverrides(applyOverrides(fillLimits(rowsFor($catalogue, $provider, $nvidiaIds), $provider, 4_096, 4_096), $provider), $provider),
         $provider,
-    );
+    ), $catalogue, $provider);
 
     if ($provider === 'anthropic') {
         assertImages($rows);
@@ -2406,7 +2460,7 @@ foreach (DIRECT as $provider => [$constant]) {
 // Copilot's defaults are its own — upstream's 128000/8192 rather than 4096, because its
 // catalogue omits the limits far more often and 4096 there would truncate every answer.
 printf("github-copilot\n");
-$copilot = copilotTemporaryOverrides(applyOverrides(fillLimits(rowsFor($catalogue, 'github-copilot'), 'github-copilot', 128_000, 8_192), 'github-copilot'));
+$copilot = withClaudeThinkingToggle(copilotTemporaryOverrides(applyOverrides(fillLimits(rowsFor($catalogue, 'github-copilot'), 'github-copilot', 128_000, 8_192), 'github-copilot')), $catalogue, 'github-copilot');
 
 if ($copilot !== []) {
     $rendered = render($copilot, 'COPILOT_MODELS');
@@ -2421,14 +2475,13 @@ if ($copilot !== []) {
 }
 
 // Derived and hand-listed tables, after the catalogue's: Azure is a clone of what was just written
-// for `openai`, Codex, DeepSeek and Ant Ling are upstream's explicit lists, OpenRouter and Vercel's
+// for `openai`, Codex and DeepSeek are upstream's explicit lists, OpenRouter and Vercel's
 // AI Gateway are their own catalogues.
 $openRouter = openRouterRows($openRouterFrom);
 $derived = [
     'azure' => ['AZURE_MODELS', $openaiRows === [] ? [] : azureRows($openaiRows)],
     'openai-codex' => ['OPENAI_CODEX_MODELS', codexRows()],
     'deepseek' => ['DEEPSEEK_MODELS', DEEPSEEK_ROWS],
-    'ant-ling' => ['ANT_LING_MODELS', ANT_LING_ROWS],
     // The hand-added aliases only beside a listing that arrived: an empty one leaves the table alone.
     'openrouter' => ['OPENROUTER_MODELS', $openRouter === [] ? [] : applyOverrides(catalogueTemporaryOverrides($openRouter, 'openrouter'), 'openrouter')],
     'vercel-ai-gateway' => ['VERCEL_AI_GATEWAY_MODELS', catalogueTemporaryOverrides(aiGatewayRows($vercelFrom), 'vercel-ai-gateway')],
@@ -2444,7 +2497,7 @@ foreach ($derived as $provider => [$constant, $rows]) {
         continue;
     }
 
-    $rendered = render($rows, $constant);
+    $rendered = render(withClaudeThinkingToggle($rows, $catalogue, $provider), $constant);
     $source = splice($source, $constant, $rendered);
     $counts[$provider] = count($rows);
 

@@ -107,6 +107,43 @@ final class ClipboardTest extends TestCase
         }
     }
 
+    public function testWlCopyCopiesAsTextPlain(): void
+    {
+        // Upstream #12374: without a type wl-copy guesses one from the content (`def foo` is
+        // application/x-ruby), and Klipper drops what it guesses that way.
+        $args = $this->directory . '/args';
+        $input = $this->directory . '/input';
+        file_put_contents(
+            $this->directory . '/wl-copy',
+            // The arguments land last and whole (`mv`), so their file existing means both are written.
+            "#!/bin/sh\ncat > " . escapeshellarg($input) . "\nprintf '%s\\n' \"\$@\" > " . escapeshellarg("{$args}.tmp")
+                . "\nmv " . escapeshellarg("{$args}.tmp") . ' ' . escapeshellarg($args) . "\n",
+        );
+        chmod($this->directory . '/wl-copy', 0o755);
+
+        $path = (string) getenv('PATH');
+        $wayland = getenv('WAYLAND_DISPLAY');
+        $termux = getenv('TERMUX_VERSION');
+        putenv('PATH=' . $this->directory . ':' . $path);
+        putenv('WAYLAND_DISPLAY=wayland-0');
+        putenv('TERMUX_VERSION');
+
+        try {
+            $this->assertTrue((new \Pig\Tui\Clipboard\SystemClipboard('linux'))->write('def foo'));
+
+            // The writer is detached; give it a moment to finish recording.
+            for ($i = 0; $i < 100 && !is_file($args); $i++) {
+                usleep(10_000);
+            }
+            $this->assertSame("-t\ntext/plain\n", file_get_contents($args));
+            $this->assertSame('def foo', file_get_contents($input));
+        } finally {
+            putenv('PATH=' . $path);
+            putenv($wayland === false ? 'WAYLAND_DISPLAY' : "WAYLAND_DISPLAY={$wayland}");
+            putenv($termux === false ? 'TERMUX_VERSION' : "TERMUX_VERSION={$termux}");
+        }
+    }
+
     public function testUnderTermuxWithoutTermuxApiTheTerminalIsTheClipboard(): void
     {
         // Not upstream: with no `termux-clipboard-set`, an OSC 52 copy for Termux's own terminal,

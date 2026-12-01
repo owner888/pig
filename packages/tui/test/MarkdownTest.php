@@ -668,6 +668,22 @@ final class MarkdownTest extends TestCase
         $this->assertSame([$shellVariables], $this->mathRows($shellVariables));
     }
 
+    /** Upstream #12389: an unclosed `$` made the rest of the paragraph a pending formula, and the Markdown in it raw. */
+    public function testKeepsMarkdownAfterAnUnclosedCurrencyDollarSign(): void
+    {
+        $cases = [
+            ['Costs +$50 for **this** option.', ['Costs +$50 for this option.']],
+            // Upstream keeps the soft break as a line of its own; pig joins it into a space. The bold
+            // after it is what the case is about.
+            ["**A:** costs +\$50 (once).\n**B:** next.", ['A: costs +$50 (once). B: next.']],
+            ["**A:** costs \$x + y\n**B:** next.", ['A: costs $x + y B: next.']],
+        ];
+
+        foreach ($cases as [$source, $expected]) {
+            $this->assertSame($expected, $this->mathRows($source));
+        }
+    }
+
     public function testPreservesUnsupportedAndIncompleteLatexExactly(): void
     {
         foreach (['Unknown $x + \unknown{y}$ after', 'Streaming $\mathbb{C}^3'] as $source) {
@@ -736,13 +752,16 @@ final class MarkdownTest extends TestCase
             ['Intro', '', '$$', '', ...$table, '', 'After'],
             ['Intro', '', '$$', '', ...$rendered, '', 'After'],
         ];
+        // Upstream draws `$$` and `x = 1` on lines of their own; pig joins a paragraph's soft line
+        // breaks into spaces. Since upstream #12389 an unclosed `$` no longer holds a pending formula
+        // across a line break, so the paragraph is plain text and joined like any other.
         yield 'a table after an orphan $$ opener with math-like content' => [
             ['$$', 'x = 1', '', ...$table],
-            ['$$', 'x = 1', '', ...$rendered],
+            ['$$ x = 1', '', ...$rendered],
         ];
         yield 'an unclosed $$ not paired with a later $$ across a table' => [
             ['Intro', '', '$$', 'x = 1', '', ...$table, '', '$$', 'y^2', '$$'],
-            ['Intro', '', '$$', 'x = 1', '', ...$rendered, '', 'y²'],
+            ['Intro', '', '$$ x = 1', '', ...$rendered, '', 'y²'],
         ];
         yield 'a single-column table with a pipe-free aligned delimiter after an orphan $$' => [
             ['$$', '', '| A |', ':---:', '| 1 |'],
@@ -760,10 +779,11 @@ final class MarkdownTest extends TestCase
             ['\\[ x = 1', '', ...$rendered, '', '\\[ y^2 \\\\]'],
         ];
         // Upstream's lexer takes `Value` over `| --- |` as a table; pig's wants a pipe in the header
-        // row, so here it is a paragraph — but the orphan `$$` still does not swallow it.
+        // row, so here it is a paragraph — but the orphan `$$` still does not swallow it. `$$ x^2` is
+        // one line for the soft break joined above.
         yield 'a pipe-free header after an orphan $$' => [
             ['$$', 'x^2', '', 'Value', '| --- |', '1'],
-            ['$$', 'x^2', '', 'Value | --- | 1'],
+            ['$$ x^2', '', 'Value | --- | 1'],
         ];
         yield 'closed multi-line display math followed by a table' => [
             ['$$', 'a', '+ b', '$$', '', ...$table],

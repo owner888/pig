@@ -198,7 +198,8 @@ final class CatalogueProvidersTest extends TestCase
         foreach ([['qwen-token-plan', 'glm-5'], ['qwen-token-plan-cn', 'deepseek-v4-flash-0731'], ['qwen-token-plan-individual', 'deepseek-v4-pro-0813']] as [$provider, $id]) {
             $model = self::model($provider, $id);
 
-            foreach (['minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'] as $level => $sent) {
+            // models.dev lists `low` for the DeepSeek V4 rows since the 2026-11-30 regeneration.
+            foreach (['minimal' => null, 'low' => str_starts_with($id, 'deepseek-v4') ? 'low' : null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'] as $level => $sent) {
                 // `array_key_exists`, not `??`, which reads the null that refuses a level as no key.
                 $this->assertTrue(array_key_exists($level, $model->thinkingLevelMap), "{$provider}/{$id} {$level}");
                 $this->assertSame($sent, $model->thinkingLevelMap[$level], "{$provider}/{$id} {$level}");
@@ -213,12 +214,16 @@ final class CatalogueProvidersTest extends TestCase
 
     public function testTheIndividualTokenPlanIsExactlyItsDocumentedTextModels(): void
     {
-        // On both endpoints (upstream #7989): the China one serves the same Individual catalog.
-        foreach (['qwen-token-plan-individual' => 'ap-southeast-1', 'qwen-token-plan-individual-cn' => 'cn-beijing'] as $provider => $region) {
+        // On both endpoints (upstream #7989): the China one serves the same Individual catalog, at the
+        // current gateways (upstream #12112) and with the allowlist verified 2026-11-25 (#12552).
+        foreach (['qwen-token-plan-individual' => 'token-plan.maas.qwencloudapi.com', 'qwen-token-plan-individual-cn' => 'token-plan.maas.qianwenaiapi.com'] as $provider => $region) {
             $ids = array_map(static fn (Model $model): string => $model->id, self::of($provider));
             sort($ids);
 
-            $this->assertSame(['deepseek-v4-flash-0731', 'deepseek-v4-pro', 'deepseek-v4-pro-0813', 'glm-5.2', 'qwen3.6-flash', 'qwen3.7-max', 'qwen3.7-plus', 'qwen3.8-flash', 'qwen3.8-max'], $ids, $provider);
+            $this->assertSame([
+                'deepseek-v4-flash-0731', 'deepseek-v4-pro', 'deepseek-v4-pro-0813', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017', 'glm-5.2', 'glm-5.3',
+                'qwen3.6-flash', 'qwen3.7-max', 'qwen3.7-plus', 'qwen3.8-flash', 'qwen3.8-max', 'qwen4-max',
+            ], $ids, $provider);
             $this->assertStringContainsString($region, self::of($provider)[0]->baseUrl, $provider);
         }
 

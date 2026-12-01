@@ -133,6 +133,7 @@
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
+            "requiresNonNullAssistantContent": true,
             "supportsStrictMode": true,
             "supportsLongCacheRetention": false,
             "sendSessionAffinityHeaders": true
@@ -160,6 +161,7 @@
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
+            "requiresNonNullAssistantContent": true,
             "supportsStrictMode": true,
             "supportsLongCacheRetention": false,
             "sendSessionAffinityHeaders": true
@@ -272,6 +274,7 @@
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
+            "requiresNonNullAssistantContent": true,
             "supportsStrictMode": true,
             "supportsLongCacheRetention": false,
             "sendSessionAffinityHeaders": true
@@ -308,6 +311,7 @@
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
+            "requiresNonNullAssistantContent": true,
             "supportsStrictMode": true,
             "supportsLongCacheRetention": false,
             "sendSessionAffinityHeaders": true

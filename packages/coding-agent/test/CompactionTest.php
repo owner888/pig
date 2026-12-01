@@ -292,6 +292,17 @@ final class CompactionTest extends TestCase
         );
     }
 
+    /** Upstream #12592: `!!` output is never sent, so it neither triggers nor crowds out a compaction. */
+    public function testBangBangOutputIsNotCountedInTheContext(): void
+    {
+        $bash = static fn (bool $excluded): BashExecutionMessage
+            => new BashExecutionMessage('git diff', str_repeat('x', 800), 0, excludeFromContext: $excluded);
+        $anchor = [new UserMessage('Hello'), self::assistant('Hi', 150)];
+
+        $this->assertSame(0, Compaction::estimateContextTokens([...$anchor, $bash(true)])->trailingTokens);
+        $this->assertSame(202, Compaction::estimateContextTokens([...$anchor, $bash(false)])->trailingTokens);
+    }
+
     public function testAnImageCostsWhatAnImageCosts(): void
     {
         // Counting it as nothing is what made a conversation of screenshots impossible to compact.

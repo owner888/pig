@@ -63,7 +63,15 @@ final class LatexSyntax
 
         if ($closingIndex < 0) {
             $pendingSource = substr($source, $openingLength);
-            if (str_starts_with($opening, '\\') || self::looksLikePendingDollarMath($pendingSource)) {
+            // A closed dollar formula cannot span lines, and "$" before a digit is usually currency:
+            // neither can be a formula still streaming, so leave the rest of the paragraph to
+            // Markdown (upstream #12389).
+            if (
+                str_starts_with($opening, '\\')
+                || (preg_match('/^[0-9]/', $pendingSource) !== 1
+                    && !str_contains($pendingSource, "\n")
+                    && self::looksLikePendingDollarMath($pendingSource))
+            ) {
                 return new LatexSpan($pendingSource, $source, true);
             }
 

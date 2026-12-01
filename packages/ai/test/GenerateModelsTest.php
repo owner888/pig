@@ -161,14 +161,15 @@ final class GenerateModelsTest extends TestCase
 
     public function testUpstreamsMissingCopilotModelsAreAddedByHandUntilTheCatalogueHasThem(): void
     {
-        // `missingCopilotModels`: Opus 5.5 with its full level map, and GPT-6 Sol and Luna at
+        // `missingCopilotModels`: Opus 5.5 with `CLAUDE_55_THINKING_LEVELS` ("off" is
+        // `withClaudeThinkingToggle()`'s, #12429), and GPT-6 Sol and Luna at
         // `withOpenAiLongContextPricing(OPENAI_STANDARD_COSTS[id])`, all at the 1M window.
         $output = $this->generated();
 
         self::assertStringContainsString('github-copilot/claude-opus-5.5 added by hand', $output);
         self::assertStringContainsString(
             "'claude-opus-5.5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, "
-            . "'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],",
+            . "'thinkingLevelMap' => ['minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],",
             $output,
         );
         self::assertStringContainsString(
@@ -220,8 +221,9 @@ final class GenerateModelsTest extends TestCase
         );
         self::assertStringContainsString("'magistral-x' => ['Magistral X', 128_000, 16_384, true, false, 2.0, 5.0, 0.2, 0.0],", $output);
 
-        // "Add missing Mistral Medium 3.5 model until models.dev includes it."
-        self::assertStringContainsString('mistral/mistral-medium-3.5 added by hand', $output);
+        // Upstream #12453 dropped its hand-added `mistral-medium-3.5`: Mistral documents the model
+        // only as `mistral-medium-3-5`, `mistral-medium-2604` and `mistral-medium-latest`.
+        self::assertStringNotContainsString('mistral-medium-3.5', $output);
     }
 
     public function testZaiIsReadFromTheCodingPlansEntryAndPricedFromZaisOwn(): void
@@ -247,12 +249,15 @@ final class GenerateModelsTest extends TestCase
     public function testOnlyTheCataloguesUpstreamFiltersLeaveADeprecatedModelOut(): void
     {
         // Upstream's generator skips `status: "deprecated"` for Copilot, Together, Baseten, both
-        // OpenCodes and Xiaomi's four, and nowhere else; pig used to skip it for every provider.
+        // OpenCodes, Xiaomi's four, Groq (#12453), Ant Ling and the four Token Plans (#12112), and
+        // nowhere else; pig used to skip it for every provider. Mistral marks a model deprecated
+        // while it still works, so its stay.
         $output = $this->generated();
 
         self::assertStringNotContainsString("'retired' => [", $output);
         self::assertStringNotContainsString("'retired/model' => [", $output);
-        self::assertStringContainsString("'old-llama' => ['Old Llama',", $output);
+        self::assertStringNotContainsString("'old-llama' => [", $output);
+        self::assertStringNotContainsString("'Ling-old' => [", $output);
     }
 
     public function testBasetenRowsSayWhetherTheCatalogueListsAToggleAndAnEffort(): void
@@ -397,16 +402,18 @@ final class GenerateModelsTest extends TestCase
 
         self::assertStringContainsString("'anthropic/claude-x' => ['Claude X', 1_000_000, 64_000, true, true, 3.0, 15.0, 0.3, 0.0, 'tiers' => [[200_000, 6.0, 15.0, 0.3, 0.0]]],", $output);
         self::assertStringNotContainsString("'typesafe/jev' => [", $output);
-        self::assertStringContainsString("vercel-ai-gateway 1 models", $output);
+        self::assertStringContainsString("vercel-ai-gateway 2 models", $output);
     }
 
-    public function testDeepSeekAndAntLingAreUpstreamsHandWrittenRows(): void
+    public function testDeepSeekIsUpstreamsHandWrittenRowsAndAntLingIsModelsDevsBailing(): void
     {
         $output = $this->generated();
 
         self::assertStringContainsString("'deepseek-flash' => ['DeepSeek V4.1 Flash', 1_000_000, 384_000, true, true, 0.3, 1.2, 0.006, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'max' => 'max']],", $output);
         self::assertStringContainsString("'deepseek-v4-pro' => ['DeepSeek V4 Pro', 1_000_000, 384_000, true, false, 1.32, 3.96, 0.044, 0.0],", $output);
-        self::assertStringContainsString("'Ring-2.6-1T' => ['Ring 2.6 1T', 262_144, 65_536, true, false, 0.06, 0.25, 0.0, 0.0],", $output);
+        // Upstream #11800: the retired Ling and Ring 2.6 rows gave way to models.dev's `bailing`.
+        self::assertStringContainsString("'Ling-9-flash' => ['Ling 9 Flash', 1_000_000, 32_768, true, false, 0.3, 0.9, 0.06, 0.0],", $output);
+        self::assertStringNotContainsString('Ring-2.6-1T', $output);
     }
 
     public function testAListThatCannotBeFetchedLeavesItsTableAlone(): void
@@ -419,12 +426,43 @@ final class GenerateModelsTest extends TestCase
         self::assertStringContainsString('nothing to write for openrouter, so its table is left as it is', $output);
     }
 
-    public function testAModelTheCatalogueDoesNotCarryIsAddedAndSaysSo(): void
+    public function testAShutDownModelIsNoLongerAddedByHand(): void
     {
+        // Upstream #12450: OpenAI shut `gpt-5-chat-latest` down on 2026-07-23, and models.dev does not
+        // list it, so the hand-added row went (and Azure's clone of it).
         $output = $this->generated();
 
-        self::assertStringContainsString('openai/gpt-5-chat-latest added by hand', $output);
-        self::assertStringContainsString("'gpt-5-chat-latest' => ['GPT-5 Chat Latest',", $output);
+        self::assertStringNotContainsString('gpt-5-chat-latest', $output);
+    }
+
+    public function testAClaudeWhoseAnthropicEntryHasNoThinkingToggleSaysSoOnEveryHost(): void
+    {
+        // Upstream #12429: Anthropic's own models.dev entry decides whether a Claude can turn thinking
+        // off, found through the host's `canonical_model_id`, or else the host's spelling of
+        // Anthropic's id (dotted, `anthropic/`-prefixed, a `-batch`/`-fast` variant).
+        $output = $this->generated();
+
+        self::assertMatchesRegularExpression("/'claude-sonnet-5-9' => \\['Claude Sonnet 5\\.9', .*'noThinkingToggle' => true\\],/", $output);
+        self::assertDoesNotMatchRegularExpression("/'claude-haiku-5-9' => .*noThinkingToggle/", $output);
+        self::assertStringContainsString("'claude-sonnet-5.9' => ['Claude Sonnet 5.9', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.0, 0.0, 'noThinkingToggle' => true],", $output);
+        // A Bedrock id is Anthropic's only through `canonical_model_id`.
+        self::assertStringContainsString("'us.anthropic.claude-sonnet-5-9' => ['Claude Sonnet 5.9 (US)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.0, 0.0, 'noThinkingToggle' => true],", $output);
+        self::assertStringContainsString("'eu.anthropic.claude-sonnet-5-9' => ['Claude Sonnet 5.9 (EU)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.0, 0.0],", $output);
+        self::assertStringContainsString("'anthropic/claude-sonnet-5.9-batch' => ['Claude Sonnet 5.9 Batch', 1_000_000, 64_000, true, false, 1.0, 5.0, 0.0, 0.0, 'noThinkingToggle' => true],", $output);
+    }
+
+    public function testBedrocksFlatReasoningEffortFamiliesTakeModelsDevsEfforts(): void
+    {
+        // Upstream #12551: Kimi K3 and GLM-5.3 take a flat `reasoning_effort` on Converse, so their
+        // models.dev efforts are their map; Nova's are not, as Nova takes effort elsewhere.
+        $output = $this->generated();
+
+        self::assertStringContainsString(
+            "'us.moonshotai.kimi-k3.1' => ['Kimi K3.1 (US)', 1_048_576, 1_048_576, true, true, 4.4, 22.0, 0.0, 0.0, "
+            . "'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],",
+            $output,
+        );
+        self::assertStringContainsString("'amazon.nova-2-x' => ['Nova 2 X', 300_000, 10_000, true, false, 0.3, 2.5, 0.0, 0.0],", $output);
     }
 
     public function testACataloguesContextTierIsWrittenAsTheRowsTiers(): void
@@ -877,6 +915,10 @@ final class GenerateModelsTest extends TestCase
                 'pricing' => ['input' => '0.000003', 'output' => '0.000015', 'input_cache_read' => '0.0000003',
                     'input_tiers' => [['cost' => '0.000003', 'min' => 0, 'max' => 200_001], ['cost' => '0.000006', 'min' => 200_001]]],
             ],
+            [
+                'id' => 'anthropic/claude-sonnet-5.9-batch', 'name' => 'Claude Sonnet 5.9 Batch', 'type' => 'language', 'tags' => ['tool-use', 'reasoning'],
+                'context_window' => 1_000_000, 'max_tokens' => 64_000, 'pricing' => ['input' => '0.000001', 'output' => '0.000005'],
+            ],
             ['id' => 'vendor/no-tools', 'name' => 'No Tools', 'type' => 'language', 'tags' => ['vision'], 'pricing' => ['input' => '0.000001']],
             ['id' => 'typesafe/jev', 'name' => 'Jev', 'type' => 'evaluation', 'tags' => ['tool-use']],
         ]];
@@ -958,6 +1000,19 @@ final class GenerateModelsTest extends TestCase
                     'name' => 'Text Only', 'tool_call' => true,
                     'limit' => ['context' => 200_000, 'output' => 8_192],
                     'cost' => $priced(1, 2), 'modalities' => ['input' => ['text']],
+                ],
+                // Anthropic's own reasoning options decide "off" for every host (#12429).
+                'claude-sonnet-5-9' => [
+                    'name' => 'Claude Sonnet 5.9', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 1_000_000, 'output' => 128_000], 'cost' => $priced(2, 10),
+                    'modalities' => ['input' => ['text', 'image']],
+                    'reasoning_options' => [['type' => 'effort', 'values' => ['low', 'medium', 'high', 'xhigh', 'max']]],
+                ],
+                'claude-haiku-5-9' => [
+                    'name' => 'Claude Haiku 5.9', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 1_000_000, 'output' => 128_000], 'cost' => $priced(1, 5),
+                    'modalities' => ['input' => ['text', 'image']],
+                    'reasoning_options' => [['type' => 'toggle'], ['type' => 'effort', 'values' => ['low', 'high']]],
                 ],
                 // A long-context tier, as models.dev writes one, and one of a kind upstream skips.
                 'tiered' => [
@@ -1069,7 +1124,7 @@ final class GenerateModelsTest extends TestCase
                     'limit' => ['context' => 131_072, 'output' => 8_192],
                     'cost' => $priced(0.05, 0.08),
                 ],
-                // Retired, and still offered: only Copilot's retired models are left out.
+                // Retired, and left out: Groq is marked only after the shutdown (upstream #12453).
                 'old-llama' => [
                     'name' => 'Old Llama', 'tool_call' => true, 'status' => 'deprecated',
                     'limit' => ['context' => 8_192, 'output' => 8_192],
@@ -1226,6 +1281,28 @@ final class GenerateModelsTest extends TestCase
                     'limit' => ['context' => 1_000_000, 'output' => 128_000],
                     'modalities' => ['input' => ['text', 'image']],
                 ],
+                'us.anthropic.claude-sonnet-5-9' => [
+                    'name' => 'Claude Sonnet 5.9 (US)', 'tool_call' => true, 'reasoning' => true,
+                    'canonical_model_id' => 'anthropic/claude-sonnet-5-9',
+                    'limit' => ['context' => 1_000_000, 'output' => 128_000], 'cost' => $priced(2, 10),
+                    'modalities' => ['input' => ['text', 'image']],
+                ],
+                'eu.anthropic.claude-sonnet-5-9' => [
+                    'name' => 'Claude Sonnet 5.9 (EU)', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 1_000_000, 'output' => 128_000], 'cost' => $priced(2, 10),
+                    'modalities' => ['input' => ['text', 'image']],
+                ],
+                'us.moonshotai.kimi-k3.1' => [
+                    'name' => 'Kimi K3.1 (US)', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 1_048_576, 'output' => 1_048_576], 'cost' => $priced(4.4, 22),
+                    'modalities' => ['input' => ['text', 'image']],
+                    'reasoning_options' => [['type' => 'effort', 'values' => ['none', 'low', 'high', 'max']]],
+                ],
+                'amazon.nova-2-x' => [
+                    'name' => 'Nova 2 X', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 300_000, 'output' => 10_000], 'cost' => $priced(0.3, 2.5),
+                    'reasoning_options' => [['type' => 'effort', 'values' => ['low', 'medium', 'high']]],
+                ],
                 'ai21.jamba-x' => [
                     'name' => 'Jamba X', 'tool_call' => true,
                     'limit' => ['context' => 256_000, 'output' => 4_096],
@@ -1363,6 +1440,19 @@ final class GenerateModelsTest extends TestCase
                     'modalities' => ['input' => ['text', 'image']],
                 ],
             ]],
+            // Ant Ling's models.dev entry, and a retired one.
+            'bailing' => ['models' => [
+                'Ling-9-flash' => [
+                    'name' => 'Ling 9 Flash', 'tool_call' => true, 'reasoning' => true,
+                    'limit' => ['context' => 1_000_000, 'output' => 32_768],
+                    'cost' => ['input' => 0.3, 'output' => 0.9, 'cache_read' => 0.06],
+                    'reasoning_options' => [['type' => 'toggle']],
+                ],
+                'Ling-old' => [
+                    'name' => 'Ling Old', 'tool_call' => true, 'status' => 'deprecated',
+                    'limit' => ['context' => 262_144, 'output' => 65_536], 'cost' => $priced(0.06, 0.25),
+                ],
+            ]],
             'alibaba-token-plan' => ['models' => [
                 'glm-5' => [
                     'name' => 'GLM-5', 'tool_call' => true, 'reasoning' => true,
@@ -1373,8 +1463,9 @@ final class GenerateModelsTest extends TestCase
                     'limit' => ['context' => 262_144, 'output' => 65_536], 'cost' => $priced(0, 0),
                     'reasoning_options' => [['type' => 'effort', 'values' => ['low', 'medium', 'xhigh']]],
                 ],
+                // Deprecated, so left out (upstream #12112, in place of an id list).
                 'qwen3.8-max-preview' => [
-                    'name' => 'Qwen3.8 Max Preview', 'tool_call' => true, 'reasoning' => true,
+                    'name' => 'Qwen3.8 Max Preview', 'tool_call' => true, 'reasoning' => true, 'status' => 'deprecated',
                     'limit' => ['context' => 262_144, 'output' => 65_536], 'cost' => $priced(0, 0),
                 ],
             ]],
@@ -1407,6 +1498,12 @@ final class GenerateModelsTest extends TestCase
                 ],
             ]],
             'github-copilot' => ['models' => [
+                'claude-sonnet-5.9' => [
+                    'name' => 'Claude Sonnet 5.9', 'tool_call' => true, 'reasoning' => true,
+                    'canonical_model_id' => 'anthropic/claude-sonnet-5-9',
+                    'limit' => ['context' => 1_000_000, 'output' => 128_000], 'cost' => $priced(2, 10),
+                    'modalities' => ['input' => ['text', 'image']],
+                ],
                 // Priced, with a tier: Copilot rows carry models.dev's list prices.
                 'gpt-5' => [
                     'name' => 'GPT-5', 'tool_call' => true, 'reasoning' => true,

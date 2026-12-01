@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-11-28T20:50:49Z';
+    public const string GENERATED_AT = '2026-11-30T19:10:32Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -214,6 +214,18 @@ final class BuiltinCatalog
     private const array ZAI_TOOL_STREAM_UNSUPPORTED_MODELS = ['glm-4.5', 'glm-4.5-air', 'glm-4.5-flash', 'glm-4.5v'];
 
     /**
+     * Upstream's Workers AI `NON_NULL_ASSISTANT_CONTENT_MODELS`: "These models reject null content when
+     * an assistant message contains only tool calls" (upstream #12194), so they get
+     * `requiresNonNullAssistantContent`.
+     */
+    private const array CLOUDFLARE_WORKERS_AI_NON_NULL_ASSISTANT_CONTENT_MODELS = [
+        '@cf/ibm-granite/granite-4.0-h-micro',
+        '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+        '@cf/openai/gpt-oss-120b',
+        '@cf/openai/gpt-oss-20b',
+    ];
+
+    /**
      * Upstream's generator `OPENAI_MID_CONVO_EFFORT_MODEL_IDS`: "OpenAI documents configuration_update
      * for the GPT-6 family." Only the `openai` provider on the Responses API: "Not enabled for
      * openai-codex (Codex CLI keeps it behind a flag that is off by default) or proxies."
@@ -264,13 +276,13 @@ final class BuiltinCatalog
      * `effortLevelMap`, in every table — the generator's `getEffortThinkingLevelMap()`, which
      * `thinkingLevelMap()` merges where upstream's `applyModelsDevReasoningOptionMetadata()` would.
      *
-     * @var array<string, array{0: string, 1: int, 2: int, 3: bool, 4: float, 5: float, 6: float, 7: float, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, effortLevelMap?: array<string, string|null>}>
+     * @var array<string, array{0: string, 1: int, 2: int, 3: bool, 4: float, 5: float, 6: float, 7: float, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, effortLevelMap?: array<string, string|null>, noThinkingToggle?: true}>
      */
     private const array ANTHROPIC_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-haiku-4-5' => ['Claude Haiku 4.5 (latest)', 200_000, 64_000, true, 1.0, 5.0, 0.1, 1.25],
         'claude-haiku-4-5-20251001' => ['Claude Haiku 4.5', 200_000, 64_000, true, 1.0, 5.0, 0.1, 1.25],
         'claude-haiku-5-5' => ['Claude Haiku 5.5', 1_000_000, 128_000, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
@@ -280,12 +292,12 @@ final class BuiltinCatalog
         'claude-opus-4-7' => ['Claude Opus 4.7', 1_000_000, 128_000, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4-8' => ['Claude Opus 4.8', 1_000_000, 128_000, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-5' => ['Claude Opus 5', 1_000_000, 128_000, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-opus-5-5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-opus-5-5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-sonnet-4-5' => ['Claude Sonnet 4.5 (latest)', 200_000, 64_000, true, 3.0, 15.0, 0.3, 3.75],
         'claude-sonnet-4-5-20250929' => ['Claude Sonnet 4.5', 200_000, 64_000, true, 3.0, 15.0, 0.3, 3.75],
         'claude-sonnet-4-6' => ['Claude Sonnet 4.6', 1_000_000, 128_000, true, 3.0, 15.0, 0.3, 3.75, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'claude-sonnet-5' => ['Claude Sonnet 5', 1_000_000, 128_000, true, 2.0, 10.0, 0.2, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         // <<< generated
     ];
 
@@ -304,12 +316,9 @@ final class BuiltinCatalog
      */
     private const array GROQ_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'llama-3.1-8b-instant' => ['Llama 3.1 8B', 131_072, 131_072, false, false, 0.05, 0.08, 0.0, 0.0],
-        'llama-3.3-70b-versatile' => ['Llama 3.3 70B', 131_072, 32_768, false, false, 0.59, 0.79, 0.0, 0.0],
         'openai/gpt-oss-120b' => ['GPT OSS 120B', 131_072, 65_536, true, false, 0.15, 0.6, 0.075, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-20b' => ['GPT OSS 20B', 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-safeguard-20b' => ['Safety GPT OSS 20B', 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'qwen/qwen3.6-27b' => ['Qwen3.6 27B', 131_072, 16_384, true, true, 0.6, 3.0, 0.3, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => null, 'xhigh' => null, 'max' => null]],
         'qwen/qwen3.8-27b' => ['Qwen3.8 27B', 131_072, 16_384, true, true, 0.8, 4.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         // <<< generated
     ];
@@ -318,10 +327,10 @@ final class BuiltinCatalog
      * Mistral's own API, `mistral-conversations` (`Providers\Mistral`), as upstream's generator
      * routes them. A reasoning row's `thinkingLevelMap` is its verified efforts — "Models with
      * effort values use `reasoning_effort` with these levels. Reasoning models without them
-     * (Magistral) use `prompt_mode`." The maps and `mistral-medium-3.5` (upstream's hand-added row)
-     * were written from upstream's published catalogue (`@earendil-works/pi-ai` 1.1.0) as models.dev
-     * was not reachable; the rest of each row is the last regeneration's, so the generator's
-     * tenth-of-input cache-read price for a model models.dev gives none arrives with the next one.
+     * (Magistral) use `prompt_mode`." The maps were written from upstream's published catalogue
+     * (`@earendil-works/pi-ai` 1.1.0) as models.dev was not reachable; the rest of each row is the
+     * last regeneration's, so the generator's tenth-of-input cache-read price for a model models.dev
+     * gives none arrives with the next one.
      *
      * @var array<string, array{0: string, 1: int, 2: int, 3: bool, 4: bool, 5: float, 6: float, 7: float, 8: float, thinkingLevelMap?: array<string, string|null>}>
      */
@@ -342,12 +351,11 @@ final class BuiltinCatalog
         'mistral-large-4' => ['Mistral Large 4', 1_048_576, 262_144, true, true, 0.7, 2.1, 0.07, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistral-large-latest' => ['Mistral Large (latest)', 1_048_576, 262_144, true, true, 0.7, 2.1, 0.07, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistral-medium-2604' => ['Mistral Medium 3.5', 262_144, 262_144, true, true, 1.5, 7.5, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'mistral-medium-3.5' => ['Mistral Medium 3.5', 262_144, 262_144, true, true, 1.5, 7.5, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistral-medium-latest' => ['Mistral Medium (latest)', 262_144, 262_144, true, true, 1.5, 7.5, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistral-small-2603' => ['Mistral Small 4', 262_144, 256_000, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistral-small-latest' => ['Mistral Small (latest)', 262_144, 256_000, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'voxtral-small-2507' => ['Voxtral Small', 32_768, 32_000, false, false, 0.1, 0.4, 0.01, 0.0],
-        'voxtral-small-latest' => ['Voxtral Small (latest)', 32_768, 32_000, false, false, 0.1, 0.4, 0.01, 0.0],
+        'voxtral-small-2507' => ['Voxtral Small', 32_768, 32_000, false, false, 0.1, 0.3, 0.01, 0.0],
+        'voxtral-small-latest' => ['Voxtral Small (latest)', 32_768, 32_000, false, false, 0.1, 0.3, 0.01, 0.0],
         'zai-glm-5-2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 1.4, 4.4, 0.14, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-glm-5-3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 1.4, 4.4, 0.14, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-glm-5-3-flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -407,7 +415,6 @@ final class BuiltinCatalog
         'gpt-4o-2024-11-20' => ['GPT-4o (2024-11-20)', 128_000, 16_384, false, true, 2.5, 10.0, 1.25, 0.0],
         'gpt-4o-mini' => ['GPT-4o mini', 128_000, 16_384, false, true, 0.15, 0.6, 0.075, 0.0],
         'gpt-5' => ['GPT-5', 400_000, 128_000, true, true, 1.25, 10.0, 0.125, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'gpt-5-chat-latest' => ['GPT-5 Chat Latest', 128_000, 16_384, false, true, 1.25, 10.0, 0.125, 0.0],
         'gpt-5-mini' => ['GPT-5 Mini', 400_000, 128_000, true, true, 0.25, 2.0, 0.025, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gpt-5-nano' => ['GPT-5 Nano', 400_000, 128_000, true, true, 0.05, 0.4, 0.005, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gpt-5-pro' => ['GPT-5 Pro', 400_000, 128_000, true, true, 15.0, 120.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -534,8 +541,11 @@ final class BuiltinCatalog
      * Jamba ("These models doesn't support tool use in streaming mode") and Mistral 7B Instruct v0
      * ("These models doesn't support system messages"); priced with models.dev's tiers; and
      * `compat: {supportsStrictMode: true}` — the row's `strictMode` — where models.dev says
-     * `structured_output`. The thinking maps are not in the rows: upstream's generator writes them from
-     * the ids (`applyThinkingLevelMetadata()`), which is `thinkingLevelMap()` below.
+     * `structured_output`. The thinking maps are mostly not in the rows: upstream's generator writes
+     * them from the ids (`applyThinkingLevelMetadata()`), which is `thinkingLevelMap()` below; the
+     * flat `reasoning_effort` families (Kimi K3, GLM-5.3) carry models.dev's effort map as their
+     * `thinkingLevelMap` (upstream #12551), and `noThinkingToggle` marks a Claude that cannot turn
+     * thinking off.
      *
      * The base URL is per row, upstream's `getBedrockBaseUrl()`: `eu.` inference profiles at
      * `bedrock-runtime.eu-central-1.amazonaws.com`, everything else at `us-east-1`'s — which the provider
@@ -544,7 +554,7 @@ final class BuiltinCatalog
      * The rows were written from upstream's published catalogue (`@earendil-works/pi-ai` 1.1.0), as
      * models.dev was not reachable to regenerate.
      *
-     * @var array<string, array{0: string, 1: int, 2: int, 3: bool, 4: bool, 5: float, 6: float, 7: float, 8: float, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, strictMode?: true}>
+     * @var array<string, array{0: string, 1: int, 2: int, 3: bool, 4: bool, 5: float, 6: float, 7: float, 8: float, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, strictMode?: true, thinkingLevelMap?: array<string, string|null>, noThinkingToggle?: true}>
      */
     private const array AMAZON_BEDROCK_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
@@ -552,9 +562,9 @@ final class BuiltinCatalog
         'amazon.nova-lite-v1:0' => ['Nova Lite', 300_000, 10_000, false, true, 0.06, 0.24, 0.015, 0.0],
         'amazon.nova-micro-v1:0' => ['Nova Micro', 128_000, 10_000, false, false, 0.035, 0.14, 0.00875, 0.0],
         'amazon.nova-pro-v1:0' => ['Nova Pro', 300_000, 10_000, false, true, 0.8, 3.2, 0.2, 0.0],
-        'anthropic.claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, true, 11.0, 55.0, 1.1, 13.75, 'strictMode' => true],
-        'anthropic.claude-fable-5-1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, true, 11.0, 55.0, 0.275, 13.75, 'strictMode' => true],
-        'anthropic.claude-fable-5-2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, true, 8.8, 44.0, 0.22, 11.0, 'strictMode' => true],
+        'anthropic.claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, true, 11.0, 55.0, 1.1, 13.75, 'strictMode' => true, 'noThinkingToggle' => true],
+        'anthropic.claude-fable-5-1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, true, 11.0, 55.0, 0.275, 13.75, 'strictMode' => true, 'noThinkingToggle' => true],
+        'anthropic.claude-fable-5-2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, true, 8.8, 44.0, 0.22, 11.0, 'strictMode' => true, 'noThinkingToggle' => true],
         'anthropic.claude-haiku-4-5-20251001-v1:0' => ['Claude Haiku 4.5', 200_000, 64_000, true, true, 1.1, 5.5, 0.11, 1.375, 'strictMode' => true],
         'anthropic.claude-haiku-5-5' => ['Claude Haiku 5.5', 1_000_000, 128_000, true, true, 0.11, 0.55, 0.011, 0.1375, 'tiers' => [[100_000, 0.55, 2.75, 0.055, 0.6875]], 'strictMode' => true],
         'anthropic.claude-opus-4-1-20250805-v1:0' => ['Claude Opus 4.1', 200_000, 32_000, true, true, 15.0, 75.0, 1.5, 18.75],
@@ -562,11 +572,11 @@ final class BuiltinCatalog
         'anthropic.claude-opus-4-6-v1' => ['Claude Opus 4.6', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'anthropic.claude-opus-4-7' => ['Claude Opus 4.7', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'anthropic.claude-opus-4-8' => ['Claude Opus 4.8', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
-        'anthropic.claude-opus-5-5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'anthropic.claude-opus-5-5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5', 200_000, 64_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'anthropic.claude-sonnet-4-6' => ['Claude Sonnet 4.6', 1_000_000, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'anthropic.claude-sonnet-5' => ['Claude Sonnet 5', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.22, 2.75, 'strictMode' => true],
-        'anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true],
+        'anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true, 'noThinkingToggle' => true],
         'apac.amazon.nova-lite-v1:0' => ['Nova Lite (APAC)', 300_000, 10_000, false, true, 0.063, 0.252, 0.01575, 0.063],
         'apac.amazon.nova-micro-v1:0' => ['Nova Micro (APAC)', 128_000, 10_000, false, false, 0.037, 0.148, 0.00925, 0.037],
         'apac.amazon.nova-pro-v1:0' => ['Nova Pro (APAC)', 300_000, 10_000, false, true, 0.84, 3.36, 0.21, 0.84],
@@ -576,14 +586,14 @@ final class BuiltinCatalog
         'au.anthropic.claude-opus-4-7' => ['Claude Opus 4.7 (AU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'au.anthropic.claude-opus-4-8' => ['Claude Opus 4.8 (AU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'au.anthropic.claude-opus-5' => ['Claude Opus 5 (AU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
-        'au.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (AU)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'au.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (AU)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'au.anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5 (AU)', 200_000, 64_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'au.anthropic.claude-sonnet-4-6' => ['AU Anthropic Claude Sonnet 4.6', 1_000_000, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'au.anthropic.claude-sonnet-5' => ['Claude Sonnet 5 (AU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.22, 2.75, 'strictMode' => true],
-        'au.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (AU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true],
+        'au.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (AU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true, 'noThinkingToggle' => true],
         'ca.amazon.nova-lite-v1:0' => ['Nova Lite (CA)', 300_000, 10_000, false, true, 0.064, 0.256, 0.016, 0.064],
         'ca.anthropic.claude-haiku-5-5' => ['Claude Haiku 5.5 (Canada)', 1_000_000, 128_000, true, true, 0.11, 0.55, 0.011, 0.1375, 'tiers' => [[100_000, 0.55, 2.75, 0.055, 0.6875]], 'strictMode' => true],
-        'ca.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (Canada)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true],
+        'ca.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (Canada)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true, 'noThinkingToggle' => true],
         'deepseek.v3-v1:0' => ['DeepSeek-V3.1', 163_840, 81_920, true, false, 0.58, 1.68, 0.0, 0.0, 'strictMode' => true],
         'deepseek.v3.2' => ['DeepSeek V3.2', 163_840, 81_920, true, false, 0.62, 1.85, 0.0, 0.0, 'strictMode' => true],
         'eu.amazon.nova-2-lite-v1:0' => ['Nova 2 Lite (EU)', 1_000_000, 65_535, true, true, 0.374, 3.157, 0.0935, 0.374],
@@ -597,16 +607,16 @@ final class BuiltinCatalog
         'eu.anthropic.claude-opus-4-7' => ['Claude Opus 4.7 (EU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'eu.anthropic.claude-opus-4-8' => ['Claude Opus 4.8 (EU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'eu.anthropic.claude-opus-5' => ['Claude Opus 5 (EU)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
-        'eu.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (EU)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'eu.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (EU)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'eu.anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5 (EU)', 200_000, 64_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'eu.anthropic.claude-sonnet-4-6' => ['Claude Sonnet 4.6 (EU)', 1_000_000, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'eu.anthropic.claude-sonnet-5' => ['Claude Sonnet 5 (EU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.22, 2.75, 'strictMode' => true],
-        'eu.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (EU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true],
+        'eu.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (EU)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true, 'noThinkingToggle' => true],
         'eu.mistral.pixtral-large-2502-v1:0' => ['Pixtral Large (25.02) (EU)', 128_000, 8_192, false, true, 2.0, 6.0, 0.0, 0.0],
         'global.amazon.nova-2-lite-v1:0' => ['Nova 2 Lite (Global)', 1_000_000, 65_535, true, true, 0.3, 2.5, 0.075, 0.0],
-        'global.anthropic.claude-fable-5' => ['Claude Fable 5 (Global)', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'strictMode' => true],
-        'global.anthropic.claude-fable-5-1' => ['Claude Fable 5.1 (Global)', 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'strictMode' => true],
-        'global.anthropic.claude-fable-5-2' => ['Claude Fable 5.2 (Global)', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'strictMode' => true],
+        'global.anthropic.claude-fable-5' => ['Claude Fable 5 (Global)', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'strictMode' => true, 'noThinkingToggle' => true],
+        'global.anthropic.claude-fable-5-1' => ['Claude Fable 5.1 (Global)', 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'strictMode' => true, 'noThinkingToggle' => true],
+        'global.anthropic.claude-fable-5-2' => ['Claude Fable 5.2 (Global)', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'strictMode' => true, 'noThinkingToggle' => true],
         'global.anthropic.claude-haiku-4-5-20251001-v1:0' => ['Claude Haiku 4.5 (Global)', 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25, 'strictMode' => true],
         'global.anthropic.claude-haiku-5-5' => ['Claude Haiku 5.5 (Global)', 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'strictMode' => true],
         'global.anthropic.claude-opus-4-5-20251101-v1:0' => ['Claude Opus 4.5 (Global)', 200_000, 64_000, true, true, 5.0, 25.0, 0.5, 6.25, 'strictMode' => true],
@@ -614,13 +624,13 @@ final class BuiltinCatalog
         'global.anthropic.claude-opus-4-7' => ['Claude Opus 4.7 (Global)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'strictMode' => true],
         'global.anthropic.claude-opus-4-8' => ['Claude Opus 4.8 (Global)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'strictMode' => true],
         'global.anthropic.claude-opus-5' => ['Claude Opus 5 (Global)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'strictMode' => true],
-        'global.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (Global)', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'strictMode' => true],
+        'global.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (Global)', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'strictMode' => true, 'noThinkingToggle' => true],
         'global.anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5 (Global)', 200_000, 64_000, true, true, 3.0, 15.0, 0.3, 3.75, 'strictMode' => true],
         'global.anthropic.claude-sonnet-4-6' => ['Claude Sonnet 4.6 (Global)', 1_000_000, 128_000, true, true, 3.0, 15.0, 0.3, 3.75, 'strictMode' => true],
         'global.anthropic.claude-sonnet-5' => ['Claude Sonnet 5 (Global)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'strictMode' => true],
-        'global.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (Global)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'strictMode' => true],
+        'global.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (Global)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'global.moonshotai.kimi-k3' => ['Kimi K3 (Global)', 1_048_576, 128_000, true, true, 3.0, 15.0, 0.3, 3.75, 'strictMode' => true],
-        'global.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (Global)', 1_048_576, 1_048_576, true, true, 4.0, 20.0, 0.2, 5.0, 'strictMode' => true],
+        'global.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (Global)', 1_048_576, 1_048_576, true, true, 4.0, 20.0, 0.2, 5.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'strictMode' => true],
         'global.openai.gpt-5.6-luna' => ['GPT-5.6 Luna (Global)', 1_050_000, 128_000, true, true, 0.2, 1.2, 0.02, 0.25, 'tiers' => [[272_000, 0.4, 1.8, 0.04, 0.5]], 'strictMode' => true],
         'global.openai.gpt-5.6-sol' => ['GPT-5.6 Sol (Global)', 1_050_000, 128_000, true, true, 4.0, 20.0, 0.4, 5.0, 'tiers' => [[272_000, 8.0, 30.0, 0.8, 10.0]], 'strictMode' => true],
         'global.openai.gpt-5.6-terra' => ['GPT-5.6 Terra (Global)', 1_050_000, 128_000, true, true, 2.0, 12.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 18.0, 0.4, 5.0]], 'strictMode' => true],
@@ -633,7 +643,7 @@ final class BuiltinCatalog
         'global.openai.gpt-6.2-sol' => ['GPT-6.2 Sol (Global)', 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'strictMode' => true],
         'global.xai.grok-4.6' => ['Grok 4.6 (Global)', 500_000, 500_000, true, true, 2.0, 6.0, 0.5, 0.0],
         'global.xai.grok-4.7' => ['Grok 4.7 (Global)', 500_000, 500_000, true, true, 2.0, 6.0, 0.5, 0.0, 'strictMode' => true],
-        'global.zai.glm-5.3' => ['GLM-5.3 (Global)', 1_000_000, 128_000, true, false, 1.68, 5.28, 0.312, 2.1, 'strictMode' => true],
+        'global.zai.glm-5.3' => ['GLM-5.3 (Global)', 1_000_000, 128_000, true, false, 1.68, 5.28, 0.312, 2.1, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'strictMode' => true],
         'google.gemma-4-26b-a4b' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.13, 0.4, 0.0, 0.0, 'strictMode' => true],
         'google.gemma-4-31b' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.14, 0.4, 0.0, 0.0, 'strictMode' => true],
         'google.gemma-4-e2b' => ['Gemma 4 E2B IT', 131_072, 8_192, true, true, 0.04, 0.08, 0.0, 0.0, 'strictMode' => true],
@@ -641,7 +651,7 @@ final class BuiltinCatalog
         'in.anthropic.claude-opus-5' => ['Claude Opus 5 (India)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875],
         'in.anthropic.claude-sonnet-5' => ['Claude Sonnet 5 (India)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.22, 2.75],
         'in.moonshotai.kimi-k3' => ['Kimi K3 (India)', 1_048_576, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
-        'in.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (India)', 1_048_576, 1_048_576, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'in.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (India)', 1_048_576, 1_048_576, true, true, 4.4, 22.0, 0.22, 5.5, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'strictMode' => true],
         'in.openai.gpt-5.6-luna' => ['GPT-5.6 Luna (India)', 1_050_000, 128_000, true, true, 0.22, 1.32, 0.022, 0.275, 'tiers' => [[272_000, 0.44, 1.98, 0.044, 0.55]], 'strictMode' => true],
         'in.openai.gpt-5.6-terra' => ['GPT-5.6 Terra (India)', 1_050_000, 128_000, true, true, 2.2, 13.2, 0.22, 2.75, 'tiers' => [[272_000, 4.4, 19.8, 0.44, 5.5]], 'strictMode' => true],
         'jp.amazon.nova-2-lite-v1:0' => ['Nova 2 Lite (JP)', 1_000_000, 65_535, true, true, 0.396, 3.311, 0.099, 0.396],
@@ -649,7 +659,7 @@ final class BuiltinCatalog
         'jp.anthropic.claude-haiku-5-5' => ['Claude Haiku 5.5 (JP)', 1_000_000, 128_000, true, true, 0.11, 0.55, 0.011, 0.1375, 'tiers' => [[100_000, 0.55, 2.75, 0.055, 0.6875]], 'strictMode' => true],
         'jp.anthropic.claude-opus-4-7' => ['Claude Opus 4.7 (JP)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'jp.anthropic.claude-opus-4-8' => ['Claude Opus 4.8 (JP)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
-        'jp.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (JP)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'jp.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (JP)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'jp.anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5 (JP)', 200_000, 64_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'jp.anthropic.claude-sonnet-4-6' => ['Claude Sonnet 4.6 (JP)', 1_000_000, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'meta.llama3-1-70b-instruct-v1:0' => ['Llama 3.1 70B Instruct', 128_000, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
@@ -706,9 +716,9 @@ final class BuiltinCatalog
         'us.amazon.nova-lite-v1:0' => ['Nova Lite (US)', 300_000, 10_000, false, true, 0.06, 0.24, 0.015, 0.0],
         'us.amazon.nova-micro-v1:0' => ['Nova Micro (US)', 128_000, 10_000, false, false, 0.035, 0.14, 0.00875, 0.0],
         'us.amazon.nova-pro-v1:0' => ['Nova Pro (US)', 300_000, 10_000, false, true, 0.8, 3.2, 0.2, 0.0],
-        'us.anthropic.claude-fable-5' => ['Claude Fable 5 (US)', 1_000_000, 128_000, true, true, 11.0, 55.0, 1.1, 13.75, 'strictMode' => true],
-        'us.anthropic.claude-fable-5-1' => ['Claude Fable 5.1 (US)', 1_000_000, 128_000, true, true, 11.0, 55.0, 0.275, 13.75, 'strictMode' => true],
-        'us.anthropic.claude-fable-5-2' => ['Claude Fable 5.2 (US)', 1_000_000, 128_000, true, true, 8.8, 44.0, 0.22, 11.0, 'strictMode' => true],
+        'us.anthropic.claude-fable-5' => ['Claude Fable 5 (US)', 1_000_000, 128_000, true, true, 11.0, 55.0, 1.1, 13.75, 'strictMode' => true, 'noThinkingToggle' => true],
+        'us.anthropic.claude-fable-5-1' => ['Claude Fable 5.1 (US)', 1_000_000, 128_000, true, true, 11.0, 55.0, 0.275, 13.75, 'strictMode' => true, 'noThinkingToggle' => true],
+        'us.anthropic.claude-fable-5-2' => ['Claude Fable 5.2 (US)', 1_000_000, 128_000, true, true, 8.8, 44.0, 0.22, 11.0, 'strictMode' => true, 'noThinkingToggle' => true],
         'us.anthropic.claude-haiku-4-5-20251001-v1:0' => ['Claude Haiku 4.5 (US)', 200_000, 64_000, true, true, 1.1, 5.5, 0.11, 1.375, 'strictMode' => true],
         'us.anthropic.claude-haiku-5-5' => ['Claude Haiku 5.5 (US)', 1_000_000, 128_000, true, true, 0.11, 0.55, 0.011, 0.1375, 'tiers' => [[100_000, 0.55, 2.75, 0.055, 0.6875]], 'strictMode' => true],
         'us.anthropic.claude-opus-4-1-20250805-v1:0' => ['Claude Opus 4.1 (US)', 200_000, 32_000, true, true, 15.0, 75.0, 1.5, 18.75],
@@ -717,11 +727,11 @@ final class BuiltinCatalog
         'us.anthropic.claude-opus-4-7' => ['Claude Opus 4.7 (US)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'us.anthropic.claude-opus-4-8' => ['Claude Opus 4.8 (US)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
         'us.anthropic.claude-opus-5' => ['Claude Opus 5 (US)', 1_000_000, 128_000, true, true, 5.5, 27.5, 0.55, 6.875, 'strictMode' => true],
-        'us.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (US)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'us.anthropic.claude-opus-5-5' => ['Claude Opus 5.5 (US)', 1_000_000, 128_000, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true, 'noThinkingToggle' => true],
         'us.anthropic.claude-sonnet-4-5-20250929-v1:0' => ['Claude Sonnet 4.5 (US)', 200_000, 64_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'us.anthropic.claude-sonnet-4-6' => ['Claude Sonnet 4.6 (US)', 1_000_000, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
         'us.anthropic.claude-sonnet-5' => ['Claude Sonnet 5 (US)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.22, 2.75, 'strictMode' => true],
-        'us.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (US)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true],
+        'us.anthropic.claude-sonnet-5-5' => ['Claude Sonnet 5.5 (US)', 1_000_000, 128_000, true, true, 2.2, 11.0, 0.11, 2.75, 'strictMode' => true, 'noThinkingToggle' => true],
         'us.meta.llama3-1-70b-instruct-v1:0' => ['Llama 3.1 70B Instruct (US)', 128_000, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
         'us.meta.llama3-1-8b-instruct-v1:0' => ['Llama 3.1 8B Instruct (US)', 128_000, 4_096, false, false, 0.22, 0.22, 0.0, 0.0],
         'us.meta.llama3-3-70b-instruct-v1:0' => ['Llama 3.3 70B Instruct (US)', 128_000, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
@@ -729,7 +739,7 @@ final class BuiltinCatalog
         'us.meta.llama4-scout-17b-instruct-v1:0' => ['Llama 4 Scout 17B Instruct (US)', 10_000_000, 8_192, false, true, 0.17, 0.66, 0.0, 0.0],
         'us.mistral.pixtral-large-2502-v1:0' => ['Pixtral Large (25.02) (US)', 128_000, 8_192, false, true, 2.0, 6.0, 0.0, 0.0],
         'us.moonshotai.kimi-k3' => ['Kimi K3 (US)', 1_048_576, 128_000, true, true, 3.3, 16.5, 0.33, 4.125, 'strictMode' => true],
-        'us.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (US)', 1_048_576, 1_048_576, true, true, 4.4, 22.0, 0.22, 5.5, 'strictMode' => true],
+        'us.moonshotai.kimi-k3.1' => ['Kimi K3.1 Pro Highspeed (US)', 1_048_576, 1_048_576, true, true, 4.4, 22.0, 0.22, 5.5, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'strictMode' => true],
         'us.openai.gpt-5.6-luna' => ['GPT-5.6 Luna (US)', 1_050_000, 128_000, true, true, 0.22, 1.32, 0.022, 0.275, 'tiers' => [[272_000, 0.44, 1.98, 0.044, 0.55]], 'strictMode' => true],
         'us.openai.gpt-5.6-sol' => ['GPT-5.6 Sol (US)', 1_050_000, 128_000, true, true, 4.4, 22.0, 0.44, 5.5, 'tiers' => [[272_000, 8.8, 33.0, 0.88, 11.0]], 'strictMode' => true],
         'us.openai.gpt-5.6-terra' => ['GPT-5.6 Terra (US)', 1_050_000, 128_000, true, true, 2.2, 13.2, 0.22, 2.75, 'tiers' => [[272_000, 4.4, 19.8, 0.44, 5.5]], 'strictMode' => true],
@@ -744,7 +754,7 @@ final class BuiltinCatalog
         'us.writer.palmyra-x5-v1:0' => ['Palmyra X5 (US)', 1_040_000, 8_192, true, false, 0.6, 6.0, 0.0, 0.0],
         'us.xai.grok-4.6' => ['Grok 4.6 (US)', 500_000, 500_000, true, true, 2.2, 6.6, 0.55, 0.0],
         'us.xai.grok-4.7' => ['Grok 4.7 (US)', 500_000, 500_000, true, true, 2.2, 6.6, 0.55, 0.0, 'strictMode' => true],
-        'us.zai.glm-5.3' => ['GLM-5.3 (US)', 1_000_000, 128_000, true, false, 1.848, 5.808, 0.3432, 2.31, 'strictMode' => true],
+        'us.zai.glm-5.3' => ['GLM-5.3 (US)', 1_000_000, 128_000, true, false, 1.848, 5.808, 0.3432, 2.31, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'strictMode' => true],
         'writer.palmyra-x4-v1:0' => ['Palmyra X4', 122_880, 8_192, true, false, 2.5, 10.0, 0.0, 0.0],
         'writer.palmyra-x5-v1:0' => ['Palmyra X5', 1_040_000, 8_192, true, false, 0.6, 6.0, 0.0, 0.0],
         'xai.grok-4.3' => ['Grok 4.3', 1_000_000, 131_072, true, true, 1.25, 2.5, 0.2, 0.0, 'strictMode' => true],
@@ -772,20 +782,20 @@ final class BuiltinCatalog
      * them. The prices were written from upstream's published catalogue (`@earendil-works/pi-ai`
      * 1.1.0) as models.dev was not reachable; the other columns are the last regeneration's.
      *
-     * @var array<string, array{0: string, 1: Api, 2: int, 3: int, 4: bool, 5: bool, 6: float, 7: float, 8: float, 9: float, thinkingLevelMap?: array<string, string|null>, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, effortLevelMap?: array<string, string|null>}>
+     * @var array<string, array{0: string, 1: Api, 2: int, 3: int, 4: bool, 5: bool, 6: float, 7: float, 8: float, 9: float, thinkingLevelMap?: array<string, string|null>, tiers?: list<array{0: int, 1: float, 2: float, 3: float, 4: float}>, effortLevelMap?: array<string, string|null>, noThinkingToggle?: true}>
      */
     private const array COPILOT_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5.1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5.2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5.1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5.2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-haiku-4.5' => ['Claude Haiku 4.5 (latest)', Api::AnthropicMessages, 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25],
         'claude-haiku-5.5' => ['Claude Haiku 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4.8' => ['Claude Opus 4.8', Api::AnthropicMessages, 1_000_000, 64_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-opus-5.5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-opus-5.5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-sonnet-4.6' => ['Claude Sonnet 4.6', Api::AnthropicMessages, 1_000_000, 32_000, true, true, 3.0, 15.0, 0.3, 3.75, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'claude-sonnet-5' => ['Claude Sonnet 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-sonnet-5.5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-sonnet-5.5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'gemini-3.8-flash' => ['Gemini 3.8 Flash', Api::OpenAiCompletions, 1_000_000, 64_000, true, true, 0.75, 3.75, 0.075, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-4-argon' => ['Gemini 4 Argon', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 2.0, 10.0, 0.1, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-4-carbon' => ['Gemini 4 Carbon', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 2.0, 10.0, 0.1, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -841,7 +851,6 @@ final class BuiltinCatalog
         'gpt-4o-2024-11-20' => ['GPT-4o (2024-11-20)', Api::AzureOpenAiResponses, 128_000, 16_384, false, true, 2.5, 10.0, 1.25, 0.0],
         'gpt-4o-mini' => ['GPT-4o mini', Api::AzureOpenAiResponses, 128_000, 16_384, false, true, 0.15, 0.6, 0.075, 0.0],
         'gpt-5' => ['GPT-5', Api::AzureOpenAiResponses, 400_000, 128_000, true, true, 1.25, 10.0, 0.125, 0.0],
-        'gpt-5-chat-latest' => ['GPT-5 Chat Latest', Api::AzureOpenAiResponses, 128_000, 16_384, false, true, 1.25, 10.0, 0.125, 0.0],
         'gpt-5-mini' => ['GPT-5 Mini', Api::AzureOpenAiResponses, 400_000, 128_000, true, true, 0.25, 2.0, 0.025, 0.0],
         'gpt-5-nano' => ['GPT-5 Nano', Api::AzureOpenAiResponses, 400_000, 128_000, true, true, 0.05, 0.4, 0.005, 0.0],
         'gpt-5-pro' => ['GPT-5 Pro', Api::AzureOpenAiResponses, 400_000, 128_000, true, true, 15.0, 120.0, 0.0, 0.0],
@@ -932,7 +941,7 @@ final class BuiltinCatalog
         'opencode/jev-1.13' => ['Jev 1.13', ClassifierApi::TypesafeSystemOne, 'https://opencode.ai/inference/systemone/v1', 32_000, ['text'], 0.042, 0.0, 0.0, 0.0],
         'opencode/jev-1.13-free' => ['Jev 1.13 Free', ClassifierApi::TypesafeSystemOne, 'https://opencode.ai/inference/systemone/v1', 32_000, ['text'], 0.0, 0.0, 0.0, 0.0],
         'openrouter/antdigital/lingdt-decision-fast-1.0:free' => ['Ant Digital: LingDT Decision Fast 1.0 (free)', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text'], 0.0, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
-        'openrouter/baseten/bison-1' => ['Baseten: Bison 1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text', 'image'], 0.1, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
+        'openrouter/baseten/bison-1' => ['Baseten: Bison 1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 135_168, ['text', 'image'], 0.1, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/baseten/elephant-1' => ['Baseten: Elephant 1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 16_384, ['text', 'image'], 0.035, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/baseten/groundhog-1' => ['Baseten: Groundhog 1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 16_384, ['text', 'image'], 0.035, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/baseten/joey-1' => ['Baseten: Joey 1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 16_384, ['text', 'image'], 0.01, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
@@ -1174,10 +1183,10 @@ final class BuiltinCatalog
             'anthropic-messages' => 'https://openrouter.ai/api',
             'openai-completions' => 'https://openrouter.ai/api/v1',
         ]],
-        'qwen-token-plan' => [self::QWEN_TOKEN_PLAN_MODELS, ['openai-completions' => 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1']],
-        'qwen-token-plan-cn' => [self::QWEN_TOKEN_PLAN_CN_MODELS, ['openai-completions' => 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1']],
-        'qwen-token-plan-individual' => [self::QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS, ['openai-completions' => 'https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1']],
-        'qwen-token-plan-individual-cn' => [self::QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS, ['openai-completions' => 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1']],
+        'qwen-token-plan' => [self::QWEN_TOKEN_PLAN_MODELS, ['openai-completions' => 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1']],
+        'qwen-token-plan-cn' => [self::QWEN_TOKEN_PLAN_CN_MODELS, ['openai-completions' => 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1']],
+        'qwen-token-plan-individual' => [self::QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS, ['openai-completions' => 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1']],
+        'qwen-token-plan-individual-cn' => [self::QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS, ['openai-completions' => 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1']],
         'together' => [self::TOGETHER_MODELS, ['openai-completions' => 'https://api.together.ai/v1']],
         'vercel-ai-gateway' => [self::VERCEL_AI_GATEWAY_MODELS, ['anthropic-messages' => 'https://ai-gateway.vercel.sh']],
         'xiaomi' => [self::XIAOMI_MODELS, ['openai-completions' => 'https://api.xiaomimimo.com/v1']],
@@ -1230,20 +1239,26 @@ final class BuiltinCatalog
     /** Upstream's generator `OPENCODE_GO_GLM52_THINKING_LEVEL_MAP`. */
     private const array OPENCODE_GO_GLM52_THINKING_LEVEL_MAP = ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'max' => 'max'];
 
-    /** Upstream's generator `ANT_LING_RING_THINKING_LEVEL_MAP`: "Ring reasons by default. Only high/xhigh have documented explicit effort controls." */
-    private const array ANT_LING_RING_THINKING_LEVEL_MAP = ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh'];
+    /**
+     * Upstream's Ant Ling map (#11800): "Ling models think by default and only `thinking: { type:
+     * "disabled" }` turns it off; `reasoning_effort` and `reasoning.effort` are ignored. models.dev
+     * lists thinking as an on/off toggle, so expose only off and high."
+     */
+    private const array ANT_LING_THINKING_LEVEL_MAP = ['off' => 'off', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null];
 
     /**
-     * Ant Ling's (`api.ant-ling.com`): upstream's generator's own three rows (`antLingModels`), not
-     * models.dev's.
+     * Ant Ling's (`api.ant-ling.com`): models.dev's `bailing` entry, deprecated models left out
+     * (upstream #11800, which retired the hand-written Ling and Ring 2.6 rows).
      *
      * @var array<string, array<int|string, mixed>>
      */
     private const array ANT_LING_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'Ling-2.6-1T' => ['Ling 2.6 1T', 262_144, 65_536, false, false, 0.06, 0.25, 0.0, 0.0],
-        'Ling-2.6-flash' => ['Ling 2.6 Flash', 262_144, 65_536, false, false, 0.01, 0.02, 0.0, 0.0],
-        'Ring-2.6-1T' => ['Ring 2.6 1T', 262_144, 65_536, true, false, 0.06, 0.25, 0.0, 0.0],
+        'Ling-3.0-flash' => ['Ling 3.0 Flash', 262_144, 32_768, true, false, 0.075, 0.224, 0.015, 0.0],
+        'Ling-3.0-flash-VL' => ['Ling 3.0 Flash VL', 262_144, 32_768, true, true, 0.075, 0.224, 0.015, 0.0],
+        'Ling-3.0-tiny' => ['Ling 3.0 Tiny', 131_072, 32_768, true, false, 0.0, 0.0, 0.0, 0.0],
+        'Ling-3.1-flash' => ['Ling 3.1 Flash', 1_000_000, 32_768, true, false, 0.3, 0.9, 0.06, 0.0],
+        'Ling-3.2-flash' => ['Ling 3.2 Flash', 1_000_000, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         // <<< generated
     ];
 
@@ -1283,9 +1298,9 @@ final class BuiltinCatalog
      */
     private const array CLOUDFLARE_AI_GATEWAY_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-haiku-4-5' => ['Claude Haiku 4.5 (latest)', Api::AnthropicMessages, 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25],
         'claude-haiku-5-5' => ['Claude Haiku 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4-5' => ['Claude Opus 4.5 (latest)', Api::AnthropicMessages, 200_000, 64_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1293,11 +1308,11 @@ final class BuiltinCatalog
         'claude-opus-4-7' => ['Claude Opus 4.7', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4-8' => ['Claude Opus 4.8', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-5' => ['Claude Opus 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-opus-5-5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-opus-5-5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-sonnet-4-5' => ['Claude Sonnet 4.5 (latest)', Api::AnthropicMessages, 200_000, 64_000, true, true, 3.0, 15.0, 0.3, 3.75],
         'claude-sonnet-4-6' => ['Claude Sonnet 4.6', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 3.0, 15.0, 0.3, 3.75, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'claude-sonnet-5' => ['Claude Sonnet 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'gpt-4.1' => ['GPT-4.1', Api::OpenAiResponses, 1_047_576, 32_768, false, true, 2.0, 8.0, 0.5, 0.0],
         'gpt-4.1-mini' => ['GPT-4.1 mini', Api::OpenAiResponses, 1_047_576, 32_768, false, true, 0.4, 1.6, 0.1, 0.0],
         'gpt-4.1-nano' => ['GPT-4.1 nano', Api::OpenAiResponses, 1_000_000, 32_768, false, true, 0.1, 0.4, 0.03, 0.0],
@@ -1440,6 +1455,7 @@ final class BuiltinCatalog
     private const array HUGGINGFACE_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
         'CohereLabs/command-a-plus-05-2026-bf16' => ['Command A Plus', 192_000, 64_000, true, true, 0.3, 1.5, 0.0, 0.0],
+        'LiquidAI/LFM2.5-24B-A2B' => ['LFM2.5-24B-A2B', 128_000, 128_000, true, false, 0.05, 0.7, 0.0, 0.0],
         'MiniMaxAI/MiniMax-M2.5' => ['MiniMax-M2.5', 65_536, 65_536, true, false, 0.3, 1.2, 0.0, 0.0],
         'MiniMaxAI/MiniMax-M2.7' => ['MiniMax-M2.7', 196_608, 131_072, true, false, 0.6, 1.8, 0.0, 0.0],
         'MiniMaxAI/MiniMax-M3' => ['MiniMax-M3', 1_048_576, 512_000, true, true, 0.23, 0.96, 0.0, 0.0],
@@ -1447,23 +1463,24 @@ final class BuiltinCatalog
         'Qwen/Qwen2.5-72B-Instruct' => ['Qwen2.5 72B Instruct', 32_768, 8_192, false, false, 0.36, 0.4, 0.0, 0.0],
         'Qwen/Qwen2.5-Coder-32B-Instruct' => ['Qwen2.5-Coder-32B-Instruct', 32_768, 8_192, false, false, 0.66, 1.0, 0.0, 0.0],
         'Qwen/Qwen2.5-VL-72B-Instruct' => ['Qwen2.5-VL 72B Instruct', 128_000, 8_192, false, true, 0.8, 1.0, 0.0, 0.0],
-        'Qwen/Qwen3-235B-A22B-Instruct-2507' => ['Qwen3 235B-A22B Instruct 2507', 262_144, 16_384, false, false, 0.09, 0.55, 0.0, 0.0],
-        'Qwen/Qwen3-30B-A3B' => ['Qwen3 30B A3B', 40_960, 16_384, true, false, 0.12, 0.5, 0.0, 0.0],
+        'Qwen/Qwen3-14B' => ['Qwen3 14B', 40_960, 32_768, true, false, 0.17, 0.34, 0.0, 0.0],
+        'Qwen/Qwen3-235B-A22B-Instruct-2507' => ['Qwen3 235B-A22B Instruct 2507', 131_072, 16_384, false, false, 0.15, 0.75, 0.0, 0.0],
+        'Qwen/Qwen3-30B-A3B' => ['Qwen3 30B A3B', 40_960, 16_384, true, false, 0.18, 0.75, 0.0, 0.0],
         'Qwen/Qwen3-30B-A3B-Instruct-2507' => ['Qwen3 30B-A3B Instruct 2507', 262_144, 16_384, false, false, 0.1, 0.3, 0.0, 0.0],
-        'Qwen/Qwen3-32B' => ['Qwen3 32B', 40_960, 16_384, true, false, 0.08, 0.28, 0.0, 0.0],
+        'Qwen/Qwen3-32B' => ['Qwen3 32B', 20_000, 16_384, true, false, 0.14, 0.4, 0.0, 0.0],
         'Qwen/Qwen3-Coder-30B-A3B-Instruct' => ['Qwen3-Coder 30B-A3B Instruct', 262_144, 65_536, false, false, 0.15, 0.6, 0.0, 0.0],
-        'Qwen/Qwen3-Coder-480B-A35B-Instruct' => ['Qwen3-Coder 480B-A35B Instruct', 262_144, 65_536, false, false, 0.3, 1.0, 0.0, 0.0],
+        'Qwen/Qwen3-Coder-480B-A35B-Instruct' => ['Qwen3-Coder 480B-A35B Instruct', 256_000, 65_536, false, false, 0.35, 1.5, 0.0, 0.0],
         'Qwen/Qwen3-Coder-Next' => ['Qwen3-Coder-Next', 262_144, 65_536, false, false, 0.12, 0.8, 0.0, 0.0],
-        'Qwen/Qwen3-Next-80B-A3B-Instruct' => ['Qwen3-Next-80B-A3B-Instruct', 262_144, 32_768, false, false, 0.09, 1.1, 0.0, 0.0],
-        'Qwen/Qwen3-VL-235B-A22B-Instruct' => ['Qwen3 VL 235B A22B Instruct', 262_144, 32_768, false, true, 0.2, 0.88, 0.0, 0.0],
+        'Qwen/Qwen3-Next-80B-A3B-Instruct' => ['Qwen3-Next-80B-A3B-Instruct', 262_144, 32_768, false, false, 0.1, 1.1, 0.0, 0.0],
+        'Qwen/Qwen3-VL-235B-A22B-Instruct' => ['Qwen3 VL 235B A22B Instruct', 131_072, 32_768, false, true, 0.21, 1.9, 0.0, 0.0],
         'Qwen/Qwen3-VL-30B-A3B-Instruct' => ['Qwen3 VL 30B A3B Instruct', 262_144, 32_768, false, true, 0.15, 0.6, 0.0, 0.0],
         'Qwen/Qwen3-VL-8B-Instruct' => ['Qwen3 VL 8B Instruct', 262_144, 32_768, false, true, 0.25, 0.75, 0.0, 0.0],
-        'Qwen/Qwen3.5-27B' => ['Qwen3.5 27B', 262_144, 65_536, true, true, 0.26, 2.6, 0.0, 0.0],
+        'Qwen/Qwen3.5-27B' => ['Qwen3.5 27B', 262_144, 65_536, true, true, 0.39, 3.9, 0.0, 0.0],
         'Qwen/Qwen3.5-35B-A3B' => ['Qwen3.5 35B-A3B', 262_144, 65_536, true, true, 0.14, 1.0, 0.0, 0.0],
         'Qwen/Qwen3.5-397B-A17B' => ['Qwen3.5-397B-A17B', 262_144, 32_768, true, true, 0.45, 3.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'Qwen/Qwen3.5-9B' => ['Qwen3.5 9B', 262_144, 65_536, true, true, 0.085, 0.125, 0.0, 0.0],
         'Qwen/Qwen3.6-27B' => ['Qwen3.6 27B', 262_144, 65_536, true, true, 0.32, 3.2, 0.0, 0.0],
-        'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.1, 0.89, 0.0, 0.0],
+        'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.114, 0.857, 0.0, 0.0],
         'Qwen/Qwen3.8-2.4T-A95B' => ['Qwen3.8 2.4T A95B', 1_000_000, 131_072, true, false, 2.0, 6.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 1_000_000, 32_768, true, true, 0.04, 1.35, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'Qwen/Qwen3.8-Flash-Next' => ['Qwen3.8 Flash Next', 262_144, 131_072, true, true, 0.15, 0.5, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
@@ -1473,28 +1490,29 @@ final class BuiltinCatalog
         'XiaomiMiMo/MiMo-V2.6-Pro-RL' => ['MiMo-V2.6-Pro', 1_048_576, 131_072, true, false, 0.387, 0.783, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-R1-0528' => ['DeepSeek-R1-0528', 163_840, 32_768, true, false, 0.5, 2.15, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3' => ['DeepSeek-V3', 163_840, 8_192, false, false, 0.32, 0.89, 0.0, 0.0],
+        'deepseek-ai/DeepSeek-V3-0324' => ['DeepSeek V3 0324', 131_072, 131_072, false, false, 1.0, 2.625, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3.1' => ['DeepSeek-V3.1', 163_840, 8_192, true, false, 0.25, 0.95, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3.2' => ['DeepSeek-V3.2', 163_840, 65_536, true, false, 0.26, 0.38, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V4-Flash' => ['DeepSeek V4 Flash', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V4-Flash-0731' => ['DeepSeek V4 Flash 0731', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp' => ['DeepSeek V4 Flash Vision Exp', 1_048_576, 384_000, true, true, 0.2156, 0.6468, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 0.89, 1.5069, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 0.76909, 1.5851, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'deepseek-ai/DeepSeek-V4-Pro-0813' => ['DeepSeek V4 Pro 0813', 1_048_576, 384_000, true, false, 1.3, 2.6, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash' => ['DeepSeek V4.1 Flash', 1_048_576, 384_000, true, true, 0.14, 0.42, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 384_000, true, true, 0.04, 0.1, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.05, 0.15, 0.0, 0.0],
+        'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.35, 0.45, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Gemma 3 27B IT', 131_072, 131_072, false, true, 0.08, 0.16, 0.0, 0.0],
         'google/gemma-3-4b-it' => ['Gemma 3 4B IT', 131_072, 131_072, false, true, 0.04, 0.05, 0.0, 0.0],
-        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.0675, 0.225, 0.0, 0.0],
-        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.142, 0.238, 0.0, 0.0],
+        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.07, 0.24, 0.0, 0.0],
+        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.34, 0.1, 0.0, 0.0],
         'ibm-granite/granite-4.2-8b' => ['Granite 4.2 8B', 131_072, 117_964, true, false, 0.06, 0.15, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'inclusionAI/Ling-3.0-flash' => ['Ling 3.0 Flash', 131_072, 32_768, true, false, 0.06, 0.18, 0.0, 0.0],
         'inclusionAI/Ling-3.0-flash-VL' => ['Ling 3.0 Flash VL', 131_072, 32_768, true, true, 0.06, 0.18, 0.0, 0.0],
         'inclusionAI/LingSante-3.1-air-VL' => ['LingSante 3.1 Air VL', 131_072, 32_768, true, true, 0.06, 0.18, 0.0, 0.0],
         'meta-llama/Llama-3.1-70B-Instruct' => ['Llama-3.1-70B-Instruct', 131_072, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
-        'meta-llama/Llama-3.1-8B-Instruct' => ['Llama-3.1-8B-Instruct', 131_072, 4_096, false, false, 0.02, 0.04, 0.0, 0.0],
+        'meta-llama/Llama-3.1-8B-Instruct' => ['Llama-3.1-8B-Instruct', 131_072, 4_096, false, false, 0.05, 0.08, 0.0, 0.0],
         'meta-llama/Llama-3.2-3B-Instruct' => ['Llama 3.2 3B Instruct', 131_072, 131_072, false, false, 0.05, 0.33, 0.0, 0.0],
-        'meta-llama/Llama-3.3-70B-Instruct' => ['Llama-3.3-70B-Instruct', 131_072, 4_096, false, false, 0.1, 0.32, 0.0, 0.0],
+        'meta-llama/Llama-3.3-70B-Instruct' => ['Llama-3.3-70B-Instruct', 131_072, 4_096, false, false, 0.22, 0.5, 0.0, 0.0],
         'meta-llama/Llama-4-Maverick-17B-128E-Instruct' => ['Llama 4 Maverick 17B Instruct', 524_288, 16_384, false, true, 0.35, 1.0, 0.0, 0.0],
         'meta-llama/Llama-4-Scout-17B-16E-Instruct' => ['Llama 4 Scout 17B Instruct', 327_680, 16_384, false, true, 0.1, 0.3, 0.0, 0.0],
         'meta-models/Muse-Glimmer-30B' => ['Muse Glimmer 30B', 131_072, 131_072, true, true, 0.3, 1.2, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -1508,14 +1526,14 @@ final class BuiltinCatalog
         'nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16' => ['Nemotron 3 Nano 30B A3B', 262_144, 262_144, true, false, 0.06, 0.24, 0.0, 0.0],
         'nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8' => ['Nemotron 3 Super 120B A12B', 262_144, 262_144, true, false, 0.075, 0.4, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => null, 'max' => null]],
         'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16' => ['Nemotron 3 Ultra 550B A55B', 262_144, 128_000, true, false, 0.5, 2.15, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16' => ['Nemotron 3.5 Lightning 30B A3B', 1_048_576, 262_144, true, false, 0.06, 0.16, 0.0, 0.0],
+        'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16' => ['Nemotron 3.5 Lightning 30B A3B', 1_048_576, 262_144, true, false, 0.05, 0.16, 0.0, 0.0],
         'nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16' => ['Nemotron 3.5 Super VL 120B A12B', 1_048_576, 8_192, true, true, 0.1, 0.4, 0.0, 0.0],
         'openai/gpt-oss-120b' => ['GPT OSS 120B', 131_072, 131_072, true, false, 0.03, 0.15, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-20b' => ['GPT OSS 20B', 131_072, 131_072, true, false, 0.018, 0.09, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-safeguard-20b' => ['GPT OSS Safeguard 20B', 131_072, 131_072, true, false, 0.07, 0.2, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'reflection/Beam-1.0-501B-A23B' => ['Beam 1.0 501B A23B', 1_048_576, 131_072, true, false, 0.25, 1.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'tencent/Hy4' => ['Hy4', 1_048_576, 65_536, true, true, 0.834, 2.501, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'tencent/Hy4-flash' => ['Hy4 flash', 1_048_576, 65_536, true, true, 0.07, 0.281, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'tencent/Hy4-flash' => ['Hy4 flash', 1_048_576, 65_536, true, true, 0.05, 0.2, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/Hy4-preview' => ['Hy4 preview', 1_048_576, 65_536, true, false, 1.0425, 3.12625, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling' => ['Inkling', 1_048_576, 1_048_576, true, true, 1.0, 4.05, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling-2-Mini' => ['Inkling 2 Mini', 1_048_576, 65_536, true, true, 0.06, 0.24, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -1525,8 +1543,8 @@ final class BuiltinCatalog
         'zai-org/GLM-4.7' => ['GLM-4.7', 202_752, 131_072, true, false, 0.4, 1.75, 0.0, 0.0],
         'zai-org/GLM-4.7-Flash' => ['GLM-4.7-Flash', 131_072, 128_000, true, false, 0.0605, 0.4, 0.0, 0.0],
         'zai-org/GLM-5' => ['GLM-5', 202_752, 131_072, true, false, 1.0, 3.2, 0.0, 0.0],
-        'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 0.5625, 1.8, 0.0, 0.0],
-        'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.0699, 1.4, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 0.0069, 2.61, 0.0, 0.0],
+        'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.0698, 1.32, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3-Flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.0356, 0.0815, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
     ];
@@ -1632,6 +1650,8 @@ final class BuiltinCatalog
         'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 16_384, false, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-3-4b-it' => ['Gemma 3 4B IT', 131_072, 16_384, false, true, 0.0, 0.0, 0.0, 0.0],
         'minimaxai/minimax-m3.1-flash' => ['MiniMax-M3.1-Flash', 262_144, 262_144, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'mistralai/mistral-large-4-1t-a52b' => ['Mistral Large 4', 262_144, 262_144, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'moonshotai/kimi-k3.1-pro' => ['Kimi K3.1 Pro', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'nvidia/cosmos-reason2-8b' => ['Cosmos Reason2 8B', 131_072, 16_384, true, true, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' => ['Nemotron 3 Nano Omni', 256_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3-ultra-550b-a55b' => ['Nemotron 3 Ultra 550B A55B', 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1656,9 +1676,9 @@ final class BuiltinCatalog
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
         'beam-free' => ['Beam Free', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'big-pickle' => ['Big Pickle', Api::OpenAiCompletions, 200_000, 32_000, true, false, 0.0, 0.0, 0.0, 0.0],
-        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-fable-5-2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-fable-5' => ['Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-1' => ['Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'claude-fable-5-2' => ['Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-haiku-4-5' => ['Claude Haiku 4.5', Api::AnthropicMessages, 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25],
         'claude-haiku-5-5' => ['Claude Haiku 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4-5' => ['Claude Opus 4.5', Api::AnthropicMessages, 200_000, 64_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1666,11 +1686,11 @@ final class BuiltinCatalog
         'claude-opus-4-7' => ['Claude Opus 4.7', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-4-8' => ['Claude Opus 4.8', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-5' => ['Claude Opus 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-opus-5-5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-opus-5-5' => ['Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'claude-sonnet-4-5' => ['Claude Sonnet 4.5', Api::AnthropicMessages, 200_000, 64_000, true, true, 3.0, 15.0, 0.3, 3.75, 'tiers' => [[200_000, 6.0, 22.5, 0.6, 7.5]]],
         'claude-sonnet-4-6' => ['Claude Sonnet 4.6', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 3.0, 15.0, 0.3, 3.75, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'claude-sonnet-5' => ['Claude Sonnet 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'claude-sonnet-5-5' => ['Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', Api::OpenAiCompletions, 1_000_000, 384_000, true, false, 1.74, 3.48, 0.145, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_000_000, 384_000, true, true, 0.12, 0.48, 0.0024, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash-free' => ['DeepSeek V4.1 Flash Free', Api::OpenAiCompletions, 200_000, 32_000, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -1680,8 +1700,8 @@ final class BuiltinCatalog
         'gemini-3.6-flash' => ['Gemini 3.6 Flash', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 0.75, 3.75, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-3.7-flash' => ['Gemini 3.7 Flash', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 0.75, 3.75, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-3.8-flash' => ['Gemini 3.8 Flash', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 0.75, 3.75, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'gemini-4-argon' => ['Gemini 4 Argon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 2.0, 10.0, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'gemini-4-carbon' => ['Gemini 4 Carbon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 2.0, 10.0, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'gemini-4-argon' => ['Gemini 4 Argon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 4.0, 20.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'gemini-4-carbon' => ['Gemini 4 Carbon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 4.0, 20.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-4-hydrogen' => ['Gemini 4 Hydrogen', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 1.5, 7.5, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'gemini-4-neon' => ['Gemini 4 Neon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 3.0, 15.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'glm-5.3' => ['GLM-5.3', Api::OpenAiCompletions, 1_000_000, 131_072, true, false, 0.56, 1.76, 0.104, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -1747,16 +1767,15 @@ final class BuiltinCatalog
         'claude-haiku-5-5' => ['Claude Haiku 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', Api::OpenAiCompletions, 1_000_000, 384_000, true, false, 0.66, 1.98, 0.022, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_000_000, 384_000, true, true, 0.15, 0.6, 0.003, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'gemini-4-argon' => ['Gemini 4 Argon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 2.0, 10.0, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'gemini-4-argon' => ['Gemini 4 Argon', Api::GoogleGenerativeAi, 1_048_576, 65_536, true, true, 4.0, 20.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'glm-5.3' => ['GLM-5.3', Api::OpenAiCompletions, 1_000_000, 131_072, true, false, 1.4, 4.4, 0.26, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5.3-flash' => ['GLM-5.3-Flash', Api::OpenAiCompletions, 1_000_000, 131_072, true, true, 0.15, 0.5, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'gpt-5.6-luna' => ['GPT-5.6 Luna', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 0.2, 1.2, 0.02, 0.25, 'tiers' => [[272_000, 0.4, 1.8, 0.04, 0.5]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6-luna' => ['GPT-6 Luna', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'grok-4.7' => ['Grok 4.7', Api::OpenAiResponses, 500_000, 500_000, true, true, 2.0, 6.0, 0.5, 0.0, 'tiers' => [[200_000, 4.0, 12.0, 1.0, 0.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
-        'hungerg-free' => ['HungerG Free', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'hy3' => ['Hy3', Api::OpenAiCompletions, 256_000, 128_000, true, false, 0.14, 0.58, 0.035, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'hy4' => ['Hy4', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.834, 2.501, 0.042, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'hy4-flash-free' => ['Hy4 flash Free', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'hy4-flash' => ['Hy4 flash', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.07, 0.281, 0.003, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'hy4-preview' => ['Hy4 preview', Api::OpenAiCompletions, 1_048_576, 65_536, true, false, 0.834, 2.501, 0.042, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'iceman-contributor-free' => ['Iceman Contributor Free', Api::OpenAiCompletions, 262_144, 131_072, true, false, 0.0, 0.0, 0.0, 0.0],
         'kimi-k2.7-code' => ['Kimi K2.7 Code', Api::OpenAiCompletions, 262_144, 262_144, true, true, 0.95, 4.0, 0.19, 0.0],
@@ -1773,7 +1792,7 @@ final class BuiltinCatalog
         'qwen3.8-flash' => ['Qwen3.8 Flash', Api::AnthropicMessages, 1_000_000, 131_072, true, true, 0.15, 0.47, 0.016, 0.2, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'qwen3.8-max' => ['Qwen3.8 Max', Api::AnthropicMessages, 1_000_000, 131_072, true, true, 2.0, 6.0, 0.25, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'qwen4-max' => ['Qwen4 Max', Api::AnthropicMessages, 1_000_000, 262_144, true, true, 1.5, 4.5, 0.075, 1.875, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
-        'step-5-preview' => ['Step 5 Preview', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 1.0, 2.7, 0.1, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'step-5' => ['Step 5', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 1.0, 2.7, 0.1, 0.0],
         // <<< generated
     ];
 
@@ -1797,12 +1816,12 @@ final class BuiltinCatalog
         'amazon/nova-micro-v1' => ['Amazon: Nova Micro 1.0', Api::OpenAiCompletions, 128_000, 5_120, false, false, 0.035, 0.14, 0.0, 0.0],
         'amazon/nova-premier-v1' => ['Amazon: Nova Premier 1.0', Api::OpenAiCompletions, 1_000_000, 32_000, false, true, 2.5, 12.5, 0.625, 0.0],
         'amazon/nova-pro-v1' => ['Amazon: Nova Pro 1.0', Api::OpenAiCompletions, 300_000, 5_120, false, true, 0.8, 3.2, 0.0, 0.0],
-        'anthropic/claude-fable-5' => ['Anthropic: Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-fable-5.1' => ['Anthropic: Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-fable-5.1:batch' => ['Anthropic: Claude Fable 5.1 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.125, 6.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-fable-5.2' => ['Anthropic: Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-fable-5.2:batch' => ['Anthropic: Claude Fable 5.2 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.1, 5.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-fable-5:batch' => ['Anthropic: Claude Fable 5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'anthropic/claude-fable-5' => ['Anthropic: Claude Fable 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.1' => ['Anthropic: Claude Fable 5.1', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.1:batch' => ['Anthropic: Claude Fable 5.1 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.125, 6.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.2' => ['Anthropic: Claude Fable 5.2', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.2:batch' => ['Anthropic: Claude Fable 5.2 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.1, 5.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5:batch' => ['Anthropic: Claude Fable 5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'anthropic/claude-haiku-4.5' => ['Anthropic: Claude Haiku 4.5', Api::AnthropicMessages, 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25],
         'anthropic/claude-haiku-4.5:batch' => ['Anthropic: Claude Haiku 4.5 (batch)', Api::OpenAiCompletions, 200_000, 64_000, true, true, 0.5, 2.5, 0.05, 0.625],
         'anthropic/claude-haiku-5.5' => ['Anthropic: Claude Haiku 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]]],
@@ -1818,16 +1837,15 @@ final class BuiltinCatalog
         'anthropic/claude-opus-4.8' => ['Anthropic: Claude Opus 4.8', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'anthropic/claude-opus-4.8:batch' => ['Anthropic: Claude Opus 4.8 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'anthropic/claude-opus-5' => ['Anthropic: Claude Opus 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-opus-5.5' => ['Anthropic: Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-opus-5.5:batch' => ['Anthropic: Claude Opus 5.5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'anthropic/claude-opus-5.5' => ['Anthropic: Claude Opus 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-opus-5.5:batch' => ['Anthropic: Claude Opus 5.5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'anthropic/claude-opus-5:batch' => ['Anthropic: Claude Opus 5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'anthropic/claude-sonnet-4.5' => ['Anthropic: Claude Sonnet 4.5', Api::AnthropicMessages, 1_000_000, 64_000, true, true, 3.0, 15.0, 0.3, 3.75, 'tiers' => [[200_000, 6.0, 22.5, 0.6, 7.5]]],
-        'anthropic/claude-sonnet-4.5:batch' => ['Anthropic: Claude Sonnet 4.5 (batch)', Api::OpenAiCompletions, 1_000_000, 64_000, true, true, 1.5, 7.5, 0.15, 1.875, 'tiers' => [[200_000, 3.0, 11.25, 0.3, 3.75]]],
         'anthropic/claude-sonnet-4.6' => ['Anthropic: Claude Sonnet 4.6', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 3.0, 15.0, 0.3, 3.75, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'anthropic/claude-sonnet-4.6:batch' => ['Anthropic: Claude Sonnet 4.6 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 1.5, 7.5, 0.15, 1.875, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'anthropic/claude-sonnet-5' => ['Anthropic: Claude Sonnet 5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-sonnet-5.5' => ['Anthropic: Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'anthropic/claude-sonnet-5.5:batch' => ['Anthropic: Claude Sonnet 5.5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'anthropic/claude-sonnet-5.5' => ['Anthropic: Claude Sonnet 5.5', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
+        'anthropic/claude-sonnet-5.5:batch' => ['Anthropic: Claude Sonnet 5.5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
         'anthropic/claude-sonnet-5:batch' => ['Anthropic: Claude Sonnet 5 (batch)', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 1.0, 5.0, 0.1, 1.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'auto' => ['Auto', Api::OpenAiCompletions, 2_000_000, 30_000, true, true, 0.0, 0.0, 0.0, 0.0],
         'baidu/ernie-5.5-flash-preview:free' => ['Baidu: ERNIE-5.5-Flash-Preview (free)', Api::OpenAiCompletions, 1_024_000, 921_600, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1851,7 +1869,7 @@ final class BuiltinCatalog
         'deepseek/deepseek-v4-flash-0731' => ['DeepSeek: DeepSeek V4 Flash 0731', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0456, 0.27, 0.035, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-0731:batch' => ['DeepSeek: DeepSeek V4 Flash 0731 (batch)', Api::OpenAiCompletions, 1_048_576, 384_000, true, false, 0.048, 0.144, 0.012, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-vision-exp' => ['DeepSeek: DeepSeek V4 Flash Vision Exp', Api::OpenAiCompletions, 1_048_576, 262_144, true, true, 0.2156, 0.6468, 0.00686, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.89, 1.5069, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.73698, 1.5063, 0.21, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek/deepseek-v4-pro-0813' => ['DeepSeek: DeepSeek V4 Pro 0813', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.0999, 5.0, 0.0999, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash' => ['DeepSeek: DeepSeek V4.1 Flash', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.051, 0.567, 0.018, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1017' => ['DeepSeek: DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_048_576, 393_216, true, true, 0.15, 0.6, 0.003, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -1893,15 +1911,15 @@ final class BuiltinCatalog
         'google/gemini-nano-banana-2.1' => ['Google: Nano Banana 2.1', Api::OpenAiCompletions, 65_536, 58_982, true, true, 1.5, 7.5, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'google/gemma-3-12b-it' => ['Google: Gemma 3 12B', Api::OpenAiCompletions, 131_072, 16_384, false, true, 0.05, 0.15, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Google: Gemma 3 27B', Api::OpenAiCompletions, 131_072, 16_384, false, true, 0.08, 0.16, 0.0, 0.0],
-        'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.0675, 0.225, 0.0375, 0.0],
+        'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.09, 0.3, 0.05, 0.0],
         'google/gemma-4-26b-a4b-it:free' => ['Google: Gemma 4 26B A4B  (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.2, 0.4, 0.0, 0.0],
         'google/gemma-4-31b-it:free' => ['Google: Gemma 4 31B (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'ibm-granite/granite-4.2-8b' => ['IBM: Granite 4.2 8B', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.06, 0.15, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'inclusionai/ling-3.0-flash' => ['inclusionAI: Ling 3.0 Flash', Api::OpenAiCompletions, 262_144, 32_768, true, false, 0.021, 0.063, 0.0042, 0.0],
         'inclusionai/ling-3.0-flash-vl' => ['inclusionAI: Ling 3.0 Flash VL', Api::OpenAiCompletions, 131_072, 32_768, true, true, 0.06, 0.18, 0.012, 0.0],
-        'inclusionai/ling-3.0-tiny' => ['inclusionAI: Ling 3.0 Tiny', Api::OpenAiCompletions, 262_144, 250_000, true, false, 0.015, 0.045, 0.003, 0.0],
         'inclusionai/ling-3.1-flash' => ['inclusionAI: Ling 3.1 Flash', Api::OpenAiCompletions, 1_048_576, 262_144, true, false, 0.075, 0.225, 0.015, 0.0],
+        'inclusionai/ling-3.2-air' => ['inclusionAI: Ling 3.2 Air', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.5, 1.0, 0.05, 0.0],
         'inclusionai/ling-3.2-flash' => ['inclusionAI: Ling 3.2 Flash', Api::OpenAiCompletions, 1_048_576, 262_144, true, true, 0.3, 0.9, 0.06, 0.0],
         'inclusionai/lingsante-3.1-air-vl' => ['inclusionAI: LingSante 3.1 Air VL', Api::OpenAiCompletions, 131_072, 32_768, true, true, 0.06, 0.18, 0.012, 0.0],
         'kt/midm-k-3.0-pro' => ['KT: Mi:dm K 3.0 Pro', Api::OpenAiCompletions, 261_795, 235_615, true, false, 0.2, 0.8, 0.04, 0.0],
@@ -1950,24 +1968,21 @@ final class BuiltinCatalog
         'mistralai/mistral-small-3.2-24b-instruct' => ['Mistral: Mistral Small 3.2 24B', Api::OpenAiCompletions, 128_000, 16_384, false, true, 0.075, 0.2, 0.0, 0.0],
         'mistralai/mixtral-8x22b-instruct' => ['Mistral: Mixtral 8x22B Instruct', Api::OpenAiCompletions, 65_536, 52_428, false, false, 2.0, 6.0, 0.2, 0.0],
         'mistralai/voxtral-small-24b-2507' => ['Mistral: Voxtral Small 24B 2507', Api::OpenAiCompletions, 32_768, 26_214, false, false, 0.1, 0.3, 0.01, 0.0],
-        'moonshotai/kimi-k2' => ['MoonshotAI: Kimi K2 0711', Api::OpenAiCompletions, 131_072, 98_304, false, false, 0.57, 2.3, 0.0, 0.0],
         'moonshotai/kimi-k2-0905' => ['MoonshotAI: Kimi K2 0905', Api::OpenAiCompletions, 262_144, 98_304, false, false, 0.6, 2.5, 0.0, 0.0],
         'moonshotai/kimi-k2.5' => ['MoonshotAI: Kimi K2.5', Api::OpenAiCompletions, 262_144, 4_096, true, true, 0.41, 2.06, 0.07, 0.0],
         'moonshotai/kimi-k2.6' => ['MoonshotAI: Kimi K2.6', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.65, 3.41, 0.15, 0.0],
-        'moonshotai/kimi-k2.7-code' => ['MoonshotAI: Kimi K2.7 Code', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.6, 3.0, 0.12, 0.0, 'thinkingLevelMap' => ['off' => null]],
+        'moonshotai/kimi-k2.7-code' => ['MoonshotAI: Kimi K2.7 Code', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.63, 3.5, 0.15, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'moonshotai/kimi-k3' => ['MoonshotAI: Kimi K3', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.192, 16.0, 0.182, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'moonshotai/kimi-k3.1-pro' => ['MoonshotAI: Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.2403, 8.4023, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'moonshotai/kimi-k3.1-pro' => ['MoonshotAI: Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.253, 8.8, 0.18, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3.1-pro:batch' => ['MoonshotAI: Kimi K3.1 Pro (batch)', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.372, 5.583, 0.1, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3:batch' => ['MoonshotAI: Kimi K3 (batch)', Api::OpenAiCompletions, 1_048_576, 16_384, true, true, 2.28, 11.4, 0.228, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'motif-technologies/motif-3' => ['Motif Technologies: Motif 3', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.3, 1.2, 0.06, 0.0],
-        'nex-agi/nex-n2.5-pro' => ['Nex AGI: Nex-N2.5-Pro', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.075, 0.25, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'nex-agi/nex-n2.6' => ['Nex AGI: Nex-N2.6', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.12, 0.4, 0.024, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'nvidia/nemotron-3-nano-30b-a3b' => ['NVIDIA: Nemotron 3 Nano 30B A3B', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.06, 0.24, 0.012, 0.0],
         'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' => ['NVIDIA: Nemotron 3 Nano Omni (free)', Api::OpenAiCompletions, 256_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3-super-120b-a12b' => ['NVIDIA: Nemotron 3 Super', Api::OpenAiCompletions, 262_144, 16_384, true, false, 0.075, 0.4, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => null, 'max' => null]],
-        'nvidia/nemotron-3-ultra-550b-a55b' => ['NVIDIA: Nemotron 3 Ultra', Api::OpenAiCompletions, 262_144, 16_384, true, false, 0.5, 2.2, 0.1, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'nvidia/nemotron-3-ultra-550b-a55b' => ['NVIDIA: Nemotron 3 Ultra', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.5, 2.15, 0.1, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'nvidia/nemotron-3-ultra-550b-a55b:free' => ['NVIDIA: Nemotron 3 Ultra (free)', Api::OpenAiCompletions, 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'nvidia/nemotron-3.5-lightning' => ['NVIDIA: Nemotron 3.5 Lightning', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.05, 0.2, 0.01, 0.0],
+        'nvidia/nemotron-3.5-lightning' => ['NVIDIA: Nemotron 3.5 Lightning', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.07, 0.2, 0.04, 0.0],
         'nvidia/nemotron-3.5-lightning:free' => ['NVIDIA: Nemotron 3.5 Lightning (free)', Api::OpenAiCompletions, 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3.5-super-vl' => ['NVIDIA: Nemotron 3.5 Super VL', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.15, 0.45, 0.02, 0.0],
         'nvidia/nemotron-3.5-super-vl:free' => ['NVIDIA: Nemotron 3.5 Super VL (free)', Api::OpenAiCompletions, 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0],
@@ -2066,7 +2081,7 @@ final class BuiltinCatalog
         'openai/gpt-chat-latest' => ['OpenAI: GPT Chat Latest', Api::OpenAiCompletions, 400_000, 128_000, false, true, 5.0, 30.0, 0.5, 0.0],
         'openai/gpt-oss-120b' => ['OpenAI: gpt-oss-120b', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.05, 0.25, 0.05, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-120b:batch' => ['OpenAI: gpt-oss-120b (batch)', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.0296, 0.136, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'openai/gpt-oss-20b' => ['OpenAI: gpt-oss-20b', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.03, 0.13, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'openai/gpt-oss-20b' => ['OpenAI: gpt-oss-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-20b:batch' => ['OpenAI: gpt-oss-20b (batch)', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.024, 0.112, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-safeguard-20b' => ['OpenAI: gpt-oss-safeguard-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3' => ['OpenAI: o3', Api::OpenAiCompletions, 200_000, 100_000, true, true, 2.0, 8.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null]],
@@ -2136,10 +2151,11 @@ final class BuiltinCatalog
         'sakana/fugu-ultra-v2' => ['Sakana: Fugu Ultra v2', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 30.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 10.0, 45.0, 1.0, 0.0]]],
         'sakana/sakana-namazu' => ['Sakana: Sakana Namazu', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.95, 4.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'stepfun/step-3.7-flash' => ['StepFun: Step 3.7 Flash', Api::OpenAiCompletions, 256_000, 230_400, true, true, 0.2, 1.15, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'stepfun/step-5-preview' => ['StepFun: Step 5 Preview', Api::OpenAiCompletions, 1_000_000, 64_000, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'stepfun/step-5' => ['StepFun: Step 5', Api::OpenAiCompletions, 1_000_000, 64_000, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'stepfun/step-5-preview' => ['StepFun: Step 5 Preview', Api::OpenAiCompletions, 262_144, 32_768, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/hy3' => ['Tencent: Hy3', Api::OpenAiCompletions, 262_144, 128_000, true, false, 0.0825, 0.33, 0.020625, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/hy4' => ['Tencent: Hy4', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.417, 1.2505, 0.021, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'tencent/hy4-flash' => ['Tencent: Hy4 flash', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.035, 0.1405, 0.0015, 0.0],
+        'tencent/hy4-flash' => ['Tencent: Hy4 flash', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.07, 0.281, 0.003, 0.0],
         'tencent/hy4-preview' => ['Tencent: Hy4 preview', Api::OpenAiCompletions, 1_048_576, 64_000, true, false, 0.7506, 2.2509, 0.0378, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/inkling' => ['Thinking Machines: Inkling', Api::OpenAiCompletions, 524_288, 471_859, true, true, 1.0, 4.05, 0.17, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-mini' => ['Thinking Machines: Inkling 2 Mini', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.06, 0.24, 0.012, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2168,15 +2184,14 @@ final class BuiltinCatalog
         'z-ai/glm-4.5v' => ['Z.ai: GLM 4.5V', Api::OpenAiCompletions, 65_536, 16_384, true, true, 0.6, 1.8, 0.11, 0.0],
         'z-ai/glm-4.6' => ['Z.ai: GLM 4.6', Api::OpenAiCompletions, 202_752, 131_072, true, false, 0.5, 2.0, 0.1, 0.0],
         'z-ai/glm-4.6v' => ['Z.ai: GLM 4.6V', Api::OpenAiCompletions, 131_072, 32_768, true, true, 0.3, 0.9, 0.05, 0.0],
-        'z-ai/glm-4.7' => ['Z.ai: GLM 4.7', Api::OpenAiCompletions, 204_800, 131_072, true, false, 0.6, 2.2, 0.11, 0.0],
+        'z-ai/glm-4.7' => ['Z.ai: GLM 4.7', Api::OpenAiCompletions, 202_752, 131_072, true, false, 0.4, 1.75, 0.08, 0.0],
         'z-ai/glm-4.7-flash' => ['Z.ai: GLM 4.7 Flash', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.0605, 0.4, 0.0, 0.0],
         'z-ai/glm-5' => ['Z.ai: GLM 5', Api::OpenAiCompletions, 202_752, 131_072, true, false, 0.6, 1.9, 0.119, 0.0],
         'z-ai/glm-5-turbo' => ['Z.ai: GLM 5 Turbo', Api::OpenAiCompletions, 202_752, 131_072, true, false, 1.2, 4.0, 0.24, 0.0],
         'z-ai/glm-5.1' => ['Z.ai: GLM 5.1', Api::OpenAiCompletions, 202_752, 131_072, true, false, 1.4, 4.4, 0.26, 0.0],
         'z-ai/glm-5.2' => ['Z.ai: GLM 5.2', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.007, 6.8, 0.006, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
-        'z-ai/glm-5.2:batch' => ['Z.ai: GLM 5.2 (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.322, 0.989, 0.109, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'z-ai/glm-5.3' => ['Z.ai: GLM 5.3', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0699, 1.4, 0.0689, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'z-ai/glm-5.3-flash' => ['Z.ai: GLM 5.3 Flash', Api::OpenAiCompletions, 1_048_575, 943_717, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'z-ai/glm-5.3-flash' => ['Z.ai: GLM 5.3 Flash', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.0356, 0.0815, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3-flash:batch' => ['Z.ai: GLM 5.3 Flash (batch)', Api::OpenAiCompletions, 1_048_575, 943_717, true, true, 0.023, 0.068, 0.009, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3-flashx' => ['Z.ai: GLM 5.3 FlashX', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.37, 1.25, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3-flashx-legal' => ['Z.ai: GLM 5.3 FlashX Legal', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.37, 1.25, 0.075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2193,6 +2208,7 @@ final class BuiltinCatalog
         '~google/gemini-flash-latest' => ['Google: Gemini Flash Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.5, 7.5, 0.075, 0.083333, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         '~google/gemini-pro-latest' => ['Google: Gemini Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 2.0, 10.0, 0.1, 0.1875, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         '~moonshotai/kimi-latest' => ['MoonshotAI: Kimi Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.1453, 12.2894, 0.14, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~moonshotai/kimi-pro-latest' => ['MoonshotAI: Kimi Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.2403, 8.1523, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~openai/gpt-astra-latest' => ['OpenAI: GPT Astra Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
         '~openai/gpt-luna-latest' => ['OpenAI: GPT Luna Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]]],
         '~openai/gpt-mini-latest' => ['OpenAI: GPT Mini Latest', Api::OpenAiCompletions, 400_000, 128_000, true, true, 0.75, 4.5, 0.075, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -2200,7 +2216,7 @@ final class BuiltinCatalog
         '~openai/gpt-terra-latest' => ['OpenAI: GPT Terra Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]]],
         '~x-ai/grok-latest' => ['xAI: Grok Latest', Api::OpenAiCompletions, 500_000, 450_000, true, true, 2.0, 6.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null], 'tiers' => [[200_000, 4.0, 12.0, 1.0, 0.0]]],
         '~z-ai/glm-flash-latest' => ['Z.ai: GLM Flash Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.0356, 0.0815, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        '~z-ai/glm-latest' => ['Z.ai: GLM Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0699, 1.4, 0.0689, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~z-ai/glm-latest' => ['Z.ai: GLM Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.0698, 1.32, 0.0703, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
     ];
 
@@ -2214,9 +2230,9 @@ final class BuiltinCatalog
     private const array QWEN_TOKEN_PLAN_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
         'MiniMax-M2.5' => ['MiniMax-M2.5', 196_608, 32_768, true, false, 0.0, 0.0, 0.0, 0.0],
-        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5' => ['GLM-5', 202_752, 16_384, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2240,9 +2256,9 @@ final class BuiltinCatalog
     private const array QWEN_TOKEN_PLAN_CN_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
         'MiniMax-M2.5' => ['MiniMax-M2.5', 196_608, 32_768, true, false, 0.0, 0.0, 0.0, 0.0],
-        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4.1-flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5' => ['GLM-5', 202_752, 16_384, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2265,30 +2281,38 @@ final class BuiltinCatalog
     /** @var array<string, array<int|string, mixed>> */
     private const array QWEN_TOKEN_PLAN_INDIVIDUAL_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4.1-flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5.2' => ['GLM-5.2', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'glm-5.3' => ['GLM-5.3', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'qwen3.6-flash' => ['Qwen3.6 Flash', 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'qwen3.7-max' => ['Qwen3.7 Max', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0],
         'qwen3.7-plus' => ['Qwen3.7 Plus', 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'qwen3.8-flash' => ['Qwen3.8 Flash', 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'qwen3.8-max' => ['Qwen3.8 Max', 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
+        'qwen4-max' => ['Qwen4 Max', 1_000_000, 262_144, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         // <<< generated
     ];
 
     /** Upstream #7989: the Individual plan's models on the China endpoint, from `alibaba-token-plan-cn`. */
     private const array QWEN_TOKEN_PLAN_INDIVIDUAL_CN_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-flash-0731' => ['DeepSeek V4 Flash 0731', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-v4-pro' => ['DeepSeek V4 Pro', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4-pro-0813' => ['DeepSeek V4 Pro 0813', 1_000_000, 384_000, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4.1-flash' => ['DeepSeek V4.1 Flash', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-v4.1-flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_000_000, 384_000, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5.2' => ['GLM-5.2', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'glm-5.3' => ['GLM-5.3', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'qwen3.6-flash' => ['Qwen3.6 Flash', 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'qwen3.7-max' => ['Qwen3.7 Max', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0],
         'qwen3.7-plus' => ['Qwen3.7 Plus', 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'qwen3.8-flash' => ['Qwen3.8 Flash', 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'qwen3.8-max' => ['Qwen3.8 Max', 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
+        'qwen4-max' => ['Qwen4 Max', 1_000_000, 262_144, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         // <<< generated
     ];
 
@@ -2301,7 +2325,6 @@ final class BuiltinCatalog
     private const array TOGETHER_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
         'MiniMaxAI/MiniMax-M3.1-Flash' => ['MiniMax-M3.1-Flash', 1_048_576, 512_000, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'Prism-ML/Ternary-Bonsai-27B' => ['Ternary Bonsai 27B', 262_144, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null]],
         'Qwen/Qwen3.5-9B' => ['Qwen3.5 9B', 262_144, 65_536, true, true, 0.17, 0.25, 0.0, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null]],
         'Qwen/Qwen3.6-Plus' => ['Qwen3.6 Plus', 1_000_000, 65_536, true, false, 0.5, 3.0, 0.0, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null]],
         'Qwen/Qwen3.7-Max' => ['Qwen3.7 Max', 1_000_000, 131_072, true, false, 2.5, 7.5, 0.5, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null]],
@@ -2362,13 +2385,13 @@ final class BuiltinCatalog
         'amazon/nova-lite' => ['Nova Lite', 300_000, 8_192, false, true, 0.06, 0.24, 0.015, 0.0],
         'amazon/nova-micro' => ['Nova Micro', 128_000, 8_192, false, false, 0.035, 0.14, 0.0087, 0.0],
         'amazon/nova-pro' => ['Nova Pro', 300_000, 8_192, false, true, 0.8, 3.2, 0.2, 0.0],
-        'anthropic/claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5],
-        'anthropic/claude-fable-5-batch' => ['Claude Fable 5 (Batch)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25],
-        'anthropic/claude-fable-5.1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5],
-        'anthropic/claude-fable-5.1-batch' => ['Claude Fable 5.1 (Batch)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.125, 6.25],
-        'anthropic/claude-fable-5.2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0],
-        'anthropic/claude-fable-5.2-batch' => ['Claude Fable 5.2 (Batch)', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.1, 5.0],
-        'anthropic/claude-fable-5.2-fast' => ['Claude Fable 5.2 (Fast)', 1_000_000, 128_000, true, true, 16.0, 80.0, 0.4, 20.0],
+        'anthropic/claude-fable-5' => ['Claude Fable 5', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5-batch' => ['Claude Fable 5 (Batch)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.1' => ['Claude Fable 5.1', 1_000_000, 128_000, true, true, 10.0, 50.0, 0.25, 12.5, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.1-batch' => ['Claude Fable 5.1 (Batch)', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.125, 6.25, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.2' => ['Claude Fable 5.2', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.2-batch' => ['Claude Fable 5.2 (Batch)', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.1, 5.0, 'noThinkingToggle' => true],
+        'anthropic/claude-fable-5.2-fast' => ['Claude Fable 5.2 (Fast)', 1_000_000, 128_000, true, true, 16.0, 80.0, 0.4, 20.0, 'noThinkingToggle' => true],
         'anthropic/claude-haiku-4.5' => ['Claude Haiku 4.5', 200_000, 64_000, true, true, 1.0, 5.0, 0.1, 1.25],
         'anthropic/claude-haiku-4.5-batch' => ['Claude Haiku 4.5 (Batch)', 200_000, 64_000, true, true, 0.5, 2.5, 0.05, 0.625],
         'anthropic/claude-haiku-5.5' => ['Claude Haiku 5.5', 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]]],
@@ -2385,16 +2408,16 @@ final class BuiltinCatalog
         'anthropic/claude-opus-5' => ['Claude Opus 5', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25],
         'anthropic/claude-opus-5-batch' => ['Claude Opus 5 (Batch)', 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125],
         'anthropic/claude-opus-5-fast' => ['Claude Opus 5 (Fast)', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5],
-        'anthropic/claude-opus-5.5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0],
-        'anthropic/claude-opus-5.5-batch' => ['Claude Opus 5.5 (Batch)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5],
-        'anthropic/claude-opus-5.5-fast' => ['Claude Opus 5.5 (Fast)', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0],
+        'anthropic/claude-opus-5.5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'noThinkingToggle' => true],
+        'anthropic/claude-opus-5.5-batch' => ['Claude Opus 5.5 (Batch)', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'noThinkingToggle' => true],
+        'anthropic/claude-opus-5.5-fast' => ['Claude Opus 5.5 (Fast)', 1_000_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'noThinkingToggle' => true],
         'anthropic/claude-sonnet-4.5' => ['Claude Sonnet 4.5', 1_000_000, 64_000, true, true, 3.0, 15.0, 0.3, 3.75, 'tiers' => [[200_000, 6.0, 22.5, 0.6, 7.5]]],
         'anthropic/claude-sonnet-4.6' => ['Claude Sonnet 4.6', 1_000_000, 128_000, true, true, 3.0, 15.0, 0.3, 3.75],
         'anthropic/claude-sonnet-4.6-batch' => ['Claude Sonnet 4.6 (Batch)', 1_000_000, 128_000, true, true, 1.5, 7.5, 0.15, 1.875],
         'anthropic/claude-sonnet-5' => ['Claude Sonnet 5', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5],
         'anthropic/claude-sonnet-5-batch' => ['Claude Sonnet 5 (Batch)', 1_000_000, 128_000, true, true, 1.0, 5.0, 0.1, 1.25],
-        'anthropic/claude-sonnet-5.5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5],
-        'anthropic/claude-sonnet-5.5-batch' => ['Claude Sonnet 5.5 (Batch)', 1_000_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25],
+        'anthropic/claude-sonnet-5.5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'noThinkingToggle' => true],
+        'anthropic/claude-sonnet-5.5-batch' => ['Claude Sonnet 5.5 (Batch)', 1_000_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'noThinkingToggle' => true],
         'bytedance/seed-2.1-turbo' => ['Seed 2.1 Turbo', 262_144, 262_144, true, true, 0.5, 2.5, 0.1, 0.0],
         'callstack/apex' => ['Apex', 262_144, 131_072, true, true, 0.5, 3.0, 0.2, 0.0],
         'cohere/command-a' => ['Command A', 256_000, 8_000, false, false, 2.5, 10.0, 0.0, 0.0],
@@ -2610,10 +2633,11 @@ final class BuiltinCatalog
         'spacexai/grok-voice-3.0' => ['Grok Voice 3.0', 4_096, 4_096, true, false, 0.0, 0.0, 0.0, 0.0],
         'stealth/glyph-cluster' => ['Glyph Cluster', 256_000, 256_000, true, false, 0.0, 0.0, 0.0, 0.0],
         'stepfun/step-3.7-flash' => ['Step 3.7 Flash', 256_000, 256_000, true, true, 0.2, 1.15, 0.04, 0.0],
+        'stepfun/step-5' => ['Step 5', 1_000_000, 64_000, true, true, 1.0, 2.7, 0.1, 0.0],
         'stepfun/step-5-preview' => ['Step 5 Preview', 1_000_000, 1_000_000, true, true, 1.0, 2.7, 0.1, 0.0],
         'tencent/hy3' => ['Tencent Hy3', 262_144, 262_144, true, false, 0.14, 0.58, 0.035, 0.0],
         'tencent/hy4' => ['Tencent Hy4', 1_024_000, 64_000, true, true, 0.417, 1.2505, 0.021, 0.0],
-        'tencent/hy4-flash' => ['Hy4 Flash', 1_024_000, 64_000, true, true, 0.035, 0.1405, 0.0015, 0.0],
+        'tencent/hy4-flash' => ['Hy4 Flash', 1_024_000, 64_000, true, true, 0.07, 0.281, 0.003, 0.0],
         'tencent/hy4-preview' => ['Tencent Hy4 Preview', 1_024_000, 64_000, true, false, 0.834, 2.501, 0.042, 0.0],
         'thinkingmachines/inkling' => ['Inkling', 256_000, 256_000, true, true, 1.0, 4.05, 0.17, 0.0],
         'thinkingmachines/inkling-2-mini' => ['Inkling 2 Mini', 1_048_576, 1_000_000, true, true, 0.075, 0.3, 0.015, 0.0],
@@ -2833,6 +2857,7 @@ final class BuiltinCatalog
                 reasoning: $reasoning,
                 supportsToggle: ($row['supportsToggle'] ?? false) === true,
                 forceAdaptiveThinking: $compat instanceof AnthropicMessagesCompat && $compat->forceAdaptiveThinking === true,
+                noThinkingToggle: ($row['noThinkingToggle'] ?? false) === true,
             ),
             inputLimits: Models::inputLimits($provider, $input, $window),
         );
@@ -2842,7 +2867,7 @@ final class BuiltinCatalog
      * What upstream's generator writes into a model's `compat` before its metadata passes: the
      * provider's own processing (`processBasetenModels()`, `processFireworksModels()`, the OpenCode,
      * Moonshot, Kimi, Xiaomi and Token Plan arms of `loadModelsDevData()`, `fetchAiGatewayModels()`,
-     * the hand-written DeepSeek and Ant Ling rows), then `generateModels()`' two compat loops — the
+     * the hand-written DeepSeek rows, Ant Ling's), then `generateModels()`' two compat loops — the
      * temporary override for OpenRouter's Kimi K2.6 and the DeepSeek V4 one: "a Chat Completions
      * `deepseek-v4…` outside the Token Plans gets DeepSeek's compat, OpenRouter and OpenCode only its
      * `requiresReasoningContentOnAssistantMessages`" (`preservesNativeReasoningEffort`).
@@ -2852,14 +2877,13 @@ final class BuiltinCatalog
     private static function catalogueCompat(string $provider, Api $api, string $id, bool $reasoning, array $row): OpenAiCompat|AnthropicMessagesCompat|null
     {
         $own = match ($provider) {
-            // `antLingCompat`, and the Ring row's `thinkingFormat: "ant-ling"` — the one row of the
-            // three that reasons.
+            // Upstream's Ant Ling compat (#11800): the `deepseek` format, "which sends `thinking: { type }`".
             'ant-ling' => new OpenAiCompat(
                 store: false,
                 developerRole: false,
                 reasoningEffort: false,
                 maxTokensField: 'max_tokens',
-                thinkingFormat: $reasoning ? 'ant-ling' : null,
+                thinkingFormat: 'deepseek',
                 supportsLongCacheRetention: false,
             ),
             'baseten' => self::basetenCompat($id, $row),
@@ -2867,7 +2891,10 @@ final class BuiltinCatalog
             // every row; the gateway's on its `anthropic/…` and `workers-ai/…` rows — "Gateway
             // passthroughs forward session affinity headers to upstreams that use them for
             // cache/routing affinity" — and nothing on its OpenAI ones.
-            'cloudflare-workers-ai' => new OpenAiCompat(sendSessionAffinityHeaders: true),
+            'cloudflare-workers-ai' => new OpenAiCompat(
+                nonNullAssistantContent: in_array($id, self::CLOUDFLARE_WORKERS_AI_NON_NULL_ASSISTANT_CONTENT_MODELS, true) ? true : null,
+                sendSessionAffinityHeaders: true,
+            ),
             'cloudflare-ai-gateway' => match ($api) {
                 Api::AnthropicMessages => new AnthropicMessagesCompat(sendSessionAffinityHeaders: true),
                 Api::OpenAiCompletions => new OpenAiCompat(sendSessionAffinityHeaders: true),
@@ -3165,10 +3192,10 @@ final class BuiltinCatalog
         $isGrok = $provider === 'xai' || str_contains($baseUrl, 'api.x.ai');
         $isOpenRouterDeveloperRoleModel = $isOpenRouter && (str_starts_with($id, 'anthropic/') || str_starts_with($id, 'openai/'));
         $thinkingFormat = match (true) {
-            $isDeepSeek => 'deepseek',
+            // Upstream #11800: "Ant Ling endpoints are now detected as `deepseek`".
+            $isDeepSeek || $isAntLing => 'deepseek',
             $isZai => 'zai',
             $isTogether => 'together',
-            $isAntLing => 'ant-ling',
             $isOpenRouter => 'openrouter',
             default => 'openai',
         };
@@ -3236,30 +3263,15 @@ final class BuiltinCatalog
     }
 
     /**
-     * Upstream's generator `ANTHROPIC_DISABLED_THINKING_MODELS`: "Claude models that accept
-     * `thinking: {type: "disabled"}` alongside per-message effort. Opus 5.5, Sonnet 5.5, Fable 5.1,
-     * and Mythos 5.1 reject it." (#10753)
-     */
-    private const array ANTHROPIC_DISABLED_THINKING_MODELS = ['claude-opus-5', 'claude-haiku-5-5', 'claude-haiku-5.5'];
-
-    /** Upstream's `supportsAnthropicDisabledThinkingWithMidConvoEffort()`: OpenRouter's prefix and a dated snapshot ignored. */
-    private static function supportsAnthropicDisabledThinkingWithMidConvoEffort(string $id): bool
-    {
-        $id = (string) preg_replace(['/^~?anthropic\//', '/-\d{8}$/'], '', strtolower($id));
-
-        return in_array($id, self::ANTHROPIC_DISABLED_THINKING_MODELS, true);
-    }
-
-    /**
      * What upstream's generator writes into a built-in model's `thinkingLevelMap`, merge for merge
      * and in its order (a later merge wins a key), over `$base` — the map a generated row already
      * carries (the `thinkingLevelMap` the generator builds for Google, Mistral and z.ai rows, with any
      * measured correction merged in, and a hand-added row's own):
      *
      * 1. the temporary 5.5 override in `generateModels()` — `anthropic/claude-opus-5-5`,
-     *    `claude-sonnet-5-5`, `claude-haiku-5-5` and Copilot's `claude-opus-5.5` get the whole map
-     *    `{off: null, minimal: null, low, medium, high, xhigh, max}`;
-     * 2. `applyAnthropicMessagesCompatMetadata()` — `{off: null}` on a `supportsMidConvoEffort` model;
+     *    `claude-sonnet-5-5`, `claude-haiku-5-5` and Copilot's `claude-opus-5.5` get
+     *    `CLAUDE_55_THINKING_LEVELS`, `{minimal: null, low, medium, high, xhigh, max}`;
+     * 2. (upstream #12429 dropped `{off: null}` on a `supportsMidConvoEffort` model, see the Claude arms);
      * 3. `applyThinkingLevelMetadata()`, every arm that can match a provider pig has:
      *    - a Responses or Azure Responses `gpt-5…` gets `{off: null}`; GPT-6 Astra/Sol/Luna and 6.1 Sol/Terra
      *      on the Responses, Azure Responses or Codex API get `{off: "none" | null, minimal: null, low,
@@ -3272,10 +3284,11 @@ final class BuiltinCatalog
      *      `{max}`;
      *    - `openai/gpt-5.5` gets `{minimal: null}`, a `…gpt-5.5-pro` `{off, minimal, low: null}`;
      *    - the Anthropic arms — `{max}` on Opus/Sonnet 4.6, `{xhigh, max}` on Opus 4.7/4.8/5, Sonnet 5
-     *      and Haiku 5, `{off: null, xhigh, max}` on Fable 5;
+     *      and Haiku 5 and Fable 5, then `{off: null}` on a row whose Anthropic models.dev entry has no
+     *      thinking toggle (`$noThinkingToggle`, the row's `noThinkingToggle`: "Such models reject
+     *      `thinking: {type: "disabled"}` on every host (Opus 5.5, Sonnet 5.5, Fable 5.x)", #12429);
      *    - a Chat Completions `deepseek-v4…` with no map yet gets DeepSeek's V4 map — Azure's
      *      (`AZURE_DEEPSEEK_V4_THINKING_LEVEL_MAP`), OpenRouter's, Flash's, or the default;
-     *    - `groq/qwen/qwen3.6-27b` gets `{minimal, low, medium: null, high: "default"}`;
      *    - an `openai-codex` model `supportsOpenAiXhigh()` names gets `{minimal: "low"}`;
      *    - Moonshot's Kimi K2.7 Code gets `{off: null}` ("always-thinking");
      *    - OpenRouter's Mercury 2 gets `{off: null}` ("instant mode … disables tool calling") and its
@@ -3287,7 +3300,7 @@ final class BuiltinCatalog
      *      `{medium: null}`;
      *    - OpenCode Go's GLM-5.2 (`OPENCODE_GO_GLM52_THINKING_LEVEL_MAP`) and Kimi K2.6 (on/off only),
      *      OpenCode Zen's Grok Build (no explicit effort below high);
-     *    - an Ant Ling model that reasons (`$reasoning`) gets `ANT_LING_RING_THINKING_LEVEL_MAP`;
+     *    - an Ant Ling model that reasons (`$reasoning`) gets `ANT_LING_THINKING_LEVEL_MAP`;
      *    - and last `GITHUB_COPILOT_THINKING_LEVEL_OVERRIDES` for a Copilot id.
      *
      * A string value is what is sent for that level, null means the model does not have the level,
@@ -3312,6 +3325,7 @@ final class BuiltinCatalog
         bool $reasoning = false,
         bool $supportsToggle = false,
         bool $forceAdaptiveThinking = false,
+        bool $noThinkingToggle = false,
     ): array {
         $map = $base;
         $responses = $api === Api::OpenAiResponses;
@@ -3321,10 +3335,9 @@ final class BuiltinCatalog
         // 1. `// models.dev may list Opus 5.5, Sonnet 5.5, and Haiku 5.5 before their effort metadata is complete.`
         if (($provider === Models::ANTHROPIC && in_array($id, ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], true))
             || ($provider === Models::COPILOT && $id === 'claude-opus-5.5')) {
+            // Whether "off" is offered is the Claude arm's `$noThinkingToggle` (upstream #12429).
             $map = [
                 ...$map,
-                // "Haiku 5.5 accepts disabled thinking; Opus 5.5 and Sonnet 5.5 reject it." (upstream #10753)
-                ...($id === 'claude-haiku-5-5' ? [] : ['off' => null]),
                 'minimal' => null,
                 'low' => 'low',
                 'medium' => 'medium',
@@ -3332,13 +3345,6 @@ final class BuiltinCatalog
                 'xhigh' => 'xhigh',
                 'max' => 'max',
             ];
-        }
-
-        // 2.
-        if ($api === Api::AnthropicMessages
-            && AnthropicMessagesCompat::forBuiltIn($provider, $id)?->supportsMidConvoEffort === true
-            && !self::supportsAnthropicDisabledThinkingWithMidConvoEffort($id)) {
-            $map = [...$map, 'off' => null];
         }
 
         // `applyModelsDevReasoningOptionMetadata()`: `if (thinkingLevelMap) mergeThinkingLevelMap(…)`.
@@ -3408,7 +3414,11 @@ final class BuiltinCatalog
         }
 
         if (str_contains($id, 'fable-5')) {
-            $map = [...$map, 'off' => null, 'xhigh' => 'xhigh', 'max' => 'max'];
+            $map = [...$map, 'xhigh' => 'xhigh', 'max' => 'max'];
+        }
+
+        if ($noThinkingToggle) {
+            $map = [...$map, 'off' => null];
         }
 
         if ($api === Api::OpenAiCompletions && str_contains($id, 'deepseek-v4') && $map === []) {
@@ -3418,10 +3428,6 @@ final class BuiltinCatalog
                 in_array($provider, ['deepseek', 'opencode', 'opencode-go'], true) && str_contains($id, 'deepseek-v4-flash') => self::DEEPSEEK_V4_FLASH_THINKING_LEVEL_MAP,
                 default => self::DEEPSEEK_V4_THINKING_LEVEL_MAP,
             };
-        }
-
-        if ($provider === 'groq' && $id === 'qwen/qwen3.6-27b') {
-            $map = [...$map, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'default'];
         }
 
         if ($provider === Models::OPENAI_CODEX && self::containsAny($id, ['gpt-5.2', 'gpt-5.3', 'gpt-5.4', 'gpt-5.5', 'gpt-5.6', 'gpt-6'])) {
@@ -3496,7 +3502,7 @@ final class BuiltinCatalog
         }
 
         if ($provider === 'ant-ling' && $reasoning) {
-            $map = [...$map, ...self::ANT_LING_RING_THINKING_LEVEL_MAP];
+            $map = [...$map, ...self::ANT_LING_THINKING_LEVEL_MAP];
         }
 
         if ($provider === Models::COPILOT) {
@@ -3628,23 +3634,42 @@ final class BuiltinCatalog
     }
 
     /**
+     * A Bedrock row's compat: `supportsStrictMode` where models.dev says `structured_output`, and
+     * upstream's `NO_REASONING_REPLAY_FAMILIES` (#12555) — "Kimi K3 and K3.1 fail on Converse with
+     * InternalServerException when reasoning from earlier turns is sent back; their AWS model cards
+     * say to drop it." Null when neither applies.
+     */
+    private static function bedrockCompat(string $id, bool $strictMode): ?BedrockCompat
+    {
+        $noReplay = str_contains($id, 'moonshotai.kimi-k3');
+
+        if (!$strictMode && !$noReplay) {
+            return null;
+        }
+
+        return new BedrockCompat(
+            supportsStrictMode: $strictMode ? true : null,
+            supportsReasoningReplay: $noReplay ? false : null,
+        );
+    }
+
+    /**
      * A Copilot Responses model's compat: the grammar-tools flag where it applies, and upstream's
      * `applyOpenAIResponsesTranscriptMetadata()` — "OpenCode Zen, OpenCode Go, and GitHub Copilot pass
      * both those messages and `additional_tools` items through to OpenAI unchanged; tool search is not
      * verified through those proxies" — so mid-conversation system messages for the ids in
      * `OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS`, additional tools for those in
-     * `OPENAI_TOOL_SEARCH_MODEL_IDS`, and no tool search.
+     * `OPENAI_TOOL_SEARCH_MODEL_IDS`, and no tool search. And `supportsStrictMode` on every one:
+     * "Copilot's /responses treats a function tool without `strict` as strict and fills omitted optional
+     * arguments with "" or invented values (#12286); it accepts both `strict: false` and `strict: true`."
      */
-    private static function copilotResponsesCompat(string $id): ?OpenAiCompat
+    private static function copilotResponsesCompat(string $id): OpenAiCompat
     {
         $grammar = self::isGrammarToolModel($id);
         $transcript = in_array($id, self::OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS, true);
 
-        if (!$grammar && !$transcript) {
-            return null;
-        }
-
         return new OpenAiCompat(
+            strictMode: true,
             grammarTools: $grammar ? true : null,
             supportsMidConvoSystemMessages: $transcript ? true : null,
             supportsAdditionalTools: in_array($id, self::OPENAI_TOOL_SEARCH_MODEL_IDS, true) ? true : null,
@@ -3784,6 +3809,7 @@ final class BuiltinCatalog
                     // `forceAdaptiveThinking` arrives only in `applyThinkingLevelMetadata()`, which
                     // runs after it. So models.dev's efforts never reach these rows.
                     effortLevelMap: self::supportsDirectReasoningEffort(Api::AnthropicMessages, Models::ANTHROPIC, self::ANTHROPIC_BASE_URL, $id, null) ? ($row['effortLevelMap'] ?? null) : null,
+                    noThinkingToggle: ($row['noThinkingToggle'] ?? false) === true,
                 ),
                 inputLimits: Models::inputLimits(Models::ANTHROPIC, ['text', 'image'], $window),
                 promptCache: self::promptCache(Models::ANTHROPIC, Api::AnthropicMessages),
@@ -3945,8 +3971,14 @@ final class BuiltinCatalog
                 $reasoning,
                 $input,
                 self::pricing($in, $out, $read, $write, $row['tiers'] ?? []),
-                compat: ($row['strictMode'] ?? false) === true ? new BedrockCompat(supportsStrictMode: true) : null,
-                thinkingLevelMap: self::thinkingLevelMap(Models::AMAZON_BEDROCK, Api::BedrockConverseStream, $id),
+                compat: self::bedrockCompat($id, ($row['strictMode'] ?? false) === true),
+                thinkingLevelMap: self::thinkingLevelMap(
+                    Models::AMAZON_BEDROCK,
+                    Api::BedrockConverseStream,
+                    $id,
+                    $row['thinkingLevelMap'] ?? [],
+                    noThinkingToggle: ($row['noThinkingToggle'] ?? false) === true,
+                ),
                 inputLimits: Models::inputLimits(Models::AMAZON_BEDROCK, $input, $window),
             );
         }
@@ -4036,6 +4068,7 @@ final class BuiltinCatalog
                     // alone (no `forceAdaptiveThinking` yet, see the Anthropic rows), the others' is
                     // what `loadModelsDevData()` wrote, which is what they end with.
                     effortLevelMap: self::supportsDirectReasoningEffort($api, Models::COPILOT, self::COPILOT_BASE_URL, $id, $api === Api::AnthropicMessages ? null : $compat) ? ($row['effortLevelMap'] ?? null) : null,
+                    noThinkingToggle: ($row['noThinkingToggle'] ?? false) === true,
                 ),
                 inputLimits: Models::inputLimits(Models::COPILOT, $input, $window),
             );

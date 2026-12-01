@@ -518,6 +518,38 @@ final class BashToolTest extends ToolTestCase
         unlink($path);
     }
 
+    /** @return iterable<string, array{int, string}> */
+    public static function overLongLastLines(): iterable
+    {
+        // Upstream #12062: a short line, then one far past the limit.
+        yield 'newline' => [219_000, '\n'];
+        // Upstream #12355: the same followed by a blank line.
+        yield 'blank line' => [60_000, '\n\n'];
+        yield 'blank line, past the kept tail' => [219_000, '\n\n'];
+        yield 'blank line, CRLF' => [219_000, '\r\n\r\n'];
+    }
+
+    /** It came back as "(no output)", or as nothing but the newlines. */
+    #[DataProvider('overLongLastLines')]
+    public function testTheEndOfAnOverLongLastLineIsShown(int $length, string $end): void
+    {
+        $result = $this->bash(['command' => "printf 'first line\\n'; head -c {$length} /dev/zero | tr '\\0' y; printf 'END{$end}'"]);
+        $text = $this->textOf($result);
+
+        $this->assertTrue($result->details['truncation']->lastLinePartial);
+        $this->assertMatchesRegularExpression('/^y+END\r?\n/', $text);
+        $this->assertStringContainsString('Showing the last 50.0KB of line ', $text);
+        unlink($result->details['fullOutputPath']);
+    }
+
+    public function testTheNoticeNamesTheCutLineAndNotTheBlankOneAfterIt(): void
+    {
+        $result = $this->bash(['command' => "printf 'first line\\n'; head -c 60000 /dev/zero | tr '\\0' y; printf 'END\\n\\n'"]);
+
+        $this->assertStringContainsString('Showing the last 50.0KB of line 2, which is 58.6KB', $result->details['notice']);
+        unlink($result->details['fullOutputPath']);
+    }
+
     public function testOutputThatExactlyFillsTheBudgetIsNotWrittenOutAndOneByteMoreIs(): void
     {
         // Asked of `Run` rather than of the tool, because the tool cannot see this: `details` is

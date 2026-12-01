@@ -487,46 +487,6 @@
     },
     {
         "type": "chat",
-        "id": "mistral-medium-3.5",
-        "name": "Mistral Medium 3.5",
-        "api": "mistral-conversations",
-        "provider": "mistral",
-        "baseUrl": "https://api.mistral.ai",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": null,
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": null
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 1.5,
-            "output": 7.5,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144,
-        "maxTokens": 262144,
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "mistral-medium-latest",
         "name": "Mistral Medium (latest)",
         "api": "mistral-conversations",
@@ -658,7 +618,7 @@
         ],
         "cost": {
             "input": 0.1,
-            "output": 0.4,
+            "output": 0.3,
             "cacheRead": 0.01,
             "cacheWrite": 0.0
         },
@@ -678,7 +638,7 @@
         ],
         "cost": {
             "input": 0.1,
-            "output": 0.4,
+            "output": 0.3,
             "cacheRead": 0.01,
             "cacheWrite": 0.0
         },

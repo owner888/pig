@@ -187,9 +187,9 @@
             "image"
         ],
         "cost": {
-            "input": 2.0,
-            "output": 10.0,
-            "cacheRead": 0.1,
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -448,43 +448,6 @@
     },
     {
         "type": "chat",
-        "id": "hungerg-free",
-        "name": "HungerG Free",
-        "api": "openai-completions",
-        "provider": "opencode-go",
-        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
-        "reasoning": true,
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1000000,
-        "maxTokens": 65536,
-        "compat": {
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "maxTokensField": "max_tokens",
-            "supportsStrictMode": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "hy3",
         "name": "Hy3",
         "api": "openai-completions",
@@ -566,8 +529,8 @@
     },
     {
         "type": "chat",
-        "id": "hy4-flash-free",
-        "name": "Hy4 flash Free",
+        "id": "hy4-flash",
+        "name": "Hy4 flash",
         "api": "openai-completions",
         "provider": "opencode-go",
         "baseUrl": "https://opencode.ai/inference/go/openai/v1",
@@ -586,9 +549,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
+            "input": 0.07,
+            "output": 0.281,
+            "cacheRead": 0.003,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1225,21 +1188,12 @@
     },
     {
         "type": "chat",
-        "id": "step-5-preview",
-        "name": "Step 5 Preview",
+        "id": "step-5",
+        "name": "Step 5",
         "api": "openai-completions",
         "provider": "opencode-go",
         "baseUrl": "https://opencode.ai/inference/go/openai/v1",
         "reasoning": true,
-        "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": null,
-            "max": null
-        },
         "input": [
             "text",
             "image"

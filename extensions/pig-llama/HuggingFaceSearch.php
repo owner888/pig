@@ -278,7 +278,11 @@ final class HuggingFaceSearch extends Container implements Focusable, InputHandl
         }
 
         if ($this->keybindings->matches($data, 'tui.select.confirm')) {
-            $exact = preg_match('#^[^/\s]+/[^:\s]+(?::[^\s:]+)?$#u', $this->query) === 1 ? $this->query : null;
+            // A typed owner/repository wins only until the user moves the selection to a result
+            // (upstream #12465).
+            $exact = !$this->selectionTouched && preg_match('#^[^/\s]+/[^:\s]+(?::[^\s:]+)?$#u', $this->query) === 1
+                ? $this->query
+                : null;
             $selected = $exact ?? ($this->filteredResults[$this->selectedIndex]['id'] ?? null);
 
             if ($selected !== null && $selected !== '') {

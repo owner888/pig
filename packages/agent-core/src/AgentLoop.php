@@ -695,9 +695,15 @@ final class AgentLoop
             $tool = $context->toolNamed($toolCall->name);
 
             try {
+                // Upstream #9986: once aborted, the rest of the batch is answered without looking up
+                // the tool or running it — and so without the extension guards an extension wraps
+                // around `execute()`, which would ask permission for a call that will not run.
+                if ($signal?->aborted() === true) {
+                    $result = new AgentToolResult([new TextContent('Operation aborted')]);
+                    $isError = true;
                 // `resume()`'s call that may have been running when the process stopped: not run again
                 // unless its tool says so, and answered with what it had printed and that it stopped.
-                if ($toolCall->id === $interruptedId && ($tool === null || ToolReplay::of($tool) !== ToolReplay::Safe)) {
+                } elseif ($toolCall->id === $interruptedId && ($tool === null || ToolReplay::of($tool) !== ToolReplay::Safe)) {
                     $result = new AgentToolResult([
                         ...($soFar->content ?? []),
                         new TextContent("Tool {$toolCall->name} was interrupted and may have partially run"),

@@ -233,8 +233,9 @@ final class ModelsTest extends TestCase
     {
         foreach (Models::all() as $model) {
             $expected = match (true) {
-                // `applyStrictToolCompatMetadata()`: `openai` and Cloudflare's gateway on the Responses API.
-                $model->api === Api::OpenAiResponses => in_array($model->provider, ['openai', 'cloudflare-ai-gateway'], true),
+                // `applyStrictToolCompatMetadata()`: `openai` and Cloudflare's gateway on the Responses API,
+                // and Copilot's, which treats a tool without `strict` as strict (upstream #12286).
+                $model->api === Api::OpenAiResponses => in_array($model->provider, ['openai', 'cloudflare-ai-gateway', Models::COPILOT], true),
                 $model->api === Api::OpenAiCompletions => !in_array($model->provider, ['cerebras', 'moonshotai', 'moonshotai-cn', 'kimi-coding', 'together', 'nvidia', 'cloudflare-ai-gateway'], true),
                 $model->api === Api::AnthropicMessages => $model->provider === Models::ANTHROPIC,
                 default => false,
@@ -384,8 +385,11 @@ final class ModelsTest extends TestCase
         // rows cloned before the metadata — no strict mode, no tool search, no models.dev efforts — with
         // OpenAI's long-context tier (#11949), at Azure's larger window for the ids it names, and no
         // base URL.
-        // Less the models models.dev has since retired, plus GPT-6.1 Terra (upstream 363ad78).
-        $this->assertCount(40, self::of(Models::AZURE));
+        // Less the models models.dev has since retired, plus GPT-6.1 Terra (upstream 363ad78), less
+        // `gpt-5-chat-latest` (upstream #12450).
+        $this->assertCount(39, self::of(Models::AZURE));
+        $this->assertNull(Models::find(Models::AZURE, 'gpt-5-chat-latest'));
+        $this->assertNull(Models::find('openai', 'gpt-5-chat-latest'));
 
         $gpt = Models::find(Models::AZURE, 'gpt-5.5');
         $this->assertNotNull($gpt);
@@ -519,9 +523,14 @@ final class ModelsTest extends TestCase
         $this->assertSame(['minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'max' => 'max'], Models::find('deepseek', 'deepseek-flash')?->thinkingLevelMap);
         $this->assertSame('deepseek', Models::get('deepseek-v4-pro')?->provider);
 
-        // "Ring reasons by default. Only high/xhigh have documented explicit effort controls."
-        $this->assertSame(['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh'], Models::find('ant-ling', 'Ring-2.6-1T')?->thinkingLevelMap);
-        $this->assertSame([], Models::find('ant-ling', 'Ling-2.6-flash')?->thinkingLevelMap);
+        // Upstream #11800: Ant Ling's models.dev rows, "so expose only off and high", on the
+        // `deepseek` format, "which sends `thinking: { type }`".
+        $ling = Models::find('ant-ling', 'Ling-3.1-flash');
+        $this->assertNotNull($ling);
+        $this->assertSame(['off' => 'off', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null], $ling->thinkingLevelMap);
+        $this->assertInstanceOf(OpenAiCompat::class, $ling->compat);
+        $this->assertSame('deepseek', $ling->compat->thinkingFormat);
+        $this->assertNull(Models::find('ant-ling', 'Ring-2.6-1T'));
 
         // NVIDIA's header on every row.
         foreach (self::of('nvidia') as $model) {
@@ -1125,9 +1134,9 @@ final class ModelsTest extends TestCase
 
     /**
      * Upstream's generator writes each Claude's whole `thinkingLevelMap`, not only its `off`: `max`
-     * on the adaptive 4.6 models, `xhigh` and `max` from Opus 4.7 on, `off: null` on the
-     * managed-effort ones and Fable 5, the full map on the 5.5 overrides, and Copilot's measured
-     * `minimal: "low"` overrides — the 1.1.0 catalogue's maps, key order included.
+     * on the adaptive 4.6 models, `xhigh` and `max` from Opus 4.7 on, the full map on the 5.5
+     * overrides, `off: null` last where Anthropic's models.dev entry lists no thinking toggle
+     * (upstream #12429), and Copilot's measured `minimal: "low"` overrides — key order included.
      *
      * **models.dev's efforts are not among them.** `applyModelsDevReasoningOptionMetadata()` runs
      * before `applyThinkingLevelMetadata()` writes `forceAdaptiveThinking` by id, and neither the
@@ -1137,7 +1146,7 @@ final class ModelsTest extends TestCase
      */
     public function testEveryClaudeCarriesUpstreamsWholeThinkingLevelMap(): void
     {
-        $whole = ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'];
+        $whole = ['minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max', 'off' => null];
 
         foreach ([
             [Models::ANTHROPIC, 'claude-sonnet-4-5', []],
@@ -1149,10 +1158,10 @@ final class ModelsTest extends TestCase
             [Models::ANTHROPIC, 'claude-opus-5', ['xhigh' => 'xhigh', 'max' => 'max']],
             [Models::ANTHROPIC, 'claude-opus-5-5', $whole],
             [Models::ANTHROPIC, 'claude-haiku-5-5', array_diff_key($whole, ['off' => true])],
-            [Models::ANTHROPIC, 'claude-fable-5', ['off' => null, 'xhigh' => 'xhigh', 'max' => 'max']],
+            [Models::ANTHROPIC, 'claude-fable-5', ['xhigh' => 'xhigh', 'max' => 'max', 'off' => null]],
             [Models::COPILOT, 'claude-sonnet-4.6', ['max' => 'max', 'minimal' => 'low']],
             [Models::COPILOT, 'claude-opus-4.8', ['xhigh' => 'xhigh', 'max' => 'max', 'minimal' => 'low']],
-            [Models::COPILOT, 'claude-sonnet-5.5', ['xhigh' => 'xhigh', 'max' => 'max']],
+            [Models::COPILOT, 'claude-sonnet-5.5', ['xhigh' => 'xhigh', 'max' => 'max', 'off' => null]],
             [Models::COPILOT, 'claude-opus-5.5', $whole],
         ] as [$provider, $id, $map]) {
             $model = Models::find($provider, $id);
@@ -1166,10 +1175,9 @@ final class ModelsTest extends TestCase
     }
 
     /**
-     * `off` is no level at all — `{off: null}` — only where upstream's catalogue says so: the
-     * managed-effort models (`applyAnthropicMessagesCompatMetadata()`'s `{off: null}` beside
-     * `supportsMidConvoEffort`, which is `anthropic`/`openrouter` only), Fable 5 by id, and the 5.5
-     * overrides. Needed now that a turn without thinking says `{type: "disabled"}`: without the mark
+     * `off` is no level at all — `{off: null}` — only where upstream's catalogue says so: on a Claude
+     * whose Anthropic models.dev entry lists no thinking toggle, on every host that serves it
+     * (upstream #12429). Needed now that a turn without thinking says `{type: "disabled"}`: without the mark
      * such a model would be sent an off it does not have. Every other Claude keeps `off` — Sonnet 4.6
      * and Sonnet 5 included, which models.dev's efforts used to take it from here.
      */
@@ -1195,6 +1203,12 @@ final class ModelsTest extends TestCase
             [Models::ANTHROPIC, 'claude-opus-5-5'], [Models::ANTHROPIC, 'claude-sonnet-5-5'],
             [Models::COPILOT, 'claude-fable-5'], [Models::COPILOT, 'claude-fable-5.1'],
             [Models::COPILOT, 'claude-opus-5.5'],
+            // Upstream #12429: the hosts the per-provider lists missed, which 400 on `disabled`.
+            [Models::COPILOT, 'claude-sonnet-5.5'],
+            ['cloudflare-ai-gateway', 'claude-opus-5-5'], ['cloudflare-ai-gateway', 'claude-sonnet-5-5'],
+            ['vercel-ai-gateway', 'anthropic/claude-opus-5.5'], ['vercel-ai-gateway', 'anthropic/claude-opus-5.5-batch'],
+            ['vercel-ai-gateway', 'anthropic/claude-sonnet-5.5'],
+            [Models::AMAZON_BEDROCK, 'us.anthropic.claude-opus-5-5'], [Models::AMAZON_BEDROCK, 'global.anthropic.claude-sonnet-5-5'],
         ] as [$provider, $id]) {
             $model = Models::find($provider, $id);
             $this->assertNotNull($model, "{$provider}/{$id}");
@@ -1206,7 +1220,7 @@ final class ModelsTest extends TestCase
             [Models::ANTHROPIC, 'claude-sonnet-4-6'], [Models::ANTHROPIC, 'claude-sonnet-5'],
             [Models::ANTHROPIC, 'claude-opus-4-6'], [Models::ANTHROPIC, 'claude-opus-4-8'],
             [Models::COPILOT, 'claude-sonnet-4.6'], [Models::COPILOT, 'claude-opus-4.8'],
-            [Models::COPILOT, 'claude-sonnet-5.5'],
+            [Models::AMAZON_BEDROCK, 'us.anthropic.claude-haiku-5-5'],
             // Managed effort, but they accept disabled thinking (upstream #10753).
             [Models::ANTHROPIC, 'claude-opus-5'], [Models::ANTHROPIC, 'claude-haiku-5-5'],
         ] as [$provider, $id]) {
@@ -1235,8 +1249,8 @@ final class ModelsTest extends TestCase
         // `OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS` — `supportsMidConvoSystemMessages`, and for those
         // also in `OPENAI_ADDITIONAL_TOOLS_MODEL_IDS` `supportsAdditionalTools`
         // (`applyOpenAIResponsesTranscriptMetadata()`; no tool search, which is "not verified through
-        // those proxies"). Everything else is left to the Responses runtime's defaults — so `grok-…`
-        // and `mai-…` carry no compat at all.
+        // those proxies"). And `supportsStrictMode` on every one (upstream #12286), so `grok-…` and
+        // `mai-…` carry that alone.
         $topLevelTools = ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-pro', 'gpt-5.5'];
         $transcript = [...$topLevelTools, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra'];
 
@@ -1246,13 +1260,13 @@ final class ModelsTest extends TestCase
             }
 
             if (in_array($model->id, $topLevelTools, true)) {
-                $this->assertEquals(new OpenAiCompat(grammarTools: true, supportsMidConvoSystemMessages: true), $model->compat, $model->id);
+                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true), $model->compat, $model->id);
             } elseif (in_array($model->id, $transcript, true)) {
-                $this->assertEquals(new OpenAiCompat(grammarTools: true, supportsMidConvoSystemMessages: true, supportsAdditionalTools: true), $model->compat, $model->id);
+                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true, supportsAdditionalTools: true), $model->compat, $model->id);
             } elseif (preg_match('/^gpt-(\d+)/', $model->id, $match) === 1 && (int) $match[1] >= 5) {
-                $this->assertEquals(new OpenAiCompat(grammarTools: true), $model->compat, $model->id);
+                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true), $model->compat, $model->id);
             } else {
-                $this->assertNull($model->compat, $model->id);
+                $this->assertEquals(new OpenAiCompat(strictMode: true), $model->compat, $model->id);
             }
         }
     }

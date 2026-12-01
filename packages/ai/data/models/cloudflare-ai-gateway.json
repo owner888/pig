@@ -8,9 +8,9 @@
         "baseUrl": "https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/anthropic",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -48,9 +48,9 @@
         "baseUrl": "https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/anthropic",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -88,9 +88,9 @@
         "baseUrl": "https://gateway.ai.cloudflare.com/v1/{CLOUDFLARE_ACCOUNT_ID}/{CLOUDFLARE_GATEWAY_ID}/anthropic",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -404,7 +404,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -555,7 +556,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",

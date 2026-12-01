@@ -31,6 +31,10 @@ use Pig\Async\Loop;
  *
  * The recording's clock is frozen; `c4`'s `resets_at` is moved by the difference so the minutes
  * left come out the same.
+ *
+ * Recorded before upstream #12273 and #12367; the request bodies are edited to what upstream sends
+ * since: the system prompt as the leading input item and no `instructions`, and replayed tool calls
+ * with `status: "completed"`.
  */
 final class OpenAiCodexResponsesTest extends TestCase
 {

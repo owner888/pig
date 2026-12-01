@@ -27,7 +27,8 @@ final readonly class OpenAiCompat
      * `detect()`, key by key. What `detect()` and `resolve()` return has every field set.
      *
      * @param bool|null   $store            send `store: false`; the strict endpoints reject the field
-     * @param bool|null   $developerRole    a reasoning model's system prompt goes in a `developer` turn
+     * @param bool|null   $developerRole    a reasoning model's system messages go in `developer` turns
+     *        (detected: OpenAI's own API only; every other host gets `system`)
      * @param bool|null   $reasoningEffort  send `reasoning_effort` at all
      * @param string|null $maxTokensField   `max_completion_tokens`, or the older `max_tokens`
      * @param bool|null   $toolResultName   a tool result carries the tool's name as well as its id
@@ -40,9 +41,10 @@ final readonly class OpenAiCompat
      *        is sent with `strict` and its strict schema — upstream's `supportsStrictMode`. Also read
      *        by `OpenAiResponses`, where upstream's Responses compat has the same key
      * @param string|null $thinkingFormat   how thinking is switched on and off and how hard — upstream's
-     *        `thinkingFormat`: `openai` (`reasoning_effort`), `openrouter`, `deepseek`, `together`,
-     *        `baseten`, `zai`, `qwen`, `chat-template`, `qwen-chat-template`, `string-thinking`,
-     *        `ant-ling`. A name upstream does not have behaves as `openai`, as it does upstream.
+     *        `thinkingFormat`: `openai` (`reasoning_effort`), `openrouter`, `deepseek` (deprecated alias:
+     *        `ant-ling`, which `resolve()` reads as `deepseek`), `together`, `baseten`, `zai`, `qwen`,
+     *        `chat-template`, `qwen-chat-template`, `string-thinking`. A name upstream does not have
+     *        behaves as `openai`, as it does upstream.
      * @param array<string, mixed>|null $chatTemplateKwargs `chat_template_kwargs` for `chat-template`;
      *        a value `{"$var": "thinking.enabled"|"thinking.effort"|"thinking.budget", "omitWhenOff"?: bool}`
      *        is filled in per request
@@ -194,7 +196,11 @@ final readonly class OpenAiCompat
             reasoningContentOnAssistantMessages: $explicit->reasoningContentOnAssistantMessages
                 ?? $detected->reasoningContentOnAssistantMessages,
             strictMode: $explicit->strictMode ?? $detected->strictMode,
-            thinkingFormat: $explicit->thinkingFormat ?? $detected->thinkingFormat,
+            // `ant-ling` is upstream's deprecated alias of `deepseek`, kept so a `models.json`
+            // written for the old format keeps working.
+            thinkingFormat: $explicit->thinkingFormat === 'ant-ling'
+                ? 'deepseek'
+                : ($explicit->thinkingFormat ?? $detected->thinkingFormat),
             chatTemplateKwargs: $explicit->chatTemplateKwargs ?? $detected->chatTemplateKwargs,
             chatTemplateArgs: $explicit->chatTemplateArgs ?? $detected->chatTemplateArgs,
             // Upstream: `model.compat.openRouterRouting ?? {}` — the one key not taken from
@@ -237,7 +243,7 @@ final readonly class OpenAiCompat
      * `provider === "x" || baseUrl.includes(...)`, case-sensitive — **except DeepSeek's**, whose
      * URL check is `baseUrl.toLowerCase().includes("deepseek.com")`, so `api.DeepSeek.com` is
      * DeepSeek for every flag and not only for one. `$modelId` is for OpenRouter, whose
-     * `anthropic/` and `openai/` models take the `developer` role and the rest do not.
+     * `anthropic/` models get Anthropic's cache marks.
      *
      * Mistral is not here: it speaks its own `mistral-conversations` API (`Providers\Mistral`), as
      * upstream's does, and upstream's `detectCompat()` no longer names it. pig used to keep the
@@ -292,12 +298,14 @@ final readonly class OpenAiCompat
             || $isZai;
 
         $isGrok = $provider === 'xai' || str_contains($baseUrl, 'api.x.ai');
-        $isOpenRouterDeveloperRoleModel = $isOpenRouter
-            && (str_starts_with($modelId, 'anthropic/') || str_starts_with($modelId, 'openai/'));
+        // Upstream (#12134): "The developer role is OpenAI's. Other hosts' chat templates often
+        // reject it (#10741), and every host accepts system, so only OpenAI's own API gets
+        // developer by default." Groq's Qwen answered `developer` with a 400.
+        $isOpenAi = $provider === 'openai' || str_contains($baseUrl, 'api.openai.com');
 
         return new self(
             store: !$isNonStandard,
-            developerRole: $isOpenRouterDeveloperRoleModel || (!$isNonStandard && !$isOpenRouter),
+            developerRole: $isOpenAi,
             reasoningEffort: !$isGrok
                 && !$isZai
                 && !$isMoonshot
@@ -319,11 +327,12 @@ final readonly class OpenAiCompat
             // support." The built-in models that have it say so in their own `compat`
             // (`Models`), as upstream's generated catalogue does.
             strictMode: false,
+            // Upstream (#12201): Ant Ling turns thinking off only with `thinking.type: "disabled"`
+            // and ignores effort values, so it takes DeepSeek's toggle.
             thinkingFormat: match (true) {
-                $isDeepSeek => 'deepseek',
+                $isDeepSeek, $isAntLing => 'deepseek',
                 $isZai => 'zai',
                 $isTogether => 'together',
-                $isAntLing => 'ant-ling',
                 $isOpenRouter => 'openrouter',
                 default => 'openai',
             },

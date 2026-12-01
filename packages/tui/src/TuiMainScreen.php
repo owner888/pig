@@ -465,8 +465,10 @@ class TuiMainScreen extends TuiBase
             $isImage = TerminalImage::isImageLine($line);
             $reserved = $isImage ? self::getKittyImageReservedRows($newLines, $index, $renderEnd) : 1;
             if ($reserved > 1) {
-                $imageStartScreenRow = $index - $viewportTop;
-                if ($imageStartScreenRow < 0 || $imageStartScreenRow + $reserved > $height) {
+                // Pre-clearing may scroll the screen when the image is appended at the bottom, like
+                // any appended line. Moving back up to the image's first row only fails when the
+                // image is taller than the screen (upstream #12548).
+                if ($reserved > $height) {
                     $fullRender(true);
 
                     return;

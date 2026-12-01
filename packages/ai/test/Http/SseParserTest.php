@@ -51,13 +51,17 @@ final class SseParserTest extends TestCase
             ],
             'CRLF line endings' => [["data: hello\r\n\r\n"], [['message', 'hello']]],
             'bare CR line endings' => [
-                // The final CR is held back, so only the first event lands.
+                // The final CR ends its line at once, so the second event lands without more bytes.
                 ["data: hello\r\rdata: next\r\r"],
-                [['message', 'hello']],
+                [['message', 'hello'], ['message', 'next']],
             ],
-            'a trailing CR waits for the LF that may follow' => [
+            'a CRLF split across feeds is one line ending' => [
                 ["data: hello\r", "\n\n"],
                 [['message', 'hello']],
+            ],
+            'a CRLF split across feeds does not end the event' => [
+                ["data: a\r", "\ndata: b\r\n\r\n"],
+                [['message', "a\nb"]],
             ],
             'an unterminated event is not dispatched' => [["data: hello\n"], []],
             'data with a colon in it' => [["data: {\"a\": 1}\n\n"], [['message', '{"a": 1}']]],
@@ -68,16 +72,95 @@ final class SseParserTest extends TestCase
         ];
     }
 
-    public function testWhateverIsStillPendingWhenTheStreamEndsIsDiscarded(): void
+    public function testAnEventWithoutItsBlankLineWaitsForEnd(): void
     {
-        // Two things are at work and both are deliberate. A trailing CR cannot be acted
-        // on, because the LF that would pair with it may not have arrived. And the spec
-        // says a partial event at end of stream is dropped, not dispatched — so a
-        // provider that hangs up mid-event loses it rather than yielding half of one.
+        // `feed()` dispatches only on the blank line, so a provider that hangs up mid-event and
+        // never calls `end()` loses it rather than yielding half of one.
         $parser = new SseParser();
 
         $this->assertSame([], $parser->feed("data: half an event\n"));
         $this->assertSame([], $parser->feed("data: hello\r"));
+
+        // `end()` dispatches what the stream ended on, as upstream's `SseDecoder.end()` does.
+        $this->assertSame(["message|half an event\nhello"], array_map($this->describe(...), $parser->end()));
+    }
+
+    public function testEndTakesTheUnterminatedLastLine(): void
+    {
+        $parser = new SseParser();
+
+        $this->assertSame([], $parser->feed("event: x\ndata: tail"));
+        $this->assertSame(['x|tail'], array_map($this->describe(...), $parser->end()));
+        $this->assertSame([], $parser->end());
+    }
+
+    public function testEveryChunkingAndLineEndingGivesTheSameEvents(): void
+    {
+        // Upstream's `sse.test.ts`: the same events whatever the chunk size and line ending.
+        foreach (["\n", "\r\n", "\r"] as $separator) {
+            $text = implode($separator, [': keepalive', 'event: delta', 'data: {"a":', 'data:  "é"}', '', 'data: tail']);
+
+            for ($size = 1; $size <= strlen($text); $size++) {
+                $parser = new SseParser();
+                $events = [];
+
+                foreach (str_split($text, $size) as $chunk) {
+                    array_push($events, ...$parser->feed($chunk));
+                }
+
+                array_push($events, ...$parser->end());
+
+                $this->assertSame(
+                    [
+                        ['delta', "{\"a\":\n \"é\"}", [': keepalive', 'event: delta', 'data: {"a":', 'data:  "é"}']],
+                        ['message', 'tail', ['data: tail']],
+                    ],
+                    array_map(static fn (SseEvent $e): array => [$e->type, $e->data, $e->raw], $events),
+                    'separator ' . json_encode($separator) . ", chunk size {$size}",
+                );
+            }
+        }
+    }
+
+    public function testCommentLinesOfAnEventWithoutDataAreDropped(): void
+    {
+        // Upstream #12224: a keep-alive block is not quoted in the next event's raw lines.
+        $events = (new SseParser())->feed(": ping\n\ndata: x\n\nevent: y\n\ndata: z\n\n");
+
+        $this->assertSame(['data: x'], $events[0]->raw);
+        $this->assertSame(['message', 'z', ['data: z']], [$events[1]->type, $events[1]->data, $events[1]->raw]);
+    }
+
+    public function testPendingBytesCountTheEventNotYetDispatched(): void
+    {
+        $parser = new SseParser();
+
+        $parser->feed("data: abc\ndata: de");
+        // "abc\n" held as data, "data: de" as the incomplete line.
+        $this->assertSame(4 + 8, $parser->pendingBytes());
+
+        $parser->feed("\n\n");
+        $this->assertSame(0, $parser->pendingBytes());
+    }
+
+    public function testALargeLineInManyChunksIsReadInLinearTime(): void
+    {
+        // Upstream #12224: rescanning the whole pending line on every chunk took seconds for a few
+        // MiB (8.8s for 4 MiB in 16 KiB chunks); linear, it is a few tens of milliseconds.
+        $payload = str_repeat('x', 4 * 1024 * 1024);
+        $parser = new SseParser();
+        $events = [];
+        $started = hrtime(true);
+
+        foreach (str_split("data: {$payload}\r\n\r\n", 16384) as $chunk) {
+            array_push($events, ...$parser->feed($chunk));
+        }
+
+        $elapsed = (hrtime(true) - $started) / 1e9;
+
+        $this->assertCount(1, $events);
+        $this->assertSame($payload, $events[0]->data);
+        $this->assertLessThan(1.0, $elapsed);
     }
 
     public function testAnEventKeepsTheLinesItWasMadeOfCommentsIncluded(): void

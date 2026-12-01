@@ -276,14 +276,15 @@ final class TerminalImage
     }
 
     /**
-     * Generate a random image ID for Kitty graphics protocol.
+     * Generate a random image ID in [1, 0x7fffffff] for Kitty graphics protocol.
      * Uses random IDs to avoid collisions between different module instances
      * (e.g., main app vs extensions).
      */
     public static function allocateImageId(): int
     {
-        // Use random ID in range [1, 0xffffffff] to avoid collisions
-        return random_int(1, 0xffffffff);
+        // Konsole parses Kitty graphics keys as signed 32-bit integers. Larger IDs read as 0, so the image
+        // is never stored and `d=I` deletes every such placement (upstream #12548).
+        return random_int(1, 0x7fffffff);
     }
 
     /**

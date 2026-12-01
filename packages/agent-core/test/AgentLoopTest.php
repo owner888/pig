@@ -366,6 +366,41 @@ final class AgentLoopTest extends TestCase
         $this->assertTrue($results[2]->isError);
     }
 
+    /**
+     * Upstream #9986: aborting during a batch, the calls not reached yet are answered without
+     * running — an extension guard around `execute()` (a permission prompt) is not asked either.
+     */
+    public function testAnAbortMidBatchAnswersTheRestWithoutRunningThem(): void
+    {
+        $controller = new \Pig\Async\AbortController();
+        $tool = new ScriptedTool('read', static function () use ($controller): AgentToolResult {
+            // The user aborts while the first call runs.
+            $controller->abort();
+
+            throw new RuntimeException('interrupted');
+        });
+
+        [$events, $messages] = $this->drive(
+            [
+                $this->wantsTools('read', [['path' => '/a'], ['path' => '/b'], ['path' => '/c']]),
+                $this->assistant([], StopReason::Aborted),
+            ],
+            [new UserMessage('read all three')],
+            tools: [$tool],
+            signal: $controller->signal,
+        );
+
+        $this->assertSame([['path' => '/a']], $tool->calls, 'the others never reached execute()');
+
+        $results = array_values(array_filter($messages, static fn ($m): bool => $m instanceof ToolResultMessage));
+        $this->assertSame(
+            [['call_0', 'interrupted', true], ['call_1', 'Operation aborted', true], ['call_2', 'Operation aborted', true]],
+            array_map(static fn (ToolResultMessage $m): array => [$m->toolCallId, $m->content[0]->text, $m->isError], $results),
+        );
+        $this->assertSame(3, count(array_keys($events, 'ToolExecutionStartEvent', true)));
+        $this->assertSame(3, count(array_keys($events, 'ToolExecutionEndEvent', true)));
+    }
+
     public function testAFollowUpRestartsAnAgentThatWouldHaveStopped(): void
     {
         $followUps = [new UserMessage('and one more thing')];
@@ -931,8 +966,9 @@ final class AgentLoopTest extends TestCase
         array $tools = [],
         ?Closure $getSteeringMessages = null,
         ?Closure $getFollowUpMessages = null,
+        ?\Pig\Async\AbortSignal $signal = null,
     ): array {
-        return Async::run(function () use ($turns, $prompts, $tools, $getSteeringMessages, $getFollowUpMessages): array {
+        return Async::run(function () use ($turns, $prompts, $tools, $getSteeringMessages, $getFollowUpMessages, $signal): array {
             $stream = AgentLoop::start(
                 $prompts,
                 // The prompt and the tools as the transcript declares them, as `AgentState` seeds them —
@@ -942,7 +978,7 @@ final class AgentLoopTest extends TestCase
                     $tools,
                 ),
                 $this->config($turns, $getSteeringMessages, $getFollowUpMessages),
-                null,
+                $signal,
                 $this->provider($turns),
             );
 

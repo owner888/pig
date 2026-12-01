@@ -45,6 +45,8 @@ use Pig\Ai\Utils\ConstrainedSampling;
 use Pig\Ai\Utils\ErrorBody;
 use Pig\Ai\Utils\ProviderHeaders;
 use Pig\Ai\Utils\JsJson;
+use Pig\Ai\Utils\OpenRouterCost;
+use Pig\Ai\Utils\OpenRouterFinishReason;
 use Pig\Ai\Utils\ProviderRetry;
 use Pig\Ai\Utils\SdkHeaders;
 use Pig\Ai\Utils\ShortHash;
@@ -119,6 +121,10 @@ final class OpenAiCompletions
         $signal = $options?->signal;
         // Upstream's `hasFinishReason`.
         $hasFinishReason = false;
+        // Upstream's `nativeFinishReason`: OpenRouter's `native_finish_reason`, only ever set for an
+        // OpenRouter model, so the checks on it below are OpenRouter-only. Kept across chunks so a
+        // trailing chunk that repeats `finish_reason` without it does not drop it.
+        $nativeFinishReason = null;
         $compat = OpenAiCompat::resolve($model);
 
         // The block that is open, as [index, kind, id]. Nothing in the protocol says a
@@ -128,8 +134,10 @@ final class OpenAiCompletions
         // Upstream's `streamedReasoningDetails`: the message's `reasoning_details`, merged as they
         // stream and written into the thinking block's signature once, at the end — and, beside
         // it, the thinking block made only to hold them, when no reasoning text came to make one.
-        // See `onReasoningDetails()`.
-        $replay = ['details' => null, 'detached' => null];
+        // See `onReasoningDetails()`. Beside them upstream's `streamedReasoningOpaque` (Copilot's
+        // `reasoning_opaque`, the latest one) and `streamedReasoningField` (the reasoning field it
+        // streamed with) — see the `reasoning_opaque` arm in `onChunk()`.
+        $replay = ['details' => null, 'detached' => null, 'opaque' => null, 'field' => null];
 
         try {
             // Upstream's `grammarToolInputProperties`, as in `OpenAiResponses`: tool name => the
@@ -191,12 +199,12 @@ final class OpenAiCompletions
                     }
 
                     if ($data !== []) {
-                        $open = $this->onChunk($data, $model, $builder, $stream, $open, $replay, $grammar, $hasFinishReason);
+                        $open = $this->onChunk($data, $model, $builder, $stream, $open, $replay, $grammar, $hasFinishReason, $nativeFinishReason);
                     }
                 }
             }
 
-            self::applyStreamedReasoningDetails($builder, $replay);
+            self::applyStreamedReplayData($builder, $replay);
             $this->close($builder, $stream, $open);
 
             if ($replay['detached'] !== null) {
@@ -219,6 +227,10 @@ final class OpenAiCompletions
                 $builder->setStopReason(self::hasToolCall($builder->snapshot()) ? StopReason::ToolUse : StopReason::Stop);
             }
 
+            if ($nativeFinishReason !== null) {
+                OpenRouterFinishReason::flagEmptyStop($builder, $nativeFinishReason);
+            }
+
             if ($builder->stopReason() === StopReason::Error) {
                 $message = $builder->errorMessage();
 
@@ -236,7 +248,7 @@ final class OpenAiCompletions
             $stream->end();
         } catch (Throwable $error) {
             // Upstream applies the details in its `catch` too, so a failed turn keeps them.
-            self::applyStreamedReasoningDetails($builder, $replay);
+            self::applyStreamedReplayData($builder, $replay);
 
             // A provider never throws at its caller: the failure is the stream's result.
             $builder->fail(SdkRequest::errorMessage($error), $signal?->aborted() ?? false);
@@ -249,7 +261,7 @@ final class OpenAiCompletions
     /**
      * @param array<string, mixed> $data
      * @param array{0: int, 1: string, 2: string}|null $open
-     * @param array{details: list<array<string, mixed>>|null, detached: int|null} $replay
+     * @param array{details: list<array<string, mixed>>|null, detached: int|null, opaque: string|null, field: string|null} $replay
      * @return array{0: int, 1: string, 2: string}|null
      */
     private function onChunk(
@@ -261,6 +273,7 @@ final class OpenAiCompletions
         array &$replay,
         array $grammar = [],
         bool &$hasFinishReason = false,
+        ?string &$nativeFinishReason = null,
     ): ?array {
         // Every chunk of one completion carries the same id; the first one that has it is kept,
         // as upstream's `||=` does. The model, likewise, but only when it is not the one asked
@@ -295,6 +308,10 @@ final class OpenAiCompletions
             $builder->applyOpenRouterReportedCost($choice['usage']);
         }
 
+        if (OpenRouterCost::isOpenRouterModel($model)) {
+            $nativeFinishReason = OpenRouterFinishReason::read($choice) ?? $nativeFinishReason;
+        }
+
         // `if (choice.finish_reason)`: a truthy one — an empty string is no finish reason.
         if (is_string($choice['finish_reason'] ?? null) && $choice['finish_reason'] !== '') {
             $builder->setRawStopReason($choice['finish_reason']);
@@ -303,6 +320,10 @@ final class OpenAiCompletions
 
             if ($errorMessage !== null) {
                 $builder->setErrorMessage($errorMessage);
+            }
+
+            if ($nativeFinishReason !== null) {
+                OpenRouterFinishReason::apply($builder, $choice['finish_reason'], $nativeFinishReason);
             }
 
             $hasFinishReason = true;
@@ -326,10 +347,20 @@ final class OpenAiCompletions
                 // Upstream's one provider rule here: opencode-go streams `reasoning` and takes it
                 // back only as `reasoning_content`.
                 $signature = $model->provider === 'opencode-go' && $field === 'reasoning' ? 'reasoning_content' : $field;
+                $replay['field'] = $signature;
                 $open = $this->onThinking($thinking, $signature, $builder, $stream, $open);
 
                 break;
             }
+        }
+
+        // Upstream's `reasoning_opaque` arm: GitHub Copilot streams its reasoning text and then one
+        // opaque value per reasoning segment, which has to go back with the text (upstream #12418).
+        $opaque = $delta['reasoning_opaque'] ?? null;
+
+        if (is_string($opaque) && $opaque !== '') {
+            self::ensureDetachedThinking($builder, $stream, $replay);
+            $replay['opaque'] = $opaque;
         }
 
         if (is_array($delta['reasoning_details'] ?? null)) {
@@ -368,7 +399,7 @@ final class OpenAiCompletions
      * and its end event is pushed after the stream ends, which is where upstream pushes it too.
      *
      * @param list<mixed> $details
-     * @param array{details: list<array<string, mixed>>|null, detached: int|null} $replay
+     * @param array{details: list<array<string, mixed>>|null, detached: int|null, opaque: string|null, field: string|null} $replay
      */
     private function onReasoningDetails(
         array $details,
@@ -376,65 +407,83 @@ final class OpenAiCompletions
         AssistantMessageEventStream $stream,
         array &$replay,
     ): void {
-        foreach ($details as $detail) {
-            if (!self::isOpenAIReasoningDetail($detail)) {
+        foreach ($details as $rawDetail) {
+            $detail = self::parseOpenAIReasoningDetail($rawDetail);
+
+            if ($detail === null) {
                 continue;
             }
 
-            if ($builder->firstIndexOf('thinking') === null) {
-                $index = $builder->startThinking($builder->nextWire());
-                $replay['detached'] = $index;
-                $stream->push(new ThinkingStartEvent($index, $builder->snapshot()));
-            }
-
+            self::ensureDetachedThinking($builder, $stream, $replay);
             $replay['details'] ??= [];
             self::appendOpenAIReasoningDetail($replay['details'], $detail);
         }
     }
 
     /**
-     * Upstream's `applyStreamedReasoningDetails()`: the details, as JSON, become the signature of
-     * the message's thinking block — pig's first one, which is the one upstream's single block is.
+     * Upstream's `ensureThinkingBlock("")` for replay data that arrived with no thinking block to
+     * live in: one is made, never the open one — see `onReasoningDetails()`.
      *
-     * Applied when the stream ends rather than when the block ends, because pig can end a thinking
-     * block (text arrived) before the details stop arriving; that block's `ThinkingEndEvent`
-     * carries the field name it streamed in, and the finished message carries the details.
-     *
-     * @param array{details: list<array<string, mixed>>|null, detached: int|null} $replay
+     * @param array{details: list<array<string, mixed>>|null, detached: int|null, opaque: string|null, field: string|null} $replay
      */
-    private static function applyStreamedReasoningDetails(AssistantMessageBuilder $builder, array $replay): void
-    {
-        if ($replay['details'] === null) {
+    private static function ensureDetachedThinking(
+        AssistantMessageBuilder $builder,
+        AssistantMessageEventStream $stream,
+        array &$replay,
+    ): void {
+        if ($builder->firstIndexOf('thinking') !== null) {
             return;
         }
 
+        $index = $builder->startThinking($builder->nextWire());
+        $replay['detached'] = $index;
+        $stream->push(new ThinkingStartEvent($index, $builder->snapshot()));
+    }
+
+    /**
+     * Upstream's `applyStreamedReplayData()`: the details, as JSON, become the signature of the
+     * message's thinking block — pig's first one, which is the one upstream's single block is. With
+     * no details, Copilot's latest opaque value does, as `{"field": <the reasoning field>,
+     * "reasoning_opaque": <value>}`, `field` left out when no reasoning text came. With neither, the
+     * block keeps the field name it streamed in.
+     *
+     * Applied when the stream ends rather than when the block ends, because pig can end a thinking
+     * block (text arrived) before the details stop arriving; that block's `ThinkingEndEvent`
+     * carries the field name it streamed in, and the finished message carries the replay data.
+     *
+     * @param array{details: list<array<string, mixed>>|null, detached: int|null, opaque: string|null, field: string|null} $replay
+     */
+    private static function applyStreamedReplayData(AssistantMessageBuilder $builder, array $replay): void
+    {
         $index = $builder->firstIndexOf('thinking');
 
-        if ($index !== null) {
+        if ($index === null) {
+            return;
+        }
+
+        if ($replay['details'] !== null) {
             $builder->setSignature($index, (string) json_encode($replay['details'], self::JSON_FLAGS));
+        } elseif ($replay['opaque'] !== null) {
+            $builder->setSignature($index, self::encodeOpaqueSignature($replay['field'], $replay['opaque']));
         }
     }
 
-    /** Upstream's `isOpenAIReasoningDetail()`, with `isReasoningDetailObject()` and the common-field check. */
+    /** Upstream's `encodeThinkingSignature({kind: "opaque", field, opaque})`. */
+    private static function encodeOpaqueSignature(?string $field, string $opaque): string
+    {
+        $stored = $field === null ? [] : ['field' => $field];
+        $stored['reasoning_opaque'] = $opaque;
+
+        return (string) json_encode($stored, self::JSON_FLAGS);
+    }
+
+    /**
+     * Upstream's `isOpenAIReasoningDetail()`: whether a stored value is a well-formed detail. A
+     * streamed one goes through `parseOpenAIReasoningDetail()`.
+     */
     private static function isOpenAIReasoningDetail(mixed $detail): bool
     {
-        // A JSON object: PHP decodes one as an array that is not a list. `{}` decodes as `[]`, a
-        // list — it has no `type`, so it is not a detail either way.
-        if (!is_array($detail) || array_is_list($detail)) {
-            return false;
-        }
-
-        // `hasValidCommonReasoningDetailFields()`: `id` absent, null or a string; `format` absent or
-        // a string (null is not undefined); `index` absent or a number.
-        if (array_key_exists('id', $detail) && $detail['id'] !== null && !is_string($detail['id'])) {
-            return false;
-        }
-
-        if (array_key_exists('format', $detail) && !is_string($detail['format'])) {
-            return false;
-        }
-
-        if (array_key_exists('index', $detail) && !is_int($detail['index']) && !is_float($detail['index'])) {
+        if (!self::hasValidCommonReasoningDetailFields($detail)) {
             return false;
         }
 
@@ -448,7 +497,62 @@ final class OpenAiCompletions
     }
 
     /**
-     * Upstream's `appendOpenAIReasoningDetail()`.
+     * Upstream's `parseOpenAIReasoningDetail()`: validates a streamed detail, and gives a
+     * signature-only `reasoning.text` delta — `text` absent or null, as OpenRouter and Bifrost send
+     * Claude's final signature chunk — `text: ""`. Without that the signature was dropped, and the
+     * next turn replayed Claude's reasoning unsigned (upstream #9534).
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function parseOpenAIReasoningDetail(mixed $detail): ?array
+    {
+        if (self::isOpenAIReasoningDetail($detail)) {
+            /** @var array<string, mixed> $detail */
+            return $detail;
+        }
+
+        if (
+            self::hasValidCommonReasoningDetailFields($detail)
+            && ($detail['type'] ?? null) === 'reasoning.text'
+            && ($detail['text'] ?? null) === null
+            && is_string($detail['signature'] ?? null)
+            && $detail['signature'] !== ''
+        ) {
+            return [...$detail, 'text' => ''];
+        }
+
+        return null;
+    }
+
+    /**
+     * Upstream's `isJsonObject()` and `hasValidCommonReasoningDetailFields()`: `id` absent, null or a
+     * string; `format` absent or a string (null is not undefined); `index` absent or a number.
+     *
+     * @phpstan-assert-if-true array<string, mixed> $detail
+     */
+    private static function hasValidCommonReasoningDetailFields(mixed $detail): bool
+    {
+        // A JSON object: PHP decodes one as an array that is not a list. `{}` decodes as `[]`, a
+        // list — it has no `type`, so it is not a detail either way.
+        if (!is_array($detail) || array_is_list($detail)) {
+            return false;
+        }
+
+        if (array_key_exists('id', $detail) && $detail['id'] !== null && !is_string($detail['id'])) {
+            return false;
+        }
+
+        if (array_key_exists('format', $detail) && !is_string($detail['format'])) {
+            return false;
+        }
+
+        return !array_key_exists('index', $detail) || is_int($detail['index']) || is_float($detail['index']);
+    }
+
+    /**
+     * Upstream's `appendOpenAIReasoningDetail()`: consecutive text or summary deltas of the same
+     * entry merge, while an entry with another `index` stays its own — two signed entries used to
+     * collapse into one (upstream #12615). An absent `index` on either side matches.
      *
      * @param list<array<string, mixed>> $details
      * @param array<string, mixed> $detail
@@ -457,12 +561,17 @@ final class OpenAiCompletions
     {
         $last = array_key_last($details);
         $lastType = $last === null ? null : ($details[$last]['type'] ?? null);
+        $sameIndex = $last !== null && (
+            !array_key_exists('index', $detail)
+            || !array_key_exists('index', $details[$last])
+            || (float) $detail['index'] === (float) $details[$last]['index']
+        );
 
-        if ($detail['type'] === 'reasoning.text' && $lastType === 'reasoning.text') {
+        if ($sameIndex && $detail['type'] === 'reasoning.text' && $lastType === 'reasoning.text') {
             $details[$last]['text'] .= $detail['text'];
 
-            // `lastDetail.signature ||= detail.signature`
-            if (self::falsy($details[$last]['signature'] ?? null)) {
+            // `if (detail.signature) lastDetail.signature ||= detail.signature`
+            if (!self::falsy($detail['signature'] ?? null) && self::falsy($details[$last]['signature'] ?? null)) {
                 self::assignFrom($details[$last], 'signature', $detail);
             }
 
@@ -471,7 +580,7 @@ final class OpenAiCompletions
             return;
         }
 
-        if ($detail['type'] === 'reasoning.summary' && $lastType === 'reasoning.summary') {
+        if ($sameIndex && $detail['type'] === 'reasoning.summary' && $lastType === 'reasoning.summary') {
             $details[$last]['summary'] .= $detail['summary'];
             self::fillMissingCommonReasoningDetailFields($details[$last], $detail);
 
@@ -525,7 +634,117 @@ final class OpenAiCompletions
     }
 
     /**
-     * Upstream's `parseOpenAIReasoningDetails()`: a thinking signature that is a non-empty JSON list
+     * Upstream's `resolveReasoningReplay()`: the reasoning replay data of one assistant message — the
+     * first `reasoning_details` (empty thinking included, since a block made only to hold them has no
+     * text), else the encrypted details older sessions filed on each tool call's `thoughtSignature`,
+     * else the latest Copilot `reasoning_opaque`, else the reasoning field of the first thinking
+     * block with text.
+     *
+     * @param list<ThinkingContent> $thinkingBlocks
+     * @param list<ToolCall> $calls
+     * @return array{kind: 'field', field: string}|array{kind: 'details', details: list<array<string, mixed>>}|array{kind: 'opaque', field: string|null, opaque: string}|null
+     */
+    private static function resolveReasoningReplay(array $thinkingBlocks, array $calls): ?array
+    {
+        $signatures = array_map(
+            static fn (ThinkingContent $block): ?array => self::decodeThinkingSignature($block->thinkingSignature),
+            $thinkingBlocks,
+        );
+
+        foreach ($signatures as $signature) {
+            if ($signature !== null && $signature['kind'] === 'details') {
+                return $signature;
+            }
+        }
+
+        $legacyDetails = [];
+
+        foreach ($calls as $call) {
+            $detail = self::parseLegacyEncryptedReasoningDetail($call->thoughtSignature);
+
+            if ($detail !== null) {
+                $legacyDetails[] = $detail;
+            }
+        }
+
+        if ($legacyDetails !== []) {
+            return ['kind' => 'details', 'details' => $legacyDetails];
+        }
+
+        foreach (array_reverse($signatures) as $signature) {
+            if ($signature !== null && $signature['kind'] === 'opaque') {
+                return $signature;
+            }
+        }
+
+        foreach ($thinkingBlocks as $i => $block) {
+            if (trim($block->thinking) !== '') {
+                return $signatures[$i] !== null && $signatures[$i]['kind'] === 'field' ? $signatures[$i] : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Upstream's `decodeThinkingSignature()`: what a stored thinking signature replays — a reasoning
+     * field's name, a JSON list of `reasoning_details`, or Copilot's `{field?, reasoning_opaque}` —
+     * or null. Only the JSON formats start with `[` or `{`, so nothing else is parsed.
+     *
+     * @return array{kind: 'field', field: string}|array{kind: 'details', details: list<array<string, mixed>>}|array{kind: 'opaque', field: string|null, opaque: string}|null
+     */
+    private static function decodeThinkingSignature(?string $signature): ?array
+    {
+        if ($signature === null || $signature === '') {
+            return null;
+        }
+
+        if (in_array($signature, self::REASONING_FIELDS, true)) {
+            return ['kind' => 'field', 'field' => $signature];
+        }
+
+        if ($signature[0] === '[') {
+            $details = self::parseOpenAIReasoningDetails($signature);
+
+            return $details === null ? null : ['kind' => 'details', 'details' => $details];
+        }
+
+        return $signature[0] === '{' ? self::decodeOpaqueSignature($signature) : null;
+    }
+
+    /**
+     * Upstream's `decodeOpaqueSignature()`: a non-empty `reasoning_opaque`, with a `field` that is
+     * absent or one of the reasoning fields.
+     *
+     * @return array{kind: 'opaque', field: string|null, opaque: string}|null
+     */
+    private static function decodeOpaqueSignature(string $signature): ?array
+    {
+        $parsed = json_decode($signature, true);
+
+        if (!is_array($parsed) || array_is_list($parsed)) {
+            return null;
+        }
+
+        $opaque = $parsed['reasoning_opaque'] ?? null;
+
+        if (!is_string($opaque) || $opaque === '') {
+            return null;
+        }
+
+        if (!array_key_exists('field', $parsed)) {
+            return ['kind' => 'opaque', 'field' => null, 'opaque' => $opaque];
+        }
+
+        $field = $parsed['field'];
+
+        return is_string($field) && in_array($field, self::REASONING_FIELDS, true)
+            ? ['kind' => 'opaque', 'field' => $field, 'opaque' => $opaque]
+            : null;
+    }
+
+    /**
+     * Upstream's `decodeDetailsSignature()`: a thinking signature that is a non-empty JSON list
      * of details, or null.
      *
      * @return list<array<string, mixed>>|null
@@ -1307,12 +1526,6 @@ final class OpenAiCompletions
             } elseif ($offIsNotNull) {
                 $body['reasoning'] = ['effort' => $map['off'] ?? 'none'];
             }
-        } elseif ($compat->thinkingFormat === 'ant-ling' && $model->reasoning && $effort !== null) {
-            $mapped = $map[$effort] ?? null;
-
-            if (is_string($mapped)) {
-                $body['reasoning'] = ['effort' => $mapped];
-            }
         } elseif ($compat->thinkingFormat === 'together' && $model->reasoning) {
             $body['reasoning'] = ['enabled' => $effort !== null];
 
@@ -1657,32 +1870,7 @@ final class OpenAiCompletions
             }
         }
 
-        // Upstream's `preservedReasoningDetails`: the details from the first thinking block whose
-        // signature is a list of them — empty thinking included, since a block made only to hold
-        // encrypted details has no text — or else the encrypted details older sessions filed on
-        // each tool call's `thoughtSignature`.
-        $signedReasoningDetails = null;
-
-        foreach ($thinkingBlocks as $block) {
-            $signedReasoningDetails = self::parseOpenAIReasoningDetails($block->thinkingSignature);
-
-            if ($signedReasoningDetails !== null) {
-                break;
-            }
-        }
-
-        $legacyReasoningDetails = [];
-
-        foreach ($calls as $call) {
-            $detail = self::parseLegacyEncryptedReasoningDetail($call->thoughtSignature);
-
-            if ($detail !== null) {
-                $legacyReasoningDetails[] = $detail;
-            }
-        }
-
-        $preservedReasoningDetails = $signedReasoningDetails
-            ?? ($legacyReasoningDetails !== [] ? $legacyReasoningDetails : null);
+        $reasoningReplay = self::resolveReasoningReplay($thinkingBlocks, $calls);
 
         $nonEmptyThinkingBlocks = array_values(array_filter(
             $thinkingBlocks,
@@ -1714,18 +1902,19 @@ final class OpenAiCompletions
                 }
 
                 // Upstream: `reasoning_details` is the structured alternative to a raw reasoning
-                // field, so the field is written only when there are none. Its name is the first
-                // thinking block's signature — the field it streamed in — and only when that is one
-                // of the three; every thought goes in it, joined by a newline.
-                if ($preservedReasoningDetails === null) {
-                    $signature = $nonEmptyThinkingBlocks[0]->thinkingSignature;
+                // field, so the field is written only when there are none. Its name is the field
+                // the replay data names — Copilot's opaque value's, or the first thinking block's
+                // signature with text, the field it streamed in; every thought goes in it, joined
+                // by a newline.
+                if ($reasoningReplay === null || $reasoningReplay['kind'] !== 'details') {
+                    $field = $reasoningReplay['field'] ?? null;
 
-                    if ($model->provider === 'opencode-go' && $signature === 'reasoning') {
-                        $signature = 'reasoning_content';
+                    if ($model->provider === 'opencode-go' && $field === 'reasoning') {
+                        $field = 'reasoning_content';
                     }
 
-                    if ($signature !== null && $signature !== '' && in_array($signature, self::REASONING_FIELDS, true)) {
-                        $out[$signature] = implode("\n", array_map(
+                    if ($field !== null) {
+                        $out[$field] = implode("\n", array_map(
                             static fn (ThinkingContent $block): string => $block->thinking,
                             $nonEmptyThinkingBlocks,
                         ));
@@ -1766,9 +1955,12 @@ final class OpenAiCompletions
             );
         }
 
-        // Sent as the objects they arrived as: a string here is rejected.
-        if ($preservedReasoningDetails !== null) {
-            $out['reasoning_details'] = $preservedReasoningDetails;
+        // Sent as the objects they arrived as: a string here is rejected. Copilot's opaque value
+        // goes back even when no reasoning text came with it.
+        if ($reasoningReplay !== null && $reasoningReplay['kind'] === 'details') {
+            $out['reasoning_details'] = $reasoningReplay['details'];
+        } elseif ($reasoningReplay !== null && $reasoningReplay['kind'] === 'opaque') {
+            $out['reasoning_opaque'] = $reasoningReplay['opaque'];
         }
 
         // Upstream's `requiresReasoningContentOnAssistantMessages` arm, in its place — after the

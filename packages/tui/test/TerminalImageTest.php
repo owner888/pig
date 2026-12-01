@@ -745,4 +745,18 @@ final class TerminalImageTest extends TestCase
         $this->assertStringContainsString('file:///home/user/README.md', $result);
         $this->assertStringContainsString('README.md', $result);
     }
+
+    /**
+     * Upstream #12548: Konsole parses keys as signed 32-bit integers and reads larger IDs as 0.
+     * `random_int()` cannot be mocked as upstream mocks `Math.random`, so this samples: with the
+     * old range, 2000 draws all landing in the lower half has a probability of 2^-2000.
+     */
+    public function testAllocatesIdsThatFitASigned32BitInteger(): void
+    {
+        for ($i = 0; $i < 2000; $i++) {
+            $id = TerminalImage::allocateImageId();
+            $this->assertGreaterThanOrEqual(1, $id);
+            $this->assertLessThanOrEqual(0x7fffffff, $id);
+        }
+    }
 }

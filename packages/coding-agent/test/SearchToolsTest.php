@@ -172,18 +172,20 @@ final class SearchToolsTest extends ToolTestCase
         $this->assertSame(['src/Main.php', 'src/Tools/Read.php', 'src/Tools/Walk.php'], $deep);
     }
 
-    public function testASlashPatternMatchesAtAnyDepth(): void
+    public function testASlashPatternIsRelativeToTheSearchDirectory(): void
     {
         $this->needsFd();
         $this->project();
         $this->file('vendor-ish/src/Deep.php');
 
-        // 'src/*.php' means "in any src directory", not "in the src directory at the
-        // root" — the anchoring a --full-path glob would otherwise have.
+        // Upstream #12116: 'src/*.php' means "in the src directory at the root", as grep's glob
+        // and a shell read it; '**/src/*.php' is "in any src directory".
         $found = $this->lines($this->textOf($this->execute(new FindTool($this->cwd), ['pattern' => 'src/*.php'])));
-        sort($found);
+        $anywhere = $this->lines($this->textOf($this->execute(new FindTool($this->cwd), ['pattern' => '**/src/*.php'])));
+        sort($anywhere);
 
-        $this->assertSame(['src/Main.php', 'vendor-ish/src/Deep.php'], $found);
+        $this->assertSame(['src/Main.php'], $found);
+        $this->assertSame(['src/Main.php', 'vendor-ish/src/Deep.php'], $anywhere);
     }
 
     public function testAnAlreadyAnchoredPatternIsNotAnchoredTwice(): void

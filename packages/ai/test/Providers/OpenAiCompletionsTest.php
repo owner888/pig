@@ -568,11 +568,25 @@ final class OpenAiCompletionsTest extends TestCase
         $this->assertSame('{}', $body['messages'][1]['tool_calls'][0]['function']['arguments']);
     }
 
-    public function testAReasoningModelsSystemPromptGoesInADeveloperTurn(): void
+    public function testOnlyOpenAisOwnApiPutsAReasoningModelsSystemPromptInADeveloperTurn(): void
     {
+        // Upstream #12134: `developer` is OpenAI's role, and other hosts' chat templates reject it —
+        // Groq's Qwen answered it with a 400 (#10741). Every other host gets `system`.
         $this->send(new Context([new UserMessage('hi')], 'be helpful'), $this->model(reasoning: true));
+        $this->assertSame('system', $this->server->receivedJson()['messages'][0]['role']);
 
+        $this->server = new CannedServer();
+        $body = $this->sendWith($this->model(reasoning: true), new OpenAiOptions(apiKey: 'test-key'), '/api.openai.com/v1', new Context([new UserMessage('hi')], 'be helpful'))[1];
+        $this->assertSame('developer', $body['messages'][0]['role']);
+
+        // A model's own `supportsDeveloperRole` still wins, either way.
+        $this->server = new CannedServer();
+        $this->send(new Context([new UserMessage('hi')], 'be helpful'), $this->model(reasoning: true, compat: new OpenAiCompat(developerRole: true)));
         $this->assertSame('developer', $this->server->receivedJson()['messages'][0]['role']);
+
+        $this->server = new CannedServer();
+        $body = $this->sendWith($this->model(reasoning: true, compat: new OpenAiCompat(developerRole: false)), new OpenAiOptions(apiKey: 'test-key'), '/api.openai.com/v1', new Context([new UserMessage('hi')], 'be helpful'))[1];
+        $this->assertSame('system', $body['messages'][0]['role']);
     }
 
     public function testAModelThatDoesNotReasonGetsAPlainSystemTurn(): void
@@ -1012,8 +1026,13 @@ final class OpenAiCompletionsTest extends TestCase
             'xai by name' => [['http://127.0.0.1:1', 'xai', ''], [false, false, false, 'max_completion_tokens']],
             'opencode' => [['https://opencode.ai/zen/v1', '', ''], [false, false, true, 'max_completion_tokens']],
             'openrouter' => [['https://openrouter.ai/api/v1', '', 'deepseek/deepseek-r1'], [true, false, true, 'max_completion_tokens']],
-            'openrouter openai' => [['https://openrouter.ai/api/v1', '', 'openai/gpt-5'], [true, true, true, 'max_completion_tokens']],
-            'groq' => [['https://api.groq.com/openai/v1', 'groq', ''], [true, true, true, 'max_completion_tokens']],
+            // Upstream #12134: the developer role only for OpenAI's own API — not OpenRouter's
+            // `openai/…` and `anthropic/…` models, not Groq, not Azure.
+            'openrouter openai' => [['https://openrouter.ai/api/v1', '', 'openai/gpt-5'], [true, false, true, 'max_completion_tokens']],
+            'groq' => [['https://api.groq.com/openai/v1', 'groq', ''], [true, false, true, 'max_completion_tokens']],
+            'azure' => [['https://acme.openai.azure.com/openai/v1', 'azure-openai-responses', ''], [true, false, true, 'max_completion_tokens']],
+            'openai by name' => [['http://127.0.0.1:1', 'openai', ''], [true, true, true, 'max_completion_tokens']],
+            'openai by url' => [['https://api.openai.com/v1', '', ''], [true, true, true, 'max_completion_tokens']],
         ];
 
         foreach ($table as $name => [[$url, $provider, $id], [$store, $developerRole, $reasoningEffort, $field]]) {
@@ -1485,7 +1504,7 @@ final class OpenAiCompletionsTest extends TestCase
     // ---- how thinking is switched on: `thinkingFormat` ---------------------------------------
 
     /**
-     * Upstream's detected `thinkingFormat`: `deepseek`, `zai`, `together`, `ant-ling`,
+     * Upstream's detected `thinkingFormat`: `deepseek` (DeepSeek and Ant Ling), `zai`, `together`,
      * `openrouter`, else `openai`, in that order of precedence.
      */
     public function testTheThinkingFormatIsDetectedAsUpstreamDetectsIt(): void
@@ -1493,7 +1512,8 @@ final class OpenAiCompletionsTest extends TestCase
         $this->assertSame('deepseek', OpenAiCompat::detect('https://api.deepseek.com/v1')->thinkingFormat);
         $this->assertSame('zai', OpenAiCompat::detect('https://api.z.ai/api/coding/paas/v4', 'zai')->thinkingFormat);
         $this->assertSame('together', OpenAiCompat::detect('https://api.together.xyz/v1')->thinkingFormat);
-        $this->assertSame('ant-ling', OpenAiCompat::detect('https://api.ant-ling.com/v1')->thinkingFormat);
+        // Upstream #12201: Ant Ling takes DeepSeek's thinking toggle.
+        $this->assertSame('deepseek', OpenAiCompat::detect('https://api.ant-ling.com/v1')->thinkingFormat);
         $this->assertSame('openrouter', OpenAiCompat::detect('https://openrouter.ai/api/v1')->thinkingFormat);
         $this->assertSame('openai', OpenAiCompat::detect('https://api.groq.com/openai/v1', 'groq')->thinkingFormat);
     }
@@ -1596,8 +1616,9 @@ final class OpenAiCompletionsTest extends TestCase
             ['reasoning' => ['enabled' => false]],
         ];
         yield 'string-thinking' => [['thinkingFormat' => 'string-thinking'], ['off' => 'minimal'], ['thinking' => 'high'], ['thinking' => 'minimal']];
-        // Only a mapped effort is sent, and nothing when off.
-        yield 'ant-ling' => [['thinkingFormat' => 'ant-ling'], ['high' => 'deep'], ['reasoning' => ['effort' => 'deep']], []];
+        // Upstream's deprecated alias of `deepseek` (1e7bc721): a `models.json` that still says it
+        // gets DeepSeek's toggle, as Ant Ling's own models now do.
+        yield 'ant-ling' => [['thinkingFormat' => 'ant-ling', 'reasoningEffort' => false], ['high' => 'deep'], ['thinking' => ['type' => 'enabled']], ['thinking' => ['type' => 'disabled']]];
         // `$var`s are filled in; `omitWhenOff` drops one when thinking is off; a plain value goes as
         // it is. The budget is upstream's default for `high`, 16,384, under a 16,384-token ceiling
         // less the 1,024 kept for the answer.

@@ -8,9 +8,9 @@
         "baseUrl": "https://api.individual.githubcopilot.com",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -54,9 +54,9 @@
         "baseUrl": "https://api.individual.githubcopilot.com",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -100,9 +100,9 @@
         "baseUrl": "https://api.individual.githubcopilot.com",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -288,13 +288,13 @@
         "baseUrl": "https://api.individual.githubcopilot.com",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "minimal": null,
             "low": "low",
             "medium": "medium",
             "high": "high",
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -428,7 +428,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -709,6 +710,7 @@
         "contextWindow": 1000000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true
         },
         "headers": {
@@ -758,6 +760,7 @@
         "contextWindow": 400000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true
         },
         "headers": {
@@ -816,6 +819,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -876,6 +880,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -936,6 +941,7 @@
         "contextWindow": 1000000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -996,6 +1002,7 @@
         "contextWindow": 1000000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -1056,6 +1063,7 @@
         "contextWindow": 1000000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -1116,6 +1124,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -1176,6 +1185,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
             "supportsMidConvoSystemMessages": true,
             "supportsAdditionalTools": true
@@ -1236,6 +1246,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true
         },
         "headers": {
@@ -1294,6 +1305,7 @@
         "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
+            "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true
         },
         "headers": {
@@ -1351,6 +1363,9 @@
         },
         "contextWindow": 500000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",
@@ -1406,6 +1421,9 @@
         },
         "contextWindow": 500000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",
@@ -1461,6 +1479,9 @@
         },
         "contextWindow": 500000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",
@@ -1551,6 +1572,9 @@
         },
         "contextWindow": 256000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",
@@ -1597,6 +1621,9 @@
         },
         "contextWindow": 1050000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",
@@ -1643,6 +1670,9 @@
         },
         "contextWindow": 1050000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",
             "Editor-Version": "vscode/1.107.0",

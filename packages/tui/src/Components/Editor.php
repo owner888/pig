@@ -723,9 +723,12 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
             return false;
         }
 
-        // Enter on a command applies it and submits in one press; on a path it only
-        // applies, because the path is part of a sentence the user is still writing.
-        $wasCommand = str_starts_with($this->suggestionPrefix, '/');
+        // Enter runs a slash command only from the command-name menu. Path and argument menus can
+        // also have a "/" prefix ("look at /tmp/fi", "/open /tm"), so the prefix alone does not
+        // identify the menu (upstream #12309). Read the context before applying the completion:
+        // the completed "/model " already contains a space.
+        $before = substr($this->lines[$this->cursorLine], 0, $this->cursorCol);
+        $wasCommand = str_starts_with($this->suggestionPrefix, '/') && $this->isInSlashCommandNameContext($before);
         $this->applySuggestion();
 
         if (!$wasCommand) {
@@ -955,6 +958,14 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
         }
 
         return preg_match('/^[a-zA-Z0-9]+$/', $text) === 1 && $this->inCompletableContext($before);
+    }
+
+    /** A slash command name is being typed: "/mo", not "/model cla" or "/open /tm". */
+    private function isInSlashCommandNameContext(string $before): bool
+    {
+        $trimmed = ltrim($before);
+
+        return $this->cursorLine === 0 && str_starts_with($trimmed, '/') && !str_contains($trimmed, ' ');
     }
 
     /** Mid-command or mid-`@reference`: somewhere a completion still applies. */

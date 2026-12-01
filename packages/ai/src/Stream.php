@@ -648,8 +648,8 @@ final class Stream
      * Upstream clamps the level to the model's own levels here (`clampThinkingLevel()`, which reads
      * the `thinkingLevelMap` — Gemma 4's map has only `minimal` and `high`, so a `low` asked for
      * goes out as `HIGH`), and `off` after the clamp is no thinking. The resolved level then comes
-     * through the map (`resolveGoogleThinkingLevel()`), which refuses `xhigh` by name unless the
-     * map turns it into one of Google's four. This used to cut `xhigh` to `high` and send the level
+     * through the map (`resolveGoogleThinkingLevel()`) as one of Google's five (`xhigh` → `XHIGH`;
+     * a budget model gives it the high budget). This used to cut `xhigh` to `high` and send the level
      * unclamped, which is the agent's clamp (`ThinkingLevel::clampedFor()`) and not this package's.
      */
     /** @param array<string, mixed> $base `buildBaseOptions()` as named arguments */
@@ -670,43 +670,13 @@ final class Stream
             return new GoogleOptions(...$base, thinkingEnabled: true, thinkingLevel: GoogleShared::toGoogleThinkingLevel($resolvedLevel));
         }
 
-        return new GoogleOptions(...$base, thinkingEnabled: true, thinkingBudget: self::geminiBudget($model, $resolvedLevel, $options?->thinkingBudgets));
-    }
-
-    /**
-     * Upstream's `getGoogleBudget()`, from the level the model's map resolved to.
-     *
-     * The caller's own `thinkingBudgets` come first. https://ai.google.dev/gemini-api/docs/thinking#set-budget
-     *
-     * @param array<string, int>|null $custom
-     */
-    private static function geminiBudget(Model $model, string $level, ?array $custom = null): int
-    {
-        if (isset($custom[$level])) {
-            return $custom[$level];
-        }
-
-        if (str_contains($model->id, '2.5-pro')) {
-            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 32768][$level];
-        }
-
-        // Before `2.5-flash`, which its id also contains: Flash-Lite thinks at least 512.
-        if (str_contains($model->id, '2.5-flash-lite')) {
-            return ['minimal' => 512, 'low' => 2048, 'medium' => 8192, 'high' => 24576][$level];
-        }
-
-        if (str_contains($model->id, '2.5-flash')) {
-            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 24576][$level];
-        }
-
-        // A model with no published ceiling: -1 lets it decide, which beats a guess.
-        return -1;
+        return new GoogleOptions(...$base, thinkingEnabled: true, thinkingBudget: GoogleShared::getGoogleBudget($model, $resolvedLevel, $options?->thinkingBudgets));
     }
 
     /**
      * Upstream's `streamSimple()` in `google-vertex.ts`: `gemini()`'s rules — the level clamped to the
      * model's own, `off` meaning thinking disabled, a level model sent a level and the rest a budget —
-     * with Vertex's own `getGoogleBudget()`, which has no Flash-Lite arm.
+     * and the same shared `getGoogleBudget()`.
      *
      * @param array<string, mixed> $base `buildBaseOptions()` as named arguments
      */
@@ -725,29 +695,7 @@ final class Stream
             return new GoogleVertexOptions(...$base, thinkingEnabled: true, thinkingLevel: GoogleShared::toGoogleThinkingLevel($resolvedLevel), toolChoice: $toolChoice);
         }
 
-        return new GoogleVertexOptions(...$base, thinkingEnabled: true, thinkingBudget: self::vertexBudget($model, $resolvedLevel, $options?->thinkingBudgets), toolChoice: $toolChoice);
-    }
-
-    /**
-     * Upstream's `getGoogleBudget()` in `google-vertex.ts`, the caller's `thinkingBudgets` first.
-     *
-     * @param array<string, int>|null $custom
-     */
-    private static function vertexBudget(Model $model, string $level, ?array $custom = null): int
-    {
-        if (isset($custom[$level])) {
-            return $custom[$level];
-        }
-
-        if (str_contains($model->id, '2.5-pro')) {
-            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 32768][$level];
-        }
-
-        if (str_contains($model->id, '2.5-flash')) {
-            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 24576][$level];
-        }
-
-        return -1;
+        return new GoogleVertexOptions(...$base, thinkingEnabled: true, thinkingBudget: GoogleShared::getGoogleBudget($model, $resolvedLevel, $options?->thinkingBudgets), toolChoice: $toolChoice);
     }
 
     /**

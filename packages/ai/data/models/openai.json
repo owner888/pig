@@ -263,46 +263,6 @@
     },
     {
         "type": "chat",
-        "id": "gpt-5-chat-latest",
-        "name": "GPT-5 Chat Latest",
-        "api": "openai-responses",
-        "provider": "openai",
-        "baseUrl": "https://api.openai.com/v1",
-        "reasoning": false,
-        "thinkingLevelMap": {
-            "off": null
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 1.25,
-            "output": 10.0,
-            "cacheRead": 0.125,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 128000,
-        "maxTokens": 16384,
-        "compat": {
-            "supportsStrictMode": true,
-            "supportsOpenAIGrammarTools": true
-        },
-        "inputLimits": {
-            "maxRequestBytes": 536870912,
-            "images": {
-                "maxPerRequest": 1500,
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "gpt-5-mini",
         "name": "GPT-5 Mini",
         "api": "openai-responses",

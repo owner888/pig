@@ -407,6 +407,16 @@ final class ModelResolverTest extends TestCase
         $this->assertNotNull(Models::find('openai', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['openai']));
     }
 
+    /** Upstream's "built-in chat providers have defaults in their generated catalogs" (#12449, #12552, #11800). */
+    public function testEveryProvidersDefaultIsInTheCatalogue(): void
+    {
+        foreach (Models::providers() as $provider) {
+            $default = ModelResolver::DEFAULT_MODEL_PER_PROVIDER[$provider] ?? null;
+            $this->assertNotNull($default, "{$provider} has no default");
+            $this->assertNotNull(Models::find($provider, $default), "{$provider} default {$default} should exist in its catalogue");
+        }
+    }
+
     private static function model(string $provider, string $id): \Pig\Ai\Model
     {
         return new \Pig\Ai\Model($id, $id, \Pig\Ai\Api::OpenAiCompletions, $provider, 'http://127.0.0.1:1', 100_000, 8_000);

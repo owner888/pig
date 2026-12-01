@@ -7,9 +7,17 @@ namespace Pig\Tui\Test;
 use PHPUnit\Framework\TestCase;
 use Pig\Async\Loop;
 use Pig\Tui\Component;
+use Pig\Tui\Components\Image;
+use Pig\Tui\Components\ImageOptions;
+use Pig\Tui\Components\ImageTheme;
 use Pig\Tui\Components\Input;
 use Pig\Tui\FakeCursor;
 use Pig\Tui\Focusable;
+use Pig\Tui\Images\CellDimensions;
+use Pig\Tui\Images\ImageDimensions;
+use Pig\Tui\Images\ImageProtocol;
+use Pig\Tui\Images\TerminalCapabilities;
+use Pig\Tui\Images\TerminalImage;
 use Pig\Tui\InputHandler;
 use Pig\Tui\TUI;
 use Pig\Tui\TuiMainScreen;
@@ -18,7 +26,7 @@ use Pig\Tui\Width;
 /**
  * Upstream's `tui-render.test.ts` and `tui-shrink.test.ts`, read back through a VT emulator.
  * Left out: the 1 MiB write-splitting cases (no such limit in PHP), the debug-log directory, and
- * the Kitty image placement cases.
+ * most of the Kitty image placement cases (the image cleanup reservation ones are here).
  */
 final class TuiMainScreenTest extends TestCase
 {
@@ -27,6 +35,13 @@ final class TuiMainScreenTest extends TestCase
     {
         Loop::reset();
         putenv('TERMUX_VERSION');
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        TerminalImage::resetCapabilitiesCache();
+        TerminalImage::setCellDimensions(new CellDimensions(9, 18));
     }
 
     private static function lines(Component|null $unused = null): Component
@@ -529,5 +544,96 @@ final class TuiMainScreenTest extends TestCase
         $this->assertFalse($first->focused);
         $this->assertTrue($second->focused);
         $this->assertInstanceOf(Focusable::class, $second);
+    }
+
+    /** A 3×3-cell Kitty image at 10×10-pixel cells, as upstream's image cleanup tests draw it. */
+    private static function kittyImageLines(): array
+    {
+        TerminalImage::setCapabilities(new TerminalCapabilities(ImageProtocol::Kitty, true, true));
+        TerminalImage::setCellDimensions(new CellDimensions(10, 10));
+        $image = new Image(
+            'AAAA',
+            'image/png',
+            new ImageTheme(static fn (string $text): string => $text),
+            new ImageOptions(maxWidthCells: 3),
+            new ImageDimensions(30, 30),
+        );
+
+        return $image->render(40);
+    }
+
+    public function testFallsBackToFullRedrawWhenAKittyImageIsTallerThanTheScreen(): void
+    {
+        $terminal = new VirtualTerminal(40, 2);
+        [$tui, $component] = $this->start($terminal, ['before']);
+        $redrawsBeforeImage = $tui->fullRedraws();
+        $terminal->clearWrites();
+
+        $component->lines = ['before', ...self::kittyImageLines(), 'after'];
+        $tui->requestRender();
+        $terminal->waitForRender();
+
+        $this->assertGreaterThan($redrawsBeforeImage, $tui->fullRedraws(), 'an image taller than the screen should force a full redraw');
+        $this->assertStringContainsString("\x1b[2J", $terminal->output(), 'fallback should clear and fully redraw');
+    }
+
+    /** Upstream #12548: appending an image at the bottom cleared the screen and the scrollback. */
+    public function testAppendsKittyImagesThatScrollTheScreenWithoutAFullRedraw(): void
+    {
+        $terminal = new VirtualTerminal(40, 5);
+        [$tui, $component] = $this->start($terminal, ['l0', 'l1', 'l2', 'l3', 'l4']);
+        $redrawsBeforeImage = $tui->fullRedraws();
+        $terminal->clearWrites();
+
+        $imageLines = self::kittyImageLines();
+        $component->lines = ['l0', 'l1', 'l2', 'l3', 'l4', ...$imageLines, 'after'];
+        $tui->requestRender();
+        $terminal->waitForRender();
+
+        $writes = $terminal->output();
+        $this->assertSame($redrawsBeforeImage, $tui->fullRedraws(), 'appended image should stay differential');
+        $this->assertStringNotContainsString("\x1b[2J", $writes, 'appended image must not clear the screen');
+        $this->assertStringNotContainsString("\x1b[3J", $writes, 'appended image must not clear the scrollback');
+        $this->assertStringContainsString(
+            "\x1b[2K\r\n\x1b[2K\r\n\x1b[2K\x1b[2A{$imageLines[0]}\x1b[2B",
+            $writes,
+            'reserved rows should scroll into view before the image placement is drawn',
+        );
+
+        $viewport = $terminal->getViewport();
+        $this->assertSame('l4', trim($viewport[0]));
+        $this->assertSame('after', trim($viewport[4]));
+
+        $component->lines = [...$component->lines, 'more'];
+        $tui->requestRender();
+        $terminal->waitForRender();
+        $this->assertSame($redrawsBeforeImage, $tui->fullRedraws(), 'later output should stay differential');
+        $this->assertSame('more', trim($terminal->getViewport()[4]));
+    }
+
+    public function testReservesKittyImageRowsBeforeDrawingDuringFullRedraws(): void
+    {
+        $terminal = new VirtualTerminal(40, 5);
+        [$tui, $component] = $this->start($terminal, ['l0', 'l1', 'l2', 'l3', 'l4']);
+        $redrawsBeforeImage = $tui->fullRedraws();
+        $terminal->clearWrites();
+
+        $imageLines = self::kittyImageLines();
+        $component->lines = ['l0', 'l1', 'l2', 'l3', 'l4', ...$imageLines, 'after'];
+        $tui->requestRender(true);
+        $terminal->waitForRender();
+
+        $writes = $terminal->output();
+        $this->assertGreaterThan($redrawsBeforeImage, $tui->fullRedraws(), 'forced render should be a full redraw');
+        $this->assertStringContainsString(
+            "\r\n\r\n\x1b[2A{$imageLines[0]}\x1b[2B",
+            $writes,
+            'full redraw should reserve visible image rows before drawing the placement',
+        );
+        $this->assertStringNotContainsString(
+            "{$imageLines[0]}\r\n\x1b[0m",
+            $writes,
+            'full redraw must not write reserved padding rows after drawing the placement',
+        );
     }
 }

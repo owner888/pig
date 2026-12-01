@@ -998,6 +998,11 @@ final class Bedrock
                             'input' => self::sanitizeBedrockDocument($c->arguments),
                         ]];
                     } elseif ($c instanceof ThinkingContent) {
+                        // Upstream #12555: Kimi K3 fails on Converse when earlier reasoning is sent back.
+                        if ($model->compat instanceof BedrockCompat && $model->compat->supportsReasoningReplay === false) {
+                            continue;
+                        }
+
                         // "Encrypted reasoning is opaque: replay the stored payload as the
                         // `redactedContent` member instead of lowering it to reasoning text."
                         if ($c->redacted === true) {
@@ -1221,7 +1226,8 @@ final class Bedrock
 
     /**
      * Upstream's `buildAdditionalModelRequestFields()`: Claude's thinking (adaptive with an effort, or
-     * a token budget), OpenAI's `reasoning.effort`, gpt-oss's flat `reasoning_effort`, nothing else.
+     * a token budget), OpenAI's `reasoning.effort`, gpt-oss's flat `reasoning_effort`, and for every
+     * other family the flat `reasoning_effort` its `thinkingLevelMap` maps the level (or `off`) to.
      *
      * @return array<string, mixed>|null
      */
@@ -1229,7 +1235,22 @@ final class Bedrock
     {
         $reasoning = $options->reasoning;
 
-        if ($reasoning === null || $reasoning === '' || !$model->reasoning) {
+        if (!$model->reasoning) {
+            return null;
+        }
+
+        if (!self::isAnthropicClaudeModel($model) && !self::anyCandidate($model, ['gpt-'])) {
+            // "Other families (Kimi K3, GLM 5.3) take a flat reasoning_effort. Converse forwards it
+            // without validating it, so send only values the model's thinkingLevelMap lists. Off is
+            // sent too: without a value, models such as Kimi K3.1 reason at max." (upstream #12551)
+            // "Nova and Grok also land here but have no thinkingLevelMap in the catalog, so they send
+            // nothing."
+            $effort = $model->thinkingLevelMap[$reasoning ?? 'off'] ?? null;
+
+            return is_string($effort) ? ['reasoning_effort' => $effort] : null;
+        }
+
+        if ($reasoning === null || $reasoning === '') {
             return null;
         }
 
@@ -1277,13 +1298,9 @@ final class Bedrock
             return ['reasoning_effort' => self::OPENAI_GPT_OSS_EFFORT[$reasoning] ?? null];
         }
 
-        if (self::anyCandidate($model, ['gpt-'])) {
-            $mapped = $model->thinkingLevelMap[$reasoning] ?? null;
+        $mapped = $model->thinkingLevelMap[$reasoning] ?? null;
 
-            return ['reasoning' => ['effort' => is_string($mapped) ? $mapped : (self::OPENAI_GPT_EFFORT[$reasoning] ?? null)]];
-        }
-
-        return null;
+        return ['reasoning' => ['effort' => is_string($mapped) ? $mapped : (self::OPENAI_GPT_EFFORT[$reasoning] ?? null)]];
     }
 
     /**

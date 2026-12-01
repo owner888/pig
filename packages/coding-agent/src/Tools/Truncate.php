@@ -150,12 +150,19 @@ final class Truncate
             if ($bytes + $cost > $maxBytes) {
                 $by = 'bytes';
 
-                // The only place a line is cut in half: the last line of the output is
-                // itself over the limit, and its end is the part that matters.
-                if ($kept === []) {
-                    $piece = self::lastBytes($line, $maxBytes);
-                    $kept[] = $piece;
-                    $bytes = strlen($piece);
+                // The only place a line is cut in half: the last line of the output, or the
+                // last before nothing but blank lines (output ending in `\n\n`), is itself over
+                // the limit, and its end is the part that matters — without it the model gets
+                // the blank lines and nothing else (upstream #12355).
+                $remaining = $maxBytes - $bytes - ($kept === [] ? 0 : 1);
+
+                if (
+                    $kept === []
+                    || (!self::isBlank($line) && array_filter($kept, static fn (string $kept): bool => !self::isBlank($kept)) === [] && $remaining > 0)
+                ) {
+                    $piece = self::lastBytes($line, $remaining);
+                    array_unshift($kept, $piece);
+                    $bytes += $cost - strlen($line) + strlen($piece);
                     $partial = true;
                 }
 
@@ -245,6 +252,12 @@ final class Truncate
             $maxBytes,
             lastLinePartial: $partial,
         );
+    }
+
+    /** Upstream's `isBlankLine()`: nothing but whitespace, a lone `\r` included. */
+    private static function isBlank(string $line): bool
+    {
+        return trim($line) === '';
     }
 
     /**

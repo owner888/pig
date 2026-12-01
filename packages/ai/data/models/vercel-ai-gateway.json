@@ -881,9 +881,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -921,9 +921,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -961,9 +961,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1001,9 +1001,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1041,9 +1041,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1081,9 +1081,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1121,9 +1121,9 @@
         "baseUrl": "https://ai-gateway.vercel.sh",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1792,7 +1792,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1832,7 +1833,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -1872,7 +1874,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -2109,7 +2112,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -2149,7 +2153,8 @@
         "reasoning": true,
         "thinkingLevelMap": {
             "xhigh": "xhigh",
-            "max": "max"
+            "max": "max",
+            "off": null
         },
         "input": [
             "text",
@@ -9689,6 +9694,40 @@
     },
     {
         "type": "chat",
+        "id": "stepfun/step-5",
+        "name": "Step 5",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 2.7,
+            "cacheRead": 0.1,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 64000,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "stepfun/step-5-preview",
         "name": "Step 5 Preview",
         "api": "anthropic-messages",
@@ -9791,9 +9830,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.035,
-            "output": 0.1405,
-            "cacheRead": 0.0015,
+            "input": 0.07,
+            "output": 0.281,
+            "cacheRead": 0.003,
             "cacheWrite": 0.0
         },
         "contextWindow": 1024000,

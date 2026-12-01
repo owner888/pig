@@ -552,6 +552,71 @@ final class EditorTest extends TestCase
         $this->assertSame('/quit', $submitted);
     }
 
+    /** Upstream #12309: Enter on a Tab menu for an absolute path completed it and sent the half-written prompt. */
+    public function testEnterOnATabPathMenuWithASlashPrefixCompletesWithoutSubmitting(): void
+    {
+        $dir = sys_get_temp_dir() . '/pig-editor-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        touch("{$dir}/file-one.md");
+
+        try {
+            $submitted = [];
+            $this->editor->setSubmitHandler(static function (string $text) use (&$submitted): void {
+                $submitted[] = $text;
+            });
+            $this->editor->setAutocompleteProvider(new CombinedAutocompleteProvider([new SlashCommand('model')], getcwd()));
+            $this->editor->setText("look at {$dir}/fi");
+
+            $this->type("\t");
+            $this->assertTrue($this->editor->isShowingSuggestions());
+            $this->type("\r");
+
+            $this->assertSame([], $submitted);
+            $this->assertStringStartsWith("look at {$dir}/file-one.md", $this->editor->text());
+        } finally {
+            unlink("{$dir}/file-one.md");
+            rmdir($dir);
+        }
+    }
+
+    public function testEnterOnAnArgumentMenuWithASlashPrefixCompletesWithoutSubmitting(): void
+    {
+        $submitted = [];
+        $this->editor->setSubmitHandler(static function (string $text) use (&$submitted): void {
+            $submitted[] = $text;
+        });
+        $this->editor->setAutocompleteProvider(new CombinedAutocompleteProvider([
+            new SlashCommand('open', null, static fn (string $prefix): array
+                => str_starts_with($prefix, '/') ? [new AutocompleteItem('/tmp/alpha', 'alpha')] : []),
+        ]));
+
+        $this->typeText('/open /tm');
+        $this->assertTrue($this->editor->isShowingSuggestions());
+        $this->type("\r");
+
+        $this->assertSame([], $submitted);
+        $this->assertSame('/open /tmp/alpha', $this->editor->text());
+    }
+
+    public function testEnterOnATabSlashCommandMenuSubmitsTheCommand(): void
+    {
+        $submitted = [];
+        $this->editor->setSubmitHandler(static function (string $text) use (&$submitted): void {
+            $submitted[] = $text;
+        });
+        $this->editor->setAutocompleteProvider(new CombinedAutocompleteProvider(
+            [new SlashCommand('model'), new SlashCommand('session')],
+            getcwd(),
+        ));
+        $this->editor->setText('/mo');
+
+        $this->type("\t");
+        $this->assertTrue($this->editor->isShowingSuggestions());
+        $this->type("\r");
+
+        $this->assertSame(['/model'], $submitted);
+    }
+
     public function testEscapeClosesTheListAndLeavesTheText(): void
     {
         $this->editor->setAutocompleteProvider(new CombinedAutocompleteProvider([new SlashCommand('model')]));

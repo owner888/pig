@@ -55,6 +55,44 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 - The shared HTTP stack now schedules socket readiness, timers and Future completions through `Pig\Async\Scheduler`; an embedding host can supply its own scheduler before use without running a second event loop. Pig keeps its existing native loop and remains dependency-free.
 - Changed `pig web start -d`'s double fork, pid file and stop into `Pig\CodingAgent\Cli\Daemon`, which a package's command uses through `CliContext::daemon()`; `pig web` behaves as before (`web.pid`, `web.log`). Its `--host` / `--port` reading is `Daemon::hostAndPort()`, so a package's command takes them the same way.
+- Changed chat completions to send reasoning models' system messages as `system` everywhere except OpenAI's own API; Groq's Qwen answered `developer` with a 400. `supportsDeveloperRole` still overrides (upstream #12134).
+- Changed Mistral to send tools non-strict unless the model's compat sets `supportsStrictMode`; Mistral Large 4 stalled for minutes before strict tool calls (upstream #12148).
+- Changed the Codex system prompt to go out as the leading developer input item instead of top-level `instructions`, so GPT-6.2 can serve it from the prompt cache (upstream #12273).
+- Changed `ant-ling` to load its models from models.dev (`bailing`), replacing Ling/Ring 2.6 with Ling 3.x; thinking is off or high, it uses the `deepseek` thinking format, `thinkingFormat: "ant-ling"` in models.json stays as a deprecated alias of `deepseek`, and the default is `Ling-3.1-flash` (upstream #11800, 1e7bc721).
+- Changed the default models for Mistral (`mistral-medium-latest`) and Cloudflare Workers AI / AI Gateway (`@cf/zai-org/glm-5.3`), whose old defaults left the catalogue (upstream #12449, #12552).
+- Changed the Qwen Token Plan providers to the current gateways, skipping models models.dev marks deprecated; the Individual plan lists its current models, including `qwen4-max` (upstream #12112, #12552).
+- Changed `find` path patterns to be relative to the search directory (`src/**/*.ts` no longer matches through a parent directory named `src`; `**/src/*.ts` matches at any depth), and an all-lower-case pattern stays case-insensitive whatever the search path's case (upstream #12116).
+
+### Added
+
+- Added `compat.supportsReasoningReplay` for `bedrock-converse-stream`, false for Bedrock's Kimi K3 models, which AWS documents as failing with `InternalServerException` when earlier reasoning is sent back (upstream #12555).
+
+### Fixed
+
+- Fixed SSE streams rescanning an incomplete line on every chunk, which made a large event take time quadratic in its size (a 4 MiB line took about 9 s, now about 0.02 s). A CR at the end of a chunk now ends its line at once, so CR-only events on an open stream are no longer held back (upstream #12451).
+- Fixed the MCP Streamable HTTP size limit measuring each network chunk instead of the SSE event, so an event arriving in many small chunks could grow without bound; a stream that ends without a final blank line still delivers its last event, and a failed stream is closed (upstream #12451).
+- Fixed MCP Streamable HTTP treating an SSE response that echoes the request id as a string (`"1"` for `1`) as unanswered, which resumed with GET and then failed a request that had been answered (upstream #12430).
+- Fixed more temporary provider failures not being retried: "rate increased too quickly" (upstream #12434), `finish_reason: "error"` and OpenRouter empty responses (#12455), admission-ceiling timeouts, Anthropic `api_error` events, "repeat the request later", gateway provider-unavailable and partial-response errors (#12352), Cloudflare 525 and bare socket codes such as `read ECONNRESET` (#12136).
+- Fixed a Codex WebSocket turn failing when the server's 60-minute connection limit hit mid-response: the error is retried on a fresh connection, and cached connections rotate after 45 minutes instead of 55 (upstream #12229).
+- Fixed GPT-6.2 dropping earlier reasoning as `prefix_mismatch`: replayed `function_call` and `custom_tool_call` items now carry `status: "completed"` (upstream #12367).
+- Fixed OpenRouter/Bifrost `reasoning_details`: a signature-only `reasoning.text` delta is no longer dropped and entries with a different `index` no longer merge, so Claude's signed reasoning replays intact (upstream a9ee7a35).
+- Fixed GitHub Copilot `reasoning_opaque` on chat completions being lost: it is stored with the thinking block and sent back with its reasoning text, or alone (upstream #12505).
+- Fixed an OpenRouter turn ending silently when only reasoning streamed and `finish_reason: "stop"` hid a failing `native_finish_reason`: that is now an "OpenRouter returned an empty response" error and is retried; the native reason is recorded in the raw stop reason and in error text (upstream ddf5868d, 9b911b40).
+- Fixed Gemini 4 Hydrogen/Neon `xhigh` failing before the request: it is sent as `XHIGH`, budget models give it the high budget, and Vertex Gemini 2.5 Flash-Lite gets Flash-Lite's budgets (upstream 001ffff3).
+- Fixed HTTP 400 with thinking `off` on Claude Sonnet 5.5 through GitHub Copilot, and Opus/Sonnet 5.5 through Cloudflare AI Gateway, Vercel AI Gateway, OpenCode and Amazon Bedrock: whether a Claude can turn thinking off now comes from Anthropic's own models.dev entry, for every host (upstream #12489).
+- Fixed GitHub Copilot Responses models sending tools without `strict`, which Copilot treats as strict and then fills omitted optional arguments (upstream #12329).
+- Fixed Workers AI GPT-OSS 120B/20B, Granite 4.0 H Micro and Llama 3.3 70B rejecting replayed tool-only assistant turns; they now get `requiresNonNullAssistantContent` (upstream b8be10a7).
+- Fixed Bedrock Kimi K3.1 and GLM 5.3 ignoring the selected thinking level: they offer models.dev's effort levels and send them as `reasoning_effort` (upstream #12551).
+- Fixed the catalogue still listing shut-down Groq models, the hand-added `mistral/mistral-medium-3.5` and `gpt-5-chat-latest` (upstream #12453, #12450).
+- Fixed bash output that ended in a line over 50KB followed by a blank line, or a short line followed by one long line, showing "(no output)" or only newlines; the end of that line is now shown and the notice names that line (upstream #12355, #12092).
+- Fixed `!!` command output counting toward the context token estimate, which could start compaction early and keep less history (upstream #12592).
+- Fixed tool calls still running after an abort mid-batch, extensions' permission prompts included; each remaining call is answered with "Operation aborted" without running (upstream 4438c58b).
+- Fixed Enter on an autocomplete menu sending the prompt when the completion started with `/`, such as a Tab path menu (`look at /tmp/fi`) or a slash command argument; Enter now submits only from the command name menu (upstream #12312).
+- Fixed the regular screen clearing the scrollback whenever an appended Kitty image reached past the bottom; it falls back to a full redraw only for an image taller than the screen (upstream #12597).
+- Fixed Kitty images disappearing in Konsole: image IDs now fit a signed 32-bit integer (upstream #12596).
+- Fixed Markdown shown raw after an unclosed currency `$` (`Costs +$50 for **this**`): an unclosed `$` before a digit, or across a line break, is no longer a formula still streaming (upstream #12472).
+- Fixed copies on Wayland being dropped by Klipper when the text looked like code: `wl-copy` is told the text is `text/plain` (upstream #12446).
+- Fixed `/llama` → "Download model…" downloading the typed `owner/repository` after the selection had moved to another result (upstream #12537).
 
 ## [2.0.45] - 2026-11-29
 

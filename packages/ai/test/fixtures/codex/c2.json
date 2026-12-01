@@ -204,7 +204,7 @@
      "x-extra": "1"
     },
     "userAgent": "pi (linux 6.18.44-fc-v80; x64)",
-    "body": "{\"model\":\"gpt-5.5\",\"store\":false,\"stream\":true,\"instructions\":\"You are a helpful assistant.\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}],\"text\":{\"verbosity\":\"medium\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"sess-2\",\"tool_choice\":\"none\",\"parallel_tool_calls\":true,\"temperature\":0.5,\"service_tier\":\"flex\",\"reasoning\":{\"effort\":\"low\",\"summary\":\"concise\"}}"
+    "body": "{\"model\":\"gpt-5.5\",\"store\":false,\"stream\":true,\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"hi\"}]}],\"text\":{\"verbosity\":\"medium\"},\"include\":[\"reasoning.encrypted_content\"],\"prompt_cache_key\":\"sess-2\",\"tool_choice\":\"none\",\"parallel_tool_calls\":true,\"temperature\":0.5,\"service_tier\":\"flex\",\"reasoning\":{\"effort\":\"low\",\"summary\":\"concise\"}}"
    }
   ],
   "events": [

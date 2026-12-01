@@ -110,8 +110,6 @@ final class OpenAiResponsesShared
      *
      * `$options` is upstream's `ConvertResponsesMessagesOptions`:
      *
-     * - `includeSystemPrompt` (default true) — false leaves the leading system message out, for the
-     *   Codex backend, which takes it as `instructions`;
      * - `grammarToolInputProperties` — tool name => the property a grammar tool's raw input lives in;
      * - `supportsMidConvoSystemMessages` — "Whether later system messages are sent in place;
      *   otherwise they are folded into the leading prompt";
@@ -125,7 +123,7 @@ final class OpenAiResponsesShared
      *
      * @param list<string> $allowedToolCallProviders upstream's `OPENAI_TOOL_CALL_PROVIDERS` and its
      *        Azure and Codex copies: the providers whose `call_id|item_id` pair is kept as a pair
-     * @param array{includeSystemPrompt?: bool, grammarToolInputProperties?: array<string, string>, supportsMidConvoSystemMessages?: bool, supportsAdditionalTools?: bool, supportsToolSearch?: bool, toolOptions?: array<string, mixed>, configurationUpdateEffort?: string|null} $options
+     * @param array{grammarToolInputProperties?: array<string, string>, supportsMidConvoSystemMessages?: bool, supportsAdditionalTools?: bool, supportsToolSearch?: bool, toolOptions?: array<string, mixed>, configurationUpdateEffort?: string|null} $options
      * @return list<array<string, mixed>>
      */
     public static function convertResponsesMessages(Model $model, TranscriptContext $context, array $allowedToolCallProviders, array $options = []): array
@@ -141,7 +139,6 @@ final class OpenAiResponsesShared
         $declaredAdditionalTools = false;
         /** Tools announced as removed and not declared again since. */
         $unavailableTools = [];
-        $includeInitialSystemMessage = $options['includeSystemPrompt'] ?? true;
         $configurationUpdateEffort = $options['configurationUpdateEffort'] ?? null;
         // Upstream's `instructionRole`: `model.reasoning && compat?.supportsDeveloperRole !== false ?
         // "developer" : "system"` — a model whose compat says it has no developer role gets
@@ -219,34 +216,31 @@ final class OpenAiResponsesShared
                     $appendSystemToolAdditions($message, "system:{$msgIndex}");
                 }
 
-                // `if (!isLeadingSystemMessage || includeInitialSystemMessage)`.
-                if (!$isLeadingSystemMessage || $includeInitialSystemMessage) {
-                    $parts = [$isLeadingSystemMessage ? Text::getSystemMessageText($message) : Text::renderSystemMessageUpdate($message)];
+                $parts = [$isLeadingSystemMessage ? Text::getSystemMessageText($message) : Text::renderSystemMessageUpdate($message)];
 
-                    if ($anchorsToolChanges) {
-                        // A redefinition is a removal plus an addition of the same name; only true
-                        // removals are announced.
-                        $added = array_flip(array_map(static fn (Tool $tool): string => $tool->name, $message->toolsAdded ?? []));
-                        $removed = array_values(array_filter(
-                            array_map(static fn (ToolReference $tool): string => $tool->name, $message->toolsRemoved ?? []),
-                            static fn (string $name): bool => !isset($added[$name]),
-                        ));
+                if ($anchorsToolChanges) {
+                    // A redefinition is a removal plus an addition of the same name; only true
+                    // removals are announced.
+                    $added = array_flip(array_map(static fn (Tool $tool): string => $tool->name, $message->toolsAdded ?? []));
+                    $removed = array_values(array_filter(
+                        array_map(static fn (ToolReference $tool): string => $tool->name, $message->toolsRemoved ?? []),
+                        static fn (string $name): bool => !isset($added[$name]),
+                    ));
 
-                        if ($removed !== []) {
-                            $parts[] = self::renderToolRemovalNotice($removed);
-                        }
-
-                        // Recorded after this message's additions, whose notice precedes this removal notice.
-                        foreach ($removed as $name) {
-                            $unavailableTools[$name] = true;
-                        }
+                    if ($removed !== []) {
+                        $parts[] = self::renderToolRemovalNotice($removed);
                     }
 
-                    $text = implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== ''));
-
-                    if ($text !== '') {
-                        $items[] = ['role' => $instructionRole, 'content' => Utf8::sanitize($text)];
+                    // Recorded after this message's additions, whose notice precedes this removal notice.
+                    foreach ($removed as $name) {
+                        $unavailableTools[$name] = true;
                     }
+                }
+
+                $text = implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== ''));
+
+                if ($text !== '') {
+                    $items[] = ['role' => $instructionRole, 'content' => Utf8::sanitize($text)];
                 }
 
                 if (!$isLeadingSystemMessage) {
@@ -430,12 +424,21 @@ final class OpenAiResponsesShared
                     $itemId = null;
                 }
 
+                // Upstream's comment: "OpenAI returns tool calls with status "completed", so replay
+                // them the same way. Over the Codex WebSocket, OpenAI keeps the previous response's
+                // items itself, and later reasoning is generated after calls that have the status.
+                // After 5 idle minutes the connection closes and pi sends the whole history again.
+                // If a call lacks the status there, the history no longer matches, and from GPT-6.2
+                // on OpenAI drops the reasoning that follows it (`prefix_mismatch`, #12367). Always
+                // "completed": a stream that ends with an unfinished tool call fails, and failed
+                // messages are not replayed."
                 if ($customInputProperty !== null) {
                     $items[] = [
                         'type' => 'custom_tool_call',
                         ...($itemId === null ? [] : ['id' => $itemId]),
                         'call_id' => $callId,
                         'name' => $block->name,
+                        'status' => 'completed',
                         'input' => Utf8::sanitize(ConstrainedSampling::getGrammarToolInput($block->name, $block->arguments, $customInputProperty)),
                         ...($sameModel && $block->namespace !== null ? ['namespace' => $block->namespace] : []),
                     ];
@@ -449,6 +452,7 @@ final class OpenAiResponsesShared
                     ...($itemId === null ? [] : ['id' => $itemId]),
                     'call_id' => $callId,
                     'name' => $block->name,
+                    'status' => 'completed',
                     // `{}` and not `[]` — see the same line in `OpenAiCompletions`.
                     'arguments' => $block->arguments === [] ? '{}' : self::encode($block->arguments),
                     ...($sameModel && $block->namespace !== null ? ['namespace' => $block->namespace] : []),

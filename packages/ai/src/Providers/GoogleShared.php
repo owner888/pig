@@ -128,7 +128,9 @@ final class GoogleShared
 
     /**
      * Upstream's `resolveGoogleThinkingLevel()`: a level, through the model's `thinkingLevelMap`,
-     * as one of Google's four. A mapping to anything else is refused by name, as upstream throws.
+     * as one of Google's five — `xhigh` included since Gemini 4 Hydrogen and Neon take `XHIGH`
+     * (upstream #12184); it used to be refused before the request. A mapping to anything else is
+     * refused by name, as upstream throws.
      */
     public static function resolveGoogleThinkingLevel(Model $model, string $level): string
     {
@@ -136,7 +138,7 @@ final class GoogleShared
         $resolvedLevel = is_string($mapped) ? strtolower($mapped) : $level;
 
         return match ($resolvedLevel) {
-            'minimal', 'low', 'medium', 'high' => $resolvedLevel,
+            'minimal', 'low', 'medium', 'high', 'xhigh' => $resolvedLevel,
             default => throw new ProviderError(
                 "Unsupported Google thinking level mapping for {$model->provider}/{$model->id}: {$level} -> "
                 . (array_key_exists($level, $model->thinkingLevelMap) ? ($mapped ?? 'null') : 'undefined'),
@@ -144,10 +146,44 @@ final class GoogleShared
         };
     }
 
-    /** Upstream's `toGoogleThinkingLevel()`: `minimal` → `MINIMAL`, and so on. */
+    /** Upstream's `toGoogleThinkingLevel()`: `minimal` → `MINIMAL`, and so on, `xhigh` → `XHIGH`. */
     public static function toGoogleThinkingLevel(string $level): string
     {
         return strtoupper($level);
+    }
+
+    /**
+     * Upstream's `getGoogleBudget()`, shared by Gemini and Vertex since upstream #12184 (Vertex's
+     * own copy had no Flash-Lite arm): the token budget for a model that takes `thinkingBudget`,
+     * from the level the model's map resolved to — the caller's own `thinkingBudgets` first, then
+     * the model's published table, else -1 (dynamic: a model with no published ceiling decides,
+     * which beats a guess). Budgets stop at `high`, so `xhigh` uses the high budget.
+     * https://ai.google.dev/gemini-api/docs/thinking#set-budget
+     *
+     * @param array<string, int>|null $customBudgets
+     */
+    public static function getGoogleBudget(Model $model, string $resolvedLevel, ?array $customBudgets = null): int
+    {
+        $level = $resolvedLevel === 'xhigh' ? 'high' : $resolvedLevel;
+
+        if (isset($customBudgets[$level])) {
+            return $customBudgets[$level];
+        }
+
+        if (str_contains($model->id, '2.5-pro')) {
+            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 32768][$level];
+        }
+
+        // Before `2.5-flash`, which its id also contains: Flash-Lite thinks at least 512.
+        if (str_contains($model->id, '2.5-flash-lite')) {
+            return ['minimal' => 512, 'low' => 2048, 'medium' => 8192, 'high' => 24576][$level];
+        }
+
+        if (str_contains($model->id, '2.5-flash')) {
+            return ['minimal' => 128, 'low' => 2048, 'medium' => 8192, 'high' => 24576][$level];
+        }
+
+        return -1;
     }
 
     /**

@@ -148,6 +148,16 @@ final class CloudflareTest extends TestCase
         $this->assertSame('openai', Models::get('gpt-5.5')?->provider);
     }
 
+    /** Upstream #12194: these reject null content on an assistant turn that only calls tools. */
+    public function testTheWorkersAiModelsThatRejectNullAssistantContentSaySo(): void
+    {
+        foreach (['@cf/ibm-granite/granite-4.0-h-micro', '@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-120b', '@cf/openai/gpt-oss-20b'] as $id) {
+            $this->assertTrue(self::row('cloudflare-workers-ai', $id)->compat?->nonNullAssistantContent, $id);
+        }
+
+        $this->assertNull(self::row('cloudflare-workers-ai', '@cf/zai-org/glm-5.3')->compat?->nonNullAssistantContent);
+    }
+
     public function testTheAiBindingMustExposeFetch(): void
     {
         $this->assertThrows(TypeError::class, static fn () => CloudflareAiBinding::createAiBindingFetch(new \stdClass()), 'createAiBindingFetch: the AI binding does not expose fetch()');

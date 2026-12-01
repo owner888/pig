@@ -1377,6 +1377,36 @@ final class GoogleTest extends TestCase
         $this->assertSame(128, $this->translate(Models::get('gemini-2.5-flash'), ReasoningEffort::Minimal)->thinkingBudget);
     }
 
+    public function testXhighGoesOutAsXhighAndABudgetModelGivesItTheHighBudget(): void
+    {
+        // Upstream #12184: Gemini 4 Hydrogen and Neon map `xhigh` to `xhigh`, which
+        // `resolveGoogleThinkingLevel()` refused before the request. Budgets stop at `high`.
+        $this->assertSame('XHIGH', $this->translate(Models::find('google', 'gemini-4-hydrogen'), ReasoningEffort::Xhigh)->thinkingLevel);
+
+        $flash = new Model('gemini-2.5-flash', 'x', Api::GoogleGenerativeAi, 'google', 'http://127.0.0.1:1', 1, 1, true, thinkingLevelMap: ['xhigh' => 'xhigh']);
+        $this->assertSame(24576, $this->translate($flash, ReasoningEffort::Xhigh)->thinkingBudget);
+
+        $method = new \ReflectionMethod(Stream::class, 'translate');
+        $options = $method->invoke(null, $flash, new \Pig\Ai\TranscriptContext([]), new SimpleStreamOptions(apiKey: 'k', reasoning: ReasoningEffort::Xhigh, thinkingBudgets: ['high' => 1234]));
+        $this->assertSame(1234, $options->thinkingBudget);
+    }
+
+    public function testVertexSharesGeminisBudgetsFlashLiteIncluded(): void
+    {
+        // Upstream #12184: one table for both APIs. Vertex's own had no Flash-Lite arm, so
+        // `gemini-2.5-flash-lite` there was given Flash's 128 at minimal.
+        $method = new \ReflectionMethod(Stream::class, 'translate');
+        $budget = static fn (string $id, array $map, ReasoningEffort $effort): ?int => $method->invoke(
+            null,
+            new Model($id, 'x', Api::GoogleVertex, 'google-vertex', 'http://127.0.0.1:1', 1, 1, true, thinkingLevelMap: $map),
+            new \Pig\Ai\TranscriptContext([]),
+            new SimpleStreamOptions(apiKey: 'k', reasoning: $effort),
+        )->thinkingBudget;
+
+        $this->assertSame(512, $budget('gemini-2.5-flash-lite', [], ReasoningEffort::Minimal));
+        $this->assertSame(32768, $budget('gemini-2.5-pro', ['xhigh' => 'xhigh'], ReasoningEffort::Xhigh));
+    }
+
     public function testAMapToALevelGoogleDoesNotHaveIsRefusedByName(): void
     {
         // Upstream's `resolveGoogleThinkingLevel()` throws rather than send a level Google has never

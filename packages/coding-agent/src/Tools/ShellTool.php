@@ -263,12 +263,13 @@ final class ShellTool implements AgentTool
 
         if ($truncation->lastLinePartial) {
             // One line longer than the whole budget — a progress bar with no newlines,
-            // usually. There are no line numbers worth quoting.
+            // usually. There are no line numbers worth quoting. It is the first line shown, which
+            // is the last line only when no blank lines follow it (upstream #12355).
             $lines = explode("\n", $output);
-            $size = Truncate::size(strlen($lines[count($lines) - 1]));
+            $size = Truncate::size(strlen($lines[$first - 1]));
 
             return 'Showing the last ' . Truncate::size($truncation->outputBytes)
-                . " of line {$last}, which is {$size}{$where}";
+                . " of line {$first}, which is {$size}{$where}";
         }
 
         $limit = $truncation->truncatedBy === 'lines' ? '' : ' (' . Truncate::size(Truncate::MAX_BYTES) . ' limit)';

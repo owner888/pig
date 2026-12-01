@@ -237,9 +237,12 @@ final class ModelJson
 
         $flag = static fn (string $key): ?bool => is_bool($compat[$key] ?? null) ? $compat[$key] : null;
 
-        // Upstream's `BedrockCompatSchema`: one key.
+        // Upstream's `BedrockCompatSchema`: two keys.
         if ($api === Api::BedrockConverseStream) {
-            return new BedrockCompat(supportsStrictMode: $flag('supportsStrictMode'));
+            return new BedrockCompat(
+                supportsStrictMode: $flag('supportsStrictMode'),
+                supportsReasoningReplay: $flag('supportsReasoningReplay'),
+            );
         }
 
         if ($api === Api::AnthropicMessages) {
@@ -401,7 +404,10 @@ final class ModelJson
     private static function encodeCompat(OpenAiCompat|AnthropicMessagesCompat|BedrockCompat $compat): array
     {
         if ($compat instanceof BedrockCompat) {
-            return $compat->supportsStrictMode === null ? [] : ['supportsStrictMode' => $compat->supportsStrictMode];
+            return array_filter([
+                'supportsStrictMode' => $compat->supportsStrictMode,
+                'supportsReasoningReplay' => $compat->supportsReasoningReplay,
+            ], static fn (?bool $flag): bool => $flag !== null);
         }
 
         $keys = $compat instanceof AnthropicMessagesCompat ? self::ANTHROPIC_KEYS : self::OPENAI_KEYS;

@@ -450,7 +450,13 @@ final class Mistral
         $currentTools = Transcript::getCurrentTools($context->messages);
 
         if ($currentTools !== []) {
-            $payload['tools'] = self::toFunctionTools($currentTools);
+            // Upstream (#12148): strict tools are opt-in — Mistral Large 4 can go silent for
+            // minutes before a strict tool call. A `models.json` block on this API is read into an
+            // `OpenAiCompat`, whose `supportsStrictMode` is `strictMode`.
+            $payload['tools'] = self::toFunctionTools(
+                $currentTools,
+                $model->compat instanceof OpenAiCompat ? ($model->compat->strictMode ?? false) : false,
+            );
         }
 
         if ($options?->temperature !== null) {
@@ -601,17 +607,17 @@ final class Mistral
     }
 
     /**
-     * Upstream's `toFunctionTools()`: `resolveJsonSchemaStrictSampling(tool, true)` — this API always
-     * has strict mode, so a tool that asks for JSON-schema sampling goes strict when its schema has
-     * a strict form — and `strict` always sent, `false` for every other tool.
+     * Upstream's `toFunctionTools()`: `resolveJsonSchemaStrictSampling(tool, supportsStrictMode)` —
+     * with the model's strict mode, a tool that asks for JSON-schema sampling goes strict when its
+     * schema has a strict form — and `strict` always sent, `false` for every other tool.
      *
      * @param list<Tool> $tools
      * @return list<array<string, mixed>>
      */
-    private static function toFunctionTools(array $tools): array
+    private static function toFunctionTools(array $tools, bool $supportsStrictMode): array
     {
-        return array_map(static function (Tool $tool): array {
-            $strict = ConstrainedSampling::resolveJsonSchemaStrictSampling($tool, true);
+        return array_map(static function (Tool $tool) use ($supportsStrictMode): array {
+            $strict = ConstrainedSampling::resolveJsonSchemaStrictSampling($tool, $supportsStrictMode);
 
             return [
                 'type' => 'function',

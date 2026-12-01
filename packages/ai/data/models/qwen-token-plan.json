@@ -5,7 +5,7 @@
         "name": "MiniMax-M2.5",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text"
@@ -32,12 +32,12 @@
         "name": "DeepSeek V4 Flash 0731",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
             "minimal": null,
-            "low": null,
+            "low": "low",
             "medium": null,
             "high": "high",
             "xhigh": null,
@@ -68,7 +68,7 @@
         "name": "DeepSeek V4 Pro",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -104,12 +104,12 @@
         "name": "DeepSeek V4 Pro 0813",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
             "minimal": null,
-            "low": null,
+            "low": "low",
             "medium": null,
             "high": "high",
             "xhigh": null,
@@ -140,7 +140,7 @@
         "name": "DeepSeek V4.1 Flash",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -187,7 +187,7 @@
         "name": "DeepSeek V4.1 Flash 1017",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -234,7 +234,7 @@
         "name": "GLM-5",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "minimal": null,
@@ -269,7 +269,7 @@
         "name": "GLM-5.1",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "minimal": null,
@@ -304,7 +304,7 @@
         "name": "GLM-5.2",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -340,7 +340,7 @@
         "name": "GLM-5.3",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -376,7 +376,7 @@
         "name": "Kimi K2.5",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -414,7 +414,7 @@
         "name": "Kimi K2.6",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -452,7 +452,7 @@
         "name": "Kimi K2.7 Code",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -490,7 +490,7 @@
         "name": "Qwen3.6 Flash",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -528,7 +528,7 @@
         "name": "Qwen3.6 Plus",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -566,7 +566,7 @@
         "name": "Qwen3.7 Max",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text"
@@ -593,7 +593,7 @@
         "name": "Qwen3.7 Plus",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "input": [
             "text",
@@ -631,7 +631,7 @@
         "name": "Qwen3.8 Flash",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -678,7 +678,7 @@
         "name": "Qwen3.8 Max",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": null,
@@ -725,7 +725,7 @@
         "name": "Qwen4 Max",
         "api": "openai-completions",
         "provider": "qwen-token-plan",
-        "baseUrl": "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+        "baseUrl": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1",
         "reasoning": true,
         "thinkingLevelMap": {
             "off": "none",

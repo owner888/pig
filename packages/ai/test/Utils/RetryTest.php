@@ -72,6 +72,37 @@ final class RetryTest extends TestCase
         yield 'gemini unexpected tool call' => ['Provider stopped with: UNEXPECTED_TOOL_CALL'];
         // A longer code that starts with 1308 is not Zhipu's usage limit.
         yield 'zhipu code 13081 is not 1308' => ['429 {"error":{"code":"13081","message":"slow down"}}'];
+        // Request-rate throttle wording (upstream #12240, #2952).
+        yield 'rate increased too quickly' => ['Your request rate increased too quickly'];
+        yield 'qwen rate increased too quickly' => ['Request rate increased too quickly. To ensure system stability, please adjust your client logic to scale requests more smoothly over time.'];
+        // `finish_reason: "error"`, classified here rather than in the provider's message (upstream #12455).
+        yield 'finish_reason error' => ['Provider finish_reason: error'];
+        yield 'mistral stopped with error' => ['Provider stopped with: error'];
+        yield 'openrouter empty response' => ['Provider returned an empty response'];
+        yield 'openrouter empty stop with a failing native reason' => ['OpenRouter returned an empty response (native_finish_reason: error)'];
+        // More temporary provider failures (upstream a00a5048).
+        yield 'repeat the request later' => ['Unable to process request. Repeat the request later.'];
+        yield 'admission ceiling' => ["waited 73.4s in queue, reaching this model's admission ceiling of 60s; retry after the hinted delay"];
+        yield 'anthropic api_error' => ['{"type":"error","error":{"details":null,"type":"api_error","message":"Unable to complete this request right now. Please try again."},"request_id":"req_011CgfE1bTgPTDsor4TsApFv"}'];
+        yield 'relace stopped before completing' => ['Upstream error from Relace: The model stopped before completing the response.'];
+        // Gateway mid-stream `event: error` frames without a status code (upstream #12227).
+        yield 'provider temporarily unavailable' => ['The provider is temporarily unavailable. Retry shortly.'];
+        yield 'upstream provider temporarily unavailable' => ['The upstream provider is temporarily unavailable. Try again shortly.'];
+        yield 'provider ended the response early' => ['The provider ended the response before it was complete.'];
+        yield 'connection to the provider reset' => ['The connection to the provider was reset. Retry shortly.'];
+        yield 'provider reported a failure' => ['The provider reported a failure while generating the response.'];
+        // Cloudflare's failed TLS handshake with the origin.
+        yield 'a 525' => ['525 <!DOCTYPE html><title>SSL handshake failed</title>'];
+        // Bare Node socket error codes (upstream #12128).
+        yield 'read ECONNRESET' => ['read ECONNRESET'];
+        yield 'connect ETIMEDOUT' => ['connect ETIMEDOUT 140.82.113.3:443'];
+        yield 'write EPIPE' => ['write EPIPE'];
+        yield 'connect ECONNREFUSED' => ['connect ECONNREFUSED 127.0.0.1:443'];
+        yield 'ECONNABORTED' => ['ECONNABORTED'];
+        yield 'connection reset by peer' => ['Connection reset by peer'];
+        // Codex 60-minute WebSocket lifetime limit (upstream #12124).
+        yield 'codex websocket limit code' => ['Codex error: websocket_connection_limit_reached'];
+        yield 'codex websocket limit text' => ['Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.'];
     }
 
     #[DataProvider('retryable')]
@@ -97,6 +128,23 @@ final class RetryTest extends TestCase
         yield 'a 401' => ['401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'];
         yield 'antigravity quota wall' => ['Quota reached. Please wait 2h3m. Next: switch models or retry later.'];
         yield 'gemini safety' => ['Provider stopped with: SAFETY'];
+        // A cancellation, usually the user's.
+        yield 'aborted' => ['The operation was aborted'];
+        // Only Anthropic's internal error is retried, not other error types.
+        yield 'anthropic invalid request' => ['{"type":"error","error":{"type":"invalid_request_error","message":"messages: at least one message is required"}}'];
+        // A refusal ends the stream with a finish reason other than `error`.
+        yield 'content filter' => ['Provider finish_reason: content_filter'];
+        // The quota exclusions are checked before the retryable patterns.
+        yield 'api_error quota' => ['{"type":"error","error":{"type":"api_error","message":"Monthly quota exceeded"}}'];
+        // A plain "provider unavailable" is often a lasting routing error.
+        yield 'provider unavailable for model' => ['Provider unavailable for this model'];
+        yield 'provider unavailable in region' => ['The provider is unavailable in your region'];
+        // Socket codes inside longer identifiers.
+        yield 'EXECONNRESET' => ['Invalid value EXECONNRESET'];
+        yield 'ETIMEDOUTX' => ['Unknown field ETIMEDOUTX'];
+        yield 'ERR_EPIPE_ID' => ['Invalid key ERR_EPIPE_ID'];
+        // Only Codex's WebSocket lifetime limit, not any connection limit.
+        yield 'generic connection limit' => ['connection limit reached'];
     }
 
     #[DataProvider('notRetryable')]

@@ -101,12 +101,34 @@ final class MistralTest extends TestCase
             ['role' => 'tool', 'name' => 'read', 'content' => [['type' => 'text', 'text' => 'contents']], 'tool_call_id' => 'abcDEF123'],
         ], $body['messages']);
 
-        // `toFunctionTools()`: `resolveJsonSchemaStrictSampling(tool, true)` — strict mode is always
-        // there, so a tool that asks for JSON-schema sampling goes strict — and `strict` is always
-        // sent, `false` for a tool that did not ask.
+        // `toFunctionTools()`: `strict` is always sent — `false` here even for the tool that asks
+        // for JSON-schema sampling, because strict mode is the model's to opt into (next test).
         $this->assertSame('function', $body['tools'][0]['type']);
         $this->assertFalse($body['tools'][0]['function']['strict']);
-        $this->assertTrue($body['tools'][1]['function']['strict']);
+        $this->assertFalse($body['tools'][1]['function']['strict']);
+    }
+
+    public function testToolsGoStrictOnlyWhenTheModelsCompatSupportsStrictMode(): void
+    {
+        // Upstream #12148: Mistral Large 4 went silent for minutes before a strict tool call, so
+        // `resolveJsonSchemaStrictSampling(tool, model.compat?.supportsStrictMode ?? false)`. pig
+        // sent every tool that asked for it strict.
+        $tool = new Tool(
+            'read',
+            'Read a file',
+            ['type' => 'object', 'properties' => ['path' => ['type' => 'string'], 'limit' => ['type' => 'number']], 'required' => ['path']],
+            constrainedSampling: ['type' => 'json_schema', 'strict' => 'prefer'],
+        );
+        $context = new Context([new UserMessage('hi')], null, [$tool]);
+
+        $function = $this->capture($this->model(), $context)[1]['tools'][0]['function'];
+        $this->assertFalse($function['strict']);
+        $this->assertSame(['path'], $function['parameters']['required']);
+
+        $base = $this->model();
+        $strict = new Model($base->id, $base->name, $base->api, $base->provider, $base->baseUrl, $base->contextWindow, $base->maxTokens, $base->reasoning, $base->input, $base->pricing, $base->headers, \Pig\Ai\ModelJson::compat(['supportsStrictMode' => true], Api::MistralConversations));
+        $function = $this->capture($strict, $context)[1]['tools'][0]['function'];
+        $this->assertTrue($function['strict']);
     }
 
     public function testAnotherProvidersToolIdBecomesNineCharactersTheCallAndItsResultAgreeOn(): void

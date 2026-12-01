@@ -304,7 +304,9 @@ final class Compaction
             $message instanceof UserMessage => self::textLength($message->content),
             $message instanceof AssistantMessage => self::assistantLength($message),
             $message instanceof ToolResultMessage => self::textLength($message->content),
-            $message instanceof BashExecutionMessage => strlen($message->command) + strlen($message->output),
+            // `!!` output is kept out of the model's context (`CodingAgent::toLlm()`), so it costs
+            // nothing there (upstream #12592).
+            $message instanceof BashExecutionMessage => $message->excludeFromContext ? 0 : strlen($message->command) + strlen($message->output),
             // Both summaries, and by what they *become*: `CodingAgent::toLlm()` turns each into a
             // user message built from `toText()`, so that is the string the request will carry.
             // Upstream measures `.summary` alone, which is a little short of what it sends.

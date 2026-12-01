@@ -1365,9 +1365,13 @@ final class OpenAiResponsesTest extends TestCase
 
         $input = $this->server->receivedJson()['input'];
 
-        $this->assertSame(['type' => 'custom_tool_call', 'id' => 'ctc_1', 'call_id' => 'call_1', 'name' => 'apply_patch', 'input' => 'P'], $input[1]);
-        $this->assertSame(['type' => 'custom_tool_call', 'call_id' => 'call_2', 'name' => 'apply_patch', 'input' => 'Q'], $input[2]);
+        // Replayed with the `status: "completed"` the API returned them with: without it a full
+        // resend no longer matches what Codex kept, and GPT-6.2 drops the reasoning after the call
+        // as `prefix_mismatch` (upstream #12367).
+        $this->assertSame(['type' => 'custom_tool_call', 'id' => 'ctc_1', 'call_id' => 'call_1', 'name' => 'apply_patch', 'status' => 'completed', 'input' => 'P'], $input[1]);
+        $this->assertSame(['type' => 'custom_tool_call', 'call_id' => 'call_2', 'name' => 'apply_patch', 'status' => 'completed', 'input' => 'Q'], $input[2]);
         $this->assertSame('function_call', $input[3]['type']);
+        $this->assertSame('completed', $input[3]['status']);
         $this->assertArrayNotHasKey('id', $input[3], 'a ctc_ id does not fit a function call');
         $this->assertSame(['type' => 'custom_tool_call_output', 'call_id' => 'call_1', 'output' => 'done'], $input[4]);
         $this->assertSame('function_call_output', $input[5]['type']);
