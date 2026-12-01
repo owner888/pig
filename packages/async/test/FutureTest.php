@@ -208,4 +208,44 @@ final class FutureTest extends TestCase
 
         $this->assertSame([null, 'already done'], $seen);
     }
+
+    /**
+     * A fiber nobody references is destroyed by running its `finally` blocks, where an await cannot
+     * suspend. Its callback used to stay on the future and resume the ended fiber when the future
+     * completed: `Cannot resume a fiber that is not suspended`, thrown from a later, unrelated loop
+     * tick — once in a while, in a full run of the suite, out of AgentSessionTest.
+     */
+    public function testAnAwaitInTheFinallyOfADestroyedFiberDoesNotResumeItLater(): void
+    {
+        $later = new Deferred();
+        $reached = false;
+
+        (static function () use ($later, &$reached): void {
+            // Only the fiber and the callback it registers hold this: a cycle, for the collector.
+            $never = new Deferred();
+            $fiber = new \Fiber(static function () use ($never, $later, &$reached): void {
+                try {
+                    $never->future->await();
+                } finally {
+                    $reached = true;
+                    $later->future->await();
+                }
+            });
+            $fiber->start();
+        })();
+
+        // PHP's own words for an await while the fiber is being destroyed; it surfaces wherever the
+        // collector happened to run.
+        $error = $this->assertThrows(\FiberError::class, static fn () => gc_collect_cycles());
+        $this->assertSame('Cannot suspend in a force-closed fiber', $error->getMessage());
+        $this->assertTrue($reached);
+
+        // Completing what the ended fiber was waiting for must be harmless.
+        Async::run(static function () use ($later): void {
+            $later->complete('done');
+            Async::delay(0.001);
+        });
+
+        $this->assertTrue($later->isComplete());
+    }
 }

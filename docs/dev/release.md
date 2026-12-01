@@ -17,8 +17,12 @@ Nothing is committed, tagged or pushed until the developer has reviewed the chan
    ```bash
    php scripts/generate-models.php
    git add -A packages/ai/data/models scripts/BuiltinCatalog.php
-   git diff --cached --quiet || { vendor/bin/phpunit packages/ai/test && git commit -m "Regenerate the model catalogue from models.dev"; }
+   git diff --cached --quiet || { vendor/bin/phpunit packages/ai/test && git commit -m "Regenerate the model catalogue from models.dev" || git restore --staged packages/ai/data/models scripts/BuiltinCatalog.php; }
    ```
+
+   A failing test unstages the catalogue again, and the release stops there until it is fixed: left
+   staged, it went into the next commit, which for 2.0.46 was the release itself — tagged and pushed
+   with the failing test in it.
 2. **Update the documentation before the tag**, without being reminded. Go over everything
    user-visible in the release (commands, options, settings, slash commands, file formats,
    defaults) and update, in order:

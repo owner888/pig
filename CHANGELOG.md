@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed a `FiberError: Cannot resume a fiber that is not suspended` thrown from an unrelated moment of a long-running pig: when PHP destroyed an abandoned, suspended fiber, an await in one of its `finally` blocks left its callback on the future, which later resumed the ended fiber. `Future::await()` now resumes only while that await is still waiting.
+
 ## [2.0.46] - 2026-12-02
 
 ### New Features

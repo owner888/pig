@@ -26,6 +26,14 @@ Fiber, Loop, Future, sockets, and where PHP is not JavaScript. Moved out of `AGE
 - [`Socket::write()` and `read()` on a peer-closed connection leaked Broken pipe warnings onto the terminal and broke retries](#socketwrite-and-read-on-a-peer-closed-connection-leaked-broken-pipe-warnings-onto-the-terminal-and-broke-retries)
 - [`fwrite(): SSL operation failed` zero-write spin, `fclose` close_notify warning leak, and stronger network retries](#fwrite-ssl-operation-failed-zero-write-spin-fclose-close_notify-warning-leak-and-stronger-network-retries)
 - [`stream_socket_client()` looks the host up before its asynchronous connect, with the whole process waiting](#stream_socket_client-looks-the-host-up-before-its-asynchronous-connect-with-the-whole-process-waiting)
+- [A test server that closes a connection while its watcher is still on the loop](#a-test-server-that-closes-a-connection-while-its-watcher-is-still-on-the-loop)
+- [An idle pooled connection is read before it is used, and the loop over it stops when it closes](#an-idle-pooled-connection-is-read-before-it-is-used-and-the-loop-over-it-stops-when-it-closes)
+- [A header the caller already gave is sent twice over HTTP/2](#a-header-the-caller-already-gave-is-sent-twice-over-http2)
+- [A graceful GOAWAY on an idle pooled connection failed the next request](#a-graceful-goaway-on-an-idle-pooled-connection-failed-the-next-request)
+- [A timeout on a connection that went dark was retried onto the same connection](#a-timeout-on-a-connection-that-went-dark-was-retried-onto-the-same-connection)
+- [A request waited for room under the server's stream limit that was already there](#a-request-waited-for-room-under-the-servers-stream-limit-that-was-already-there)
+- [A root coroutine's `delay()` never woke, on PHP 8.5 in CI only](#a-root-coroutines-delay-never-woke-on-php-85-in-ci-only)
+- [An await in the `finally` of a fiber PHP is destroying left a callback that resumed it later](#an-await-in-the-finally-of-a-fiber-php-is-destroying-left-a-callback-that-resumed-it-later)
 
 ## `stream_socket_enable_crypto()` returns `0`, not just `true`/`false`
 
@@ -854,3 +862,21 @@ and `testAStreamLetGoOfLeavesRoomForTheRequestWaitingForIt` hold it.
 - Watcher ids are unique in the process (`Loop::$nextId` is static): an id from a dropped loop cancels nothing on the next one.
 - Cancel a watcher on the loop it was armed on (`AcmeServer` keeps `$loop`), never on `Loop::get()` from a destructor or a static that may outlive the test.
 - Tests: `LoopTest::testAnIdKeptFromADroppedLoopCancelsNothingOnTheNextOne` (fails with per-loop ids), `FutureTest::testTheReportNamesWhereTheRootCoroutineWaits`.
+
+## An await in the `finally` of a fiber PHP is destroying left a callback that resumed it later
+
+**Symptom**: now and then, in a full run of the suite only, `AgentSessionTest::testTheWaitsDouble` failed with
+`FiberError: Cannot resume a fiber that is not suspended`, thrown from `Future::await()`'s callback in a loop
+tick of that test. Alone, or the file alone, under load, it passed every time.
+
+**Root cause**: a fiber left suspended by an earlier test, held only by a cycle (it and the callback on the
+future it waits for), is destroyed whenever the collector gets to it, and PHP destroys a suspended fiber by
+running its `finally` blocks. An await in one of them registered its callback and then `Fiber::suspend()`
+threw `Cannot suspend in a force-closed fiber` (swallowed wherever the collector happened to run). The fiber
+ended; the callback stayed, and when the future completed it resumed a fiber that no longer existed. Not only
+a test's problem: any abandoned fiber in a long-running process can be collected this way.
+
+**Trap rules**:
+- `Future::await()` resumes only while that await is still the one its fiber is suspended in (`$waiting`,
+  cleared when `Fiber::suspend()` returns or throws).
+- `FutureTest::testAnAwaitInTheFinallyOfADestroyedFiberDoesNotResumeItLater` holds it (fails without the flag).

@@ -61,7 +61,19 @@ final class Future
             throw new AsyncError('Future::await() must be called inside a coroutine; wrap the entry point in Async::run()');
         }
 
-        $this->state->onComplete(static function (?\Throwable $error, mixed $result) use ($fiber): void {
+        // Whether this await is still the one its fiber is suspended in. PHP destroys a fiber that
+        // nobody references any more by running its `finally` blocks, and an await in one of them
+        // gets as far as registering this callback before `Fiber::suspend()` throws `Cannot suspend
+        // in a force-closed fiber`. The fiber then ends, and the callback, run when the future
+        // completes, would resume a fiber that is not suspended — a FiberError out of whatever loop
+        // tick that happened to be, in code that has nothing to do with it.
+        $waiting = true;
+
+        $this->state->onComplete(static function (?\Throwable $error, mixed $result) use ($fiber, &$waiting): void {
+            if (!$waiting) {
+                return;
+            }
+
             if ($error !== null) {
                 $fiber->throw($error);
 
@@ -79,6 +91,8 @@ final class Future
         try {
             return Fiber::suspend();
         } finally {
+            $waiting = false;
+
             if ($scheduler instanceof Loop) {
                 $scheduler->noteResume();
             }
