@@ -1,8 +1,8 @@
 [
     {
         "type": "chat",
-        "id": "beam-free",
-        "name": "Beam Free",
+        "id": "beam-contributor",
+        "name": "Beam Contributor",
         "api": "openai-completions",
         "provider": "opencode-go",
         "baseUrl": "https://opencode.ai/inference/go/openai/v1",

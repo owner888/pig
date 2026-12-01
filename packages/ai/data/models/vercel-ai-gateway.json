@@ -749,6 +749,29 @@
     },
     {
         "type": "chat",
+        "id": "amazon/ergo-1.0",
+        "name": "Ergo 1.0",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 3.0,
+            "cacheRead": 0.03,
+            "cacheWrite": 1.25
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "compat": {
+            "allowEmptySignature": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "amazon/nova-2-lite",
         "name": "Nova 2 Lite",
         "api": "anthropic-messages",
@@ -2608,9 +2631,9 @@
             "image"
         ],
         "cost": {
-            "input": 2.4,
-            "output": 9.6,
-            "cacheRead": 0.048,
+            "input": 1.2,
+            "output": 4.8,
+            "cacheRead": 0.024,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -3333,9 +3356,9 @@
             "image"
         ],
         "cost": {
-            "input": 2.0,
-            "output": 10.0,
-            "cacheRead": 0.1,
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1000000,
@@ -3367,9 +3390,9 @@
             "image"
         ],
         "cost": {
-            "input": 2.0,
-            "output": 10.0,
-            "cacheRead": 0.1,
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1000000,
@@ -8935,6 +8958,29 @@
     },
     {
         "type": "chat",
+        "id": "scaledown/toolcall",
+        "name": "Toolcall",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": false,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 4096,
+        "compat": {
+            "allowEmptySignature": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "spacexai/grok-4.20-multi-agent",
         "name": "Grok 4.20 Multi-Agent",
         "api": "anthropic-messages",
@@ -10704,6 +10750,24 @@
     },
     {
         "type": "classifier",
+        "id": "liquid/d1.3-ultra",
+        "name": "Liquid d1.3 Ultra",
+        "api": "typesafe-system-one",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.042,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 65536
+    },
+    {
+        "type": "classifier",
         "id": "microsoft/decision-1.1",
         "name": "Decision-1.1",
         "api": "typesafe-system-one",
@@ -10758,42 +10822,6 @@
     },
     {
         "type": "classifier",
-        "id": "nace-ai/drex-max-finance",
-        "name": "Drex Max Finance",
-        "api": "typesafe-system-one",
-        "provider": "vercel-ai-gateway",
-        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.03,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144
-    },
-    {
-        "type": "classifier",
-        "id": "nace-ai/drex-max-v1.1",
-        "name": "Drex Max v1.1",
-        "api": "typesafe-system-one",
-        "provider": "vercel-ai-gateway",
-        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.03,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144
-    },
-    {
-        "type": "classifier",
         "id": "nace-ai/drex-max-v1.2",
         "name": "Drex Max v1.2",
         "api": "typesafe-system-one",
@@ -10803,7 +10831,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.03,
+            "input": 0.04,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
