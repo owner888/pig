@@ -51,6 +51,8 @@ See [Compaction Reference](/docs/latest/compaction) for thresholds, retained bou
 
 By default, pig stores sessions under `~/.pig/agent/sessions/`, grouped by working directory. Use `--session-dir`, `PIG_CODING_AGENT_SESSION_DIR`, or the `sessionDir` setting to choose another location. The CLI option has highest precedence.
 
+Without one of these, a session opened by path or with another working directory still saves new sessions (`/new`, `/fork`, `/clone`) in the default folder of its working directory, not in the folder the opened file is in.
+
 Use `--no-session` for an ephemeral run. An ephemeral session still has an ID (set it with `--session-id`) but cannot be resumed after pig exits.
 
 Use `--session` when you already know the session path or ID, and `--session-id` to open or create a session with an exact ID. Use `--fork` to create a new session from an existing session before interactive mode starts. `/import <path>` brings a JSONL session file into the session store (the current project's session directory, by default) and resumes it.

@@ -28,8 +28,6 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
-- Added `NODE_EXTRA_CA_CERTS`, read as Node reads it: a PEM file of certificate authorities trusted in addition to the system's, for a company's proxy or a private CA (`Pig\Async\Socket::useExtraCaFile()`, `TlsRoots`). PHP takes one file of authorities and trusts only what it holds, so pig writes the system's and the extra ones together to a temporary file, once, and removes it on exit. A file that cannot be used is named in a warning and ignored.
-
 - Added specific new options, tools, commands, extension APIs, or platform integrations.
 
 ### Changed
@@ -97,6 +95,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Added `openai_input_transformations` diagnostics on OpenAI, Azure and Codex Responses, listing replayed reasoning items the API withheld and why, and the transcript notice "OpenAI dropped N reasoning items: <reasons>" under `notices.reasoningDrops`; the Anthropic notice names its reasons too (upstream 03de604b).
 - Added a `blockedKind` argument to `$ctx->ui->select()`, `confirm()` and `input()`, the kind of blocked program status (OSC 7501) the dialog reports; the project trust prompt reports `permission`, at startup and in session, and the "session folder missing" prompt reports blocked too (upstream #12487, #12490).
 - Added `fullOutputError` / `full_output_error` to bash results: when the full output cannot be saved (full disk, quota, unwritable directory) the result says "Could not save the full output: …" instead of a PHP warning, and the partial file is removed (upstream #12452, #12461).
+- Added `NODE_EXTRA_CA_CERTS`, read as Node reads it: a PEM file of certificate authorities trusted in addition to the system's, for a company's proxy or a private CA (`Pig\Async\Socket::useExtraCaFile()`, `TlsRoots`). PHP takes one file of authorities and trusts only what it holds, so pig writes the system's and the extra ones together to a temporary file, once, and removes it on exit. A file that cannot be used is named in a warning and ignored.
 
 ### Fixed
 

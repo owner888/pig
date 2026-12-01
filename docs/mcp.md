@@ -24,6 +24,8 @@ Add servers to `~/.pig/agent/mcp.json`, or to `.pig/mcp.json` in a project. The 
 }
 ```
 
+Add `"$schema": "https://pigagent.dev/schemas/mcp.schema.json"` to `mcp.json` for editor validation and completion. pig keeps unknown fields when it loads the file, so a mistyped field name changes behavior silently; the schema flags it in the editor.
+
 - stdio servers take `command`, `args`, `env`, and `cwd`. Relative `cwd` resolves against the session directory. A leading `~/` in `command`, an argument, or `cwd` names the home directory.
 - HTTP servers take `url`, `headers`, and `oauth` (see [Sign in with OAuth](#sign-in-with-oauth)). The legacy SSE transport is not supported.
 - `env` and `headers` values can reference environment variables (`${NAME}`) or commands (`!command`), like provider API keys.
