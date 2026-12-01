@@ -65,6 +65,7 @@ final class OpenRouterImagesTest extends TestCase
         $this->assertFalse($params['stream']);
         $this->assertSame(['image', 'text'], $params['modalities']);
         $this->assertSame(['type' => 'text', 'text' => 'Generate a dog'], $params['messages'][0]['content'][0]);
+        $this->assertArrayNotHasKey('image_config', $params);
         // Upstream's own `parseUsage()`: the prompt at the input rate, the completion at the output's.
         $this->assertSame([12, 34, 46], [$output->usage?->input, $output->usage?->output, $output->usage?->totalTokens]);
         $this->assertEqualsWithDelta(0.015 / 1e6 * 12 + 0.03 / 1e6 * 34, $output->usage?->cost->total, 1e-15);
@@ -81,6 +82,106 @@ final class OpenRouterImagesTest extends TestCase
         // "Image-only models must not request text output."
         $this->assertSame(['image'], $params['modalities']);
         $this->assertSame(['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,aGk=']], $params['messages'][0]['content'][1]);
+    }
+
+    /** Upstream's "maps aspectRatio and size options to OpenRouter image_config" (c863bdf1). */
+    public function testAspectRatioAndSizeGoToOpenRoutersImageConfig(): void
+    {
+        $model = $this->served(['image', 'text']);
+
+        $output = self::generate($model, new ImagesContext([new TextContent('A landscape')]), new ImagesOptions(apiKey: 'test', aspectRatio: '16:9', size: '2K'));
+
+        $this->assertSame(StopReason::Stop, $output->stopReason, (string) $output->errorMessage);
+        $params = json_decode($this->server()->requests[0]['body'], true);
+        $this->assertSame(['aspect_ratio' => '16:9', 'image_size' => '2K'], $params['image_config']);
+    }
+
+    /** Upstream's "returns stopReason error and preserves reported zero cost on OpenRouter finish_reason error" (596540d4). */
+    public function testAnErrorFinishReasonIsAnErrorThatKeepsTheReportedZeroCost(): void
+    {
+        $model = $this->answering([
+            'id' => 'gen-err-1',
+            'usage' => [
+                'prompt_tokens' => 12, 'completion_tokens' => 556, 'cost' => 0, 'is_byok' => false,
+                'cost_details' => ['upstream_inference_cost' => 0.00568, 'upstream_inference_prompt_cost' => 0.00012, 'upstream_inference_completions_cost' => 0.00556],
+            ],
+            'choices' => [['finish_reason' => 'error', 'native_finish_reason' => null, 'message' => ['role' => 'assistant', 'content' => null]]],
+        ], new Pricing(10.0, 10.0, 1.25, 0.0));
+
+        $output = self::generate($model, new ImagesContext([new TextContent('A compass rose')]), new ImagesOptions(apiKey: 'test'));
+
+        $this->assertSame(StopReason::Error, $output->stopReason);
+        $this->assertSame('Provider finish_reason: error', $output->errorMessage);
+        $this->assertSame([], $output->output);
+        $this->assertSame('gen-err-1', $output->responseId);
+        $this->assertSame(0.0, $output->usage?->cost->total);
+        $this->assertTrue($output->usage?->cost->totalFromProvider);
+    }
+
+    /** Upstream's "returns stopReason error when OpenRouter returns no choices or a choice error" (596540d4). */
+    public function testNoChoicesOrAChoiceErrorIsAnError(): void
+    {
+        $cases = [
+            'Provider returned no choices' => ['id' => 'gen-empty', 'error' => ['message' => null, 'code' => null], 'choices' => []],
+            // A blank choice error falls back to the response's.
+            'Top-level error' => ['id' => 'gen-choice-err', 'error' => ['code' => 503, 'message' => 'Top-level error'], 'choices' => [
+                ['finish_reason' => 'error', 'error' => ['message' => '   ', 'code' => ''], 'message' => ['role' => 'assistant', 'content' => null]],
+            ]],
+            'Provider finish_reason: error (native_finish_reason: IMAGE_SAFETY)' => ['id' => 'gen-native-reason', 'choices' => [
+                ['finish_reason' => 'error', 'native_finish_reason' => 'IMAGE_SAFETY', 'message' => ['role' => 'assistant', 'content' => null]],
+            ]],
+            // Only a code: the code is named.
+            'Provider error (429)' => ['id' => 'gen-code', 'choices' => [['finish_reason' => 'stop', 'error' => ['code' => 429], 'message' => ['content' => 'x']]]],
+        ];
+
+        foreach ($cases as $message => $body) {
+            $this->server?->stop();
+            $model = $this->answering($body, new Pricing(10.0, 10.0, 1.25, 0.0));
+
+            $output = self::generate($model, new ImagesContext([new TextContent('A compass rose')]), new ImagesOptions(apiKey: 'test'));
+
+            $this->assertSame(StopReason::Error, $output->stopReason, $message);
+            $this->assertSame($message, $output->errorMessage);
+            $this->assertSame([], $output->output, $message);
+        }
+    }
+
+    /** Upstream's "applies OpenRouter reported usage.cost on successful image generation" (596540d4, d02145c4, a512c3fe). */
+    public function testTheReportedCostIsTheTotalOnSuccess(): void
+    {
+        $model = $this->answering([
+            'id' => 'gen-ok-1',
+            'usage' => ['prompt_tokens' => 15, 'completion_tokens' => 1290, 'cost' => 0.042, 'is_byok' => false, 'cost_details' => null],
+            'choices' => [['finish_reason' => 'stop', 'message' => ['content' => null, 'images' => [['image_url' => 'data:image/png;base64,ZmFrZS1wbmc=']]]]],
+        ], new Pricing(0.3, 2.5, 0.03, 0.083333));
+
+        $output = self::generate($model, new ImagesContext([new TextContent('A compass rose')]), new ImagesOptions(apiKey: 'test'));
+
+        $this->assertSame(StopReason::Stop, $output->stopReason, (string) $output->errorMessage);
+        $this->assertSame(0.042, $output->usage?->cost->total);
+        $this->assertTrue($output->usage?->cost->totalFromProvider);
+        $this->assertSame(0, $output->usage?->reasoning);
+        // Not reported, so not 0: 0 would claim there were no image tokens.
+        $this->assertNull($output->usage?->imageOutput);
+    }
+
+    /** Upstream's "reports reasoning and image tokens as subsets of output tokens" (d02145c4, a512c3fe, ccda1f74). */
+    public function testReasoningAndImageTokensAreSubsetsOfOutputAndImageTokensCostTheImageRate(): void
+    {
+        $model = $this->answering([
+            'id' => 'gen-reasoning-1',
+            'usage' => ['prompt_tokens' => 15, 'completion_tokens' => 2290, 'completion_tokens_details' => ['reasoning_tokens' => 1000, 'image_tokens' => 1120]],
+            'choices' => [['finish_reason' => 'stop', 'message' => ['content' => null, 'images' => [['image_url' => 'data:image/png;base64,ZmFrZS1wbmc=']]]]],
+        ], new Pricing(2.0, 12.0, 0.2, 0.375, imageOutput: 120.0));
+
+        $output = self::generate($model, new ImagesContext([new TextContent('A compass rose')]), new ImagesOptions(apiKey: 'test'));
+
+        $this->assertSame(2290, $output->usage?->output);
+        $this->assertSame(1000, $output->usage?->reasoning);
+        $this->assertSame(1120, $output->usage?->imageOutput);
+        // Without a reported cost, 1120 image tokens cost $120/M and the other 1170 output tokens $12/M.
+        $this->assertEqualsWithDelta((1120 * 120 + 1170 * 12) / 1_000_000, $output->usage?->cost->output, 1e-9);
+        $this->assertFalse($output->usage?->cost->totalFromProvider);
     }
 
     public function testACancelledRequestIsAbortedAndSaysSo(): void
@@ -108,6 +209,28 @@ final class OpenRouterImagesTest extends TestCase
         $this->assertSame('402: {"message":"Insufficient credits","code":402}', $output->errorMessage);
     }
 
+    /** Upstream 47396cfb: "billed per completed image", so no automatic retry unless asked; 8a57d42a: the refusal is reported. */
+    public function testAFailureIsNotRetriedByDefaultAndReachesOnResponse(): void
+    {
+        $this->server = new ScriptedServer();
+        $base = $this->server->start(static fn (): array => [503, ['retry-after-ms' => '0'], '{"error":{"message":"busy"}}']);
+        $model = new ImageModel('black-forest-labs/flux.2-pro', 'FLUX.2 Pro', ImageApi::OpenRouterImages, 'openrouter', $base . '/api/v1', ['text', 'image'], ['image']);
+        $statuses = [];
+        $onResponse = static function (array $response) use (&$statuses): void {
+            $statuses[] = $response['status'];
+        };
+
+        $output = self::generate($model, new ImagesContext([new TextContent('x')]), new ImagesOptions(apiKey: 'test', onResponse: $onResponse));
+
+        $this->assertSame(StopReason::Error, $output->stopReason);
+        $this->assertCount(1, $this->server->requests, 'one request: a retry could bill a second image');
+        $this->assertSame([503], $statuses);
+
+        self::generate($model, new ImagesContext([new TextContent('x')]), new ImagesOptions(apiKey: 'test', maxRetries: 1, onResponse: $onResponse));
+        $this->assertCount(3, $this->server->requests, 'an explicit maxRetries still retries');
+        $this->assertSame([503, 503, 503], $statuses);
+    }
+
     public function testWithoutAKeyTheProviderIsNotConfigured(): void
     {
         $model = Models::findOfType(ModelType::Image, 'openrouter', 'black-forest-labs/flux.2-pro');
@@ -133,6 +256,11 @@ final class OpenRouterImagesTest extends TestCase
             $this->assertSame(in_array('image', $model->input, true) ? ['images' => ['resize' => ['maxWidth' => 2000, 'maxHeight' => 2000, 'maxBytes' => 4_718_592, 'jpegQuality' => 80]]] : null, $model->inputLimits, $model->id);
         }
 
+        // ccda1f74: image tokens at OpenRouter's `image_output` rate, the text at `completion`'s.
+        $nanoBanana = Models::findOfType(ModelType::Image, 'openrouter', 'google/gemini-3.1-flash-image');
+        $this->assertInstanceOf(ImageModel::class, $nanoBanana);
+        $this->assertSame([3.0, 60.0], [$nanoBanana->pricing->output, $nanoBanana->pricing->imageOutput]);
+
         // An id served for chat and for images is two entries, one per operation.
         $this->assertNotNull(Models::find('openrouter', 'openrouter/auto'));
         $this->assertInstanceOf(ImageModel::class, Models::findOfType(ModelType::Image, 'openrouter', 'openrouter/auto'));
@@ -153,6 +281,15 @@ final class OpenRouterImagesTest extends TestCase
         ])]);
 
         return new ImageModel('google/gemini-3.1-flash-image-preview', 'Gemini 3.1 Flash Image Preview', ImageApi::OpenRouterImages, 'openrouter', $base . '/api/v1', ['text', 'image'], $output, new Pricing(0.015, 0.03), $headers);
+    }
+
+    /** @param array<string, mixed> $body what the server answers */
+    private function answering(array $body, Pricing $pricing): ImageModel
+    {
+        $this->server = new ScriptedServer();
+        $base = $this->server->start(static fn (): array => [200, [], (string) json_encode($body)]);
+
+        return new ImageModel('openai/gpt-5-image', 'GPT-5 Image', ImageApi::OpenRouterImages, 'openrouter', $base . '/api/v1', ['text', 'image'], ['image', 'text'], $pricing);
     }
 
     private function server(): ScriptedServer

@@ -344,13 +344,22 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
         return $this->suggestionList !== null;
     }
 
-    /** Remember a submitted prompt, so Up can bring it back. */
+    /**
+     * Remember a submitted prompt, so Up can bring it back. A prompt already in history moves to
+     * the most recent position instead of being added twice.
+     */
     public function addToHistory(string $text): void
     {
         $trimmed = trim($text);
 
-        if ($trimmed === '' || ($this->history[0] ?? null) === $trimmed) {
+        if ($trimmed === '') {
             return;
+        }
+
+        // Callers re-add prompts when re-rendering a session (tree navigation, fork, resume).
+        $existing = array_search($trimmed, $this->history, true);
+        if ($existing !== false) {
+            array_splice($this->history, $existing, 1);
         }
 
         array_unshift($this->history, $trimmed);
@@ -723,21 +732,38 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
             return false;
         }
 
+        if ($this->confirmAutocomplete() === 'submit') {
+            $this->submit();
+        }
+
+        return true;
+    }
+
+    /**
+     * Apply the highlighted completion, as Enter does — upstream's `confirmAutocomplete()`, which
+     * the app's follow-up key (Alt+Enter) calls too. `'none'` when no list is open or nothing in it
+     * is selected, `'applied'` when the completion was inserted and nothing should be submitted,
+     * `'submit'` when a slash command name was completed and is to be submitted.
+     *
+     * @return 'none'|'applied'|'submit'
+     */
+    public function confirmAutocomplete(): string
+    {
+        if ($this->suggestionList === null) {
+            return 'none';
+        }
+
         // Enter runs a slash command only from the command-name menu. Path and argument menus can
         // also have a "/" prefix ("look at /tmp/fi", "/open /tm"), so the prefix alone does not
         // identify the menu (upstream #12309). Read the context before applying the completion:
         // the completed "/model " already contains a space.
         $before = substr($this->lines[$this->cursorLine], 0, $this->cursorCol);
         $wasCommand = str_starts_with($this->suggestionPrefix, '/') && $this->isInSlashCommandNameContext($before);
-        $this->applySuggestion();
-
-        if (!$wasCommand) {
-            return true;
+        if (!$this->applySuggestion()) {
+            return 'none';
         }
 
-        $this->submit();
-
-        return true;
+        return $wasCommand ? 'submit' : 'applied';
     }
 
     /**
@@ -1756,14 +1782,15 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
         );
     }
 
-    private function applySuggestion(): void
+    /** Insert the selected completion and close the list. False, the list only closed, when nothing was selected. */
+    private function applySuggestion(): bool
     {
         $item = $this->suggestionItems[$this->suggestionList?->selectedIndex() ?? -1] ?? null;
 
         if ($item === null || $this->provider === null) {
             $this->cancelSuggestions();
 
-            return;
+            return false;
         }
 
         $this->pushUndo();
@@ -1783,6 +1810,8 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
 
         $this->cancelSuggestions();
         $this->changed();
+
+        return true;
     }
 
     private function cancelSuggestions(): void

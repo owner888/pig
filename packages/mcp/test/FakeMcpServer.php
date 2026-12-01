@@ -16,10 +16,14 @@ use Pig\Mcp\Transports\InMemoryTransport;
  *
  * Handlers are closures by method; `tools/list` pages when `$pageSize` is set; `answerAfter`
  * delays one method's reply so timeouts and cancellation can be seen; `progressEvery` sends
- * progress notifications for a slow `tools/call`.
+ * progress notifications for a slow `tools/call`. A handler is passed the params and the request id,
+ * and returns `NO_ANSWER` for a request that is never answered.
  */
 final class FakeMcpServer
 {
+    /** What a handler returns for a request the server never answers. */
+    public const string NO_ANSWER = "\0no-answer";
+
     /** @var list<array<string, mixed>> every message the client sent, in order */
     public array $received = [];
 
@@ -41,7 +45,7 @@ final class FakeMcpServer
 
     public ?string $instructions = null;
 
-    /** @var array<string, Closure(array<string, mixed>): mixed> */
+    /** @var array<string, Closure(array<string, mixed>, int|string): mixed> */
     public array $handlers = [];
 
     private int $nextId = 1000;
@@ -111,10 +115,15 @@ final class FakeMcpServer
 
         $answer = function () use ($method, $id, $params): void {
             try {
-                $result = $this->result($method, is_array($params) ? $params : []);
+                $result = $this->result($method, is_array($params) ? $params : [], $id);
+
+                if ($result === self::NO_ANSWER) {
+                    return;
+                }
+
                 $this->transport->send(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]);
             } catch (\Pig\Mcp\Protocol\McpError $error) {
-                $this->transport->send(['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $error->rpcCode, 'message' => $error->getMessage()]]);
+                $this->transport->send(['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $error->rpcCode, 'message' => $error->getMessage(), ...($error->data === null ? [] : ['data' => $error->data])]]);
             }
         };
 
@@ -137,10 +146,10 @@ final class FakeMcpServer
     }
 
     /** @param array<string, mixed> $params */
-    private function result(string $method, array $params): mixed
+    private function result(string $method, array $params, int|string $id): mixed
     {
         if (isset($this->handlers[$method])) {
-            return ($this->handlers[$method])($params);
+            return ($this->handlers[$method])($params, $id);
         }
 
         return match ($method) {

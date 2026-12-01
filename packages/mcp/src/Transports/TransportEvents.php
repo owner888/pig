@@ -69,6 +69,13 @@ abstract class TransportEvents implements McpTransport
         // Most transports have nothing to do with it; the HTTP one overrides this.
     }
 
+    #[\Override]
+    public function sendsHeaders(): bool
+    {
+        // Only the HTTP transport has headers to send; it overrides this.
+        return false;
+    }
+
     /** @param array<string, mixed> $message */
     protected function emitMessage(array $message): void
     {

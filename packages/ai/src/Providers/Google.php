@@ -103,21 +103,27 @@ final class Google
 
             $request = $this->request($model, $apiKey, $options, self::paramsToWire($params));
 
-            // `retryGoogleRequest(() => client.models.generateContentStream(params), options)`: the
-            // SDK's `ApiError` has a status and no headers, which is enough for the shared policy.
+            // `retryGoogleRequest(() => client.models.generateContentStream(params), model, options)`:
+            // the SDK's `ApiError` has a status and no headers, which is enough for the shared
+            // policy; failed attempts reach `onResponse` with their status and no headers (#12376).
             $response = ProviderRetry::retryProviderRequest(
                 fn (): Response => $this->send($request, $signal),
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
 
             $stream->push(new StartEvent($builder->snapshot()));
+
+            $receivedChunkCount = 0;
 
             foreach (self::sdkChunks($response->body) as $data) {
                 if ($options?->onProviderStreamEvent !== null) {
                     ($options->onProviderStreamEvent)($data, $model);
                 }
+
+                $receivedChunkCount++;
 
                 if (is_array($data)) {
                     // Upstream keeps the first non-empty `responseId` of the stream. Here and
@@ -142,7 +148,11 @@ final class Google
             // cut connection, not an answer — it used to come back as a clean `stop`; and an error
             // reason (a safety block, a malformed call, …) ends the turn with the reason itself.
             if ($builder->stopReason() === StopReason::Pending) {
-                throw new ProviderError('Google stream ended without a finish reason');
+                // Upstream #12330's wording. Its prompt-block message never applies here: a blocked
+                // prompt has already ended the turn in `GoogleShared::onChunk()`, pig's own rule.
+                $chunkLabel = $receivedChunkCount === 1 ? 'chunk' : 'chunks';
+
+                throw new ProviderError("Google stream ended without a finish reason after receiving {$receivedChunkCount} {$chunkLabel}");
             }
 
             if ($builder->stopReason() === StopReason::Error || $builder->stopReason() === StopReason::Aborted) {

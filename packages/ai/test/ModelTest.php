@@ -29,6 +29,31 @@ final class ModelTest extends TestCase
         $this->assertSame(1_000_000, $priced->input);
     }
 
+    /** Upstream's `models-runtime.test.ts` (ccda1f74): image tokens at `imageOutput`, the rest of output at `output`. */
+    public function testImageOutputTokensArePricedAtTheImageRate(): void
+    {
+        $model = $this->model(new Pricing(input: 2.0, output: 12.0, cacheRead: 0.2, cacheWrite: 0.375, imageOutput: 120.0));
+        $usage = static fn (?int $imageOutput): Usage => new Usage(input: 10, output: 1370, totalTokens: 1380, reasoning: 250, imageOutput: $imageOutput);
+
+        // 1120 image tokens at $120/M and 250 reasoning tokens at $12/M, as OpenRouter bills them.
+        $this->assertEqualsWithDelta(0.13742, $usage(1120)->withCost($model)->cost->total, 1e-9);
+        // Without the provider's split, all output counts as image tokens.
+        $this->assertEqualsWithDelta(0.1644, $usage(null)->withCost($model)->cost->output, 1e-9);
+        // A count above output cannot price more tokens than were produced.
+        $this->assertEqualsWithDelta(0.1644, $usage(5000)->withCost($model)->cost->output, 1e-9);
+        $this->assertSame(1120, $usage(1120)->withCost($model)->imageOutput);
+
+        // Without an image rate, every output token costs `output`.
+        $this->assertEqualsWithDelta(0.01644, $usage(1120)->withCost($this->model(new Pricing(input: 2.0, output: 12.0)))->cost->output, 1e-9);
+    }
+
+    /** Upstream's `combineUsage()` (a512c3fe): the split is kept when either side reports it. */
+    public function testImageOutputIsSummedOnlyWhenEitherSideReportsIt(): void
+    {
+        $this->assertNull((new Usage(output: 5))->plus(new Usage(output: 7))->imageOutput);
+        $this->assertSame(4, (new Usage(output: 5, imageOutput: 4))->plus(new Usage(output: 7))->imageOutput);
+    }
+
     public function testAFreeModelCostsNothing(): void
     {
         $priced = (new Usage(input: 999, output: 999))->withCost($this->model(new Pricing()));

@@ -568,6 +568,46 @@ final class SettingsTest extends TestCase
         $this->assertSame('final', $settings->mermaidRenderingMode());
     }
 
+    /** Upstream's `notices` tests (88c6e00f): one setting per transcript notice. */
+    public function testUnsetNoticesFollowTheirDefaults(): void
+    {
+        $settings = Settings::inMemory(['notices' => ['cacheMisses' => true]]);
+
+        $this->assertSame(['cacheMisses' => true, 'cacheWarming' => false, 'compactionCosts' => false, 'reasoningDrops' => false], $settings->notices());
+    }
+
+    public function testShowCacheMissNoticesMigratesToEveryNoticeAndIsDroppedOnSave(): void
+    {
+        $this->writeGlobal(['showCacheMissNotices' => false]);
+        $settings = $this->load();
+        $this->assertSame(['cacheMisses' => false, 'cacheWarming' => false, 'compactionCosts' => false, 'reasoningDrops' => false], $settings->notices());
+
+        $settings->setNotice('reasoningDrops', true);
+
+        $this->assertSame(
+            ['notices' => ['cacheMisses' => false, 'cacheWarming' => false, 'compactionCosts' => false, 'reasoningDrops' => true]],
+            json_decode((string) file_get_contents($this->home . '/settings.json'), true),
+        );
+    }
+
+    public function testTogglingANoticeWritesOnlyThatOneToThePersonsFile(): void
+    {
+        $this->writeProject(['notices' => ['cacheMisses' => true]]);
+        $settings = $this->load();
+        $settings->setNotice('cacheWarming', true);
+
+        // Neither the project value nor the defaults of the other notices end up in the person's file.
+        $this->assertSame(['notices' => ['cacheWarming' => true]], json_decode((string) file_get_contents($this->home . '/settings.json'), true));
+        $this->assertSame(['cacheMisses' => true, 'cacheWarming' => true, 'compactionCosts' => false, 'reasoningDrops' => false], $settings->notices());
+    }
+
+    public function testNoticesAlreadySetWinOverTheLegacySetting(): void
+    {
+        $this->writeGlobal(['showCacheMissNotices' => true, 'notices' => ['cacheWarming' => false]]);
+
+        $this->assertSame(['cacheMisses' => true, 'cacheWarming' => false, 'compactionCosts' => true, 'reasoningDrops' => true], $this->load()->notices());
+    }
+
     public function testMermaidHasUpstreamsDefault(): void
     {
         $this->assertSame('streaming', $this->load()->mermaidRenderingMode());
@@ -717,7 +757,7 @@ final class SettingsTest extends TestCase
     {
         $settings = Settings::inMemory();
 
-        $this->assertFalse($settings->showCacheMissNotices());
+        $this->assertSame(['cacheMisses' => false, 'cacheWarming' => false, 'compactionCosts' => false, 'reasoningDrops' => false], $settings->notices());
         $this->assertSame([], $settings->terminalCapabilityOverrides());
         $this->assertSame(60, $settings->imageWidthCells());
         $this->assertFalse($settings->showTerminalProgress());

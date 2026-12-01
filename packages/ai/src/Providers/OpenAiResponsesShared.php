@@ -6,6 +6,7 @@ namespace Pig\Ai\Providers;
 
 use Closure;
 use Pig\Ai\AssistantMessage;
+use Pig\Ai\AssistantMessageDiagnostic;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Model;
 use Pig\Ai\OpenAiCompat;
@@ -16,6 +17,7 @@ use Pig\Ai\TextContent;
 use Pig\Ai\TextDeltaEvent;
 use Pig\Ai\TextEndEvent;
 use Pig\Ai\TextStartEvent;
+use Pig\Ai\Timestamp;
 use Pig\Ai\ThinkingContent;
 use Pig\Ai\ThinkingDeltaEvent;
 use Pig\Ai\ThinkingEndEvent;
@@ -123,10 +125,50 @@ final class OpenAiResponsesShared
      *
      * @param list<string> $allowedToolCallProviders upstream's `OPENAI_TOOL_CALL_PROVIDERS` and its
      *        Azure and Codex copies: the providers whose `call_id|item_id` pair is kept as a pair
+     * Upstream: "Render input items for replay, as used by Codex WebSocket continuation. Use
+     * `prepareResponsesPrompt` to build a request."
+     *
      * @param array{grammarToolInputProperties?: array<string, string>, supportsMidConvoSystemMessages?: bool, supportsAdditionalTools?: bool, supportsToolSearch?: bool, toolOptions?: array<string, mixed>, configurationUpdateEffort?: string|null} $options
      * @return list<array<string, mixed>>
      */
     public static function convertResponsesMessages(Model $model, TranscriptContext $context, array $allowedToolCallProviders, array $options = []): array
+    {
+        return self::renderResponsesTranscript($model, $context, $allowedToolCallProviders, $options)['input'];
+    }
+
+    /**
+     * Upstream's `prepareResponsesPrompt()`: "Place transcript-derived declarations and effort
+     * changes consistently in input and top-level request fields" — the input items, the top-level
+     * `tools` already converted with `toolOptions`, and the request's effort baseline.
+     *
+     * `effortBaseline: 'initial'` (Codex, upstream #12361): the first effort the transcript sets is
+     * not an item but the request's `reasoning.effort` (`requestEffortBaseline`), and a
+     * `configuration_update` item goes out only where the effort changes, so a session started at
+     * `high` asks for `high` directly instead of `medium` plus a `high` update.
+     *
+     * @param list<string> $allowedToolCallProviders
+     * @param array{grammarToolInputProperties?: array<string, string>, supportsMidConvoSystemMessages?: bool, supportsAdditionalTools?: bool, supportsToolSearch?: bool, toolOptions?: array<string, mixed>, configurationUpdateEffort?: string|null, effortBaseline?: 'initial'} $options
+     * @return array{input: list<array<string, mixed>>, requestTools: list<array<string, mixed>>, requestEffortBaseline: string|null}
+     */
+    public static function prepareResponsesPrompt(Model $model, TranscriptContext $context, array $allowedToolCallProviders, array $options = []): array
+    {
+        $rendered = self::renderResponsesTranscript($model, $context, $allowedToolCallProviders, $options);
+
+        return [
+            'input' => $rendered['input'],
+            'requestTools' => self::convertResponsesTools($rendered['requestTools'], $options['toolOptions'] ?? []),
+            'requestEffortBaseline' => $rendered['requestEffortBaseline'],
+        ];
+    }
+
+    /**
+     * Upstream's `renderResponsesTranscript()`.
+     *
+     * @param list<string> $allowedToolCallProviders
+     * @param array{grammarToolInputProperties?: array<string, string>, supportsMidConvoSystemMessages?: bool, supportsAdditionalTools?: bool, supportsToolSearch?: bool, toolOptions?: array<string, mixed>, configurationUpdateEffort?: string|null, effortBaseline?: 'initial'} $options
+     * @return array{input: list<array<string, mixed>>, requestTools: list<Tool>, requestEffortBaseline: string|null}
+     */
+    private static function renderResponsesTranscript(Model $model, TranscriptContext $context, array $allowedToolCallProviders, array $options): array
     {
         $items = [];
         $grammar = $options['grammarToolInputProperties'] ?? [];
@@ -140,6 +182,27 @@ final class OpenAiResponsesShared
         /** Tools announced as removed and not declared again since. */
         $unavailableTools = [];
         $configurationUpdateEffort = $options['configurationUpdateEffort'] ?? null;
+        $requestEffortBaseline = null;
+        $previousEffort = null;
+        // Upstream's `pushConfigurationUpdate()`; with the `initial` baseline, an unchanged effort is
+        // not repeated and the first one becomes the request's own.
+        $pushConfigurationUpdate = static function (string $effort) use (&$items, &$requestEffortBaseline, &$previousEffort, $options): void {
+            if (($options['effortBaseline'] ?? null) === 'initial') {
+                if ($previousEffort === $effort) {
+                    return;
+                }
+
+                $previousEffort = $effort;
+
+                if ($requestEffortBaseline === null) {
+                    $requestEffortBaseline = $effort;
+
+                    return;
+                }
+            }
+
+            $items[] = self::configurationUpdate($effort);
+        };
         // Upstream's `instructionRole`: `model.reasoning && compat?.supportsDeveloperRole !== false ?
         // "developer" : "system"` — a model whose compat says it has no developer role gets
         // `system`, which an OpenAI-compatible Responses endpoint may be the only one of.
@@ -261,7 +324,7 @@ final class OpenAiResponsesShared
                 && $message->api === $model->api
                 && $message->model === $model->id
                 && $message->providerThinkingLevel !== null) {
-                $items[] = self::configurationUpdate($message->providerThinkingLevel);
+                $pushConfigurationUpdate($message->providerThinkingLevel);
             }
 
             foreach ($converted as $item) {
@@ -279,10 +342,10 @@ final class OpenAiResponsesShared
         }
 
         if ($configurationUpdateEffort !== null) {
-            $items[] = self::configurationUpdate($configurationUpdateEffort);
+            $pushConfigurationUpdate($configurationUpdateEffort);
         }
 
-        return $items;
+        return ['input' => $items, 'requestTools' => $transcriptTools['requestTools'], 'requestEffortBaseline' => $requestEffortBaseline];
     }
 
     /**
@@ -1359,6 +1422,7 @@ final class OpenAiResponsesShared
         $sawTerminal = true;
         $response = is_array($data['response'] ?? null) ? $data['response'] : [];
         self::backfillReasoningSignatures($builder, is_array($response['output'] ?? null) ? $response['output'] : [], $reasoningById);
+        self::appendReasoningRemovals($builder, $response['input_transformations'] ?? null);
 
         if (is_string($response['id'] ?? null) && $response['id'] !== '') {
             $builder->setResponseId($response['id']);
@@ -1399,6 +1463,52 @@ final class OpenAiResponsesShared
         }
 
         $builder->setStopReason($reason);
+    }
+
+    /**
+     * Upstream's `appendReasoningRemovals()`: "Record the replayed reasoning items the API withheld
+     * from the model, with the reason for each. From GPT-6.2 on, OpenAI removes reasoning that
+     * follows an edit of earlier input (`prefix_mismatch`) and reasoning created under another
+     * organization, end user, or model. A removal is reported again on every later request that
+     * replays the item."
+     *
+     * "`turn_boundary` removals are left out: models that use only current-turn reasoning (all
+     * models before GPT-5.6) report every earlier turn's reasoning item on every request. That is
+     * their normal behavior, and storing it would grow the session quadratically with the
+     * conversation." Older servers and proxies omit the field, and entries that are not objects
+     * are skipped.
+     */
+    private static function appendReasoningRemovals(AssistantMessageBuilder $builder, mixed $transformations): void
+    {
+        if (!is_array($transformations) || !array_is_list($transformations)) {
+            return;
+        }
+
+        $removals = [];
+
+        foreach ($transformations as $transformation) {
+            if (is_array($transformation)
+                && ($transformation['type'] ?? null) === 'reasoning'
+                && ($transformation['action'] ?? null) === 'removed'
+                && ($transformation['reason'] ?? null) !== 'turn_boundary') {
+                $removals[] = array_filter([
+                    'type' => $transformation['type'],
+                    'id' => $transformation['id'] ?? null,
+                    'action' => $transformation['action'],
+                    'reason' => $transformation['reason'] ?? null,
+                ], static fn (mixed $value): bool => $value !== null);
+            }
+        }
+
+        if ($removals === []) {
+            return;
+        }
+
+        $builder->addDiagnostic(new AssistantMessageDiagnostic(
+            'openai_input_transformations',
+            Timestamp::nowMs(),
+            details: ['transformations' => $removals],
+        ));
     }
 
     /**

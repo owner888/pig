@@ -565,12 +565,15 @@ final class ToolExecutionComponent extends Container
         $details = $this->details();
         $truncation = self::truncation($details['truncation'] ?? null);
         $fullOutputPath = is_string($details['fullOutputPath'] ?? null) ? $details['fullOutputPath'] : null;
+        $fullOutputError = is_string($details['fullOutputError'] ?? null) ? $details['fullOutputError'] : null;
+        // The model's footer names the file or why it could not be saved (upstream 8209929f).
+        $footerMarker = $fullOutputPath ?? $fullOutputError;
 
         // Upstream's: the tool's own `[… Full output: …]` footer goes, since the warning below says it.
-        if (!$this->partial && ($truncation['truncated'] ?? false) && $fullOutputPath !== null && str_ends_with($output, ']')) {
+        if (!$this->partial && ($truncation['truncated'] ?? false) && $footerMarker !== null && str_ends_with($output, ']')) {
             $footer = strrpos($output, "\n\n[");
 
-            if ($footer !== false && str_contains(substr($output, $footer), $fullOutputPath)) {
+            if ($footer !== false && str_contains(substr($output, $footer), $footerMarker)) {
                 $output = rtrim(substr($output, 0, $footer));
             }
         }
@@ -586,7 +589,7 @@ final class ToolExecutionComponent extends Container
             $this->box->addChild($this->bash);
         }
 
-        $this->drawBashStatus($truncation, $fullOutputPath);
+        $this->drawBashStatus($truncation, $fullOutputPath, $fullOutputError);
     }
 
     /**
@@ -595,12 +598,14 @@ final class ToolExecutionComponent extends Container
      *
      * @param array<string, mixed>|null $truncation
      */
-    private function drawBashStatus(?array $truncation, ?string $fullOutputPath): void
+    private function drawBashStatus(?array $truncation, ?string $fullOutputPath, ?string $fullOutputError = null): void
     {
         $warnings = [];
 
         if ($fullOutputPath !== null) {
             $warnings[] = "Full output: {$fullOutputPath}";
+        } elseif ($fullOutputError !== null) {
+            $warnings[] = "Could not save the full output: {$fullOutputError}";
         }
 
         if ($truncation['truncated'] ?? false) {

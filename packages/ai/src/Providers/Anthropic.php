@@ -271,6 +271,7 @@ final class Anthropic
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
             // Straight to non-strict when an earlier request of this session was rejected for the
             // limits (upstream #11626): the tools rarely change, so strict again would only fail again.

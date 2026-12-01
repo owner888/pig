@@ -396,7 +396,7 @@ final class GoogleTest extends TestCase
         ];
         yield 'a body cut mid-event' => [["data: {\"candidates\": []}"], 'Incomplete JSON segment at the end'];
         // An event that does not start with `data:` is passed over whole, its data line too.
-        yield 'an event line first' => [["event: message\ndata: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"], 'Google stream ended without a finish reason'];
+        yield 'an event line first' => [["event: message\ndata: {\"candidates\":[{\"finishReason\":\"STOP\"}]}\n\n"], 'Google stream ended without a finish reason after receiving 0 chunks'];
     }
 
     /** @param list<string> $pieces */
@@ -1291,7 +1291,7 @@ final class GoogleTest extends TestCase
 
         $this->assertSame('ErrorEvent', end($types));
         $this->assertSame(StopReason::Error, $message->stopReason);
-        $this->assertSame('Google stream ended without a finish reason', $message->errorMessage);
+        $this->assertSame('Google stream ended without a finish reason after receiving 1 chunk', $message->errorMessage);
         $this->assertSame('half a sen', $message->content[0]->text);
     }
 

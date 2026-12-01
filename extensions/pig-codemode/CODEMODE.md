@@ -116,7 +116,7 @@ images. Chat models are listed but cannot be run from scripts.
 | `$models->getAvailableOfType($type, $provider = null)` | The models of a type whose provider has credentials. |
 | `$models->getModelOfType($type, $provider, $id)` | One catalogue entry, or `null`. |
 | `$models->classify($model, $context)` | Answers `$context['questions']` about `$context['state']`; the answers are in `$result['answers']` by question id. |
-| `$models->generateImages($model, $context)` | Generates images from `$context['input']` text and image blocks; show the blocks of `$result['output']` with `image()`. Can take minutes. |
+| `$models->generateImages($model, $context, $options = [])` | Generates images from `$context['input']` text and image blocks; show the blocks of `$result['output']` with `image()`. Can take minutes. |
 
 `classify()` and `generateImages()` use only the `provider` and `id` of `$model`, so
 `['provider' => ..., 'id' => ...]` works as well. They do not throw on provider errors: check
@@ -172,10 +172,20 @@ as references. The result's `output` is the same kind of list. Show generated im
 `image($block)`, or return them: a block in a returned or `text()` value is shown as an image, never
 sent as base64. `image()` also saves each image to a temp file and names its path in the result.
 
+The optional third argument is `['aspectRatio' => ..., 'size' => ...]`, both optional: the aspect
+ratio such as `'1:1'`, `'16:9'`, `'4:3'` or `'9:16'`, and the resolution `'1K'`, `'2K'` or `'4K'`
+(pixel dimensions such as `'1024x1536'` are not supported). They go to the provider unchanged; which
+values work depends on the model, and the provider may answer an unsupported value with an error
+result. Other option keys throw.
+
 ```php
 // @options: {"timeout_ms": 300000}
 $painter = $models->getModelOfType('image', 'openrouter', 'google/gemini-2.5-flash-image');
-$result = $models->generateImages($painter, ['input' => [['type' => 'text', 'text' => 'A red fox in the snow, watercolor']]]);
+$result = $models->generateImages(
+    $painter,
+    ['input' => [['type' => 'text', 'text' => 'A red fox in the snow, watercolor']]],
+    ['aspectRatio' => '16:9', 'size' => '2K'],
+);
 if ($result['stopReason'] !== 'stop') return $result['errorMessage'];
 foreach ($result['output'] as $block) {
     if ($block['type'] === 'image') image($block); else text($block['text']);

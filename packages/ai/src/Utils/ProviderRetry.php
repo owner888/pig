@@ -35,6 +35,11 @@ final class ProviderRetry
      * @param Closure(): T $request
      * @param list<int> $noRetryStatuses "HTTP statuses that fail at once although the default
      *        policy would retry them"
+     * @param (Closure(array{status: int, headers: array<string, string>}): mixed)|null $onErrorResponse
+     *        upstream's `onErrorResponse`: "Called for each attempt that failed with an HTTP status,
+     *        before the retry decision. SDKs reject non-2xx responses, so this is the only place
+     *        their status and headers reach the caller's `onResponse`." Not after an abort, nor for
+     *        a failure without a status; a callback that throws fails the request
      * @return T
      */
     public static function retryProviderRequest(
@@ -43,6 +48,7 @@ final class ProviderRetry
         ?int $maxRetryDelayMs = null,
         ?AbortSignal $signal = null,
         array $noRetryStatuses = [],
+        ?Closure $onErrorResponse = null,
     ): mixed {
         $maxRetries ??= 0;
         $retriesRemaining = $maxRetries;
@@ -54,6 +60,10 @@ final class ProviderRetry
             } catch (Throwable $error) {
                 if ($signal?->aborted() ?? false) {
                     throw self::createAbortError();
+                }
+
+                if ($onErrorResponse !== null && $error instanceof ProviderHttpError && $error->status !== null) {
+                    $onErrorResponse(['status' => $error->status, 'headers' => $error->headers ?? []]);
                 }
 
                 if ($retriesRemaining <= 0 || !$error instanceof ProviderHttpError || !self::isRetryableProviderError($error)) {

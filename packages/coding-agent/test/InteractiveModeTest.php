@@ -1033,6 +1033,48 @@ final class InteractiveModeTest extends TestCase
             : $this->assertStringNotContainsString('Cache miss', $this->screenText());
     }
 
+    /**
+     * Upstream 03de604b: dropped reasoning is said with its reasons, for Anthropic and OpenAI, and
+     * only when more is dropped than in the previous response of the same provider's kind.
+     */
+    public function testDroppedReasoningIsSaidWithItsReasonsWhenNewItemsAreDropped(): void
+    {
+        $dropped = static fn (Api $api, string $provider, string $kind, string $type, array $reasons): AssistantMessage => new AssistantMessage(
+            [new TextContent('ok')],
+            $api,
+            $provider,
+            'test-model',
+            new Usage(),
+            StopReason::Stop,
+            diagnostics: [new \Pig\Ai\AssistantMessageDiagnostic($kind, 1, details: ['transformations' => array_map(
+                static fn (string $reason): array => ['type' => $type, 'reason' => $reason],
+                $reasons,
+            )])],
+        );
+        $anthropic = static fn (array $reasons): AssistantMessage => $dropped(Api::AnthropicMessages, 'anthropic', 'anthropic_input_transformations', 'thinking_dropped', $reasons);
+        $openAi = static fn (array $reasons): AssistantMessage => $dropped(Api::OpenAiResponses, 'openai', 'openai_input_transformations', 'reasoning', $reasons);
+        $this->start([
+            $anthropic(['prefix_binding_mismatch', 'prefix_binding_mismatch', 'prefix_binding_mismatch']),
+            // The previous Anthropic response dropped more blocks; that must not hide these.
+            $openAi(['prefix_mismatch', 'organization_mismatch']),
+            // Reported again on every later request that replays them.
+            $openAi(['prefix_mismatch', 'prefix_mismatch']),
+            $openAi(['prefix_mismatch', 'prefix_mismatch', 'prefix_mismatch']),
+        ], store: true, settings: Settings::inMemory(['showCacheMissNotices' => true]));
+
+        foreach (['one', 'two', 'three', 'four'] as $said) {
+            $this->type($said);
+            $this->type(self::ENTER);
+            $this->settle();
+        }
+
+        $screen = $this->screenText();
+        $this->assertStringContainsString('Anthropic dropped 3 thinking blocks: prefix_binding_mismatch (details in session)', $screen);
+        $this->assertStringContainsString('OpenAI dropped 2 reasoning items: prefix_mismatch, organization_mismatch (details in session)', $screen);
+        $this->assertStringContainsString('OpenAI dropped 3 reasoning items: prefix_mismatch (details in session)', $screen);
+        $this->assertSame(2, substr_count($screen, 'OpenAI dropped'));
+    }
+
     /** @return iterable<string, array{bool}> */
     public static function shownOrNot(): iterable
     {
@@ -1249,11 +1291,11 @@ final class InteractiveModeTest extends TestCase
         // Overlay is open showing Thinking submenu
         $screen = $this->screen();
         $this->assertStringContainsString('Thinking', $screen);
-        $this->assertStringContainsString('Enter to select', $screen);
+        $this->assertStringContainsString('enter to select', $screen);
 
         // Escape closes submenu
         $this->type("\e");
-        $this->assertStringNotContainsString('Enter to select', $this->screen());
+        $this->assertStringNotContainsString('enter to select', $this->screen());
     }
 
     public function testThinkingCommandReportsUnknownLevel(): void
@@ -1688,6 +1730,26 @@ final class InteractiveModeTest extends TestCase
         $this->assertCount(2, self::said($this->session->messages()));
     }
 
+    /** Upstream c8c456c8: resuming a session whose model is gone says which model it is on instead. */
+    public function testResumingASessionWhoseModelIsGoneSaysSo(): void
+    {
+        $this->start(['answered'], store: true);
+        $this->type('something memorable');
+        $this->type(self::ENTER);
+        $this->settle();
+        $path = $this->session->store()->path;
+        $this->mode->stop();
+        SessionManager::open($path)->appendModelChange('gone', 'missing-model');
+
+        $this->start(store: true);
+        $this->type('/resume');
+        $this->type(self::ENTER);
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertMatchesRegularExpression('/Warning: Could not restore model gone\/missing-model\. Using \S+\/\S+.*Resumed 2 messages/s', $this->screenText());
+    }
+
     public function testTypingSearchesTheSessionsFromInsideASession(): void
     {
         // The same search the startup picker has. Without it the in-session list is eight rows
@@ -1742,7 +1804,7 @@ final class InteractiveModeTest extends TestCase
         }
 
         // Upstream's wording for the current folder, which points at Tab for every project's.
-        $this->assertStringContainsString('No sessions in current folder. Press Tab to view all.', $this->screen());
+        $this->assertStringContainsString('No sessions in current folder. Press tab to view all.', $this->screen());
     }
 
     public function testEscapeClosesThePickerAndChangesNothing(): void
@@ -1770,7 +1832,7 @@ final class InteractiveModeTest extends TestCase
         $this->type(self::ENTER);
 
         // Upstream's: the list opens, says so, and Tab is how another project's session is reached.
-        $this->assertStringContainsString('No sessions in current folder. Press Tab to view all.', $this->screen());
+        $this->assertStringContainsString('No sessions in current folder. Press tab to view all.', $this->screen());
     }
 
     // ---- running a command yourself -----------------------------------------------------
@@ -3995,6 +4057,21 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringNotContainsString('Retrying', $screen);
     }
 
+    /** Upstream e3c63263's wording: a failure that is not a busy provider points at `/bug`, once. */
+    public function testAnErrorThatMayBeABugSaysHowToReportIt(): void
+    {
+        $this->start(answers: [self::failed('Unexpected token in the stream'), self::failed('Unexpected token again')]);
+        $this->type('hi');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->type('again');
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $screen = $this->screenText();
+        $this->assertSame(1, substr_count($screen, 'If this looks like a pig bug, use /bug to send a report to the developers.'));
+    }
+
     public function testEscapeStopsTheRetryTheScreenSaysItCanStop(): void
     {
         // Two loaders on this screen name escape — the retry countdown and the summariser — and
@@ -4496,6 +4573,37 @@ final class InteractiveModeTest extends TestCase
         // Escape goes back to the kinds, as upstream's does.
         $this->type(self::ESCAPE);
         $this->assertStringContainsString('Select authentication method:', $this->screen());
+    }
+
+    /** Upstream 585648aa/71356387: a stored `!command` key that does not resolve is not configured. */
+    public function testAStoredKeyThatDoesNotResolveSaysSoInSlashLogin(): void
+    {
+        putenv('PIG_OFFLINE=1');
+        putenv('DEEPSEEK_API_KEY');
+        putenv('GROQ_API_KEY');
+
+        try {
+            $auth = Auth::inMemory();
+            $auth->setApiKey('deepseek', '!exit 1');
+            $auth->setApiKey('groq', '!echo gsk');
+            $this->start(auth: $auth);
+
+            $this->type('/login');
+            $this->type(self::ENTER);
+            $this->type(self::DOWN);
+            $this->type(self::ENTER);
+
+            $this->type('deepseek');
+            $this->assertStringContainsString('DeepSeek • stored key did not resolve', $this->screen());
+            for ($i = 0; $i < strlen('deepseek'); $i++) {
+                $this->type("\x7f");
+            }
+
+            $this->type('groq');
+            $this->assertStringContainsString('Groq ✓ configured', $this->screen());
+        } finally {
+            putenv('PIG_OFFLINE');
+        }
     }
 
     public function testSignInWithAnApiKeyListsTheBuiltInProvidersAndKeepsTheKey(): void
@@ -5453,6 +5561,24 @@ final class InteractiveModeTest extends TestCase
         $this->assertFalse($this->settings->warnAnthropicExtraUsage());
     }
 
+    /** Upstream's "toggles individual notices in the notices submenu" (88c6e00f). */
+    public function testTheNoticesRowTogglesOneNoticeAtATime(): void
+    {
+        $this->start();
+        $this->openSettings();
+        $this->typeUntilRow('Notices');
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Cache misses', $this->screen());
+        $this->assertStringContainsString('Reasoning drops', $this->screen());
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->type(self::DOWN);
+        }
+        $this->type(self::ENTER);
+
+        $this->assertSame(['cacheMisses' => false, 'cacheWarming' => false, 'compactionCosts' => false, 'reasoningDrops' => true], $this->settings->notices());
+    }
+
     public function testAPerModelThinkingLevelIsSetFromSettings(): void
     {
         $this->start(reasoning: true);
@@ -5585,7 +5711,7 @@ final class InteractiveModeTest extends TestCase
 
         // A submenu rather than a cycle: six levels, each of which needs saying.
         $this->assertStringContainsString('Moderate reasoning', $screen);
-        $this->assertStringContainsString('Esc to go back', $screen);
+        $this->assertStringContainsString('escape/ctrl+c to go back', $screen);
     }
 
     public function testChoosingALevelSetsItOnTheSessionAndRemembersIt(): void
@@ -5902,6 +6028,22 @@ final class InteractiveModeTest extends TestCase
         $tui = $this->mode->screen();
         $this->assertInstanceOf(TuiAltScreen::class, $tui);
         $this->assertStringContainsString('first answer', implode("\n", array_map(Ansi::strip(...), $tui->getScreenLines())));
+    }
+
+    /** Upstream #12272: an external SIGTSTP restores the terminal like Ctrl+Z, in either mode. */
+    #[\PHPUnit\Framework\Attributes\RequiresFunction('pcntl_signal')]
+    public function testAnExternalSigtstpIsHandledWhileEitherRendererOwnsTheTerminal(): void
+    {
+        $this->start(['first answer']);
+        $this->assertNotSame(SIG_DFL, pcntl_signal_get_handler(SIGTSTP), 'the regular renderer listens');
+
+        $switch = new \ReflectionMethod($this->mode, 'switchTuiMode');
+        $this->assertTrue($switch->invoke($this->mode, 'fullscreen'));
+        $this->settle();
+        $this->assertNotSame(SIG_DFL, pcntl_signal_get_handler(SIGTSTP), 'the fullscreen renderer listens');
+
+        $this->mode->screen()->stop();
+        $this->assertSame(SIG_DFL, pcntl_signal_get_handler(SIGTSTP), 'stopped, a SIGTSTP stops the process');
     }
 
     public function testLeavingFullscreenPrintsTheTranscriptInTheSameWriteThatLeavesTheAlternateScreen(): void

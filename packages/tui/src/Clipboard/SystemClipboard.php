@@ -494,8 +494,37 @@ final class SystemClipboard implements Clipboard
         return Env::isSet('WAYLAND_DISPLAY') || getenv('XDG_SESSION_TYPE') === 'wayland';
     }
 
-    private static function isWsl(): bool
+    /**
+     * Whether this process runs inside Windows Subsystem for Linux — upstream's `isWSL()`, the one
+     * check the clipboard and `Keybindings::useWindowsKeybindings()` share.
+     *
+     * The WSL variables are only set in shells started through `wsl.exe`. Processes started by a
+     * systemd service (a terminal running as a user service, for one) lack them, so the kernel
+     * release is the fallback. A file that cannot be read says nothing about WSL, as upstream's
+     * `catch` returns false.
+     *
+     * @param string|null                $platform upstream's `process.platform`; null is this machine
+     * @param array<string, string>|null $env      null is this process's environment
+     */
+    public static function isWsl(?string $platform = null, ?array $env = null, string $procVersionPath = '/proc/version'): bool
     {
-        return Env::isSet('WSL_DISTRO_NAME') || Env::isSet('WSL_INTEROP');
+        if (($platform ?? (PHP_OS_FAMILY === 'Linux' ? 'linux' : PHP_OS_FAMILY)) !== 'linux') {
+            return false;
+        }
+
+        foreach (['WSL_DISTRO_NAME', 'WSL_INTEROP', 'WSLENV'] as $name) {
+            if ($env === null ? Env::isSet($name) : ($env[$name] ?? '') !== '') {
+                return true;
+            }
+        }
+
+        set_error_handler(static fn (): bool => true);
+        try {
+            $version = is_readable($procVersionPath) ? file_get_contents($procVersionPath) : false;
+        } finally {
+            restore_error_handler();
+        }
+
+        return $version !== false && preg_match('/microsoft|wsl/i', $version) === 1;
     }
 }

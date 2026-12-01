@@ -36,21 +36,21 @@ final class PromptingUi implements ExtensionUi
     }
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null): ?string
+    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
-        return $this->prompting('select', $title, fn (): ?string => $this->ui->select($title, $options, $timeout));
+        return $this->prompting('select', $title, fn (): ?string => $this->ui->select($title, $options, $timeout, $blockedKind));
     }
 
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null): bool
+    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
     {
-        return $this->prompting('confirm', $title, fn (): bool => $this->ui->confirm($title, $message, $timeout));
+        return $this->prompting('confirm', $title, fn (): bool => $this->ui->confirm($title, $message, $timeout, $blockedKind));
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?AbortSignal $signal = null, ?int $timeout = null): ?string
+    public function input(string $title, string $placeholder = '', ?AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
-        return $this->prompting('input', $title, fn (): ?string => $this->ui->input($title, $placeholder, $signal, $timeout));
+        return $this->prompting('input', $title, fn (): ?string => $this->ui->input($title, $placeholder, $signal, $timeout, $blockedKind));
     }
 
     #[\Override]

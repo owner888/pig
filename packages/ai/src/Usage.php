@@ -13,6 +13,9 @@ final readonly class Usage
      *        does not, as upstream leaves the field out.
      * @param int|null $cacheWrite1h the part of `cacheWrite` written with a one-hour lifetime. Only
      *        Anthropic reports it; it is priced differently, see `withCost()`.
+     * @param int|null $imageOutput image output tokens, **a subset of `output`** like `reasoning`; the
+     *        rest of `output` is text and reasoning. Null when the provider does not report the split,
+     *        because 0 would claim there were no image tokens.
      *
      * Last, after `cost`, so the positional calls that predate them keep working.
      */
@@ -25,12 +28,13 @@ final readonly class Usage
         public Cost $cost = new Cost(),
         public ?int $reasoning = null,
         public ?int $cacheWrite1h = null,
+        public ?int $imageOutput = null,
     ) {
     }
 
     /**
      * This and another added — upstream's `combineUsage()` (`usage-totals.ts`): the counts and the
-     * money summed, the optional splits (`reasoning`, `cacheWrite1h`) kept when either has them.
+     * money summed, the optional splits (`reasoning`, `cacheWrite1h`, `imageOutput`) kept when either has them.
      */
     public function plus(self $other): self
     {
@@ -49,6 +53,7 @@ final readonly class Usage
             ),
             $this->reasoning === null && $other->reasoning === null ? null : ($this->reasoning ?? 0) + ($other->reasoning ?? 0),
             $this->cacheWrite1h === null && $other->cacheWrite1h === null ? null : ($this->cacheWrite1h ?? 0) + ($other->cacheWrite1h ?? 0),
+            $this->imageOutput === null && $other->imageOutput === null ? null : ($this->imageOutput ?? 0) + ($other->imageOutput ?? 0),
         );
     }
 
@@ -73,7 +78,11 @@ final readonly class Usage
         $shortWrite = $this->cacheWrite - $longWrite;
 
         $input = $rates->input / 1_000_000 * $this->input;
-        $output = $rates->output / 1_000_000 * $this->output;
+        // "Image models price image tokens at `imageOutput` and the rest of output at `output`. Without the
+        // provider's split, all output counts as image tokens: the image price never undercharges."
+        $imageRate = $model->pricing->imageOutput;
+        $imageTokens = $imageRate === null ? 0 : min($this->output, $this->imageOutput ?? $this->output);
+        $output = ($rates->output * ($this->output - $imageTokens) + ($imageRate ?? 0.0) * $imageTokens) / 1_000_000;
         $cacheRead = $rates->cacheRead / 1_000_000 * $this->cacheRead;
         $cacheWrite = ($rates->cacheWrite * $shortWrite + $rates->input * 2 * $longWrite) / 1_000_000;
 
@@ -86,6 +95,7 @@ final readonly class Usage
             new Cost($input, $output, $cacheRead, $cacheWrite, $input + $output + $cacheRead + $cacheWrite),
             $this->reasoning,
             $this->cacheWrite1h,
+            $this->imageOutput,
         );
     }
 
@@ -101,6 +111,7 @@ final readonly class Usage
             $this->cost->withProviderTotal($total),
             $this->reasoning,
             $this->cacheWrite1h,
+            $this->imageOutput,
         );
     }
 
@@ -116,6 +127,7 @@ final readonly class Usage
             $this->cost,
             $this->reasoning,
             $this->cacheWrite1h,
+            $this->imageOutput,
         );
     }
 }

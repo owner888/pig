@@ -25,19 +25,19 @@ use Pig\CodingAgent\Theme\Themes;
 final readonly class NoUi implements ExtensionUi
 {
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null): ?string
+    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
         return null;
     }
 
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null): bool
+    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
     {
         return false;
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null): ?string
+    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
         return null;
     }

@@ -71,10 +71,11 @@ final class SessionCodec
                 'exitCode' => $message->exitCode,
                 'cancelled' => $message->cancelled,
                 'truncated' => $message->truncated,
-                // Upstream's two optional fields, written only when they say something, as
+                // Upstream's optional fields, written only when they say something, as
                 // `JSON.stringify` drops an undefined one — so a pi file and a pig file of the same
                 // command are the same line.
                 ...($message->fullOutputPath === null ? [] : ['fullOutputPath' => $message->fullOutputPath]),
+                ...($message->fullOutputError === null ? [] : ['fullOutputError' => $message->fullOutputError]),
                 'timestamp' => $message->timestamp,
                 ...($message->excludeFromContext ? ['excludeFromContext' => true] : []),
             ],
@@ -136,6 +137,7 @@ final class SessionCodec
                 is_string($entry['fullOutputPath'] ?? null) ? $entry['fullOutputPath'] : null,
                 $timestamp,
                 ($entry['excludeFromContext'] ?? false) === true,
+                is_string($entry['fullOutputError'] ?? null) ? $entry['fullOutputError'] : null,
             ),
             default => null,
         };

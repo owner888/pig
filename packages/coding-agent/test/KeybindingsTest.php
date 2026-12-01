@@ -222,6 +222,20 @@ final class KeybindingsTest extends TestCase
         $this->assertFalse(Keybindings::useWindowsKeybindings('darwin', ['WSL_DISTRO_NAME' => 'x']));
     }
 
+    /** Upstream #12634: the same WSL check as the clipboard, `WSLENV` and `/proc/version` included. */
+    public function testWslWithoutItsDistroVariablesStillGetsTheWindowsKeys(): void
+    {
+        $this->assertTrue(Keybindings::useWindowsKeybindings('linux', ['WSLENV' => 'WT_SESSION/u']));
+
+        $procVersion = tempnam(sys_get_temp_dir(), 'pig-wsl');
+        file_put_contents($procVersion, 'Linux version 5.15.153.1-microsoft-standard-WSL2');
+        try {
+            $this->assertTrue(Keybindings::useWindowsKeybindings('linux', [], $procVersion));
+        } finally {
+            unlink($procVersion);
+        }
+    }
+
     public function testTheOldFlatNamesAreReadAsTheNewOnes(): void
     {
         file_put_contents($this->home . '/keybindings.json', json_encode([

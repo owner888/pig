@@ -13,6 +13,7 @@ use Pig\Tui\Components\SelectItem;
 use Pig\Tui\Components\SelectList;
 use Pig\Tui\Components\SelectListLayout;
 use Pig\Tui\InputHandler;
+use Pig\Tui\Keybindings as TuiKeybindings;
 
 /**
  * `/settings`' *Default thinking level per model* row: a model, then its level — upstream's
@@ -173,10 +174,12 @@ final class ModelThinkingSubmenu extends Container implements InputHandler
         $this->list->setCancelHandler($onCancel);
 
         $this->clear();
+        // The configured keys, as upstream's submenu hints name them (#12541).
+        $kb = TuiKeybindings::getKeybindings();
         $this->addChild(new SelectSubmenu(
             $this->list,
             Themes::theme()->fg('accent', $title) . "\n" . Themes::theme()->fg('muted', $description),
-            Themes::theme()->fg('muted', '  Enter to select · type to search · Esc to go back'),
+            Themes::theme()->fg('muted', '  ' . implode('/', $kb->getKeys('tui.select.confirm')) . ' to select · type to search · ' . implode('/', $kb->getKeys('tui.select.cancel')) . ' to go back'),
         ));
     }
 

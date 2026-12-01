@@ -28,6 +28,7 @@ Add servers to `~/.pig/agent/mcp.json`, or to `.pig/mcp.json` in a project. The 
 - HTTP servers take `url`, `headers`, and `oauth` (see [Sign in with OAuth](#sign-in-with-oauth)). The legacy SSE transport is not supported.
 - `env` and `headers` values can reference environment variables (`${NAME}`) or commands (`!command`), like provider API keys.
 - `timeout` sets the per-request timeout in seconds (default 60). Progress notifications from the server reset it.
+- `protocol: "2026-07-28"` speaks only the stateless MCP revision (see [Protocol versions](#protocol-versions)). Default: `"auto"`.
 - `enabled: false` keeps an entry without connecting to it.
 
 Project entries replace global entries with the same name. A project `mcp.json` is only read after the project is trusted, because stdio servers run commands.
@@ -68,6 +69,16 @@ pig connects when a session starts. The first prompt waits up to 10 seconds for 
 Config errors, servers that failed to connect, and servers that need a sign-in are reported once after startup.
 
 Log messages servers send with MCP logging notifications are appended to `~/.pig/agent/mcp.log` as `<time> [<server>] <level> <logger>: <message>`. The file is moved to `mcp.log.1` when it grows past 5 MB.
+
+### Protocol versions
+
+MCP `2026-07-28` is a stateless revision without the `initialize` handshake of earlier revisions. pig starts every connection with `initialize`, as servers of earlier revisions expect, so they work as before. Servers that speak both revisions answer it and use the earlier one: older servers break on any request they do not know, so pig does not ask them whether they speak `2026-07-28` too.
+
+A server that rejects `initialize` is asked with `server/discover` and spoken to with `2026-07-28`. A stdio server that exits after rejecting `initialize`, or refuses `server/discover` on that process, is started once more with `2026-07-28`.
+
+Set `"protocol": "2026-07-28"` to use the stateless revision with a server that speaks both; `"auto"`, the default, is the behaviour above.
+
+With `2026-07-28` servers, pig answers their requests for the workspace roots, and fails tool calls that ask for other input (elicitation or sampling), which pig does not support. pig follows their tool list changes on a `subscriptions/listen` stream, which it reopens when it ends, and asks them for log messages at level `info`.
 
 ## Manage servers
 

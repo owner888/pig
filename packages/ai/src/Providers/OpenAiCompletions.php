@@ -172,6 +172,7 @@ final class OpenAiCompletions
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
 
             if ($options?->onResponse !== null) {

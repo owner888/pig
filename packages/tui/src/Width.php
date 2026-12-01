@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\Tui;
 
 use Closure;
+use Pig\Tui\Images\TerminalImage;
 
 /**
  * How many columns a string occupies once the terminal has drawn it.
@@ -560,6 +561,9 @@ final class Width
      * `compositeTuiLine()`. The result is never wider than `$totalWidth`: a wide grapheme that
      * straddles either edge of the overlay is dropped and the gap padded, rather than kept and
      * pushing the line a column over (which `TuiBase::checkWidth()` turns into a crash).
+     *
+     * An image line comes back unchanged, as upstream's does: compositing would cut the image's
+     * sequence out of the row, and the image beside the overlay with it.
      */
     public static function composite(
         string $baseLine,
@@ -568,6 +572,10 @@ final class Width
         int $overlayWidth,
         int $totalWidth,
     ): string {
+        if (TerminalImage::isImageLine($baseLine)) {
+            return $baseLine;
+        }
+
         $afterStart = $startCol + $overlayWidth;
         $base = self::extractSegments($baseLine, $startCol, $afterStart, $totalWidth - $afterStart, true);
         $overlayText = self::sliceByColumn($overlay, 0, $overlayWidth, true);

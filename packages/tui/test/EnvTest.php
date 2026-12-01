@@ -122,17 +122,23 @@ final class EnvTest extends TestCase
     #[DataProvider('clipboardVariables')]
     public function testAnEmptyClipboardVariableIsNotThatPlatform(string $name, string $method): void
     {
-        $this->clear(['WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'WSL_DISTRO_NAME', 'WSL_INTEROP']);
+        $this->clear(['WAYLAND_DISPLAY', 'XDG_SESSION_TYPE', 'WSL_DISTRO_NAME', 'WSL_INTEROP', 'WSLENV']);
 
-        $answer = new \ReflectionMethod(SystemClipboard::class, $method);
+        $method = new \ReflectionMethod(SystemClipboard::class, $method);
+        // `isWsl()` answers false off Linux whatever is set (upstream #12634) and otherwise falls
+        // back to the host's `/proc/version`, so it is asked as Linux with no such file: on macOS
+        // the plain call was false even with the variable exported.
+        $answer = $method->getName() === 'isWsl'
+            ? static fn (): bool => $method->invoke(null, 'linux', null, '/nonexistent/proc/version')
+            : static fn (): bool => $method->invoke(null);
 
-        $this->assertFalse($answer->invoke(null), 'nothing set at all');
+        $this->assertFalse($answer(), 'nothing set at all');
 
         putenv("{$name}=");
-        $this->assertFalse($answer->invoke(null), 'exported without a value');
+        $this->assertFalse($answer(), 'exported without a value');
 
         putenv("{$name}=something");
-        $this->assertTrue($answer->invoke(null), 'exported with a value');
+        $this->assertTrue($answer(), 'exported with a value');
     }
 
     public function testTermuxWithAnEmptyVersionIsNotTermux(): void

@@ -7,10 +7,11 @@ namespace Pig\CodingAgent\Extensions\Events;
 use Pig\CodingAgent\Extensions\ExtensionEvent;
 
 /**
- * Upstream's `after_provider_response`: "Fired after a provider response is received and before
- * the response stream is consumed." Wired through the request's `onResponse`, so it is heard for
- * what each provider reports there — the successful response for Anthropic and the OpenAI APIs,
- * every response (a refusal included) for Mistral, none for Gemini, whose SDK does not expose it.
+ * Upstream's `after_provider_response`: "Fired for each provider HTTP response, including error
+ * responses and retried attempts. Successful responses fire before the response stream is consumed.
+ * Coverage depends on provider and transport." Wired through the request's `onResponse`, so it is
+ * heard for what each provider reports there — Gemini, whose SDK exposes no successful response,
+ * reports only refusals, with empty headers.
  */
 final readonly class AfterProviderResponseEvent implements ExtensionEvent
 {

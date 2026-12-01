@@ -438,7 +438,7 @@ final class BashToolTest extends ToolTestCase
         // The same three keys every tool that cuts its own output carries. This one is not
         // read by the transcript — a command's preview keeps the tail, where the notice
         // already is — but a shape that holds for four tools and not the fifth is a puzzle.
-        $this->assertStringStartsWith('Showing lines 102-2101 of 2101', $result->details['notice']);
+        $this->assertStringStartsWith('Showing lines 101-2100 of 2100', $result->details['notice']);
         unlink($result->details['fullOutputPath']);
     }
 
@@ -550,8 +550,8 @@ final class BashToolTest extends ToolTestCase
     {
         $result = $this->bash(['command' => 'seq 1 100000']);
 
-        $this->assertStringStartsWith('Showing lines 98002-100001 of 100001. Full output: ', $result->details['notice']);
-        $this->assertSame(100001, $result->details['truncation']->totalLines);
+        $this->assertStringStartsWith('Showing lines 98001-100000 of 100000. Full output: ', $result->details['notice']);
+        $this->assertSame(100000, $result->details['truncation']->totalLines);
         $this->assertSame(strlen((string) file_get_contents($result->details['fullOutputPath'])), $result->details['truncation']->totalBytes);
         unlink($result->details['fullOutputPath']);
     }
@@ -714,6 +714,51 @@ final class BashToolTest extends ToolTestCase
         $this->assertSame([], array_keys(array_filter(SessionEnvironment::apply([], new SessionEnvironment(tempDirectory: $directory)))));
         unlink($path);
         rmdir($directory);
+    }
+
+    /**
+     * Upstream 943a99e3 / 8209929f: a spill file that cannot be opened is said in the result, with
+     * no path, rather than a PHP warning over the screen; the script's output falls back to the tail.
+     */
+    public function testASpillDirectoryThatCannotBeWrittenIsSaidInTheResult(): void
+    {
+        $directory = sys_get_temp_dir() . '/pig-gone-' . bin2hex(random_bytes(4));
+        $tool = new BashTool($this->cwd, sessionEnvironment: static fn (): SessionEnvironment => new SessionEnvironment('s', tempDirectory: $directory));
+
+        $result = Async::run(static fn (): AgentToolResult => $tool->execute('call-1', ['command' => 'seq 1 3000']));
+
+        $this->assertMatchesRegularExpression(
+            '~\n\n\[Showing lines 1001-3000 of 3000\. Could not save the full output: ' . preg_quote($directory, '~') . '/pig-bash-[0-9a-f]+\.log: Failed to open stream: No such file or directory\]$~',
+            $this->textOf($result),
+        );
+        $this->assertArrayNotHasKey('fullOutputPath', $result->details);
+        $this->assertStringContainsString('No such file or directory', $result->details['fullOutputError']);
+        // All of it still in memory: nothing missing, so not truncated.
+        $this->assertSame(implode("\n", range(1, 3000)) . "\n", $result->structuredContent['output']);
+        $this->assertFalse($result->structuredContent['truncated']);
+        $this->assertArrayNotHasKey('full_output_error', $result->structuredContent);
+    }
+
+    /** Upstream 943a99e3: a disk that fills while the spill is written drops the partial file and says why. */
+    public function testASpillFileThatCannotBeWrittenIsRemovedAndSaidInTheResult(): void
+    {
+        FullDiskStream::register();
+
+        try {
+            $tool = new BashTool($this->cwd, sessionEnvironment: static fn (): SessionEnvironment => new SessionEnvironment('s', tempDirectory: FullDiskStream::SCHEME . '://tmp'));
+            $result = Async::run(static fn (): AgentToolResult => $tool->execute('call-1', ['command' => "head -c 300000 /dev/zero | tr '\\0' 'a'"]));
+        } finally {
+            FullDiskStream::unregister();
+        }
+
+        $this->assertMatchesRegularExpression('/Could not save the full output: Write of \\d+ bytes failed with errno=28 No space left on device\]$/', $this->textOf($result));
+        $this->assertCount(1, FullDiskStream::$removed, 'the partial file would pass for the full output');
+        $this->assertArrayNotHasKey('fullOutputPath', $result->details);
+        $structured = $result->structuredContent;
+        $this->assertTrue($structured['truncated']);
+        $this->assertArrayNotHasKey('full_output_path', $structured);
+        $this->assertSame($result->details['fullOutputError'], $structured['full_output_error']);
+        $this->assertStringStartsWith('[... ', $structured['output']);
     }
 
     public function testTheSessionDescribesItselfFromItsStoreModelAndLevel(): void

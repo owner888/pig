@@ -250,6 +250,32 @@ final class LlamaCppClassifyTest extends TestCase
         $this->assertSame(1, $this->bodyAt('/completion')['id_slot'] ?? null);
     }
 
+    /** Upstream #12376: each failed completion attempt reaches `onResponse`; tokenize and template stay unobserved. */
+    public function testEachFailedCompletionAttemptIsReportedToOnResponse(): void
+    {
+        $model = $this->modelAt($this->serve(static function (array $request): array {
+            $body = json_decode($request['body'], true);
+
+            return match ((string) preg_replace('#^/s\d+#', '', $request['path'])) {
+                '/tokenize' => [200, [], json_encode(['tokens' => self::charTokens((string) $body['content'])])],
+                '/apply-template' => [200, [], json_encode(['prompt' => 'prompt:'])],
+                '/completion' => [503, ['retry-after-ms' => '0', 'content-type' => 'text/plain'], 'busy'],
+                default => [404, ['content-type' => 'text/plain'], 'not found'],
+            };
+        }));
+        $statuses = [];
+
+        $result = self::classify($model, self::pick(), new ClassifierOptions(
+            maxRetries: 1,
+            onResponse: static function (array $response) use (&$statuses): void {
+                $statuses[] = $response['status'];
+            },
+        ));
+
+        $this->assertSame(StopReason::Error, $result->stopReason);
+        $this->assertSame([503, 503], $statuses);
+    }
+
     public function testServerErrorsAndCancellationAreReported(): void
     {
         $failingModel = $this->modelAt($this->serve(static fn (): array => [400, [], '{"error":{"message":"context overflow"}}']));

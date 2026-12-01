@@ -301,10 +301,12 @@ final class Stream
             'zai' => ['ZAI_API_KEY'],
             'mistral' => ['MISTRAL_API_KEY'],
             'ant-ling' => ['ANT_LING_API_KEY'],
-            'qwen-token-plan' => ['QWEN_TOKEN_PLAN_API_KEY'],
-            'qwen-token-plan-cn' => ['QWEN_TOKEN_PLAN_CN_API_KEY'],
-            'qwen-token-plan-individual' => ['QWEN_TOKEN_PLAN_API_KEY'],
-            'qwen-token-plan-individual-cn' => ['QWEN_TOKEN_PLAN_CN_API_KEY'],
+            // Qwen Token Plan: the per-plan variable first, then the region variable both plans used
+            // to share (upstream #11773).
+            'qwen-token-plan' => ['QWEN_TOKEN_PLAN_TEAM_API_KEY', 'QWEN_TOKEN_PLAN_API_KEY'],
+            'qwen-token-plan-cn' => ['QWEN_TOKEN_PLAN_TEAM_CN_API_KEY', 'QWEN_TOKEN_PLAN_CN_API_KEY'],
+            'qwen-token-plan-individual' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY', 'QWEN_TOKEN_PLAN_API_KEY'],
+            'qwen-token-plan-individual-cn' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY', 'QWEN_TOKEN_PLAN_CN_API_KEY'],
             'nvidia' => ['NVIDIA_API_KEY'],
             'deepseek' => ['DEEPSEEK_API_KEY'],
             'vercel-ai-gateway' => ['AI_GATEWAY_API_KEY'],

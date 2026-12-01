@@ -17,9 +17,11 @@ use Pig\Async\AbortSignal;
 use Pig\Async\Async;
 use Pig\Async\Deferred;
 use Pig\Async\Loop;
+use Pig\Mcp\Protocol\HttpHeaders;
 use Pig\Mcp\Protocol\JsonRpc;
 use Pig\Mcp\Protocol\McpAbortError;
 use Pig\Mcp\Protocol\McpConnectionClosedError;
+use Pig\Mcp\Protocol\Protocol;
 use RuntimeException;
 use Throwable;
 
@@ -37,6 +39,12 @@ use Throwable;
  * `Mcp-Session-Id` is kept from the first response that carries it and sent on every request
  * after; `MCP-Protocol-Version` likewise once `initialize` has picked one. `close()` sends
  * `DELETE` so the server can forget the session, and does not wait long for the answer.
+ *
+ * On MCP 2026-07-28 (`setProtocolVersion()` with that version) there is no session and no GET
+ * stream; a request carries `Mcp-Method`, `Mcp-Name` and the `Mcp-Param-*` headers the client
+ * hands over, a 4xx with a JSON-RPC error in the body answers the request with that error, a
+ * response stream is never resumed, and the request is cancelled by closing its response stream
+ * rather than by `notifications/cancelled`.
  *
  * An `AuthProvider` adds the bearer token and is handed a `401` (or a `403` asking for more
  * scope) once per request, so a sign-in can refresh or re-authorize and the request is retried
@@ -68,6 +76,12 @@ final class StreamableHttpTransport extends TransportEvents
     private ?string $lastToken = null;
 
     private bool $getStreamStarted = false;
+
+    /**
+     * MCP 2026-07-28: no session, `Mcp-Method` and `Mcp-Name` headers, response streams that cannot
+     * be resumed, and closing a request's response stream cancels it.
+     */
+    private bool $stateless = false;
 
     /**
      * @param array<string, string> $headers sent on every request
@@ -109,13 +123,32 @@ final class StreamableHttpTransport extends TransportEvents
     public function setProtocolVersion(string $version): void
     {
         $this->protocolVersion = $version;
+        $this->stateless = $version === Protocol::STATELESS_VERSION;
+
+        // A server that answered `initialize` with the stateless revision may have started a session.
+        if ($this->stateless) {
+            $this->sessionId = null;
+        }
     }
 
     #[\Override]
-    public function send(array $message, ?AbortSignal $signal = null): void
+    public function sendsHeaders(): bool
+    {
+        return true;
+    }
+
+    #[\Override]
+    public function send(array $message, ?AbortSignal $signal = null, array $headers = []): void
     {
         if (!$this->started || $this->closed) {
             throw new McpConnectionClosedError();
+        }
+
+        $statelessRequest = $this->stateless && JsonRpc::isRequest($message);
+
+        // Aborting the request's response stream already cancelled it.
+        if ($this->stateless && JsonRpc::isNotification($message) && $message['method'] === 'notifications/cancelled') {
+            return;
         }
 
         $body = json_encode($message, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -127,7 +160,21 @@ final class StreamableHttpTransport extends TransportEvents
         $response = $this->authorizedFetch('POST', [
             'Accept' => 'application/json, text/event-stream',
             'Content-Type' => 'application/json',
-        ], $body, $signal);
+            ...($statelessRequest ? [...$headers, ...HttpHeaders::standardRequestHeaders($message['method'], $message['params'] ?? null)] : []),
+        ], $body, $signal, abortsFetch: $statelessRequest);
+
+        if ($statelessRequest && $response->status >= 400 && $response->status < 500 && $response->status !== 401) {
+            $text = substr($response->body->all(), 0, self::MAX_ERROR_BODY_BYTES);
+            $error = self::jsonRpcErrorIn($text);
+
+            if ($error === null) {
+                throw new McpHttpError($response->status, self::describeHttpFailure($response->status, $text), $text);
+            }
+
+            $this->emitMessage(['jsonrpc' => '2.0', 'id' => $message['id'], 'error' => $error]);
+
+            return;
+        }
 
         $this->checkResponse($response);
         $this->captureSession($response);
@@ -163,7 +210,7 @@ final class StreamableHttpTransport extends TransportEvents
         if ($type === 'text/event-stream') {
             // In a fiber of its own: the reply arrives on this stream, through `emitMessage()`,
             // and the client's `send()` has to return for the client to be waiting for it.
-            Async::spawn(fn () => $this->consumeResponseStream($response, $message['id']));
+            Async::spawn(fn () => $this->consumeResponseStream($response, $message['id'], $signal));
 
             return;
         }
@@ -213,10 +260,15 @@ final class StreamableHttpTransport extends TransportEvents
      * while, and a request its sender gave up on in the meantime must not reach the server. It
      * does not abort the shared recovery, which other requests may wait for." (#10598)
      *
+     * `$abortsFetch`: `$signal` aborts the fetch itself too, the response body included — closing
+     * the connection cancels a stateless request, also before its response arrives.
+     *
      * @param array<string, string> $extra
      */
-    private function authorizedFetch(string $method, array $extra, ?string $body = null, ?AbortSignal $signal = null): Response
+    private function authorizedFetch(string $method, array $extra, ?string $body = null, ?AbortSignal $signal = null, bool $abortsFetch = false): Response
     {
+        $fetchSignal = $abortsFetch && $signal !== null ? $this->transportOr($signal) : $this->controller->signal;
+
         for ($attempt = 0; ; $attempt++) {
             [$headers, $token] = $this->requestHeadersWithToken($extra);
 
@@ -225,7 +277,7 @@ final class StreamableHttpTransport extends TransportEvents
             }
 
             try {
-                $response = $this->client()->send(new Request($method, $this->url, $headers, $body), $this->controller->signal);
+                $response = $this->client()->send(new Request($method, $this->url, $headers, $body), $fetchSignal);
             } catch (HttpError $error) {
                 if ($this->closed) {
                     throw new McpConnectionClosedError();
@@ -244,6 +296,24 @@ final class StreamableHttpTransport extends TransportEvents
                 $response->body->close();
             }
         }
+    }
+
+    /**
+     * A signal that aborts when the transport closes or `$signal` aborts, as upstream's
+     * `AbortSignal.any()`. `$signal` is a request's, which aborts once the request settles, and
+     * that is when the listener on the transport's own signal is taken off again.
+     */
+    private function transportOr(AbortSignal $signal): AbortSignal
+    {
+        $either = new AbortController();
+        $transport = $this->controller->signal;
+        $onTransport = $transport->onAbort(static fn (string $reason) => $either->abort($reason));
+        $signal->onAbort(static function (string $reason) use ($either, $transport, $onTransport): void {
+            $transport->removeListener($onTransport);
+            $either->abort($reason);
+        });
+
+        return $either->signal;
     }
 
     /**
@@ -290,7 +360,7 @@ final class StreamableHttpTransport extends TransportEvents
     {
         $sessionId = $response->header('mcp-session-id');
 
-        if ($sessionId !== null && $sessionId !== '') {
+        if ($sessionId !== null && $sessionId !== '' && !$this->stateless) {
             $this->sessionId = $sessionId;
         }
     }
@@ -363,6 +433,29 @@ final class StreamableHttpTransport extends TransportEvents
             : $text;
 
         return "MCP HTTP request failed with status {$status}" . ($snippet !== '' ? ": {$snippet}" : '');
+    }
+
+    /**
+     * The JSON-RPC error in an HTTP error body, which servers on the stateless revision send with
+     * 4xx statuses.
+     *
+     * @return array{code: int, message: string, data?: mixed}|null
+     */
+    public static function jsonRpcErrorIn(string $body): ?array
+    {
+        $parsed = json_decode($body, true);
+
+        if (!JsonRpc::isObject($parsed) || ($parsed['jsonrpc'] ?? null) !== '2.0' || !JsonRpc::isObject($parsed['error'] ?? null)) {
+            return null;
+        }
+
+        $error = $parsed['error'];
+
+        if (!is_int($error['code'] ?? null) || !is_string($error['message'] ?? null)) {
+            return null;
+        }
+
+        return ['code' => $error['code'], 'message' => $error['message'], ...(array_key_exists('data', $error) ? ['data' => $error['data']] : [])];
     }
 
     // ---- streams --------------------------------------------------------------------------------
@@ -444,9 +537,10 @@ final class StreamableHttpTransport extends TransportEvents
     /**
      * Read the SSE stream answering one request. When the stream ends or breaks before the
      * response arrives and the server assigned event IDs, resume it with GET and `Last-Event-ID`,
-     * as the server may close response streams at will. Otherwise only this request fails.
+     * as the server may close response streams at will. Otherwise, and always on the stateless
+     * revision, only this request fails.
      */
-    private function consumeResponseStream(Response $response, int|string $requestId): void
+    private function consumeResponseStream(Response $response, int|string $requestId, ?AbortSignal $signal): void
     {
         $cursor = ['lastEventId' => null, 'retry' => null, 'received' => false];
         $answered = false;
@@ -469,7 +563,8 @@ final class StreamableHttpTransport extends TransportEvents
                 }
             }
 
-            if ($answered || $this->closed) {
+            // An aborted `$signal`: the request settled without this stream (timed out, cancelled).
+            if ($answered || $this->closed || $signal?->aborted() === true) {
                 return;
             }
 
@@ -477,7 +572,7 @@ final class StreamableHttpTransport extends TransportEvents
                 break;
             }
 
-            if ($cursor['lastEventId'] === null || $attempt >= $this->maxRetries()) {
+            if ($this->stateless || $cursor['lastEventId'] === null || $attempt >= $this->maxRetries()) {
                 break;
             }
 

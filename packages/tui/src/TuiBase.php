@@ -125,6 +125,17 @@ abstract class TuiBase extends Container implements TUI
 
     protected bool $stopped = false;
 
+    /** Upstream's `suspendSignalHandler`: called on SIGTSTP while this TUI owns the terminal. */
+    private ?Closure $suspendSignalHandler = null;
+
+    /** The SIGTSTP handler installed while listening, so the same one stays in place. */
+    private ?Closure $suspendSignalListener = null;
+
+    /** From start() until stop(). Unlike `$stopped`, false before the first start(). */
+    private bool $ownsTerminal = false;
+
+    private bool $suspendSignalListening = false;
+
     private bool $exitRestoreRegistered = false;
 
     /** The width the last frame was drawn for. */
@@ -750,9 +761,12 @@ abstract class TuiBase extends Container implements TUI
         }
         $viewportStart = max(0, $workingHeight - $termHeight);
 
+        // Back to front. Hiding images per overlay also hides images drawn by overlays below it.
         foreach ($rendered as $item) {
+            self::hideImagesUnderOverlay($result, $item['row'], $item['col'], $item['width'], count($item['lines']), $viewportStart);
             foreach ($item['lines'] as $index => $overlayLine) {
                 $row = $viewportStart + $item['row'] + $index;
+                // An image line passes through `Width::composite()` unchanged, as upstream's `compositeTuiLine()`.
                 if ($row < 0 || $row >= count($result)) {
                     continue;
                 }
@@ -762,6 +776,36 @@ abstract class TuiBase extends Container implements TUI
         }
 
         return $result;
+    }
+
+    /**
+     * Drop image placements that intersect an overlay rectangle (`$row` is viewport-relative) —
+     * upstream's `hideImagesUnderOverlay()`. Terminals draw images above text, so an overlay cannot
+     * paint over them. The renderers delete a placement once its line changes and draw it again
+     * when the overlay no longer covers it. Images beside the overlay stay; on the row holding such
+     * an image's sequence the overlay is not drawn, because `compositeOverlays()` passes image
+     * lines through.
+     *
+     * @param list<string> $lines
+     */
+    private static function hideImagesUnderOverlay(array &$lines, int $row, int $col, int $width, int $height, int $viewportStart): void
+    {
+        if ($height === 0) {
+            return;
+        }
+        // Kitty images extend downward, so an image line above the viewport can still reach into it.
+        $count = count($lines);
+        for ($index = max(0, $viewportStart - TerminalImage::maxKittyImageRows()); $index < $count; $index++) {
+            $extent = TerminalImage::getImageLineExtent($lines[$index]);
+            if ($extent === null) {
+                continue;
+            }
+            $firstRow = $index + $extent['firstRow'] - $viewportStart;
+            $lastRow = $index + $extent['lastRow'] - $viewportStart;
+            if ($firstRow < $row + $height && $lastRow >= $row && $extent['startCol'] < $col + $width && $extent['endCol'] > $col) {
+                $lines[$index] = TerminalImage::stripImageSequences($lines[$index]);
+            }
+        }
     }
 
     /** How many full redraws there have been — for a test to ask whether a frame was one. */
@@ -816,6 +860,8 @@ abstract class TuiBase extends Container implements TUI
             $this->exitRestoreRegistered = true;
             register_shutdown_function($this->exitRestoreHandler(...));
         }
+        $this->ownsTerminal = true;
+        $this->updateSuspendSignalListener();
         $this->beforeTerminalStart();
         $this->terminal->start(
             function (string $data): void {
@@ -833,6 +879,49 @@ abstract class TuiBase extends Container implements TUI
         }
         $this->queryCellSize();
         $this->requestRender();
+    }
+
+    /**
+     * Upstream's `setSuspendSignalHandler()`: the handler called on SIGTSTP while this TUI owns the
+     * terminal (from start() until stop()), or null to clear it. The listener is removed on stop(),
+     * so a child that owns the terminal afterwards (`$VISUAL`, an interactive command) and the
+     * process itself, once suspended on purpose, are stopped with the default action.
+     */
+    public function setSuspendSignalHandler(?Closure $handler): void
+    {
+        $this->suspendSignalHandler = $handler;
+        $this->updateSuspendSignalListener();
+    }
+
+    /**
+     * Listen only while the TUI owns the terminal. Only real changes touch the signal: putting
+     * SIG_DFL back restores the default action, so an off/on pair would let a SIGTSTP in between
+     * stop the process with the TUI running.
+     *
+     * The handler runs from the loop, not from inside the signal: with async signals PHP runs it
+     * between any two opcodes, which may be the middle of a frame. A SIGTSTP whose turn comes after
+     * stop() is dropped, as upstream drops one queued for a removed listener.
+     */
+    private function updateSuspendSignalListener(): void
+    {
+        $listen = $this->ownsTerminal && $this->suspendSignalHandler !== null;
+        if ($listen === $this->suspendSignalListening) {
+            return;
+        }
+        $this->suspendSignalListening = $listen;
+        if (!$listen) {
+            pcntl_signal(SIGTSTP, SIG_DFL);
+
+            return;
+        }
+        $this->suspendSignalListener ??= function (): void {
+            Loop::get()->defer(function (): void {
+                if ($this->suspendSignalListening && $this->suspendSignalHandler !== null) {
+                    ($this->suspendSignalHandler)();
+                }
+            });
+        };
+        pcntl_signal(SIGTSTP, $this->suspendSignalListener);
     }
 
     /**
@@ -1129,6 +1218,10 @@ abstract class TuiBase extends Container implements TUI
         if ($this->terminal instanceof BufferedTerminal) {
             $this->terminal->flush();
         }
+        // Last, so a SIGTSTP during the restore above is caught (and dropped once the listener is
+        // gone) instead of stopping the process with the terminal half restored.
+        $this->ownsTerminal = false;
+        $this->updateSuspendSignalListener();
     }
 
     /** Draw now, not on the next turn of the loop — upstream's `renderNow()`. */

@@ -83,4 +83,17 @@ final class TrustPromptTest extends TestCase
 
         $this->assertNull($chosen);
     }
+
+    /** Upstream #12487 / #12490: the startup trust prompt reports pig blocked on a permission. */
+    public function testReportsBlockedOnAPermissionWithTheTitlesFirstLine(): void
+    {
+        $terminal = new FakeTerminal(100, 24);
+        $terminal->queue("\e");
+
+        TrustPrompt::ask($this->cwd, ProjectTrust::choices($this->cwd), $terminal);
+
+        $this->assertNotSame([], $terminal->programStatuses);
+        $blocked = $terminal->programStatuses[0];
+        $this->assertSame(['blocked', 'pig', 'permission', 'Trust project folder?'], [$blocked->state, $blocked->app, $blocked->kind, $blocked->message]);
+    }
 }

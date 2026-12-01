@@ -102,8 +102,9 @@ class CustomEditor implements Component, Focusable, InputHandler, MouseHandler, 
      * image), the paste key, interrupt (unless the
      * completion list is open, where Escape closes it), exit (only from an empty prompt — with
      * text in it the key is the editor's delete-forward), the dedicated history keys (which win
-     * over an app action on the same key, so `ctrl+p` can be bound to history), then every other
-     * action a handler is registered for, in registration order.
+     * over an app action on the same key, so `ctrl+p` can be bound to history), the follow-up key
+     * (which applies an open completion first), then every other action a handler is registered
+     * for, in registration order.
      *
      * Extension shortcuts come after the app's actions rather than before, which is where
      * upstream's land too: its runner drops a shortcut on a reserved app key before it gets here.
@@ -155,8 +156,18 @@ class CustomEditor implements Component, Focusable, InputHandler, MouseHandler, 
             return;
         }
 
+        // Follow-up submit (Alt+Enter) applies the highlighted completion first, as Enter does: a
+        // command name completes and is queued, any other completion is only inserted.
+        if (isset($this->handlers['app.message.followUp']) && $kb->matches($data, 'app.message.followUp')) {
+            if ($this->editor->confirmAutocomplete() !== 'applied') {
+                ($this->handlers['app.message.followUp'])();
+            }
+
+            return;
+        }
+
         foreach ($this->handlers as $action => $handler) {
-            if (in_array($action, ['app.interrupt', 'app.exit', 'app.clipboard.pasteImage'], true)) {
+            if (in_array($action, ['app.interrupt', 'app.exit', 'app.clipboard.pasteImage', 'app.message.followUp'], true)) {
                 continue;
             }
 

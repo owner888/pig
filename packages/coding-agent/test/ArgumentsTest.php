@@ -485,4 +485,44 @@ final class ArgumentsTest extends TestCase
         $this->assertStringContainsString('ask about', $arguments->messages[0]);
         $this->assertStringContainsString('this', $arguments->messages[0]);
     }
+
+    /** Upstream's `parseArgs resumeFlags` (#12602). */
+    public function testRecordsRestrictionAndResourceFlagsAsTypedInOrderWithTheirValues(): void
+    {
+        $typed = [
+            '-t', 'read,grep', '--no-extensions', '-e', './ext.ts', '--extension', '/abs/other.ts',
+            '--skill', './skills', '--append-system-prompt', 'Be terse', '-na', '--read-only', '--models=sonnet',
+        ];
+
+        $this->assertSame($typed, $this->parse(...$typed)->resumeFlags);
+    }
+
+    public function testLeavesOutFlagsKeptInTheSessionPickersSecretsCosmeticsAndMessages(): void
+    {
+        $arguments = $this->parse(
+            '--model', 'sonnet', '--thinking', 'high', '--api-key', 'secret', '--session', 'abc', '-c',
+            '--offline', '--tools', 'read', '@notes.md', 'hello', '--', '--no-tools',
+        );
+
+        $this->assertSame(['--tools', 'read'], $arguments->resumeFlags);
+    }
+
+    /** Upstream's `applyAgentDirArg` tests (#12595), less the applying, which `bin/pig` does. */
+    public function testTakesAgentDirFromAnyPositionTheLastOneWinning(): void
+    {
+        $this->assertSame([['install', 'x', '-p'], '/b'], Arguments::takeAgentDir(['--agent-dir', '/a', 'install', 'x', '--agent-dir', '/b', '-p']));
+        $this->assertSame([['hello'], null], Arguments::takeAgentDir(['hello']));
+    }
+
+    public function testAgentDirAfterTheDoubleDashIsAMessage(): void
+    {
+        $this->assertSame([['--', '--agent-dir', '/a'], null], Arguments::takeAgentDir(['--', '--agent-dir', '/a']));
+    }
+
+    public function testAgentDirWithoutADirectoryIsAnError(): void
+    {
+        $this->expectExceptionMessage('--agent-dir requires a directory');
+
+        Arguments::takeAgentDir(['--agent-dir']);
+    }
 }

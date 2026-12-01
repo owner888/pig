@@ -90,17 +90,22 @@ final class OpenAiDecisions
             $body = SystemOneShared::encode($payload);
             $url = rtrim($model->baseUrl, '/') . '/decisions';
             $http = $this->http;
-            [$response, $decoded] = ProviderRetry::retryProviderRequest(
-                static fn (): array => SystemOneShared::postJson($http, $url, $headers, $body, $options?->signal, $options?->timeoutMs, self::LABEL),
+            [, $decoded] = ProviderRetry::retryProviderRequest(
+                static fn (): array => SystemOneShared::postJson(
+                    $http,
+                    $url,
+                    $headers,
+                    $body,
+                    $options?->signal,
+                    $options?->timeoutMs,
+                    self::LABEL,
+                    $options?->onResponse !== null ? static fn (array $response): mixed => ($options->onResponse)($response, $model) : null,
+                ),
                 $options?->maxRetries ?? 2,
                 $options?->maxRetryDelayMs,
                 $options?->signal,
                 self::NO_RETRY_STATUSES,
             );
-
-            if ($options?->onResponse !== null) {
-                ($options->onResponse)(['status' => $response->status, 'headers' => $response->headers], $model);
-            }
 
             if (!$decoded instanceof stdClass) {
                 throw new ProviderError(self::LABEL . ' returned an unexpected response');

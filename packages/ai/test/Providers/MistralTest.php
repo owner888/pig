@@ -277,9 +277,9 @@ final class MistralTest extends TestCase
         yield 'stop' => ['stop', StopReason::Stop, null];
         yield 'length' => ['length', StopReason::Length, null];
         yield 'model_length' => ['model_length', StopReason::Length, null];
-        // "Mistral reports transient server failures this way; "server error" makes the message
-        // retryable."
-        yield 'error' => ['error', StopReason::Error, 'Provider stopped with: error (server error)'];
+        // Upstream 4f3d2be9: Mistral reports transient server failures this way, worded as every
+        // other unmapped reason; `Retry` decides that it is retryable.
+        yield 'error' => ['error', StopReason::Error, 'Provider stopped with: error'];
         yield 'anything else' => ['weird', StopReason::Error, 'Provider stopped with: weird'];
     }
 
@@ -293,6 +293,8 @@ final class MistralTest extends TestCase
         $this->assertSame($stop, $message->stopReason);
         $this->assertSame($error, $message->errorMessage);
         $this->assertSame($reason, $message->rawStopReason);
+        // Upstream #10487 and #12206: `error` is retried, any other unmapped reason is not.
+        $this->assertSame($reason === 'error', \Pig\Ai\Utils\Retry::isRetryableAssistantError($message));
     }
 
     public function testAStreamThatEndsWithoutAFinishReasonIsAnError(): void

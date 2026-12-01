@@ -529,6 +529,11 @@ final class AgentSession
 
     public function setExtensionRunner(?ExtensionRunner $extensionRunner): void
     {
+        // The runner `/reload` replaces reports nothing more (upstream 18e99051).
+        if ($this->extensionRunner !== $extensionRunner) {
+            $this->extensionRunner?->invalidate();
+        }
+
         $this->extensionRunner = $extensionRunner;
         $extensionRunner?->setSession($this);
     }
@@ -879,10 +884,11 @@ final class AgentSession
     /**
      * Come back to the model and thinking level this conversation was being had with.
      *
-     * Called when a session is resumed, after `restore()`. Silent about anything it cannot
-     * honour: a session recorded on a model this machine has no key for, or a thinking level
-     * this pig has no name for, is not a reason to refuse to open the conversation — and the
-     * model it falls back to is said on the footer where anybody can see it.
+     * Called when a session is resumed, after `restore()`. A session recorded on a model this
+     * machine has no key for, or a thinking level this pig has no name for, is not a reason to
+     * refuse to open the conversation. A model it cannot restore is said, though — upstream
+     * c8c456c8: "Could not restore model x/y. Using a/b", which `takeModelFallback()` hands the
+     * mode, to show in the chat or on standard error.
      *
      * A model named on the command line wins, which is why this takes a flag rather than
      * deciding for itself: `--model sonnet` is someone saying what they want *now*, and the
@@ -890,6 +896,7 @@ final class AgentSession
      */
     public function restoreSettings(bool $modelWasAskedFor = false): void
     {
+        $this->modelFallback = null;
         $recorded = $this->store?->settings();
 
         if ($recorded === null) {
@@ -908,8 +915,17 @@ final class AgentSession
                 ? $this->auth->hasKeyFor($model->provider)
                 : $this->keyFor($model) !== null);
 
+            $current = $this->model();
+
             if ($hasKey) {
                 $this->agent->setModel($model);
+            } elseif ($current !== null
+                && ($current->provider !== $recorded['model']->provider || $current->id !== $recorded['model']->modelId)) {
+                // Only when another model is in use: the session already on the recorded model
+                // (no key for it, nothing else to fall back to) switched nothing, and "Could not
+                // restore model a/b. Using a/b" says what did not happen.
+                $this->modelFallback = "Could not restore model {$recorded['model']->provider}/{$recorded['model']->modelId}. "
+                    . "Using {$current->provider}/{$current->id}";
             }
         }
 
@@ -920,6 +936,18 @@ final class AgentSession
         $level = $recorded['thinking']?->known() ?? $this->thinkingLevel();
 
         $this->agent->setThinkingLevel($this->clampThinking($level));
+    }
+
+    /**
+     * What the last `restoreSettings()` could not restore — "Could not restore model x/y. Using
+     * a/b" — once: the mode that shows it takes it, so a later look does not show it again.
+     */
+    public function takeModelFallback(): ?string
+    {
+        $message = $this->modelFallback;
+        $this->modelFallback = null;
+
+        return $message;
     }
 
     // ---- events ------------------------------------------------------------------
@@ -960,6 +988,8 @@ final class AgentSession
         }
 
         $this->listeners = [];
+        // A handler still running reports nothing into whatever replaces this session (upstream 18e99051).
+        $this->extensionRunner?->invalidate();
         $this->cacheWarmer?->cancel();
         $this->closeSessionResources();
         $this->removeScratch();
@@ -1744,6 +1774,9 @@ final class AgentSession
     }
 
     private ?string $sessionName = null;
+
+    /** Set by `restoreSettings()` when the recorded model was not restored; `takeModelFallback()`. */
+    private ?string $modelFallback = null;
 
     /** @var list<Closure(string): void> */
     private array $nameListeners = [];
@@ -3176,7 +3209,7 @@ final class AgentSession
     public function executeBash(string $command, bool $excludeFromContext = false, ?Closure $onOutput = null, ?string $id = null): BashExecutionMessage
     {
         if ($this->bash !== null) {
-            throw new AgentError('A command is already running. Press esc to stop it first.');
+            throw new AgentError('A command is already running. Stop it first.');
         }
 
         // A hook may run it somewhere else — a container, a remote box — and hand back what
@@ -3195,6 +3228,7 @@ final class AgentSession
                 $result->fullOutputPath,
                 $result->timestamp,
                 $excludeFromContext,
+                $result->fullOutputError,
             );
             $this->append($execution);
 
@@ -3234,6 +3268,9 @@ final class AgentSession
                 $truncation->truncated,
                 $run->spillPath,
                 excludeFromContext: $excludeFromContext,
+                // Upstream 8209929f: only when output is missing, which a file that failed for output
+                // that then fit does not make so.
+                fullOutputError: $truncation->truncated ? $run->spillError : null,
             );
         } finally {
             $this->bash = null;

@@ -679,6 +679,54 @@ final class ExtensionUiTest extends TestCase
         $this->assertSame([$asked, null], $reported);
     }
 
+    /** Upstream 642a705e: `blockedKind` sets the kind a dialog reports; the message is the title's first line. */
+    public function testADialogReportsTheBlockedKindItIsGiven(): void
+    {
+        $reported = [];
+        $ui = new TerminalUi(
+            $this->tui,
+            $this->chat,
+            $this->overlay,
+            fn () => $this->editor,
+            new FooterComponent(
+                new AgentSession(new Agent(new AgentOptions()), sys_get_temp_dir()),
+                sys_get_temp_dir(),
+            ),
+            onBlocked: static function (?BlockedStatus $blocked) use (&$reported): void {
+                $reported[] = $blocked === null ? null : [$blocked->kind, $blocked->message];
+            },
+        );
+
+        Async::spawn(static fn (): ?string => $ui->select("Deploy to production?\nfrom main", ['Deploy', 'Cancel'], blockedKind: 'permission'));
+        $this->settle();
+        $this->type("\r");
+        $this->settle();
+        Async::spawn(static fn (): ?string => $ui->select('Pick one', ['a', 'b']));
+        $this->settle();
+        $this->type("\r");
+        $this->settle();
+        Async::spawn(static fn (): bool => $ui->confirm('Log in?', 'to Acme', blockedKind: 'auth'));
+        $this->settle();
+        $this->type("\r");
+        $this->settle();
+        Async::spawn(static fn (): bool => $ui->confirm('Allow bash?', ''));
+        $this->settle();
+        $this->type("\r");
+        $this->settle();
+        Async::spawn(static fn (): ?string => $ui->input('Token', blockedKind: 'auth'));
+        $this->settle();
+        $this->type("\r");
+        $this->settle();
+
+        $this->assertSame([
+            ['permission', 'Deploy to production?'], null,
+            ['question', 'Pick one'], null,
+            ['auth', 'Log in?'], null,
+            ['permission', 'Allow bash?'], null,
+            ['auth', 'Token'], null,
+        ], $reported);
+    }
+
     public function testACustomDialogIsTakenDownWhenItIsDone(): void
     {
         Async::spawn(function (): void {

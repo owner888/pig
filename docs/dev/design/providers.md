@@ -77,7 +77,7 @@ Six things decided where pig differs:
 - **`writeTo()` cancels**, because pig switches files inside one `AgentSession` where upstream
   replaces the session and disposes the old one. `dispose()` cancels too.
 - **The "Cache warmed" line is live only.** Upstream announces each refresh as `Cache warmed: $x`
-  behind `showCacheMissNotices`, and so does pig (`CacheWarmedEvent`). A transcript rebuilt from the
+  behind `notices.cacheWarming`, and so does pig (`CacheWarmedEvent`). A transcript rebuilt from the
   file does not draw the old ones again: usage entries are not on `messages()`, which is what
   `replay()` walks. The cost is still on `/session`. The prompt size is read off the agent's last assistant message where upstream reads the branch's;
   the two differ only when the last turn failed and was taken off the state.

@@ -409,6 +409,9 @@ final class Auth
     {
         $this->data[$provider] = ['type' => 'api_key', 'key' => $key];
         $this->save();
+        // Command results are cached for the process. Saving a `!command` key, even the same one, runs it
+        // again, so signing in to a secrets manager and saving the key again recovers from a failure.
+        ConfigValue::forget($key);
     }
 
     /**
@@ -470,6 +473,10 @@ final class Auth
             ...($credential->env !== [] ? ['env' => $credential->env] : []),
         ];
         $this->save();
+        // As `setApiKey()`: a saved `!command` key runs again.
+        if ($credential->key !== null) {
+            ConfigValue::forget($credential->key);
+        }
     }
 
     /**

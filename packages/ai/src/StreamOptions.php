@@ -40,7 +40,10 @@ readonly class StreamOptions
      * @param (Closure(mixed $payload, Model $model): mixed)|null $onPayload upstream's `onPayload`:
      *        sees the request body before it is sent; a non-null answer replaces it
      * @param (Closure(array{status: int, headers: array<string, string>} $response, Model $model): void)|null $onResponse
-     *        upstream's `onResponse`: the status and headers, before the body is read
+     *        upstream's `onResponse`: the status and headers of each HTTP response, "including error
+     *        responses and responses to retried attempts. Successful responses are reported before their
+     *        body stream is consumed. Coverage depends on provider and transport: some report empty
+     *        headers or only some responses."
      * @param (Closure(mixed $data, Model $model): void)|null $onProviderStreamEvent upstream's
      *        `onProviderStreamEvent`: each parsed provider stream event, before pig reads it
      * @param array<string, string>|null $env upstream's `env` (`ProviderEnv`): provider-scoped

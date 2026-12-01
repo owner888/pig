@@ -91,10 +91,17 @@ final class SystemOneTest extends TestCase
     {
         // Response shape observed from the live OpenRouter endpoint.
         $base = $this->serve(static fn (): array => [200, [], json_encode([
-            'id' => 'gen-dec-1',
-            'provider' => 'TypeSafe',
+            'model' => 'typesafe/jev-1.14-20261014',
             'answers' => self::wireAnswers(),
-            'usage' => ['input_tokens' => 308, 'output_tokens' => 23, 'cost' => 0.000012936],
+            'usage' => [
+                'input_tokens' => 304,
+                'output_tokens' => 20,
+                'cost' => 0.000012768,
+                'is_byok' => false,
+                'cost_details' => ['upstream_inference_cost' => 0.000012768, 'upstream_inference_prompt_cost' => 0.000012768, 'upstream_inference_completions_cost' => 0],
+            ],
+            'id' => 'gen-dec-1795523851-QIfD0w71U1hnQQndirYC',
+            'provider' => 'TypeSafe',
         ])]);
         $model = new ClassifierModel('typesafe/jev-1.13', 'Jev', ClassifierApi::TypesafeSystemOne, 'openrouter', $base . '/api/v1', 32_000, pricing: new Pricing(0.042));
 
@@ -104,8 +111,44 @@ final class SystemOneTest extends TestCase
         $this->assertSame(['typesafe/jev-1.13', ['text' => 'The deployment succeeded, thank you.']], [$this->server()->bodies()[0]['model'], $this->server()->bodies()[0]['state']]);
         $this->assertSame(StopReason::Stop, $result->stopReason);
         $this->assertEquals(new ClassifierBoolAnswer(0.95), $result->answers['approved']);
-        // "Priced from the catalog like chat usage; matches OpenRouter's reported cost."
-        $this->assertEqualsWithDelta(0.000012936, $result->usage?->cost->total, 1e-12);
+        // bff71c70: OpenRouter's generation id and its billed cost.
+        $this->assertSame('gen-dec-1795523851-QIfD0w71U1hnQQndirYC', $result->responseId);
+        $this->assertSame([304, 20, 324], [$result->usage?->input, $result->usage?->output, $result->usage?->totalTokens]);
+        $this->assertSame(0.000012768, $result->usage?->cost->total);
+        $this->assertTrue($result->usage?->cost->totalFromProvider);
+    }
+
+    /** Upstream's "trusts OpenRouter's System One cost only with its BYOK accounting, like chat usage" (bff71c70). */
+    public function testOpenRoutersSystemOneCostIsTrustedOnlyWithItsByokAccounting(): void
+    {
+        $usage = null;
+        $base = $this->serve(static function () use (&$usage): array {
+            return [200, [], json_encode(['id' => 'gen-dec-2', 'provider' => 'TypeSafe', 'answers' => self::wireAnswers(), 'usage' => $usage])];
+        });
+        $openRouter = new ClassifierModel('typesafe/jev-1.13', 'Jev', ClassifierApi::TypesafeSystemOne, 'openrouter', $base . '/api/v1', 32_000, pricing: new Pricing(0.042));
+        $native = self::typesafe($base . '/v1/', new Pricing(0.042));
+        $run = static function (ClassifierModel $model, array $reported) use (&$usage): ClassifierResult {
+            $usage = $reported;
+
+            return self::classify($model, self::context(), new ClassifierOptions(apiKey: 'secret'));
+        };
+
+        $billed = $run($openRouter, ['input_tokens' => 308, 'output_tokens' => 23, 'cost' => 0.00002, 'is_byok' => false]);
+        // Synthetic: without `is_byok`, the cost could be OpenRouter's fee alone.
+        $bareCost = $run($openRouter, ['input_tokens' => 308, 'output_tokens' => 23, 'cost' => 0.00002]);
+        $byok = $run($openRouter, ['input_tokens' => 308, 'output_tokens' => 23, 'cost' => 0.000001, 'is_byok' => true,
+            'cost_details' => ['upstream_inference_cost' => 0.00002, 'upstream_inference_prompt_cost' => 0.00002, 'upstream_inference_completions_cost' => 0]]);
+        $nativeResult = $run($native, ['input_tokens' => 308, 'output_tokens' => 23, 'cost' => 0.00002, 'is_byok' => false]);
+
+        $this->assertSame([0.00002, true], [$billed->usage?->cost->total, $billed->usage?->cost->totalFromProvider]);
+        $this->assertEqualsWithDelta(0.000012936, $billed->usage?->cost->input, 1e-12);
+        $this->assertEqualsWithDelta(0.000012936, $bareCost->usage?->cost->total, 1e-12);
+        $this->assertFalse($bareCost->usage?->cost->totalFromProvider);
+        $this->assertEqualsWithDelta(0.000021, $byok->usage?->cost->total, 1e-12);
+        $this->assertTrue($byok->usage?->cost->totalFromProvider);
+        // Only OpenRouter's accounting fields are trusted as a bill.
+        $this->assertFalse($nativeResult->usage?->cost->totalFromProvider);
+        $this->assertSame('gen-dec-2', $nativeResult->responseId);
     }
 
     public function testTypesafeTakesImagesAsAssetsNamedBeforeTheStateWithItsOptInHeader(): void
@@ -236,6 +279,26 @@ final class SystemOneTest extends TestCase
 
         $this->assertSame(StopReason::Stop, $result->stopReason, (string) $result->errorMessage);
         $this->assertCount(2, $this->server()->requests);
+    }
+
+    /** Upstream #12376: the refused attempt reaches `onResponse` too, before the retry. */
+    public function testEachAttemptsResponseIsReportedToOnResponse(): void
+    {
+        $attempt = 0;
+        $base = $this->serve(static function () use (&$attempt): array {
+            $attempt++;
+
+            return $attempt === 1 ? [500, ['retry-after-ms' => '0', 'content-type' => 'text/plain'], 'retry'] : [200, [], json_encode(['answers' => self::wireAnswers()])];
+        });
+        $responses = [];
+
+        $result = self::classify(self::typesafe($base . '/v1/'), self::context(), new ClassifierOptions(apiKey: 'secret', maxRetries: 1, onResponse: static function (array $response) use (&$responses): void {
+            $responses[] = $response;
+        }));
+
+        $this->assertSame(StopReason::Stop, $result->stopReason, (string) $result->errorMessage);
+        $this->assertSame([500, 200], array_column($responses, 'status'));
+        $this->assertSame('0', $responses[0]['headers']['retry-after-ms'] ?? null);
     }
 
     public function testARefusalNamesTheServiceItsStatusAndItsBody(): void

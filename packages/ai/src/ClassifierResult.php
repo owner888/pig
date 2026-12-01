@@ -17,8 +17,11 @@ final readonly class ClassifierResult
 {
     /**
      * @param array<string, ClassifierChoiceAnswer|ClassifierScoreAnswer|ClassifierBoolAnswer> $answers by question id
-     * @param Usage|null $usage "Token usage and its cost at the model's catalog price, when the
-     *        service reports token counts."
+     * @param Usage|null $usage "Token usage and its cost, when the service reports token counts. The
+     *        cost is the model's catalog price, or the billed amount (`cost.totalFromProvider`) when the
+     *        service reports one, such as OpenRouter."
+     * @param string|null $responseId "Provider-specific response identifier when the service reports one,
+     *        such as OpenRouter's generation ID." Last, so the positional calls keep working.
      */
     public function __construct(
         public ClassifierApi $api,
@@ -29,6 +32,7 @@ final readonly class ClassifierResult
         public int $timestamp,
         public ?Usage $usage = null,
         public ?string $errorMessage = null,
+        public ?string $responseId = null,
     ) {
     }
 

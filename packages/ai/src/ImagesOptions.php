@@ -9,7 +9,7 @@ use Pig\Async\AbortSignal;
 
 /**
  * Upstream's `ImagesOptions`: the request options every provider takes (`fetch` and
- * `telemetryContext` not ported, as on `StreamOptions`) plus `metadata`.
+ * `telemetryContext` not ported, as on `StreamOptions`) plus `metadata`, `aspectRatio` and `size`.
  */
 final readonly class ImagesOptions
 {
@@ -20,6 +20,10 @@ final readonly class ImagesOptions
      * @param (Closure(mixed $payload, ImageModel $model): mixed)|null $onPayload
      * @param (Closure(array{status: int, headers: array<string, string>} $response, ImageModel $model): void)|null $onResponse
      * @param array<string, string>|null $env
+     * @param string|null $aspectRatio "Desired aspect ratio, e.g. `"1:1"`, `"16:9"`, `"4:3"`, `"9:16"`. Sent to the
+     *        provider unchanged; supported values depend on the model."
+     * @param string|null $size "Desired resolution, e.g. `"1K"`, `"2K"`, `"4K"`. Sent to the provider unchanged;
+     *        supported values depend on the model."
      */
     public function __construct(
         public ?AbortSignal $signal = null,
@@ -33,6 +37,8 @@ final readonly class ImagesOptions
         public ?int $maxRetryDelayMs = null,
         public ?array $metadata = null,
         public ?ClientIdentity $identity = null,
+        public ?string $aspectRatio = null,
+        public ?string $size = null,
     ) {
     }
 

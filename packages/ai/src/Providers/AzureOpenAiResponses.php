@@ -115,6 +115,7 @@ final class AzureOpenAiResponses
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
 
             if ($options?->onResponse !== null) {
@@ -222,15 +223,11 @@ final class AzureOpenAiResponses
         $compat = self::compat($model);
         $supportsAdditionalTools = $compat?->supportsAdditionalTools ?? false;
         $supportsToolSearch = $compat?->supportsToolSearch ?? false;
-        $transcriptTools = Transcript::resolveTranscriptTools(
-            $context->messages,
-            OpenAiResponsesShared::getResponsesToolSupport($compat?->supportsMidConvoSystemMessages ?? false, $supportsAdditionalTools, $supportsToolSearch),
-        );
         $toolOptions = [
             'supportsStrictMode' => $compat?->strictMode ?? true,
             'supportsOpenAIGrammarTools' => $compat?->grammarTools ?? false,
         ];
-        $messages = OpenAiResponsesShared::convertResponsesMessages($model, $context, self::AZURE_TOOL_CALL_PROVIDERS, [
+        $prompt = OpenAiResponsesShared::prepareResponsesPrompt($model, $context, self::AZURE_TOOL_CALL_PROVIDERS, [
             'grammarToolInputProperties' => $grammar,
             'supportsMidConvoSystemMessages' => $compat?->supportsMidConvoSystemMessages ?? false,
             'supportsAdditionalTools' => $supportsAdditionalTools,
@@ -240,7 +237,7 @@ final class AzureOpenAiResponses
 
         $params = [
             'model' => $deploymentName,
-            'input' => $messages,
+            'input' => $prompt['input'],
             'stream' => true,
         ];
 
@@ -266,8 +263,8 @@ final class AzureOpenAiResponses
             $params['temperature'] = $options->temperature;
         }
 
-        if ($transcriptTools['requestTools'] !== []) {
-            $params['tools'] = OpenAiResponsesShared::convertResponsesTools($transcriptTools['requestTools'], $toolOptions);
+        if ($prompt['requestTools'] !== []) {
+            $params['tools'] = $prompt['requestTools'];
         }
 
         if ($options?->toolChoice !== null) {

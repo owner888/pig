@@ -7,6 +7,8 @@ namespace Pig\Tui\Images;
 use Closure;
 use Pig\Tui\Env;
 use Pig\Tui\Process;
+use Pig\Tui\TuiError;
+use Pig\Tui\Width;
 
 /**
  * Upstream's `terminal-image.ts`: terminal capability detection, the Kitty and iTerm2 image
@@ -24,6 +26,9 @@ final class TerminalImage
 {
     private const string KITTY_PREFIX = "\x1b_G";
     private const string ITERM2_PREFIX = "\x1b]1337;File=";
+
+    /** Longest URL that {@see hyperlink()} wraps in an OSC 8 sequence. Real links are far shorter. */
+    private const int MAX_HYPERLINK_URL_LENGTH = 8192;
 
     /** Kitty takes its payload in pieces of at most this many base64 characters. */
     private const int CHUNK_SIZE = 4096;
@@ -96,9 +101,11 @@ final class TerminalImage
             return new TerminalCapabilities(null, $hasTrueColorHint, $tmuxForwardsHyperlink());
         }
 
-        // screen does not forward OSC 8 hyperlinks, so keep them off there.
+        // screen does not forward OSC 8 hyperlinks, so keep them off there. It also drops 24-bit
+        // color unless its `truecolor` option is on, which an inherited COLORTERM cannot tell.
+        // PIG_TRUE_COLOR=1 or the terminal.trueColor setting opts in.
         if (str_starts_with($term, 'screen')) {
-            return new TerminalCapabilities(null, $hasTrueColorHint, false);
+            return new TerminalCapabilities(null, str_ends_with($term, '-direct'), false);
         }
 
         // Herdr forwards OSC 8 hyperlinks and supports the Kitty graphics protocol. Check it before
@@ -273,6 +280,68 @@ final class TerminalImage
 
         // Slow path: sequence elsewhere (multi-row images have cursor-up prefix)
         return str_contains($line, self::KITTY_PREFIX) || str_contains($line, self::ITERM2_PREFIX);
+    }
+
+    /**
+     * The cells an image line draws over — upstream's `getImageLineExtent()`. Rows are relative to
+     * the line; columns are absolute, with `endCol` exclusive and `PHP_INT_MAX` (upstream's
+     * `Infinity`) when the image width cannot be read. Kitty places the image at the line and
+     * extends it downward; iTerm2 lines move the cursor up before drawing, so the image ends at
+     * the line.
+     *
+     * @return array{firstRow: int, lastRow: int, startCol: int, endCol: int}|null
+     */
+    public static function getImageLineExtent(string $line): ?array
+    {
+        $kittyStart = strpos($line, self::KITTY_PREFIX);
+        if ($kittyStart !== false) {
+            $controls = self::matchKittyControls($line)['controls'] ?? '';
+            $columns = preg_match('/(?:^|,)c=(\d+)(?:,|$)/', $controls, $match) === 1
+                ? (int) $match[1]
+                : self::getRegisteredKittyImageMetadataFromControls($controls)['metadata']->columns ?? null;
+            $startCol = Width::visible(substr($line, 0, $kittyStart));
+            $rows = self::getKittyImagePlacementRows($line) ?? 1;
+
+            return [
+                'firstRow' => 0,
+                'lastRow' => $rows - 1,
+                'startCol' => $startCol,
+                'endCol' => $columns === null ? PHP_INT_MAX : $startCol + $columns,
+            ];
+        }
+
+        $iterm2Start = strpos($line, self::ITERM2_PREFIX);
+        if ($iterm2Start === false) {
+            return null;
+        }
+        $before = substr($line, 0, $iterm2Start);
+        $moveUp = preg_match('/\x1b\[(\d+)A$/', $before, $up, PREG_OFFSET_CAPTURE) === 1;
+        // Only a plain cell count is a known width; `auto`, pixel and percent widths depend on the image.
+        $width = preg_match('/[;=]width=(\d+)[;:]/', substr($line, $iterm2Start), $match) === 1 ? (int) $match[1] : null;
+        // Measure only what precedes the cursor-up sequence.
+        $startCol = Width::visible($moveUp ? substr($before, 0, $up[0][1]) : $before);
+
+        return [
+            'firstRow' => $moveUp ? -(int) $up[1][0] : 0,
+            'lastRow' => 0,
+            'startCol' => $startCol,
+            'endCol' => $width === null ? PHP_INT_MAX : $startCol + $width,
+        ];
+    }
+
+    /** Remove Kitty and iTerm2 image sequences, including iTerm2's cursor-up prefix, keeping the text. */
+    public static function stripImageSequences(string $line): string
+    {
+        $stripped = preg_replace(
+            ['/\x1b_G[^\x1b]*\x1b\\\\/', '/(?:\x1b\[\d+A)?\x1b\]1337;File=[^\x07]*\x07/'],
+            '',
+            $line,
+        );
+        if ($stripped === null) {
+            throw new TuiError('Could not strip image sequences: ' . preg_last_error_msg());
+        }
+
+        return $stripped;
     }
 
     /**
@@ -871,9 +940,17 @@ final class TerminalImage
      * (Ghostty, Kitty, WezTerm, iTerm2, VSCode, and others).
      * In terminals that do not support OSC 8, the escape sequences are ignored
      * and only the plain text is displayed.
+     *
+     * URLs longer than {@see MAX_HYPERLINK_URL_LENGTH} are not linked (upstream #12475): wrapping
+     * re-opens the link on every line with the full URL, so a multi-megabyte URL would grow memory
+     * quadratically.
      */
     public static function hyperlink(string $text, string $url): string
     {
+        if (strlen($url) > self::MAX_HYPERLINK_URL_LENGTH) {
+            return $text;
+        }
+
         return "\x1b]8;;{$url}\x1b\\{$text}\x1b]8;;\x1b\\";
     }
 

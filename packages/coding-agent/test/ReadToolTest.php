@@ -30,6 +30,18 @@ final class ReadToolTest extends ToolTestCase
         $this->assertSame("one\ntwo\nthree", $this->textOf($this->execute($this->read(), ['path' => 'notes.txt'])));
     }
 
+    /** Upstream's `truncateHead()` counts lines with `splitLinesForCounting()`: a final newline is not a 2001st line. */
+    public function testTwoThousandLinesAndAFinalNewlineAreReadWhole(): void
+    {
+        $contents = implode("\n", array_map(static fn (int $i): string => "line {$i}", range(1, 2000))) . "\n";
+        $this->file('exact.txt', $contents);
+
+        $result = $this->execute($this->read(), ['path' => 'exact.txt']);
+
+        $this->assertSame($contents, $this->textOf($result));
+        $this->assertNull($result->details);
+    }
+
     public function testAnAbsolutePathIsUsedAsGiven(): void
     {
         $path = $this->file('deep/inside.txt', 'found');

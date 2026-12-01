@@ -144,6 +144,96 @@ final class ProviderRetryTest extends TestCase
         }
     }
 
+    /** Upstream #12376: each failed attempt with a status reaches `onErrorResponse` before the retry decision. */
+    public function testEachFailedAttemptsStatusAndHeadersAreReported(): void
+    {
+        $responses = [];
+        $onErrorResponse = static function (array $response) use (&$responses): void {
+            $responses[] = $response;
+        };
+        $attempts = 0;
+        $request = static function () use (&$attempts): string {
+            $attempts++;
+
+            return match ($attempts) {
+                1 => throw new ProviderHttpError('429', 429, ['retry-after-ms' => '0']),
+                2 => throw new ProviderHttpError('503', 503, ['retry-after-ms' => '0']),
+                default => 'ok',
+            };
+        };
+        $result = Async::run(static fn () => ProviderRetry::retryProviderRequest(
+            $request,
+            maxRetries: 2,
+            onErrorResponse: $onErrorResponse,
+        ));
+
+        $this->assertSame('ok', $result);
+        $this->assertSame([
+            ['status' => 429, 'headers' => ['retry-after-ms' => '0']],
+            ['status' => 503, 'headers' => ['retry-after-ms' => '0']],
+        ], $responses);
+
+        // The final failure that is not retried is reported too; one without a status is not.
+        $responses = [];
+
+        foreach ([new ProviderHttpError('400', 400, ['x-request-id' => 'req-1']), new ProviderHttpError('Connection error.')] as $error) {
+            try {
+                Async::run(static fn () => ProviderRetry::retryProviderRequest(static fn (): never => throw $error, onErrorResponse: $onErrorResponse));
+                $this->fail('no error');
+            } catch (ProviderHttpError $thrown) {
+                $this->assertSame($error, $thrown);
+            }
+        }
+
+        $this->assertSame([['status' => 400, 'headers' => ['x-request-id' => 'req-1']]], $responses);
+    }
+
+    public function testACallbackThatThrowsFailsTheRequestAndAnAbortIsNotReported(): void
+    {
+        $attempts = 0;
+        $request = static function () use (&$attempts): never {
+            $attempts++;
+
+            throw new ProviderHttpError('429', 429, ['retry-after-ms' => '0']);
+        };
+
+        try {
+            Async::run(static fn () => ProviderRetry::retryProviderRequest(
+                $request,
+                maxRetries: 2,
+                onErrorResponse: static fn (): never => throw new RuntimeException('callback failed'),
+            ));
+            $this->fail('no error');
+        } catch (RuntimeException $error) {
+            $this->assertSame('callback failed', $error->getMessage());
+        }
+
+        $this->assertSame(1, $attempts);
+
+        $controller = new AbortController();
+        $reported = false;
+        $onErrorResponse = static function () use (&$reported): void {
+            $reported = true;
+        };
+
+        try {
+            Async::run(static fn () => ProviderRetry::retryProviderRequest(
+                static function () use ($controller): never {
+                    $controller->abort();
+
+                    throw new ProviderHttpError('429', 429, []);
+                },
+                signal: $controller->signal,
+                onErrorResponse: $onErrorResponse,
+            ));
+            $this->fail('no error');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Request aborted', $error->getMessage());
+        }
+
+        $this->assertFalse($reported);
+    }
+
     public function testParseFloatReadsTheLeadingNumberAsJavaScriptDoes(): void
     {
         $this->assertSame(2.5, JsJson::parseFloat(' 2.5s'));

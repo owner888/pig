@@ -382,16 +382,21 @@ final class LlamaCppClassify
             $options?->headers,
         ) ?? [];
         $encoded = SystemOneShared::encode($payload);
-        [$response, $json] = ProviderRetry::retryProviderRequest(
-            fn (): array => SystemOneShared::postJson($this->http, $root . $path, $headers, $encoded, $options?->signal, $options?->timeoutMs, self::LABEL),
+        [, $json] = ProviderRetry::retryProviderRequest(
+            fn (): array => SystemOneShared::postJson(
+                $this->http,
+                $root . $path,
+                $headers,
+                $encoded,
+                $options?->signal,
+                $options?->timeoutMs,
+                self::LABEL,
+                $observe && $options?->onResponse !== null ? static fn (array $response): mixed => ($options->onResponse)($response, $model) : null,
+            ),
             $options?->maxRetries ?? 2,
             $options?->maxRetryDelayMs,
             $options?->signal,
         );
-
-        if ($observe && $options?->onResponse !== null) {
-            ($options->onResponse)(['status' => $response->status, 'headers' => $response->headers], $model);
-        }
 
         return $json;
     }

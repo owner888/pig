@@ -331,6 +331,9 @@ final class InteractiveMode
     /** Reports working, blocked, done, and error states to terminals that support OSC 7501. */
     private readonly ProgramStatusReporter $programStatus;
 
+    /** Reports how to resume the session to terminals that support OSC 7577. Null without a token. */
+    private readonly ?ProgramResumeReporter $programResume;
+
     /** @var array<string, RegisteredCommand> what the extensions added, by name */
     private array $extensionCommands = [];
 
@@ -429,6 +432,11 @@ final class InteractiveMode
         // Upstream's runtime factory (`bin/pig`'s `$createRuntime`): a session built for another
         // working directory, when one from another project is resumed. Null switches in place.
         private readonly ?Closure $createRuntime = null,
+        // Upstream's `programResumeToken`: what the terminal set in `OSC7577_TOKEN`, taken out of
+        // the environment by `bin/pig` before any child process starts. Null reports nothing.
+        ?string $programResumeToken = null,
+        // Upstream's `programResumeFlags` (`Arguments::$resumeFlags`), repeated in the resume command.
+        array $programResumeFlags = [],
     ) {
         // Upstream's constructor does the same: the TUI reads `tui.*` keys from the registry.
         TuiKeybindings::setKeybindings($this->keybindings->tuiKeybindings());
@@ -499,6 +507,13 @@ final class InteractiveMode
         $this->programStatus = new ProgramStatusReporter(
             fn (): Terminal => $this->renderer->terminal,
             fn (): ?string => $this->session->sessionName(),
+        );
+        // pig never changes its working directory, so this is the one the flags were typed in.
+        $startCwd = (string) getcwd();
+        $this->programResume = $programResumeToken === null ? null : new ProgramResumeReporter(
+            $programResumeToken,
+            fn (): Terminal => $this->renderer->terminal,
+            fn (): ?array => ProgramResumeReporter::command($this->session->store(), $programResumeFlags, $startCwd),
         );
 
         $this->ui = new TerminalUi(
@@ -595,7 +610,7 @@ final class InteractiveMode
         // the TUI from inside a callback it is running is the thing `stop()` cannot survive.
         $session->setMode('tui');
         $session->onShutdownRequest(function (): void {
-            Loop::get()->defer(fn () => $this->stop());
+            Loop::get()->defer(fn () => $this->quit());
         });
 
         $extensionRunner?->wire($session, $this->ui);
@@ -626,6 +641,7 @@ final class InteractiveMode
         });
         $this->session->onSessionSwitched(function (): void {
             $this->programStatus->reset();
+            $this->programResume?->report();
             $this->showTitle();
         });
         $this->session->subscribe($this->onEvent(...));
@@ -691,6 +707,8 @@ final class InteractiveMode
             $this->sayWarning(ProjectTrust::warning());
         }
 
+        $this->sayModelFallback();
+
         // Upstream's startup notice: the last time pig fell over, said once, with the way to
         // report it. A week old is too old to greet somebody with.
         // Not taken in a private session: taking one marks it told, in `crashes.json`.
@@ -715,8 +733,10 @@ final class InteractiveMode
         });
         $this->usageStatus->start();
         $this->sayToolProblems($this->customTools?->notify('start') ?? []);
+        $this->listenForSuspendSignal($this->renderer);
         $this->tui->start();
         $this->programStatus->report();
+        $this->programResume?->report();
 
         // Upstream's `applyFromSettings()` once the terminal is up, since the colour query's replies
         // arrive as input. Everything above was drawn in the theme the controller started with (the
@@ -762,7 +782,7 @@ final class InteractiveMode
         $tools = [];
         // Upstream's `renderSessionItems()`: a miss is not written down, unlike a warming refresh,
         // so it is worked out again from the file and drawn after the message that paid for it.
-        $misses = $this->settings->showCacheMissNotices()
+        $misses = $this->settings->notices()['cacheMisses']
             ? CacheStats::collect($this->session->store()?->everyMessage() ?? $this->session->messages())
             : null;
 
@@ -890,7 +910,7 @@ final class InteractiveMode
         // Upstream's resume path: the component, the whole output, then `setComplete()`.
         $shown = $this->bashExecutionComponent($execution->command, excludeFromContext: $execution->excludeFromContext);
         $shown->appendOutput($execution->output);
-        $shown->setComplete($execution->exitCode, $execution->cancelled, $execution->truncated, $execution->fullOutputPath);
+        $shown->setComplete($execution->exitCode, $execution->cancelled, $execution->truncated, $execution->fullOutputPath, $execution->fullOutputError);
 
         $this->chat->addChild($shown);
     }
@@ -922,10 +942,24 @@ final class InteractiveMode
         return $this->viewport;
     }
 
-    /** The command to resume this session, if it was persisted to disk. */
+    /**
+     * The command to resume this session, if it was persisted to disk — upstream's
+     * `formatResumeCommand()`, with `--agent-dir` and `--session-dir` when those are not the default.
+     */
     public function resumeCommand(): ?string
     {
-        return $this->session->resumeCommand();
+        return ProgramResumeReporter::formatResumeCommand($this->session->store());
+    }
+
+    /**
+     * Upstream's `shutdown()`: the person ended pig (Ctrl+D, Ctrl+C twice, `/quit`, a hook's
+     * `shutdown()`), so the terminal must not bring it back (OSC 7577). A signal or a crash goes
+     * through `stop()` alone and keeps the command, since that is when the terminal needs it.
+     */
+    private function quit(): void
+    {
+        $this->programResume?->clear();
+        $this->stop();
     }
 
     public function stop(): void
@@ -1207,6 +1241,7 @@ final class InteractiveMode
         $nextUi = $this->createRenderer($terminal, $mode, $showHardwareCursor);
         $nextUi->setClearOnShrink($clearOnShrink);
         $nextUi->onDebug = $onDebug;
+        $this->listenForSuspendSignal($nextUi);
         if ($nextUi instanceof TuiMainScreen && $this->mainScreenRenderState !== null) {
             $nextUi->restoreRenderState($this->mainScreenRenderState);
         }
@@ -1603,7 +1638,7 @@ final class InteractiveMode
         // that moves ctrl+o to ctrl+e frees ctrl+o for the text field in the same move.
         $this->editor->on('app.interrupt', $this->interrupt(...));
         $this->editor->on('app.clear', $this->onCtrlC(...));
-        $this->editor->on('app.exit', $this->stop(...));
+        $this->editor->on('app.exit', $this->quit(...));
         $this->editor->on('app.suspend', $this->suspend(...));
         $this->editor->on('app.thinking.cycle', $this->cycleThinking(...));
 
@@ -1835,7 +1870,7 @@ final class InteractiveMode
         $now = microtime(true);
 
         if ($now - $this->lastCtrlC < self::DOUBLE_PRESS) {
-            $this->stop();
+            $this->quit();
 
             return;
         }
@@ -1863,10 +1898,25 @@ final class InteractiveMode
 
         pcntl_signal(SIGCONT, function (): void {
             $this->tui->start();
+            $this->programResume?->reportAgain();
             $this->tui->requestRender(true);
         });
 
+        // stop() above removed the renderer's SIGTSTP handler, so this one gets the default action
+        // and stops the process instead of coming back here.
         posix_kill(posix_getpid(), SIGTSTP);
+    }
+
+    /**
+     * An external SIGTSTP (`kill -TSTP`) restores the terminal like Ctrl+Z (upstream #12272). The
+     * renderer listens only while it owns the terminal. Without ext-pcntl there is no signal to
+     * listen to, and Ctrl+Z says why it cannot suspend.
+     */
+    private function listenForSuspendSignal(TuiBase $renderer): void
+    {
+        if (function_exists('pcntl_signal')) {
+            $renderer->setSuspendSignalHandler($this->suspend(...));
+        }
     }
 
     /**
@@ -2401,7 +2451,7 @@ final class InteractiveMode
         $this->viewport?->transcript->scrollToEnd();
 
         if ($this->session->isBashRunning()) {
-            $this->sayWarning('A command is already running. Press esc to stop it.');
+            $this->sayWarning('A command is already running. Press ' . $this->keybindings->keyText('app.interrupt') . ' to stop it.');
 
             return;
         }
@@ -2427,7 +2477,7 @@ final class InteractiveMode
 
                 // Nothing said for `!!`: the block is drawn in `dim`, which is how upstream says
                 // the output stayed out of the conversation.
-                $shown->setComplete($execution->exitCode, $execution->cancelled, $execution->truncated, $execution->fullOutputPath);
+                $shown->setComplete($execution->exitCode, $execution->cancelled, $execution->truncated, $execution->fullOutputPath, $execution->fullOutputError);
             } catch (Throwable $error) {
                 $shown->appendOutput($error->getMessage());
                 $shown->setComplete(1, false);
@@ -2527,7 +2577,7 @@ final class InteractiveMode
     private function continueStoppedRun(): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -2748,7 +2798,7 @@ final class InteractiveMode
             'doctor' => $this->say($this->doctorReport()),
             'bug' => $this->reportBug(trim(substr($text, strlen($name) + 1))),
             'trust' => $this->showTrust(),
-            'exit', 'quit' => $this->stop(),
+            'exit', 'quit' => $this->quit(),
             'discard' => $this->discardSession(),
             'incognito' => $this->goIncognito(),
             // A hook's or a file's, which is all that is left: `commandName()` only hands
@@ -2775,7 +2825,7 @@ final class InteractiveMode
         $store = $this->session->store();
 
         if ($store === null || !$store->isPersisted()) {
-            $this->stop();
+            $this->quit();
 
             return;
         }
@@ -2789,7 +2839,7 @@ final class InteractiveMode
                 return;
             }
 
-            $this->stop();
+            $this->quit();
             $problem = SessionList::deleteSessionFile($path);
 
             if ($problem !== null) {
@@ -3062,7 +3112,7 @@ final class InteractiveMode
 
         $this->bugHintShown = true;
         // Upstream's wording.
-        $this->say('If this looks like a pig bug, /bug sends a report to the developers.');
+        $this->say('If this looks like a pig bug, use /bug to send a report to the developers.');
     }
 
     /**
@@ -3261,7 +3311,7 @@ final class InteractiveMode
     private function startCompaction(string $instructions): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -3372,7 +3422,7 @@ final class InteractiveMode
         }
 
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -4032,7 +4082,7 @@ final class InteractiveMode
     private function newSession(): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -4133,7 +4183,7 @@ final class InteractiveMode
     private function showSessions(): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -4601,7 +4651,7 @@ final class InteractiveMode
     private function showModels(string $pattern = ''): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -5043,7 +5093,7 @@ final class InteractiveMode
     private function showTree(?string $initialSelectedId = null): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -5586,7 +5636,7 @@ final class InteractiveMode
     private function showForkPoints(): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -5629,7 +5679,7 @@ final class InteractiveMode
     private function cloneSession(): void
     {
         if ($this->session->isStreaming()) {
-            $this->sayWarning('Still working. Press esc first.');
+            $this->sayWarning('Still working. Press ' . $this->keybindings->keyText('app.interrupt') . ' first.');
 
             return;
         }
@@ -5672,6 +5722,7 @@ final class InteractiveMode
         $this->pending->clear();
         $this->replay();
         $this->footer->invalidate();
+        $this->sayModelFallback();
         $this->say($position === 'at' ? 'Cloned to new session' : 'Forked to new session');
 
         // The message that was forked before, back in the prompt — upstream's
@@ -5811,11 +5862,12 @@ final class InteractiveMode
 
     /**
      * Upstream's `getProviderAuthStatus()`: how a provider is configured now — a stored OAuth or API
-     * key credential, or a key from where its api-key sign-in looks (the environment) — or null.
+     * key credential, or a key from where its api-key sign-in looks (the environment) — `'unresolved'`
+     * for a stored key that does not resolve, or null.
      *
-     * @return array{type: 'oauth'|'api_key', source: string|null}|null
+     * @return array{type: 'oauth'|'api_key', source: string|null}|'unresolved'|null
      */
-    private function authStatus(string $id): ?array
+    private function authStatus(string $id): array|string|null
     {
         // A key given for this run beats everything, as it does when a request is made.
         if ($this->auth?->hasRuntimeApiKey($id) === true) {
@@ -5835,8 +5887,12 @@ final class InteractiveMode
             return ['type' => 'api_key', 'source' => $source];
         }
 
+        // A stored credential owns the provider, so it is configured only when it resolves. A failing
+        // `!command` key leaves it unresolved, and requests fail with it — upstream 585648aa/71356387.
         if ($kind === 'api_key') {
-            return ['type' => 'api_key', 'source' => 'stored credential'];
+            return $apiKeyAuth === null && $this->auth?->apiKeyCredential($id)?->key !== null
+                ? ['type' => 'api_key', 'source' => 'stored credential']
+                : 'unresolved';
         }
 
         // A key nothing above knows the source of: `models.json`, or ambient credentials.
@@ -6874,6 +6930,8 @@ final class InteractiveMode
         $this->replay();
         $this->footer->invalidate();
 
+        $this->sayModelFallback();
+
         // Said after the transcript, so it is the last thing on screen rather than the
         // first thing buried above a conversation.
         $forked = $fork !== null;
@@ -6918,7 +6976,8 @@ final class InteractiveMode
         return function (string $cwd, SessionManager $opened) use ($createRuntime): \Pig\CodingAgent\StartedSession {
             $askTrust = function (array $choices) use ($cwd): ?\Pig\CodingAgent\TrustChoice {
                 $labels = array_map(static fn (\Pig\CodingAgent\TrustChoice $choice): string => $choice->label, $choices);
-                $answer = $this->ui->select(ProjectTrust::prompt($cwd), $labels);
+                // Upstream's `{ blockedKind: "permission" }` (642a705e): trusting a folder lets it run code.
+                $answer = $this->ui->select(ProjectTrust::prompt($cwd), $labels, blockedKind: 'permission');
 
                 foreach ($choices as $choice) {
                     if ($choice->label === $answer) {
@@ -6990,6 +7049,7 @@ final class InteractiveMode
         $this->wireSession();
         $this->listenToSession();
         $this->bindEditor();
+        $this->programResume?->report();
     }
 
     /**
@@ -7502,13 +7562,6 @@ final class InteractiveMode
             'Render Mermaid code blocks as Unicode diagrams',
             values: Settings::MERMAID_MODES,
         );
-        $rows[] = new SettingItem(
-            'showCacheMissNotices',
-            'Cache miss notices',
-            $this->settings->showCacheMissNotices() ? 'true' : 'false',
-            'Show transcript notices for cache costs and provider recovery diagnostics',
-            values: ['true', 'false'],
-        );
         $quiet = $this->settings->quietStartup();
         $rows[] = new SettingItem(
             'quietStartup',
@@ -7537,6 +7590,13 @@ final class InteractiveMode
             'configure',
             'Enable or disable individual warnings',
             submenu: fn (string $current, Closure $done): Component => $this->warningsSubmenu($done),
+        );
+        $rows[] = new SettingItem(
+            'notices',
+            'Notices',
+            'configure',
+            'Notices about cache misses, cache warming, compaction costs and dropped reasoning',
+            submenu: fn (string $current, Closure $done): Component => $this->noticesSubmenu($done),
         );
         $rows[] = new SettingItem(
             'modelThinking',
@@ -7665,7 +7725,7 @@ final class InteractiveMode
             'fullscreenCopyOnSelect',
             'Fullscreen copy on select',
             $this->settings->fullscreenCopyOnSelect() ? 'true' : 'false',
-            'Automatically copy selected text in fullscreen mode',
+            'Automatically copy selected text in fullscreen mode; disable to copy selections with ' . $this->keybindings->display('app.message.copy'),
             values: ['true', 'false'],
         );
         $wheelLines = $this->settings->fullscreenWheelScrollLines();
@@ -7754,8 +7814,8 @@ final class InteractiveMode
             $list,
             Themes::theme()->fg('accent', 'Thinking'),
             Themes::theme()->fg('muted', $saveDefault === null
-                ? '  Enter to select · Esc to go back'
-                : '  Enter to select · ' . $this->keybindings->display('app.thinking.save') . ' to set as default · Esc to go back'),
+                ? '  ' . $this->keybindings->keyText('tui.select.confirm') . ' to select · ' . $this->keybindings->keyText('tui.select.cancel') . ' to go back'
+                : '  ' . $this->keybindings->keyText('tui.select.confirm') . ' to select · ' . $this->keybindings->display('app.thinking.save') . ' to set as default · ' . $this->keybindings->keyText('tui.select.cancel') . ' to go back'),
         );
     }
 
@@ -7814,6 +7874,42 @@ final class InteractiveMode
         return $list;
     }
 
+    /** Upstream's `NOTICE_TOGGLES`: each notice's row in the Notices submenu, by `notices.*` key. */
+    private const array NOTICE_ROWS = [
+        'cacheMisses' => ['Cache misses', 'Show a notice when a response re-bills a significant part of the prompt cache'],
+        'cacheWarming' => ['Cache warming', 'Show the cost of cache warming requests'],
+        'compactionCosts' => ['Compaction costs', 'Show the cost of compactions and branch summaries'],
+        'reasoningDrops' => ['Reasoning drops', 'Show a notice when a provider drops reasoning items from a request'],
+    ];
+
+    /**
+     * Upstream's Notices submenu (a `ToggleSettingsSubmenu` of `NOTICE_TOGGLES`): one row per
+     * transcript notice, each written on its own. @param Closure(?string): void $done
+     */
+    private function noticesSubmenu(Closure $done): Component
+    {
+        $rows = [];
+
+        foreach ($this->settings->notices() as $key => $shown) {
+            $rows[] = new SettingItem($key, self::NOTICE_ROWS[$key][0], $shown ? 'true' : 'false', self::NOTICE_ROWS[$key][1], values: ['true', 'false']);
+        }
+
+        $list = new SettingsList($rows, 10, Themes::getSettingsListTheme());
+        $list->setChangeHandler(function (string $id, string $value) use ($list): void {
+            $this->settings->setNotice($id, $value === 'true');
+            $list->setValue($id, $value);
+            // Cache miss and compaction notices are derived when the transcript is drawn.
+            $this->chat->clear();
+            $this->replay();
+            $this->tui->requestRender();
+        });
+        $list->setCloseHandler(static function () use ($done): void {
+            $done(null);
+        });
+
+        return $list;
+    }
+
     /** Upstream's `DEFAULT_PROJECT_TRUST_LABELS`: the words `/settings` shows for each `defaultProjectTrust`. */
     private const array PROJECT_TRUST_LABELS = ['ask' => 'Ask', 'always' => 'Always trust', 'never' => 'Never trust'];
 
@@ -7838,7 +7934,6 @@ final class InteractiveMode
             'autoCompact' => $this->settings->setCompactionEnabled($value === 'on'),
             'autoRetry' => $this->settings->setRetryEnabled($value === 'on'),
             'cacheWarming' => $this->session->setCacheWarmingMode($value),
-            'showCacheMissNotices' => $this->settings->setShowCacheMissNotices($value === 'true'),
             'quietStartup' => $this->settings->setQuietStartup($value === 'header' ? 'header' : $value === 'true'),
             'doubleEscapeAction' => $this->settings->setDoubleEscapeAction($value),
             'treeFilterMode' => $this->settings->setTreeFilterMode($value),
@@ -8019,6 +8114,11 @@ final class InteractiveMode
     {
         $this->footer->invalidate();
         $this->programStatus->handleEvent($event);
+        // The session file, and with it the resume command, appears when the first exchange is
+        // written. The reply's message_start or the run's end sees it.
+        if ($event instanceof MessageStartEvent || $event instanceof \Pig\CodingAgent\Session\AgentSettledEvent) {
+            $this->programResume?->reportIfNone();
+        }
         $this->measureTokenSpeed($event);
 
         match (true) {
@@ -8308,12 +8408,12 @@ final class InteractiveMode
         $this->streaming = null;
     }
 
-    // ---- what cache traffic cost, behind `showCacheMissNotices` ------------------------------
+    // ---- what cache traffic cost, behind the `notices.*` settings ------------------------
 
     /** Upstream's `addCacheWarmingUsage()`. */
     private function addCacheWarmingUsage(UsageEntry $entry): void
     {
-        if (!$this->settings->showCacheMissNotices()) {
+        if (!$this->settings->notices()['cacheWarming']) {
             return;
         }
 
@@ -8341,7 +8441,7 @@ final class InteractiveMode
     /** Upstream's `addCompactionCostNotice()`: what a summary billed, from the usage on its entry. */
     private function addSummaryCostNotice(CompactionEntry|BranchSummaryEntry $summary): void
     {
-        if (!$this->settings->showCacheMissNotices() || $summary->usage === null) {
+        if (!$this->settings->notices()['compactionCosts'] || $summary->usage === null) {
             return;
         }
 
@@ -8354,59 +8454,93 @@ final class InteractiveMode
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('warning', $line), 1, 0));
     }
 
-    private static function countDroppedThinkingBlocks(AssistantMessage $message): int
-    {
-        $count = 0;
+    /**
+     * Upstream's `REASONING_DROP_DIAGNOSTICS`: the assistant diagnostics that list reasoning a
+     * provider withheld from the model, by diagnostic type — the provider's name, the
+     * transformation `type` of a withheld block, and its singular and plural names.
+     */
+    private const array REASONING_DROP_DIAGNOSTICS = [
+        'anthropic_input_transformations' => ['Anthropic', 'thinking_dropped', ['thinking block', 'thinking blocks']],
+        'openai_input_transformations' => ['OpenAI', 'reasoning', ['reasoning item', 'reasoning items']],
+    ];
 
+    /**
+     * Upstream's `getDroppedReasoning()`: the reasoning blocks the first such diagnostic of
+     * `$message` reports as withheld from its request, and their reasons in first-seen order.
+     *
+     * @return array{kind: string, count: int, reasons: list<string>}|null
+     */
+    private static function getDroppedReasoning(AssistantMessage $message): ?array
+    {
         foreach ($message->diagnostics ?? [] as $diagnostic) {
-            if ($diagnostic->type !== 'anthropic_input_transformations') {
+            $kind = self::REASONING_DROP_DIAGNOSTICS[$diagnostic->type] ?? null;
+            // Session data: diagnostics details are untyped JSON.
+            $transformations = $diagnostic->details['transformations'] ?? null;
+
+            if ($kind === null || !is_array($transformations)) {
                 continue;
             }
 
-            foreach ((array) ($diagnostic->details['transformations'] ?? []) as $transformation) {
-                if (is_array($transformation) && ($transformation['type'] ?? null) === 'thinking_dropped') {
-                    $count++;
+            $count = 0;
+            $reasons = [];
+
+            foreach ($transformations as $transformation) {
+                if (!is_array($transformation) || ($transformation['type'] ?? null) !== $kind[1]) {
+                    continue;
                 }
+
+                $count++;
+
+                if (is_string($transformation['reason'] ?? null)) {
+                    $reasons[$transformation['reason']] = true;
+                }
+            }
+
+            if ($count > 0) {
+                return ['kind' => $diagnostic->type, 'count' => $count, 'reasons' => array_map('strval', array_keys($reasons))];
             }
         }
 
-        return $count;
+        return null;
     }
 
-    /** Upstream's `maybeShowThinkingDropNotice()`: said when Anthropic dropped more thinking than last turn. */
+    /** Upstream's `maybeShowThinkingDropNotice()`: said when a provider dropped more reasoning than last turn. */
     private function maybeShowThinkingDropNotice(AssistantMessage $message): void
     {
-        if (!$this->settings->showCacheMissNotices()) {
+        if (!$this->settings->notices()['reasoningDrops']) {
             return;
         }
 
-        $dropped = self::countDroppedThinkingBlocks($message);
+        $dropped = self::getDroppedReasoning($message);
 
-        if ($dropped === 0) {
+        if ($dropped === null) {
             return;
         }
 
-        // The file already holds this message, which upstream's does not at this moment; the
-        // previous response is the last assistant message before it.
-        $previousDropped = 0;
+        // Providers report a withheld block again on every later request that replays it, so only
+        // a count above the previous response's means new losses. The file already holds this
+        // message, which upstream's does not at this moment; the previous response is the last
+        // assistant message before it.
         $branch = $this->session->store()?->branch() ?? [];
 
         for ($i = count($branch) - 1; $i >= 0; $i--) {
             $entry = $branch[$i]['message'];
 
             if ($entry instanceof AssistantMessage && $entry !== $message) {
-                $previousDropped = self::countDroppedThinkingBlocks($entry);
+                $previous = self::getDroppedReasoning($entry);
+
+                if ($previous !== null && $previous['kind'] === $dropped['kind'] && $dropped['count'] <= $previous['count']) {
+                    return;
+                }
 
                 break;
             }
         }
 
-        if ($dropped <= $previousDropped) {
-            return;
-        }
-
-        $noun = $dropped === 1 ? 'thinking block' : 'thinking blocks';
-        $line = "Anthropic dropped {$dropped} {$noun} (details in session)";
+        [$provider, , $nouns] = self::REASONING_DROP_DIAGNOSTICS[$dropped['kind']];
+        $noun = $nouns[$dropped['count'] === 1 ? 0 : 1];
+        $reasons = $dropped['reasons'] !== [] ? ': ' . implode(', ', $dropped['reasons']) : '';
+        $line = "{$provider} dropped {$dropped['count']} {$noun}{$reasons} (details in session)";
         $this->chat->addChild(new Spacer(1));
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('warning', $line), 1, 0));
     }
@@ -8414,7 +8548,7 @@ final class InteractiveMode
     /** Upstream's `maybeShowCacheMissNotice()`. */
     private function maybeShowCacheMissNotice(AssistantMessage $message): void
     {
-        if (!$this->settings->showCacheMissNotices()) {
+        if (!$this->settings->notices()['cacheMisses']) {
             return;
         }
 
@@ -8851,6 +8985,19 @@ final class InteractiveMode
         $this->chat->addChild(new Spacer(1));
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('warning', "Warning: {$message}"), 1, 0));
         $this->tui->requestRender();
+    }
+
+    /**
+     * Upstream c8c456c8: a session opened on a model that is gone or has no key falls back to
+     * another one, and says so — "Could not restore model x/y. Using a/b" — rather than silently.
+     */
+    private function sayModelFallback(): void
+    {
+        $fallback = $this->session->takeModelFallback();
+
+        if ($fallback !== null) {
+            $this->sayWarning($fallback);
+        }
     }
 
     /**

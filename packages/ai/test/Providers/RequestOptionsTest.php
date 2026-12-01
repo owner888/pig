@@ -14,6 +14,8 @@ use Pig\Ai\Pricing;
 use Pig\Ai\Providers\Anthropic;
 use Pig\Ai\Providers\AnthropicFederation;
 use Pig\Ai\Providers\AnthropicOptions;
+use Pig\Ai\Providers\AzureOpenAiResponses;
+use Pig\Ai\Providers\AzureOpenAiResponsesOptions;
 use Pig\Ai\Providers\Google;
 use Pig\Ai\Providers\GoogleOptions;
 use Pig\Ai\Providers\Mistral;
@@ -175,6 +177,44 @@ final class RequestOptionsTest extends TestCase
 
         $this->assertSame(StopReason::Error, $message->stopReason);
         $this->assertSame(1, $this->server->connections());
+    }
+
+    /** @return iterable<string, array{0: string, 1: bool}> */
+    public static function errorReportingProviders(): iterable
+    {
+        yield 'openai completions' => ['completions', true];
+        yield 'openai responses' => ['responses', true];
+        yield 'azure openai responses' => ['azure', true];
+        yield 'anthropic' => ['anthropic', true];
+        // `@google/genai`'s `ApiError` carries no headers.
+        yield 'google' => ['google', false];
+    }
+
+    /** Upstream #12376: an SDK-based adapter reports each refused attempt to `onResponse`. */
+    #[DataProvider('errorReportingProviders')]
+    public function testEachRefusedAttemptIsReportedToOnResponse(string $provider, bool $headers): void
+    {
+        $body = '{"error":{"message":"rate limited","type":"rate_limit_error","code":429}}';
+        $refusal = "HTTP/1.1 429 Too Many Requests\r\nretry-after: 0\r\nx-request-id: req-1\r\nContent-Type: application/json\r\nContent-Length: " . strlen($body) . "\r\n\r\n{$body}";
+        $url = $this->server->startSequence([[$refusal], [$refusal]]);
+        $responses = [];
+        $message = $this->send($provider, $url, [
+            'maxRetries' => 1,
+            'onResponse' => static function (array $response, Model $model) use (&$responses): void {
+                $responses[] = $response;
+            },
+        ]);
+
+        $this->assertSame(StopReason::Error, $message->stopReason);
+        $this->assertSame(2, $this->server->connections());
+        $this->assertSame([429, 429], array_column($responses, 'status'));
+
+        if ($headers) {
+            $this->assertSame('0', $responses[0]['headers']['retry-after'] ?? null);
+            $this->assertSame('req-1', $responses[0]['headers']['x-request-id'] ?? null);
+        } else {
+            $this->assertSame([], $responses[0]['headers']);
+        }
     }
 
     /** @return iterable<string, array{0: string}> */
@@ -435,6 +475,7 @@ final class RequestOptionsTest extends TestCase
                 'anthropic' => (new Anthropic())->stream($model, Transcript::normalizeContext($context), new AnthropicOptions(...$base)),
                 'completions' => (new OpenAiCompletions())->stream($model, Transcript::normalizeContext($context), new OpenAiOptions(...$base)),
                 'responses' => (new OpenAiResponses())->stream($model, Transcript::normalizeContext($context), new OpenAiOptions(...$base)),
+                'azure' => (new AzureOpenAiResponses())->stream($model, Transcript::normalizeContext($context), new AzureOpenAiResponsesOptions(...$base)),
                 'google' => (new Google())->stream($model, Transcript::normalizeContext($context), new GoogleOptions(...$base)),
                 'mistral' => (new Mistral())->stream($model, Transcript::normalizeContext($context), new MistralOptions(...$base)),
             };
@@ -452,6 +493,7 @@ final class RequestOptionsTest extends TestCase
             'anthropic' => [Api::AnthropicMessages, 'anthropic'],
             'completions' => [Api::OpenAiCompletions, 'test-provider'],
             'responses' => [Api::OpenAiResponses, 'test-provider'],
+            'azure' => [Api::AzureOpenAiResponses, 'azure'],
             'google' => [Api::GoogleGenerativeAi, 'google'],
             'mistral' => [Api::MistralConversations, 'mistral'],
         };

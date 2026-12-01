@@ -1149,9 +1149,9 @@ final class Mistral
     }
 
     /**
-     * Upstream's `mapChatStopReason()`: `stop`, `length`/`model_length`, `tool_calls`; `error` is a
-     * retryable server error ("server error" is what makes it so); anything else is an error that
-     * says which.
+     * Upstream's `mapChatStopReason()`: `stop`, `length`/`model_length`, `tool_calls`; anything else,
+     * `error` included, is an error that says which (upstream 4f3d2be9: `Retry` decides that
+     * `Provider stopped with: error` is retryable, not the message).
      *
      * @return array{0: StopReason, 1: string|null}
      */
@@ -1161,7 +1161,6 @@ final class Mistral
             'stop' => [StopReason::Stop, null],
             'length', 'model_length' => [StopReason::Length, null],
             'tool_calls' => [StopReason::ToolUse, null],
-            'error' => [StopReason::Error, 'Provider stopped with: error (server error)'],
             default => [StopReason::Error, "Provider stopped with: {$reason}"],
         };
     }

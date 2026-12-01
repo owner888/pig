@@ -129,6 +129,7 @@ final class OpenAiResponses
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
 
             if ($options?->onResponse !== null) {
@@ -375,17 +376,6 @@ final class OpenAiResponses
     private function body(Model $model, TranscriptContext $context, ?OpenAiOptions $options, array $grammar = []): array
     {
         $compat = self::compat($model);
-        // Upstream's `resolveTranscriptTools(context.messages, getResponsesToolSupport(compat))`: no
-        // top-level `tools` where every tool is declared in `additional_tools` items, the tool state
-        // up to the last removal where later tools load by tool search, the current set otherwise.
-        $transcriptTools = Transcript::resolveTranscriptTools(
-            $context->messages,
-            OpenAiResponsesShared::getResponsesToolSupport(
-                $compat?->supportsMidConvoSystemMessages ?? false,
-                $compat?->supportsAdditionalTools ?? false,
-                $compat?->supportsToolSearch ?? false,
-            ),
-        );
         $toolOptions = [
             // `supportsStrictMode: model.compat?.supportsStrictMode ?? false` — on for OpenAI's own
             // models, which carry it in their `compat` (`Models`), and off for every other endpoint
@@ -394,7 +384,10 @@ final class OpenAiResponses
             'supportsOpenAIGrammarTools' => self::supportsGrammarTools($model),
         ];
         $configurationUpdateEffort = self::getConfigurationUpdateEffort($model, $options);
-        $input = OpenAiResponsesShared::convertResponsesMessages($model, $context, self::TOOL_CALL_PROVIDERS, [
+        // Upstream's `prepareResponsesPrompt()`: the input, and top-level `tools` from the
+        // transcript — none where every tool is declared in `additional_tools` items, the tool state
+        // up to the last removal where later tools load by tool search, the current set otherwise.
+        $prompt = OpenAiResponsesShared::prepareResponsesPrompt($model, $context, self::TOOL_CALL_PROVIDERS, [
             'grammarToolInputProperties' => $grammar,
             'supportsMidConvoSystemMessages' => $compat?->supportsMidConvoSystemMessages ?? false,
             'supportsAdditionalTools' => $compat?->supportsAdditionalTools ?? false,
@@ -409,7 +402,7 @@ final class OpenAiResponses
 
         $body = [
             'model' => $model->id,
-            'input' => $input,
+            'input' => $prompt['input'],
             'stream' => true,
         ];
 
@@ -454,8 +447,8 @@ final class OpenAiResponses
             $body['service_tier'] = $options->serviceTier;
         }
 
-        if ($transcriptTools['requestTools'] !== []) {
-            $body['tools'] = OpenAiResponsesShared::convertResponsesTools($transcriptTools['requestTools'], $toolOptions);
+        if ($prompt['requestTools'] !== []) {
+            $body['tools'] = $prompt['requestTools'];
         }
 
         if ($options?->toolChoice !== null) {

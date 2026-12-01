@@ -81,6 +81,35 @@ final class TruncateTest extends TestCase
         $this->assertFalse(Truncate::tail($five, 50, strlen($five))->truncated);
     }
 
+    /** Upstream's `splitLinesForCounting()`: a final newline ends the last line, it does not start one. */
+    public function testTailDoesNotCountTheEmptyLineAfterAFinalNewline(): void
+    {
+        $this->assertSame(3, Truncate::tail("1\n2\n3\n")->totalLines);
+        $this->assertSame(3, Truncate::tail("1\n2\n3")->totalLines);
+        $this->assertSame(0, Truncate::tail('')->totalLines);
+
+        $cut = Truncate::tail("1\n2\n3\n", 2);
+        $this->assertSame("2\n3", $cut->content);
+        $this->assertSame(2, $cut->outputLines);
+    }
+
+    /** Upstream's `truncateHead()` counts lines the same way: `splitLinesForCounting()`. */
+    public function testHeadDoesNotCountTheEmptyLineAfterAFinalNewline(): void
+    {
+        $this->assertSame(3, Truncate::head("1\n2\n3\n")->totalLines);
+        $this->assertSame(3, Truncate::head("1\n2\n3")->totalLines);
+        $this->assertSame(0, Truncate::head('')->totalLines);
+
+        $whole = Truncate::head("1\n2\n3\n", 3);
+        $this->assertFalse($whole->truncated, 'three lines and a final newline fit a three-line limit');
+        $this->assertSame("1\n2\n3\n", $whole->content, 'untouched content keeps its final newline');
+
+        $cut = Truncate::head("1\n2\n3\n", 2);
+        $this->assertSame("1\n2", $cut->content);
+        $this->assertSame(2, $cut->outputLines);
+        $this->assertSame(3, $cut->totalLines);
+    }
+
     public function testTailKeepsTheEndAndDropsTheStart(): void
     {
         $this->assertSame("bb\ncc\ndd", Truncate::tail("aa\nbb\ncc\ndd", 3, 100)->content);
@@ -140,9 +169,11 @@ final class TruncateTest extends TestCase
     /** @return iterable<string, array{string, string}> */
     public static function blankLineEndings(): iterable
     {
-        // The newlines after the line count against the limit, so the piece is that much shorter.
-        yield 'LF' => ["\n", "ZZZZZEND\n\n"];
-        yield 'CRLF' => ["\r\n", "ZZZEND\r\n\r\n"];
+        // The newlines after the line count against the limit, so the piece is that much shorter. The
+        // final newline ends the last line rather than starting another (upstream's
+        // `splitLinesForCounting()`), so one blank line is left after the piece, not two.
+        yield 'LF' => ["\n", "ZZZZZZEND\n"];
+        yield 'CRLF' => ["\r\n", "ZZZZEND\r\n\r"];
     }
 
     /** Upstream #12355: only blank lines after an over-long line left only the blank lines. */
@@ -153,18 +184,19 @@ final class TruncateTest extends TestCase
 
         $this->assertTrue($cut->lastLinePartial);
         $this->assertSame($expected, $cut->content);
-        $this->assertSame(3, $cut->outputLines);
+        $this->assertSame(2, $cut->outputLines);
         $this->assertSame(10, $cut->outputBytes, 'the whole budget, newlines included');
     }
 
     public function testATrailingNewlineAfterAnOverLongLineStillShowsItsEnd(): void
     {
         // `ok\n` + a long line + `\n`: the empty last element was kept first, and the long line
-        // then came back with nothing — "(no output)" in bash.
+        // then came back with nothing — "(no output)" in bash. The final newline is not a line of
+        // its own, so the long line is the last line and its end fills the whole budget.
         $cut = Truncate::tail("ok\n" . str_repeat('Z', 20) . "\n", 50, 10);
 
         $this->assertTrue($cut->lastLinePartial);
-        $this->assertSame(str_repeat('Z', 9) . "\n", $cut->content);
+        $this->assertSame(str_repeat('Z', 10), $cut->content);
     }
 
     public function testBlankLinesAloneAreNotFilledFromALineThatIsNotAtTheEnd(): void
@@ -173,7 +205,7 @@ final class TruncateTest extends TestCase
         $cut = Truncate::tail(str_repeat('Z', 20) . "\nab\n", 50, 10);
 
         $this->assertFalse($cut->lastLinePartial);
-        $this->assertSame("ab\n", $cut->content);
+        $this->assertSame('ab', $cut->content);
     }
 
     public function testACutEndOfLineStartsOnACharacterAndNotInsideOne(): void

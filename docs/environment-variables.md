@@ -82,7 +82,7 @@ These variables are read by pig itself:
 
 | Variable | Description |
 |----------|-------------|
-| `PIG_CODING_AGENT_DIR` | Override the agent directory; default is `~/.pig/agent`. A leading `~` is expanded |
+| `PIG_CODING_AGENT_DIR` | Override the agent directory; default is `~/.pig/agent`. A leading `~` is expanded; overridden by `--agent-dir` |
 | `PIG_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir`, and overrides the `sessionDir` setting |
 | `PI_CODING_AGENT_DIR`, `PI_HOME` | Where pi's own directory is (default `~/.pi/agent`), whose `auth.json` and sessions pig shares |
 | `PIG_PACKAGE_DIR` | Override the package directory (where `CHANGELOG.md` is read), useful for Nix/Guix store paths |
@@ -98,6 +98,7 @@ These variables are read by pig itself:
 | `PIG_HARDWARE_CURSOR` | Set to `1` to show the hardware cursor when the `showHardwareCursor` setting is unset; see [Terminal setup](/docs/latest/terminal-setup) |
 | `PIG_CLEAR_ON_SHRINK` | Set to `1` to clear empty rows when the rendered content shrinks, when the `terminal.clearOnShrink` setting is unset |
 | `PIG_PROGRAM_STATUS` | `1` or `0` skips the OSC 7501 program-status query and assumes the terminal does or does not support it |
+| `OSC7577_TOKEN` | Set by terminals that support OSC 7577 program resume, not by you. pig reports how to resume the session and removes the variable from the environment of every process it starts. See [Terminal setup](/docs/latest/terminal-setup#program-resume) |
 | `PIG_HYPERLINKS` | Override OSC 8 hyperlink detection with `1`, `0`, or `auto` |
 | `PIG_IMAGE_PROTOCOL` | Override inline image detection with `kitty`, `iterm2`, `none`, or `auto` |
 | `PIG_TRUE_COLOR` | Override truecolor detection with `1`, `0`, or `auto` |

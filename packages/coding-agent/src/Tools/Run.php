@@ -46,7 +46,14 @@ final class Run
 
     public bool $timedOut = false;
 
+    /** The file the whole output is in — null when there is none, or it could not be saved (`$spillError`). */
     public ?string $spillPath = null;
+
+    /**
+     * Upstream's `OutputFileResult` `failed`: why the spill file could not be saved — a full disk, a
+     * quota, an unwritable temporary directory. The partial file is gone; the tail is all there is.
+     */
+    public ?string $spillError = null;
 
     /**
      * Upstream's `pendingAnsi` (#10504), by stream: the end of the last read that the next one
@@ -136,12 +143,12 @@ final class Run
 
     /**
      * Upstream's `OutputAccumulator` `totalLines`: how many lines the whole output has, where
-     * `output()` holds only the tail. Counted as `Truncate` counts them, so an output ending in a
-     * newline has an empty last line.
+     * `output()` holds only the tail. Counted as `Truncate::tail()` counts them: a final newline
+     * ends the last line rather than starting another.
      */
     public function totalLines(): int
     {
-        return $this->totalLines + 1;
+        return $this->totalLines + ($this->buffer !== '' && !str_ends_with($this->buffer, "\n") ? 1 : 0);
     }
 
     /** Upstream's `totalDecodedBytes`: the size of the whole output. */
@@ -167,6 +174,10 @@ final class Run
      */
     public function fullOutput(int $maxBytes): array
     {
+        if ($this->spillError !== null) {
+            return $this->retainedOutput($maxBytes);
+        }
+
         if ($this->spillPath === null || !is_file($this->spillPath)) {
             return ['content' => $this->buffer, 'truncated' => false];
         }
@@ -199,6 +210,37 @@ final class Run
         $omitted = $size - $headBytes - $tailBytes;
 
         return ['content' => "{$head}\n\n[... {$omitted} bytes omitted ...]\n\n{$tail}", 'truncated' => true];
+    }
+
+    /**
+     * Upstream 8209929f's `readRetainedOutput()`: with no spill file, the kept tail — without the
+     * first line when trimming cut it, unless that leaves nothing — within $maxBytes, behind the
+     * omission marker only when bytes are missing.
+     *
+     * @return array{content: string, truncated: bool}
+     */
+    private function retainedOutput(int $maxBytes): array
+    {
+        $retained = $this->buffer;
+
+        if ($this->firstLineCutBytes > 0) {
+            $newline = strpos($retained, "\n");
+            $clipped = $newline === false ? '' : substr($retained, $newline + 1);
+
+            if (trim($clipped) !== '') {
+                $retained = $clipped;
+            }
+        }
+
+        if (strlen($retained) > $maxBytes) {
+            $retained = ltrim(substr($retained, -$maxBytes), "\x80..\xBF");
+        }
+
+        $omitted = $this->totalBytes - strlen($retained);
+
+        return $omitted === 0
+            ? ['content' => $retained, 'truncated' => false]
+            : ['content' => "[... {$omitted} bytes omitted ...]\n\n{$retained}", 'truncated' => true];
     }
 
     /** $bytes without a UTF-8 sequence its end cuts short. */
@@ -330,28 +372,103 @@ final class Run
      */
     private function spillIfLarge(string $chunk): void
     {
-        if ($this->spill === null && ($this->totalBytes > self::SPILL_AFTER || $this->totalLines > Truncate::MAX_LINES)) {
+        if ($this->spill === null && $this->spillError === null
+            && ($this->totalBytes > self::SPILL_AFTER || $this->totalLines > Truncate::MAX_LINES)) {
             $path = ($this->spillDirectory ?? sys_get_temp_dir()) . '/' . $this->spillPrefix . '-' . bin2hex(random_bytes(8)) . '.log';
-            $handle = fopen($path, 'wb');
+            // `x`, as upstream's `wx`: a file already at the path is not ours to write over or delete.
+            [$handle, $warning] = self::withWarning(static fn (): mixed => fopen($path, 'xb'));
 
-            if ($handle === false) {
+            // Upstream 943a99e3: a temporary directory that cannot be written is said in the result,
+            // not a PHP warning drawn over the screen.
+            if (!is_resource($handle)) {
+                $this->spillError = "{$path}: " . ($warning ?? 'could not be opened');
+
                 return;
             }
+
+            $this->spillPath = $path;
+            $this->spill = $handle;
 
             // Readable by the user alone, as pi 1.0.3 makes its output files: a command's
             // output is whatever the command printed, which on a bad day is a `.env`, and the
             // temp directory is shared. Set before the first byte goes in rather than after.
-            chmod($path, 0600);
+            [$changed, $warning] = self::withWarning(static fn (): bool => chmod($path, 0600));
 
-            $this->spillPath = $path;
-            $this->spill = $handle;
+            if ($changed !== true) {
+                $this->dropSpill("{$path}: " . ($warning ?? 'could not be made private'));
+
+                return;
+            }
+
             // Everything seen so far, so the file holds the whole output and not just
             // what arrived after the threshold.
-            fwrite($handle, $this->buffer);
+            $this->writeSpill($this->buffer);
         }
 
         if (is_resource($this->spill)) {
-            fwrite($this->spill, $chunk);
+            $this->writeSpill($chunk);
+        }
+    }
+
+    /** Write to the spill file; a failure (a full disk, a quota) drops the file and says why. */
+    private function writeSpill(string $bytes): void
+    {
+        $spill = $this->spill;
+        [$written, $warning] = self::withWarning(static fn (): int|false => fwrite($spill, $bytes));
+
+        if ($written !== strlen($bytes)) {
+            $this->dropSpill($warning ?? 'wrote ' . (int) $written . ' of ' . strlen($bytes) . ' bytes');
+        }
+    }
+
+    /**
+     * Upstream's `OutputFileStream` on an error: the first failure is the reason, and the partial
+     * file is removed, since it would pass for the full output.
+     */
+    private function dropSpill(string $error): void
+    {
+        $this->spillError = $error;
+
+        if (is_resource($this->spill)) {
+            self::withWarning(fn (): bool => fclose($this->spill));
+        }
+
+        $this->spill = null;
+
+        if ($this->spillPath !== null) {
+            $path = $this->spillPath;
+            [$removed, $warning] = self::withWarning(static fn (): bool => !file_exists($path) || unlink($path));
+            $this->spillPath = null;
+
+            if ($removed !== true) {
+                $this->spillError .= "; the partial file {$path} could not be removed: " . ($warning ?? 'unknown error');
+            }
+        }
+    }
+
+    /**
+     * Run $call with PHP's warning kept as text rather than printed — `fopen()` and `fwrite()` say
+     * why they failed only that way. The `fopen(...): ` in front of it is left off whole: what the
+     * parentheses hold differs by build (the path on one, nothing on another — macOS's PHP 8.6
+     * says `fopen(): Failed to open stream`), so a caller that wants the path says it itself.
+     *
+     * @template T
+     * @param Closure(): T $call
+     * @return array{0: T, 1: string|null}
+     */
+    private static function withWarning(Closure $call): array
+    {
+        $warning = null;
+        set_error_handler(static function (int $errno, string $message) use (&$warning): bool {
+            $warning ??= preg_replace('/^\w+\([^)]*\): /', '', $message);
+
+            return true;
+        });
+
+        try {
+            return [$call(), $warning];
+        } finally {
+            restore_error_handler();
         }
     }
 
@@ -371,9 +488,16 @@ final class Run
             $this->flushUpdate();
         }
 
+        // Upstream 8209929f: closing can fail too (a quota or a network file system reports the
+        // full disk only then), and a file that failed is not the full output.
         if (is_resource($this->spill)) {
-            fclose($this->spill);
+            $spill = $this->spill;
+            [$closed, $warning] = self::withWarning(static fn (): bool => fclose($spill));
             $this->spill = null;
+
+            if ($closed !== true) {
+                $this->dropSpill($warning ?? "Could not close {$this->spillPath}");
+            }
         }
     }
 }

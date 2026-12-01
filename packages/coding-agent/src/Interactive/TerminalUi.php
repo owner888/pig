@@ -140,7 +140,7 @@ final class TerminalUi implements ExtensionUi
     }
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null): ?string
+    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
         // The empty check first: a hook offering nothing to choose from is its own mistake
         // and does not need a line about the screen being busy.
@@ -150,7 +150,7 @@ final class TerminalUi implements ExtensionUi
 
         $items = array_map(static fn (string $option): SelectItem => new SelectItem($option), $options);
 
-        return $this->ask($title, new SelectList($items, 8, Themes::getSelectListTheme()), timeout: $timeout);
+        return $this->ask($title, new SelectList($items, 8, Themes::getSelectListTheme()), ProgramStatusReporter::dialogBlockedStatus($blockedKind ?? 'question', $title), $timeout);
     }
 
     /**
@@ -160,7 +160,7 @@ final class TerminalUi implements ExtensionUi
      * because escape then means the same thing here as everywhere else.
      */
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null): bool
+    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
     {
         if (!$this->canAsk()) {
             return false;
@@ -175,13 +175,13 @@ final class TerminalUi implements ExtensionUi
         return $this->ask(
             trim($message) === '' ? $title : $title . ' — ' . $message,
             $list,
-            new BlockedStatus('permission', $title),
+            ProgramStatusReporter::dialogBlockedStatus($blockedKind ?? 'permission', $title),
             $timeout,
         ) === 'yes';
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null): ?string
+    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
     {
         if (!$this->canAsk() || $signal?->aborted() === true) {
             return null;
@@ -212,7 +212,7 @@ final class TerminalUi implements ExtensionUi
             $heading,
             $field,
             'enter to submit, esc to cancel',
-            new BlockedStatus('question', $title),
+            ProgramStatusReporter::dialogBlockedStatus($blockedKind ?? 'question', $title),
         );
 
         try {

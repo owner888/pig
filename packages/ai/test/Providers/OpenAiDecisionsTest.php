@@ -87,6 +87,25 @@ final class OpenAiDecisionsTest extends TestCase
         $this->assertEqualsWithDelta(0.06, $result->usage?->cost->total, 1e-12);
     }
 
+    /** Upstream's "reports cached and cache-write input tokens separately at the catalog price" (e5d93ea0). */
+    public function testCachedAndCacheWriteInputTokensAreSplitOutAtTheCataloguePrice(): void
+    {
+        $base = $this->serve(static fn (): array => [200, [], json_encode(['answers' => self::wireAnswers(), 'usage' => [
+            'input_tokens' => 2000,
+            'input_tokens_details' => ['cached_tokens' => 1600, 'cache_write_tokens' => 100],
+            'output_tokens' => 0,
+            'total_tokens' => 2000,
+        ]])]);
+        $builtin = Models::findOfType(ModelType::Classifier, 'openai', 'gpt-6-luna');
+        $this->assertInstanceOf(ClassifierModel::class, $builtin);
+        $luna = new ClassifierModel($builtin->id, $builtin->name, $builtin->api, $builtin->provider, $base . '/v1', $builtin->contextWindow, $builtin->input, $builtin->pricing);
+
+        $result = self::classify($luna, self::context(), new ClassifierOptions(apiKey: 'secret'));
+
+        $this->assertSame([300, 0, 1600, 100, 2000], [$result->usage?->input, $result->usage?->output, $result->usage?->cacheRead, $result->usage?->cacheWrite, $result->usage?->totalTokens]);
+        $this->assertEqualsWithDelta(0.0002, $result->usage?->cost->total, 1e-12);
+    }
+
     public function testImagesGoAfterTheStateInOneUserMessage(): void
     {
         $base = $this->serve(static fn (): array => [200, [], json_encode(['answers' => self::wireAnswers()])]);
@@ -170,6 +189,24 @@ final class OpenAiDecisionsTest extends TestCase
 
         $this->assertSame(2, $attempt);
         $this->assertSame(StopReason::Stop, $result->stopReason, (string) $result->errorMessage);
+    }
+
+    /** Upstream #12376: every attempt's response reaches `onResponse`, the refused one with its headers. */
+    public function testEachAttemptsResponseIsReportedToOnResponse(): void
+    {
+        $attempt = 0;
+        $base = $this->serve(static function () use (&$attempt): array {
+            return ++$attempt === 1 ? [503, ['retry-after-ms' => '0', 'content-type' => 'text/plain'], 'busy'] : [200, [], json_encode(['answers' => self::wireAnswers()])];
+        });
+        $responses = [];
+
+        $result = self::classify(self::luna($base), self::context(), new ClassifierOptions(apiKey: 'secret', onResponse: static function (array $response) use (&$responses): void {
+            $responses[] = $response;
+        }));
+
+        $this->assertSame(StopReason::Stop, $result->stopReason, (string) $result->errorMessage);
+        $this->assertSame([503, 200], array_column($responses, 'status'));
+        $this->assertSame('0', $responses[0]['headers']['retry-after-ms'] ?? null);
     }
 
     public function testOtherHttpFailuresCarryTheApiErrorBody(): void

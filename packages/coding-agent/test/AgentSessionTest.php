@@ -2552,6 +2552,7 @@ final class AgentSessionTest extends TestCase
         // model came back on whatever the settings said.
         $this->assertSame('claude-haiku-4-5', $second->model()?->id);
         $this->assertSame(ThinkingLevel::High, $second->thinkingLevel());
+        $this->assertNull($second->takeModelFallback(), 'a restored model is nothing to warn about');
     }
 
     public function testAModelNamedOnTheCommandLineBeatsTheFile(): void
@@ -2607,10 +2608,32 @@ final class AgentSessionTest extends TestCase
         $second->restore($reopened->messages());
         $second->restoreSettings();
 
-        // Not a reason to refuse to open the conversation: it falls back to what it had,
-        // and the footer says which model is answering.
+        // Not a reason to refuse to open the conversation: it falls back to what it had, and
+        // says so — upstream c8c456c8 — once, for the mode to show.
         $this->assertSame('test-model', $second->model()?->id);
         $this->assertCount(2, $second->messages());
+        $this->assertSame('Could not restore model some-vendor/a-model-nobody-here-has. Using anthropic/test-model', $second->takeModelFallback());
+        $this->assertNull($second->takeModelFallback());
+    }
+
+    public function testASessionAlreadyOnItsRecordedModelHasNoFallbackToReport(): void
+    {
+        $store = SessionManager::create(sys_get_temp_dir());
+        $first = $this->session(['hello'], store: $store);
+
+        Async::run(static fn () => $first->prompt('hi'));
+
+        // Reopened with no key for anything: the recorded model is not restored, but the session
+        // is already on it and nothing else was chosen, so "Could not restore model
+        // anthropic/test-model. Using anthropic/test-model" would report a switch that never
+        // happened (it printed during RpcModeTest's switch, fork and clone runs).
+        $reopened = SessionManager::open($store->path);
+        $second = $this->session([], store: $reopened, getApiKey: static fn (): ?string => null);
+        $second->restore($reopened->messages());
+        $second->restoreSettings();
+
+        $this->assertSame('test-model', $second->model()?->id);
+        $this->assertNull($second->takeModelFallback());
     }
 
     // ---- which model -------------------------------------------------------------------

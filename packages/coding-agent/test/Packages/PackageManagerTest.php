@@ -335,6 +335,45 @@ final class PackageManagerTest extends TestCase
         $this->assertDirectoryDoesNotExist("{$this->home}/git/localhost", 'empty parents are pruned');
     }
 
+    /**
+     * Upstream b513b64d: ssh runs in batch mode unless `GIT_SSH_COMMAND` is set, and a git that
+     * failed for want of a prompt says what to set up.
+     */
+    public function testGitNeverPromptsAndAFailedPromptSaysWhatToSetUp(): void
+    {
+        // A `git` that reports its environment and fails as a password prompt would.
+        $bin = "{$this->root}/bin";
+        mkdir($bin, 0o700, true);
+        file_put_contents("{$bin}/git", "#!/bin/sh\necho \"ssh=[\$GIT_SSH_COMMAND] prompt=[\$GIT_TERMINAL_PROMPT]\" >&2\necho \"fatal: could not read Username for 'https://example.test': terminal prompts disabled\" >&2\nexit 128\n");
+        chmod("{$bin}/git", 0o700);
+        $path = (string) getenv('PATH');
+        $sshCommand = getenv('GIT_SSH_COMMAND');
+        putenv("PATH={$bin}:{$path}");
+        $failure = static function (\Closure $install): string {
+            try {
+                $install();
+            } catch (PackageError $error) {
+                return $error->getMessage();
+            }
+
+            self::fail('the install did not fail');
+        };
+
+        try {
+            putenv('GIT_SSH_COMMAND');
+            $message = $failure(fn () => $this->manager()->install('git:https://example.test/acme/private'));
+            $this->assertStringContainsString('ssh=[ssh -o BatchMode=yes] prompt=[0]', $message);
+            $this->assertStringEndsWith("terminal prompts disabled\ngit cannot ask for a password or passphrase while pig runs. Set up a git credential helper or an ssh agent.", $message);
+
+            putenv('GIT_SSH_COMMAND=ssh -i /Users/dev/.ssh/acme');
+            $message = $failure(fn () => $this->manager()->install('git:https://example.test/acme/private'));
+            $this->assertStringContainsString('ssh=[ssh -i /Users/dev/.ssh/acme]', $message, "the user's own command is kept");
+        } finally {
+            putenv("PATH={$path}");
+            putenv($sshCommand === false ? 'GIT_SSH_COMMAND' : "GIT_SSH_COMMAND={$sshCommand}");
+        }
+    }
+
     public function testResolveClonesAPackageThatIsConfiguredAndNotInstalled(): void
     {
         $repo = $this->bareRepository(['extensions/a.php' => '<?php']);

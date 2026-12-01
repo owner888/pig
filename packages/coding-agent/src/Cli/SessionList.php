@@ -312,7 +312,7 @@ final class SessionList implements Component, Focusable, InputHandler, CapturesV
                 '',
                 ...$this->renameInput->render($width),
                 '',
-                $theme->fg('muted', Width::truncate($key('tui.select.confirm') . ' to save · ' . $key('tui.select.cancel') . ' to cancel', $width, '…')),
+                $theme->fg('muted', Width::truncate($key('tui.input.submit') . ' to save · ' . $key('tui.select.cancel') . ' to cancel', $width, '…')),
             ];
         }
 
@@ -359,9 +359,9 @@ final class SessionList implements Component, Focusable, InputHandler, CapturesV
             $message = match (true) {
                 $this->namedOnly && $this->scope === self::ALL => "  No named sessions found. Press {$named} to show all.",
                 $this->namedOnly => "  No named sessions in current folder. Press {$named} to show all"
-                    . ($this->loadAll === null ? '.' : ', or Tab to view all.'),
+                    . ($this->loadAll === null ? '.' : ', or ' . $key('tui.input.tab') . ' to view all.'),
                 $this->scope === self::ALL || $this->loadAll === null => '  No sessions found',
-                default => '  No sessions in current folder. Press Tab to view all.',
+                default => '  No sessions in current folder. Press ' . $key('tui.input.tab') . ' to view all.',
             };
             $lines[] = $theme->fg('muted', Width::truncate($message, $width, '…'));
 

@@ -435,6 +435,7 @@ final class MessageJson
             // Upstream's optional splits, left out when the provider reported none.
             'cacheWrite1h' => $usage->cacheWrite1h,
             'reasoning' => $usage->reasoning,
+            'imageOutput' => $usage->imageOutput,
         ], static fn (?int $value): bool => $value !== null) + [
             'totalTokens' => $usage->totalTokens,
             'cost' => [
@@ -469,6 +470,7 @@ final class MessageJson
             ),
             isset($usage['reasoning']) ? (int) $usage['reasoning'] : null,
             isset($usage['cacheWrite1h']) ? (int) $usage['cacheWrite1h'] : null,
+            isset($usage['imageOutput']) ? (int) $usage['imageOutput'] : null,
         );
     }
 

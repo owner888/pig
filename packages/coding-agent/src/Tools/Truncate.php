@@ -29,9 +29,17 @@ final class Truncate
      */
     public static function head(string $content, int $maxLines = self::MAX_LINES, int $maxBytes = self::MAX_BYTES): Truncation
     {
-        $lines = explode("\n", $content);
+        // Counted as `tail()` counts them — upstream's `truncateHead()` uses `splitLinesForCounting()` too.
+        $lines = self::linesForCounting($content);
+        $totalLines = count($lines);
+        $totalBytes = strlen($content);
 
-        return self::headOf($lines, count($lines), strlen($content), strlen($lines[0]), $maxLines, $maxBytes);
+        // Untouched, the content goes back as it came, final newline included.
+        if ($totalLines <= $maxLines && $totalBytes <= $maxBytes) {
+            return new Truncation($content, false, null, $totalLines, $totalBytes, $totalLines, $totalBytes, $maxLines, $maxBytes);
+        }
+
+        return self::headOf($lines, $totalLines, $totalBytes, strlen($lines[0]), $maxLines, $maxBytes);
     }
 
     /**
@@ -39,9 +47,10 @@ final class Truncate
      *
      * $prefix is the text's first lines, as many as the loop below can keep and one more: past
      * $maxLines, or past $maxBytes joined (that line may be cut short, since only its being too
-     * long counts). The counts are the whole text's. Upstream patches `totalLines` / `totalBytes`
-     * onto a `truncateHead()` of the stored lines; here `head()` itself goes through this, so the
-     * two cannot drift apart.
+     * long counts). The counts are the whole text's, lines counted as `head()` counts them (a final
+     * newline ends the last line rather than starting one). Upstream patches `totalLines` /
+     * `totalBytes` onto a `truncateHead()` of the stored lines; here `head()` itself goes through
+     * this, so the two cannot drift apart.
      *
      * @param list<string> $prefix
      * @param int $firstLineBytes the first line's whole length, kept even when the line was not
@@ -87,6 +96,12 @@ final class Truncate
             );
         }
 
+        // `truncateHead()` splits the joined lines with `splitLinesForCounting()`: an empty last line
+        // is the final newline, not a line to keep.
+        if (count($prefix) > 1 && $prefix[count($prefix) - 1] === '') {
+            array_pop($prefix);
+        }
+
         $kept = [];
         $bytes = 0;
         $by = 'lines';
@@ -120,7 +135,7 @@ final class Truncate
      */
     public static function tail(string $content, int $maxLines = self::MAX_LINES, int $maxBytes = self::MAX_BYTES): Truncation
     {
-        $lines = explode("\n", $content);
+        $lines = self::linesForCounting($content);
         $totalLines = count($lines);
         $totalBytes = strlen($content);
 
@@ -255,6 +270,27 @@ final class Truncate
     }
 
     /** Upstream's `isBlankLine()`: nothing but whitespace, a lone `\r` included. */
+    /**
+     * Upstream's `splitLinesForCounting()`: the lines of $content, without the empty one after a
+     * final newline — `seq 1 100000` is 100000 lines, not 100001 — and none for no content.
+     *
+     * @return list<string>
+     */
+    private static function linesForCounting(string $content): array
+    {
+        if ($content === '') {
+            return [];
+        }
+
+        $lines = explode("\n", $content);
+
+        if (str_ends_with($content, "\n")) {
+            array_pop($lines);
+        }
+
+        return $lines;
+    }
+
     private static function isBlank(string $line): bool
     {
         return trim($line) === '';

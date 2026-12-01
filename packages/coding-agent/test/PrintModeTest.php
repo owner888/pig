@@ -131,6 +131,7 @@ final class PrintModeTest extends TestCase
         bool $store = false,
         ?Settings $settings = null,
         array $fileCommands = [],
+        ?SessionManager $resume = null,
     ): int {
         $this->out = fopen('php://temp', 'w+') ?: throw new RuntimeException('no temp stream');
         $this->err = fopen('php://temp', 'w+') ?: throw new RuntimeException('no temp stream');
@@ -151,11 +152,17 @@ final class PrintModeTest extends TestCase
         $this->session = new AgentSession(
             $agent,
             $this->cwd,
-            $store ? SessionManager::create($this->cwd) : null,
+            $resume ?? ($store ? SessionManager::create($this->cwd) : null),
             $settings,
             $extensionRunner,
             $fileCommands,
         );
+
+        // As `--continue` does it (`CodingAgent::session()`).
+        if ($resume !== null) {
+            $this->session->restore($resume->messages());
+            $this->session->restoreSettings();
+        }
 
         $printing = new PrintMode($this->session, $mode, $extensionRunner, $customTools, $this->out, $this->err);
 
@@ -284,6 +291,20 @@ final class PrintModeTest extends TestCase
         $this->assertSame(0, $code);
         $this->assertSame("the sky is blue\n", $this->printed());
         $this->assertSame('', $this->complained());
+    }
+
+    /** Upstream c8c456c8: `-c` into a session whose model is gone says what it used instead, on stderr. */
+    public function testContinuingASessionWhoseModelIsGoneWarnsOnStandardError(): void
+    {
+        $this->answers = ['first', 'second'];
+        $this->execute(['hello'], store: true);
+        $path = (string) $this->session->store()?->path;
+        SessionManager::open($path)->appendModelChange('gone', 'missing-model');
+
+        $this->execute(['again'], resume: SessionManager::open($path));
+
+        $this->assertSame("second\n", $this->printed());
+        $this->assertSame("Warning: Could not restore model gone/missing-model. Using anthropic/claude-test\n", $this->complained());
     }
 
     public function testOnlyTheLastAnswerIsPrinted(): void

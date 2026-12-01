@@ -385,9 +385,25 @@ final class SettingsListTest extends TestCase
     {
         $drawn = implode("\n", $this->list(self::two())->render(80));
 
-        $this->assertStringContainsString('Enter', $drawn);
-        $this->assertStringContainsString('Space', $drawn, 'Space changes a row, so it belongs on the hint');
-        $this->assertStringContainsString('Esc', $drawn);
+        $this->assertStringContainsString('enter/space to change', $drawn, 'Space changes a row, so it belongs on the hint');
+        $this->assertStringContainsString('escape/ctrl+c when done', $drawn);
+    }
+
+    /** Upstream #12541: the hint names the configured keys, not Enter and Esc. */
+    public function testTheHintNamesRemappedKeys(): void
+    {
+        \Pig\Tui\Keybindings::setKeybindings(new \Pig\Tui\KeybindingsManager(\Pig\Tui\Keybindings::definitions(), [
+            'tui.select.confirm' => ['ctrl+y'],
+            'tui.select.cancel' => ['ctrl+q'],
+        ]));
+
+        try {
+            $drawn = implode("\n", $this->list(self::two())->render(80));
+        } finally {
+            \Pig\Tui\Keybindings::reset();
+        }
+
+        $this->assertStringContainsString('ctrl+y/space to change · ctrl+q when done', $drawn);
     }
 
     public function testTheHintFitsANarrowTerminal(): void

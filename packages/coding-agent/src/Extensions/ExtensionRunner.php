@@ -107,6 +107,9 @@ final class ExtensionRunner
 
     private readonly ExtensionState $state;
 
+    /** Set by `invalidate()`. */
+    private bool $invalidated = false;
+
     /** @param list<LoadedExtension> $extensions in the order they were loaded, which is the order they run */
     public function __construct(
         array $extensions = [],
@@ -115,6 +118,26 @@ final class ExtensionRunner
     ) {
         $this->extensions = $extensions;
         $this->state = new ExtensionState();
+
+        // Upstream 18e99051: a `events()` handler that throws is an extension error like any other —
+        // until this runner is invalidated, so one still running when its session is replaced does
+        // not report into the replacement's UI.
+        foreach ($extensions as $extension) {
+            $extension->api->events()->reportErrorsTo(function (ExtensionError $error): void {
+                if (!$this->invalidated) {
+                    $this->emitError($error);
+                }
+            });
+        }
+    }
+
+    /**
+     * Upstream's `runtime.invalidate()`, as far as errors go: what a handler of this runner's
+     * extensions reports from here on is dropped, for its session has been replaced.
+     */
+    public function invalidate(): void
+    {
+        $this->invalidated = true;
     }
 
     public function setStore(?SessionManager $store): void

@@ -177,7 +177,7 @@ return static function (ExtensionApi $pig): void {
      * knows, that a script can call it too. The arguments are the tool's own parameters, so they
      * are not repeated; what a call resolves to is upstream's `describeOutput()` of the tool's
      * output schema — "a string" without one, the field list for an object (`bash`'s
-     * `{ output, truncated, full_output_path?, exit_code, wall_time_seconds }`), each variant's
+     * `{ output, truncated, full_output_path?, full_output_error?, exit_code, wall_time_seconds }`), each variant's
      * fields for a union of objects, the type when it holds no object shape, and otherwise a pointer to
      * `describe_tool()`: the whole type of a large schema would go out with every request (#11501).
      */
@@ -481,7 +481,14 @@ return static function (ExtensionApi $pig): void {
                 return '{ ' . implode(', ', array_slice($keys, 0, 6)) . (count($keys) > 6 ? ', ...' : '') . ' }';
             }
 
-            return is_string($value) ? 'a string' : 'a ' . get_debug_type($value);
+            // Upstream's `a ${typeof value}`: JavaScript has one number type, so an int and a float
+            // are both "a number", as a bool is "a boolean".
+            return match (true) {
+                is_string($value) => 'a string',
+                is_int($value), is_float($value) => 'a number',
+                is_bool($value) => 'a boolean',
+                default => 'a ' . get_debug_type($value),
+            };
         };
         $withArticle = static fn (string $word): string => (preg_match('/^[aeiou]/', $word) === 1 ? 'an ' : 'a ') . $word;
         $isRecord = static fn (mixed $value): bool => is_array($value) && !array_is_list($value);
@@ -612,6 +619,42 @@ return static function (ExtensionApi $pig): void {
             }
 
             return new ImagesContext($blocks);
+        };
+        // Upstream's `checkImagesOptions()`: the optional third argument, `aspectRatio` and `size`
+        // only, so a typo or a request field such as `apiKey` never passes silently. `[]` is no
+        // options: PHP writes an empty map and an empty list the same way.
+        $checkImagesOptions = static function (mixed $options) use ($isRecord, $describeValue): array {
+            $fail = static fn (string $problem): RuntimeException => new RuntimeException("\$models->generateImages() {$problem}. Expected options: ['aspectRatio' => ..., 'size' => ...], both optional. See \"Generate images\" in " . CodemodeDescription::DOCS_PATH . '.');
+
+            if ($options === null || $options === []) {
+                return [];
+            }
+
+            if (!$isRecord($options)) {
+                throw $fail('expects an options array as its third argument, got ' . $describeValue($options));
+            }
+
+            foreach (array_keys($options) as $key) {
+                if ($key !== 'aspectRatio' && $key !== 'size') {
+                    throw $fail("does not accept options.{$key}");
+                }
+            }
+
+            $checked = [];
+
+            foreach ($options as $key => $value) {
+                if ($value === null) {
+                    continue;
+                }
+
+                if (!is_string($value) || trim($value) === '') {
+                    throw $fail("options.{$key} must be a non-empty string, got " . $describeValue($value));
+                }
+
+                $checked[$key] = trim($value);
+            }
+
+            return $checked;
         };
 
         // At most four model calls at once, in call order — upstream's `createLimiter()`.
@@ -839,9 +882,11 @@ return static function (ExtensionApi $pig): void {
                 '$models->generateImages',
                 ModelType::Image,
                 $args,
-                $checkImagesContext,
-                static function (ImageModel $model, ImagesContext $context) use (&$generatedImages, $callSignal, $auth): AssistantImages {
-                    $result = Models::generateImages($model, $context, new ImagesOptions(signal: $callSignal, apiKey: $auth?->apiKey($model->provider)));
+                // The context first, then the options, as upstream checks them.
+                static fn (mixed $context): array => [$checkImagesContext($context), $checkImagesOptions($args[2] ?? null)],
+                static function (ImageModel $model, array $checked) use (&$generatedImages, $callSignal, $auth): AssistantImages {
+                    [$context, $options] = $checked;
+                    $result = Models::generateImages($model, $context, new ImagesOptions(...[...$options, 'signal' => $callSignal, 'apiKey' => $auth?->apiKey($model->provider)]));
                     $generatedImages += count(array_filter($result->output, static fn ($block): bool => $block instanceof ImageContent));
 
                     return $result;

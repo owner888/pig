@@ -55,8 +55,10 @@ use Throwable;
  *   and `maxTokens` as `max_output_tokens` (at least 16) unless the model's compat says
  *   `supportsMaxOutputTokens: false` (upstream #12269; it used to be dropped).
  * - **A thinking level change is a `configuration_update` input item** on a model whose compat says
- *   `supportsMidConvoEffort` (the GPT-6 family), under a fixed `reasoning.effort`, as on the `openai`
- *   provider and in Codex, so a change keeps the prompt cache (upstream #12269).
+ *   `supportsMidConvoEffort` (the GPT-6 family), so a change keeps the prompt cache (upstream
+ *   #12269). The request's `reasoning.effort` is the first level the transcript sets, rebuilt
+ *   from this model's retained replies, and an item goes out only where the level changes
+ *   (upstream #12361: `medium` plus a `high` update reasoned less than `high`).
  * - **Its own retry loop**, not `retryProviderRequest()`: `maxRetries` attempts (none by default),
  *   a 429/5xx or a rate-limit text retried after `retry-after-ms`/`retry-after` or a doubling second,
  *   a terminal quota message never; and a ChatGPT usage limit worded as one (`parseErrorResponse()`).
@@ -112,9 +114,6 @@ final class OpenAiCodexResponses
 
     /** Upstream's `MIN_OUTPUT_TOKENS`: "The Responses API rejects max_output_tokens below 16" (#6265). */
     private const int MIN_OUTPUT_TOKENS = 16;
-
-    /** Upstream's `CONFIGURATION_UPDATE_REQUEST_EFFORT`: "Fixed reasoning.effort while configuration_update items carry the thinking level." */
-    private const string CONFIGURATION_UPDATE_REQUEST_EFFORT = 'medium';
 
     /** Upstream's `SESSION_WEBSOCKET_CACHE_TTL_MS`: how long a session's connection waits unused. */
     private const int SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -796,8 +795,9 @@ final class OpenAiCodexResponses
 
     /**
      * Upstream's `buildCachedWebSocketRequestBody()` and `getCachedWebSocketInputDelta()`: when the
-     * body is the last one's but for `input`, and its input begins with the last input followed by
-     * what the last response said, only the rest is sent, after the last response's id. Anything
+     * body is the last one's but for `input` and `max_output_tokens`, and its input begins with the
+     * last input followed by what the last response said, only the rest is sent, after the last
+     * response's id. Anything
      * else forgets the continuation and sends the whole body.
      *
      * @param array<string, mixed> $body
@@ -812,8 +812,11 @@ final class OpenAiCodexResponses
         }
 
         $delta = null;
+        // Upstream's `requestBodyWithoutInput()`: "max_output_tokens only limits the new response:
+        // the clamp to the context window changes it as the input grows, and OpenAI applies a
+        // changed limit to a continued response (#12444)."
         $without = static function (array $body): string {
-            unset($body['input'], $body['previous_response_id']);
+            unset($body['input'], $body['previous_response_id'], $body['max_output_tokens']);
 
             return self::encode($body);
         };
@@ -1029,22 +1032,19 @@ final class OpenAiCodexResponses
         $supportsGrammarTools = $compat?->grammarTools ?? false;
         $supportsAdditionalTools = $compat?->supportsAdditionalTools ?? false;
         $supportsToolSearch = $compat?->supportsToolSearch ?? false;
-        $transcriptTools = Transcript::resolveTranscriptTools(
-            $context->messages,
-            OpenAiResponsesShared::getResponsesToolSupport($compat?->supportsMidConvoSystemMessages ?? false, $supportsAdditionalTools, $supportsToolSearch),
-        );
         $toolOptions = ['strict' => null, 'supportsStrictMode' => $supportsStrictMode, 'supportsOpenAIGrammarTools' => $supportsGrammarTools];
-        // Upstream's comment: "The system prompt goes into a leading developer item, not top-level
-        // `instructions`, as in Codex. From GPT-6.2 on, the backend appends `instructions` after
-        // `input`, so every new turn changed the prompt before the system prompt and it was never
-        // served from the prompt cache (#12273)."
-        $messages = OpenAiResponsesShared::convertResponsesMessages($model, $context, self::CODEX_TOOL_CALL_PROVIDERS, [
+        // Upstream: "Keep the system prompt in a leading developer item, not top-level instructions:
+        // GPT-6.2+ appends instructions after input, preventing cache reuse across turns (#12273).
+        // On the Codex backend, medium + a high update can reason less than request-level high
+        // (#12361). Pin the initial effort instead."
+        $prompt = OpenAiResponsesShared::prepareResponsesPrompt($model, $context, self::CODEX_TOOL_CALL_PROVIDERS, [
             'grammarToolInputProperties' => $grammar,
             'supportsMidConvoSystemMessages' => $compat?->supportsMidConvoSystemMessages ?? false,
             'supportsAdditionalTools' => $supportsAdditionalTools,
             'supportsToolSearch' => $supportsToolSearch,
             'toolOptions' => $toolOptions,
             'configurationUpdateEffort' => $configurationUpdateEffort,
+            'effortBaseline' => 'initial',
         ]);
 
         $textVerbosity = $options?->textVerbosity;
@@ -1052,7 +1052,7 @@ final class OpenAiCodexResponses
             'model' => $model->id,
             'store' => false,
             'stream' => true,
-            'input' => $messages,
+            'input' => $prompt['input'],
             'text' => ['verbosity' => $textVerbosity !== null && $textVerbosity !== '' ? $textVerbosity : 'low'],
             'include' => ['reasoning.encrypted_content'],
             // `prompt_cache_key: cacheSessionId` — undefined, and so left out, when there is none.
@@ -1074,17 +1074,15 @@ final class OpenAiCodexResponses
             $body['service_tier'] = $options->serviceTier;
         }
 
-        if ($transcriptTools['requestTools'] !== []) {
-            $body['tools'] = OpenAiResponsesShared::convertResponsesTools($transcriptTools['requestTools'], $toolOptions);
+        if ($prompt['requestTools'] !== []) {
+            $body['tools'] = $prompt['requestTools'];
         }
 
         $reasoningEffort = $options?->reasoningEffort;
 
         if ($reasoningEffort !== null) {
-            // Held fixed while `configuration_update` items carry the level.
-            $effort = $configurationUpdateEffort === null
-                ? self::resolveReasoningEffort($model, $reasoningEffort)
-                : self::CONFIGURATION_UPDATE_REQUEST_EFFORT;
+            // The first effort the transcript sets, with later changes as `configuration_update` items.
+            $effort = $prompt['requestEffortBaseline'] ?? self::resolveReasoningEffort($model, $reasoningEffort);
 
             if ($effort !== null) {
                 $body['reasoning'] = [

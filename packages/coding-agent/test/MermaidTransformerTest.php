@@ -14,7 +14,7 @@ use Pig\Tui\Images\TerminalImage;
 /**
  * Upstream's Mermaid transformer: a top-level ```mermaid block drawn as code-span rows, and left
  * as written when it is off, still streaming under `final`, too wide, or not drawable; a source
- * that did not all parse keeps its block and gets one warning line.
+ * that did not all parse, or a finished one too wide, keeps its block and gets one warning line.
  */
 final class MermaidTransformerTest extends TestCase
 {
@@ -64,7 +64,7 @@ final class MermaidTransformerTest extends TestCase
 
     public function testWhatCannotBeDrawnOrDoesNotFitIsLeftAsWritten(): void
     {
-        $this->assertSame(self::FLOW, MermaidTransformer::transform(self::FLOW, false, 8), 'wider than the room');
+        $this->assertSame(self::FLOW, MermaidTransformer::transform(self::FLOW, true, 8), 'wider than the room, while it streams');
 
         $gantt = "```mermaid\ngantt\n  task :a1, 2024-01-01, 30d\n```";
         $this->assertSame($gantt, MermaidTransformer::transform($gantt, false, 80), 'a kind it does not draw');
@@ -74,6 +74,22 @@ final class MermaidTransformerTest extends TestCase
 
         $nested = "- a list\n\n  ```mermaid\n  graph TD\n  A --> B\n  ```";
         $this->assertSame($nested, MermaidTransformer::transform($nested, false, 80), 'inside a list item');
+    }
+
+    /** Upstream 9034e8a8: a finished diagram too wide for the room keeps its source and says so. */
+    public function testAFinishedDiagramThatDoesNotFitSaysHowWideItIs(): void
+    {
+        $this->assertSame(
+            str_replace("```\n\nDone.", "```\n\n`Mermaid diagram not rendered: needs 10 columns, 8 available`  \n\nDone.", self::FLOW),
+            Ansi::strip(MermaidTransformer::transform(self::FLOW, false, 8)),
+        );
+
+        // Too wide and not all parsed: the warning, since a wider terminal would not draw it either.
+        $invalid = "```mermaid\nflowchart LR\n  A[Start] --> B[Done]\n  C-->\n```";
+        $narrow = Ansi::strip(MermaidTransformer::transform($invalid, false, 8));
+        $this->assertStringContainsString('Mermaid diagram not rendered: dropped', $narrow);
+        $this->assertStringNotContainsString('columns', $narrow);
+        $this->assertSame($invalid, MermaidTransformer::transform($invalid, true, 8));
     }
 
     public function testAFinishedSourceThatDidNotAllParseKeepsItsBlockAndSaysWhy(): void

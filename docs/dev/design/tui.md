@@ -14,7 +14,7 @@ rather than take the rows off the page. The first batch is the display and termi
 
 | Key | Default | Where |
 |---|---|---|
-| `showCacheMissNotices` | `false` | `CacheStats` (upstream's `cache-stats.ts`): a line when a prompt that should have been read was billed again — 20,000 tokens or ten cents, a 1,024-token noise floor, reset at a compaction or branch summary, the idle gap named past the 5-minute TTL — plus `Cache warmed`, `Compaction: N tokens billed` and the dropped-thinking line. `/session` adds `Cache re-billed` |
+| `notices.cacheMisses` / `cacheWarming` / `compactionCosts` / `reasoningDrops` | `false` | `CacheStats` (upstream's `cache-stats.ts`): `cacheMisses` a line when a prompt that should have been read was billed again — 20,000 tokens or ten cents, a 1,024-token noise floor, reset at a compaction or branch summary, the idle gap named past the 5-minute TTL; `cacheWarming` `Cache warmed`, `compactionCosts` `Compaction: N tokens billed`, `reasoningDrops` the dropped-thinking line. `/session` adds `Cache re-billed`. The old `showCacheMissNotices` migrates to all four on load (`Settings::migrateNotices()`) |
 | `terminal.images` / `trueColor` / `hyperlinks` | detected | `TerminalImage::setCapabilityOverrides()`, from `bin/pig` only |
 | `terminal.imageWidthCells` | 60 | `ToolExecutionComponent`, `/settings` row only where pictures draw |
 | `terminal.showTerminalProgress` | `false` | `Terminal::setProgress()`: OSC 9;4;3 while a turn or a compaction runs, 9;4;0 after, re-sent every second |

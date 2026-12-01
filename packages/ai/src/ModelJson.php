@@ -363,7 +363,10 @@ final class ModelJson
             $tiers[] = new ModelCostTier((int) $tier['inputTokensAbove'], $number($tier, 'input'), $number($tier, 'output'), $number($tier, 'cacheRead'), $number($tier, 'cacheWrite'));
         }
 
-        return new Pricing($number($cost, 'input'), $number($cost, 'output'), $number($cost, 'cacheRead'), $number($cost, 'cacheWrite'), $tiers);
+        // `imageOutput` is optional: unset means image tokens cost `output`, not that they are free.
+        $imageOutput = $cost['imageOutput'] ?? null;
+
+        return new Pricing($number($cost, 'input'), $number($cost, 'output'), $number($cost, 'cacheRead'), $number($cost, 'cacheWrite'), $tiers, is_int($imageOutput) || is_float($imageOutput) ? (float) $imageOutput : null);
     }
 
     /**
@@ -445,6 +448,10 @@ final class ModelJson
             'cacheRead' => $pricing->cacheRead,
             'cacheWrite' => $pricing->cacheWrite,
         ];
+
+        if ($pricing->imageOutput !== null) {
+            $cost['imageOutput'] = $pricing->imageOutput;
+        }
 
         if ($pricing->tiers !== []) {
             $cost['tiers'] = array_map(static fn (ModelCostTier $tier): array => [

@@ -1156,6 +1156,23 @@ final class CustomModelsTest extends TestCase
         $this->assertNull(Models::find('anthropic', 'no-such-model'));
     }
 
+    public function testACostOverrideKeepsTheModelsImageOutputRateUnlessItNamesOne(): void
+    {
+        // Upstream: `imageOutput: override.cost.imageOutput ?? model.cost.imageOutput`.
+        $this->load(self::provider([
+            'models' => [['id' => 'painter', 'cost' => ['input' => 1, 'output' => 2, 'cacheRead' => 0, 'cacheWrite' => 0, 'imageOutput' => 30]]],
+            'modelOverrides' => ['painter' => ['cost' => ['input' => 1.5]]],
+        ]))->install();
+        $this->assertSame(30.0, Models::find('my-box', 'painter')?->pricing->imageOutput, 'a cost override without it keeps the rate');
+        $this->assertSame(1.5, Models::find('my-box', 'painter')?->pricing->input);
+
+        $this->load(self::provider([
+            'models' => [['id' => 'painter', 'cost' => ['input' => 1, 'output' => 2, 'cacheRead' => 0, 'cacheWrite' => 0, 'imageOutput' => 30]]],
+            'modelOverrides' => ['painter' => ['cost' => ['imageOutput' => 40]]],
+        ]))->install();
+        $this->assertSame(40.0, Models::find('my-box', 'painter')?->pricing->imageOutput);
+    }
+
     public function testModelOverridesApplyToModelsTheFileDeclaresToo(): void
     {
         $this->load(self::provider(['modelOverrides' => ['qwen3-coder' => ['maxTokens' => 999]]]))->install();

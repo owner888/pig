@@ -129,6 +129,10 @@ final class OAuthSelectorComponent extends Container implements Focusable, Input
             return $theme->fg('muted', ' • not configured');
         }
 
+        if ($status === 'unresolved') {
+            return $theme->fg('muted', ' • ') . $theme->fg('error', 'stored key did not resolve');
+        }
+
         if ($status['type'] !== $provider->authType) {
             return $theme->fg('muted', ' • ') . $theme->fg('warning', self::typeLabel($status['type'], $provider->subscription) . ' configured');
         }

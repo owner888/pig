@@ -260,6 +260,8 @@ final class ReadTool implements AgentTool, ReplayableTool
         $storing = true;
         $current = '';        // the selected line being read, cut at $maxBytes + 1
         $sinceYield = 0;
+        $lastByte = '';       // the last byte of the chunks before this one
+        $endByte = '';        // the byte before $endAt: "\n" when the last selected line is empty
 
         foreach ($chunks as $data) {
             $length = strlen($data);
@@ -306,6 +308,7 @@ final class ReadTool implements AgentTool, ReplayableTool
 
                     $line = $end;
                     $endAt = $read + $at - 1;
+                    $endByte = $at > 1 ? $data[$at - 2] : $lastByte;
                     continue;
                 }
 
@@ -327,10 +330,16 @@ final class ReadTool implements AgentTool, ReplayableTool
 
                 if ($line === $end) {
                     $endAt = $read + $newline;
+                    $endByte = $newline > 0 ? $data[$newline - 1] : $lastByte;
                 }
             }
 
             $read += $length;
+
+            if ($length > 0) {
+                $lastByte = $data[$length - 1];
+            }
+
             $sinceYield += $length;
 
             if ($sinceYield >= self::YIELD_EVERY_BYTES) {
@@ -349,10 +358,9 @@ final class ReadTool implements AgentTool, ReplayableTool
         // there are newlines, the empty one after a final newline included.
         $totalLines = $line + 1;
 
-        // Past the end (an error), or `limit: 0`: nothing selected, which `explode('')` sees as
-        // one empty line of no bytes.
+        // Past the end (an error), or `limit: 0`: nothing selected, no lines and no bytes.
         if ($start >= $totalLines || $end <= $start) {
-            return ['totalLines' => $totalLines, 'selectedLines' => 1, 'selectedBytes' => 0, 'firstLineBytes' => 0, 'prefix' => ['']];
+            return ['totalLines' => $totalLines, 'selectedLines' => 0, 'selectedBytes' => 0, 'firstLineBytes' => 0, 'prefix' => ['']];
         }
 
         if ($endAt === null) {
@@ -361,12 +369,17 @@ final class ReadTool implements AgentTool, ReplayableTool
             }
 
             $endAt = $read;
+            $endByte = $lastByte;
         }
+
+        $selectedBytes = $endAt - (int) $startAt;
 
         return [
             'totalLines' => $totalLines,
-            'selectedLines' => min($end, $totalLines) - $start,
-            'selectedBytes' => $endAt - (int) $startAt,
+            // Counted as `Truncate::head()` counts the selected text — upstream's `selectedLines -
+            // (lastLineEmpty ? 1 : 0)`: an empty last line is the newline that ends the one before.
+            'selectedLines' => $selectedBytes === 0 ? 0 : min($end, $totalLines) - $start - ($endByte === "\n" ? 1 : 0),
+            'selectedBytes' => $selectedBytes,
             'firstLineBytes' => (int) $firstLineBytes,
             'prefix' => $prefix,
         ];

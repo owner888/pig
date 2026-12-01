@@ -198,7 +198,8 @@ final class ExtensionApi
         ?EventBus $events = null,
     ) {
         $this->name = $name ?? ExtensionLoader::nameOf($path);
-        $this->events = $events ?? new EventBus();
+        // Its own view of the shared bus, so a handler that throws is reported as this extension's.
+        $this->events = ($events ?? new EventBus())->forExtension($path);
     }
 
     /**

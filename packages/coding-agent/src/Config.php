@@ -10,7 +10,11 @@ use Pig\Tui\Env;
 final class Config
 {
     /**
-     * `~/.pig/agent`, or whatever `PIG_CODING_AGENT_DIR` says.
+     * `~/.pig/agent`, or whatever `PIG_CODING_AGENT_DIR` (or `--agent-dir`, which sets it) says.
+     *
+     * Read when needed, never kept in a static: `bin/pig` applies `--agent-dir` by setting the
+     * variable once its classes may already be loaded, and a copy taken earlier would keep
+     * `~/.pig/agent` and mix two profiles.
      *
      * Settings, sessions and a global `AGENTS.md` live here. Overridable because tests
      * must not read or write the real one, and because a person with several setups
@@ -36,6 +40,16 @@ final class Config
         }
 
         return self::homeDirectory() . '/.pig/agent';
+    }
+
+    /**
+     * Upstream's `usesDefaultAgentDir()`: true unless `--agent-dir` or `PIG_CODING_AGENT_DIR` moved
+     * the agent directory away from `~/.pig/agent`. `--agent-dir` is applied by setting the variable
+     * (`Arguments::takeAgentDir()`), so reading the variable covers both.
+     */
+    public static function usesDefaultHome(): bool
+    {
+        return self::home() === self::homeDirectory() . '/.pig/agent';
     }
 
     /**

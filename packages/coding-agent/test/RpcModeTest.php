@@ -153,6 +153,7 @@ final class RpcModeTest extends TestCase
         bool $images = false,
         ?\Pig\CodingAgent\Auth $auth = null,
         array $leftOutExtensions = [],
+        mixed $err = null,
     ): void {
         $this->answers = $answers;
         [$this->in, $this->peer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
@@ -211,6 +212,7 @@ final class RpcModeTest extends TestCase
             auth: $auth,
             in: $this->in,
             out: $this->out,
+            err: $err,
             leftOutExtensions: $leftOutExtensions,
         );
 
@@ -1720,6 +1722,25 @@ final class RpcModeTest extends TestCase
         $this->assertSame(3, $state['messageCount']);
         // Behind the system message the conversation starts with.
         $this->assertSame('first', $this->data(['type' => 'get_messages'])['messages'][1]['content'][0]['text']);
+    }
+
+    /** Upstream c8c456c8: switching to a session whose model is gone says so on stderr, not stdout. */
+    public function testSwitchingToASessionWhoseModelIsGoneWarnsOnStandardError(): void
+    {
+        $err = fopen('php://temp', 'w+') ?: throw new RuntimeException('no temp stream');
+        $this->start(answers: ['one'], store: true, err: $err);
+        $this->send(['type' => 'prompt', 'message' => 'first']);
+        $first = $this->data(['type' => 'get_state'])['sessionFile'];
+        SessionManager::open($first)->appendModelChange('gone', 'missing-model');
+
+        $this->send(['type' => 'new_session']);
+        $this->assertSame(['cancelled' => false], $this->data(['type' => 'switch_session', 'sessionPath' => $first]));
+
+        rewind($err);
+        $this->assertSame("Warning: Could not restore model gone/missing-model. Using anthropic/claude-test\n", stream_get_contents($err));
+        rewind($this->out);
+        $this->assertStringNotContainsString('Could not restore model', (string) stream_get_contents($this->out));
+        fclose($err);
     }
 
     public function testExportWritesTheHtmlBesideTheSession(): void

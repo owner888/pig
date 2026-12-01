@@ -5,13 +5,19 @@ declare(strict_types=1);
 namespace PigMcp;
 
 use Closure;
+use Pig\Async\AbortController;
 use Pig\Async\Async;
+use Pig\Async\Deferred;
+use Pig\Async\Loop;
 use Pig\CodingAgent\ConfigValue;
 use Pig\CodingAgent\Tools\Paths;
 use Pig\Mcp\McpClient;
+use Pig\Mcp\McpInitializeRejectedError;
 use Pig\Mcp\Oauth\McpOauthAuthorizationRequiredError;
 use Pig\Mcp\Protocol\JsonRpc;
 use Pig\Mcp\Protocol\McpError;
+use Pig\Mcp\Protocol\McpTimeoutError;
+use Pig\Mcp\Protocol\Protocol;
 use Pig\Mcp\Transports\McpAuthRequiredError;
 use Pig\Mcp\Transports\McpHttpError;
 use Pig\Mcp\Transports\McpSessionExpiredError;
@@ -37,6 +43,13 @@ use Throwable;
  * an auth provider from `McpOauth` that sends the stored token and refreshes it; when neither is
  * possible the state is `needs-auth` and `/mcp login` is the way on. `oauthUrl()` is the URL the
  * credentials are keyed by, null for a server that does not use OAuth.
+ *
+ * Every connection starts with `initialize`, so servers of earlier revisions work as before. A
+ * server that rejects it is spoken to with MCP 2026-07-28 (`McpClient` asks with
+ * `server/discover`); a stdio server that exits or refuses `server/discover` after rejecting
+ * `initialize` is started once more with that revision, and `protocol: "2026-07-28"` in the entry
+ * uses it from the start. Such a server's tool list changes are followed on a
+ * `subscriptions/listen` stream, reopened when it ends.
  */
 final class ServerConnection
 {
@@ -44,6 +57,19 @@ final class ServerConnection
 
     /** Delays between attempts to connect to an HTTP server that failed with a transient error. */
     private const array CONNECT_RETRY_DELAYS = [0.25, 1.0];
+
+    /**
+     * Delays before reopening the tool change subscription of a server on MCP 2026-07-28 after it
+     * ended, by the number of ends in a row. A subscription open longer than the last delay resets
+     * the count; after the last delay, tool changes are not followed until the next connection.
+     */
+    private const array LISTEN_RETRY_DELAYS = [1.0, 5.0, 30.0];
+
+    /**
+     * Bounds `server/discover` of a stdio server started again after it rejected `initialize`. It
+     * already answered once; a legacy server that ignores the request must not hold up the error.
+     */
+    private const float RESTART_CONNECT_TIMEOUT = 10.0;
 
     /** @var 'connecting'|'connected'|'disconnected'|'failed'|'needs-auth'|'closed' */
     public string $state = 'connecting';
@@ -75,6 +101,9 @@ final class ServerConnection
 
     private ?string $stderrTail = null;
 
+    /** Aborted by `close()`: ends a tool change subscription and the wait before reopening one. */
+    private readonly AbortController $shutdown;
+
     /**
      * @param Closure(ServerEntry, string): McpTransport|null $createTransport for tests
      * @param Closure(self): void|null                    $onTools    the tool list changed
@@ -92,6 +121,7 @@ final class ServerConnection
         private readonly ?McpOauth $credentials = null,
         private readonly ?McpServerLog $log = null,
     ) {
+        $this->shutdown = new AbortController();
     }
 
     /** The URL OAuth credentials are keyed by — only an HTTP server without its own Authorization header. */
@@ -251,6 +281,7 @@ final class ServerConnection
     public function close(): void
     {
         $this->closed = true;
+        $this->shutdown->abort('MCP server shut down');
         $this->state = 'closed';
         $this->changed();
 
@@ -274,48 +305,74 @@ final class ServerConnection
         $this->changed();
 
         $retries = $this->entry->isHttp() ? self::CONNECT_RETRY_DELAYS : [];
+        $configured = $this->entry->config['protocol'] ?? null;
+        $protocol = $configured ?? 'auto';
+        // Set once a stdio server was started again with the stateless revision; reported if that fails too.
+        $rejected = null;
 
-        for ($attempt = 0; ; $attempt++) {
+        for ($attempt = 0; ;) {
             $this->stderrTail = null;
 
             try {
-                return $this->connectOnce();
+                return $this->connectOnce($protocol, $rejected !== null ? self::RESTART_CONNECT_TIMEOUT : null);
             } catch (Throwable $error) {
-                $delay = $retries[$attempt] ?? null;
+                // A stdio server that only speaks the stateless revision may exit after rejecting
+                // `initialize` (rmcp servers do), or refuse it on that process; start it once more
+                // with that revision. Not after a timeout: that server ignores requests it does not know.
+                $restart = $configured === null
+                    && $rejected === null
+                    && !$this->entry->isHttp()
+                    && $error instanceof McpInitializeRejectedError
+                    && !$error->discoverError instanceof McpTimeoutError;
+
+                if ($restart && !$this->closed) {
+                    $rejected = $error;
+                    $protocol = Protocol::STATELESS_VERSION;
+
+                    continue;
+                }
+
+                $reported = $rejected ?? $error;
+                $delay = $retries[$attempt++] ?? null;
 
                 if ($this->closed || $delay === null || !self::isTransient($error)) {
-                    throw $this->connectFailed($error);
+                    throw $this->connectFailed($reported);
                 }
 
                 Async::delay($delay);
 
                 if ($this->closed) {
-                    throw $this->connectFailed($error);
+                    throw $this->connectFailed($reported);
                 }
             }
         }
     }
 
-    private function connectOnce(): McpClient
+    /** @param float|null $connectTimeout seconds for `initialize` or `server/discover`, capped at the server's timeout */
+    private function connectOnce(string $protocol, ?float $connectTimeout = null): McpClient
     {
         $client = new McpClient(
             'pig',
             $this->pigVersion,
             requestTimeout: $this->timeout(),
             roots: [['uri' => 'file://' . $this->cwd, 'name' => basename($this->cwd)]],
+            protocol: $protocol,
+            // Servers on the stateless revision send log messages only for requests that ask for them.
+            logLevel: $this->log !== null ? 'info' : null,
+            connectTimeout: $connectTimeout === null ? null : min($connectTimeout, $this->timeout()),
         );
         $transport = null;
+
+        if ($this->log !== null) {
+            $log = $this->log;
+            $client->onNotification('notifications/message', fn (mixed $params) => $log->write($this->entry->name, $params));
+        }
 
         try {
             $transport = $this->createTransport !== null
                 ? ($this->createTransport)($this->entry, $this->cwd)
                 : self::defaultTransport($this->entry, $this->cwd, $this->authProvider());
             $client->connect($transport);
-
-            if ($this->log !== null) {
-                $log = $this->log;
-                $client->onNotification('notifications/message', fn (mixed $params) => $log->write($this->entry->name, $params));
-            }
 
             $client->onNotification('notifications/tools/list_changed', function () use ($client): void {
                 Async::spawn(fn () => $this->refreshTools($client));
@@ -348,6 +405,10 @@ final class ServerConnection
             }
 
             $this->changed();
+
+            if ($client->protocolVersion() === Protocol::STATELESS_VERSION && ($capabilities['tools']['listChanged'] ?? false) === true) {
+                Async::spawn(fn () => $this->watchToolChanges($client));
+            }
 
             return $client;
         } catch (Throwable $error) {
@@ -397,6 +458,70 @@ final class ServerConnection
         $stderr = $stdio === null ? '' : trim($stdio->stderr());
         $this->error = $stderr !== '' ? "Connection closed\n" . substr($stderr, -self::STDERR_TAIL_CHARS) : 'Connection closed';
         $this->changed();
+    }
+
+    /**
+     * Servers on MCP 2026-07-28 send tool list changes only on a `subscriptions/listen` stream. Keep
+     * one open while `$client` is the connection, reopen it when it ends, and refresh the tools after
+     * reopening: changes in between were missed.
+     */
+    private function watchToolChanges(McpClient $client): void
+    {
+        $current = fn (): bool => $this->client === $client && !$this->closed && $client->connectionState() === 'connected';
+        $lastDelay = self::LISTEN_RETRY_DELAYS[count(self::LISTEN_RETRY_DELAYS) - 1];
+        $ends = 0;
+
+        for ($opened = 0; $current(); $opened++) {
+            $openedAt = microtime(true);
+
+            try {
+                $subscription = $client->listen(['toolsListChanged' => true], $this->shutdown->signal);
+
+                if (($subscription->notifications['toolsListChanged'] ?? false) !== true) {
+                    $subscription->close();
+
+                    return;
+                }
+
+                if ($opened > 0) {
+                    Async::spawn(fn () => $this->refreshTools($client));
+                }
+
+                $subscription->closed->await();
+            } catch (Throwable) {
+                // A failed subscription is reopened below, like one that ended.
+            }
+
+            $ends = microtime(true) - $openedAt > $lastDelay ? 1 : $ends + 1;
+            $delay = self::LISTEN_RETRY_DELAYS[$ends - 1] ?? null;
+
+            if ($delay === null || !$current()) {
+                return;
+            }
+
+            $this->sleep($delay);
+        }
+    }
+
+    /** Wait, or less when the connection is shut down meanwhile. */
+    private function sleep(float $seconds): void
+    {
+        $deferred = new Deferred();
+        // Either may come first; the second finds the Deferred complete.
+        $wake = static function () use ($deferred): void {
+            if (!$deferred->isComplete()) {
+                $deferred->complete(null);
+            }
+        };
+        $timer = Loop::get()->delay($seconds, $wake);
+        $listener = $this->shutdown->signal->onAbort($wake);
+
+        try {
+            $deferred->future->await();
+        } finally {
+            Loop::get()->cancel($timer);
+            $this->shutdown->signal->removeListener($listener);
+        }
     }
 
     private function refreshTools(McpClient $client): void

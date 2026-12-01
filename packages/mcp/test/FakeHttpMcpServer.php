@@ -84,6 +84,14 @@ final class FakeHttpMcpServer
     /** @var array<string, Closure(array<string, mixed>): mixed> */
     public array $handlers = [];
 
+    /**
+     * Answers a request itself before anything else does, writing to the connection (`respond()`,
+     * or a held stream); true when it did.
+     *
+     * @var (Closure(resource, string, array<string, string>, array<string, mixed>|null): bool)|null
+     */
+    public ?Closure $route = null;
+
     /** @var resource */
     private $socket;
 
@@ -227,6 +235,10 @@ final class FakeHttpMcpServer
         [$method, $path] = explode(' ', explode("\r\n", $head)[0]);
         $decoded = $body === '' ? null : json_decode($body, true);
         $this->requests[] = ['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => is_array($decoded) ? $decoded : null];
+
+        if ($this->route !== null && ($this->route)($connection, $method, $headers, is_array($decoded) ? $decoded : null)) {
+            return;
+        }
 
         if ($this->oauth && $this->oauthEndpoint($connection, $method, $path, $body)) {
             return;
@@ -424,7 +436,7 @@ final class FakeHttpMcpServer
     }
 
     /** @param array<string, string> $extra */
-    private function respond(mixed $connection, int $status, array $extra, string $body): void
+    public function respond(mixed $connection, int $status, array $extra, string $body): void
     {
         $reason = match ($status) { 200 => 'OK', 202 => 'Accepted', 400 => 'Bad Request', 401 => 'Unauthorized', 405 => 'Method Not Allowed', default => 'Whatever' };
         $head = "HTTP/1.1 {$status} {$reason}\r\nContent-Length: " . strlen($body) . "\r\nConnection: close\r\n" . $this->sessionHeader();

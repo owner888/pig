@@ -169,6 +169,17 @@ final class ConfigValue
         return self::missingVariables($config, $env) === [];
     }
 
+    /**
+     * Upstream's `clearConfigValueCacheEntry()`: forget what one value's command answered, so its next
+     * resolution runs the command again.
+     */
+    public static function forget(string $config): void
+    {
+        if (self::isCommand($config)) {
+            unset(self::$commandCache[substr($config, 1)]);
+        }
+    }
+
     /** For tests: forget what commands answered — upstream's `clearConfigValueCache()`. */
     public static function forgetCommands(): void
     {

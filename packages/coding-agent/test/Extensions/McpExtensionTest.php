@@ -155,6 +155,8 @@ final class McpExtensionTest extends TestCase
         yield 'bad args' => [['command' => 'x', 'args' => 'y'], 'args must be an array of strings'];
         yield 'bad env' => [['command' => 'x', 'env' => ['A' => 1]], 'env must map names to strings'];
         yield 'bad timeout' => [['command' => 'x', 'timeout' => 0], 'timeout must be a positive number'];
+        yield 'bad protocol' => [['command' => 'x', 'protocol' => 'legacy'], 'server "bad": protocol must be "auto" or "2026-07-28"'];
+        yield 'protocol not a string' => [['command' => 'x', 'protocol' => 20260728], 'server "bad": protocol must be "auto" or "2026-07-28"'];
         yield 'bad headers' => [['url' => 'https://x/mcp', 'headers' => ['A' => 1]], 'headers must map names to strings'];
         yield 'bad callbackUrl' => [['url' => 'https://x/mcp', 'oauth' => ['callbackUrl' => 'https://evil/cb']], 'oauth.callbackUrl must be an http URI on localhost'];
         yield 'bad clientRegistration' => [['url' => 'https://x/mcp', 'oauth' => ['clientRegistration' => 'magic']], 'oauth.clientRegistration must be "auto", "dcr", or "cimd"'];

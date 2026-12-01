@@ -313,6 +313,18 @@ final class MessageTest extends TestCase
         $this->assertSame(0, $encoded['cacheWrite1h'] ?? null);
     }
 
+    public function testTheImageOutputSplitSurvivesTheSessionFileLikeReasoning(): void
+    {
+        // A resumed session's usage totals and cost lines read it back; without it every image
+        // model's output would be re-priced as all image tokens after a resume.
+        $encoded = MessageJson::encodeUsage(new Usage(1, 10, reasoning: 2, imageOutput: 7));
+
+        $this->assertSame(7, $encoded['imageOutput'] ?? null);
+        $this->assertSame(7, MessageJson::decodeUsage($encoded)->imageOutput);
+        $this->assertArrayNotHasKey('imageOutput', MessageJson::encodeUsage(new Usage(1, 2)), 'left out when unreported');
+        $this->assertNull(MessageJson::decodeUsage(MessageJson::encodeUsage(new Usage(1, 2)))->imageOutput);
+    }
+
     public function testRewritingAMessageForAnotherProviderKeepsItsOptionalFields(): void
     {
         // `TransformMessages` builds a new message when it rewrites content for another provider,

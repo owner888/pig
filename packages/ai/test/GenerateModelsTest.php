@@ -552,7 +552,8 @@ final class GenerateModelsTest extends TestCase
     {
         $output = $this->generated();
 
-        self::assertStringContainsString("        'openrouter/vendor/painter' => ['Vendor: Painter', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image', 'text'], 0.3, 2.5, 0.03, 0.0],", $output);
+        // ccda1f74: the image output rate apart from the text output rate; none when the listing has none.
+        self::assertStringContainsString("        'openrouter/vendor/painter' => ['Vendor: Painter', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image', 'text'], 0.3, 2.5, 0.03, 0.0, 'imageOutput' => 30.0],", $output);
         self::assertStringContainsString("        'openrouter/vendor/text-in' => ['Vendor: Text In', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0],", $output);
         self::assertStringNotContainsString("'openrouter/vendor/no-images'", $output);
         self::assertStringContainsString('images           2 models', $output);
@@ -966,7 +967,7 @@ final class GenerateModelsTest extends TestCase
     {
         return ['data' => [
             ['id' => 'vendor/painter', 'name' => 'Vendor: Painter', 'architecture' => ['input_modalities' => ['text', 'image', 'file'], 'output_modalities' => ['image', 'text']],
-                'pricing' => ['prompt' => '0.0000003', 'completion' => '0.0000025', 'input_cache_read' => '0.00000003']],
+                'pricing' => ['prompt' => '0.0000003', 'completion' => '0.0000025', 'input_cache_read' => '0.00000003', 'image_output' => '0.00003']],
             ['id' => 'vendor/text-in', 'name' => 'Vendor: Text In', 'architecture' => ['output_modalities' => ['image']], 'pricing' => ['prompt' => '0']],
             ['id' => 'vendor/no-images', 'name' => 'Vendor: No Images', 'architecture' => ['output_modalities' => ['text']]],
         ]];

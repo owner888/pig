@@ -223,14 +223,18 @@ final class SettingsList implements Component, Focusable, InputHandler, MouseHan
     }
 
     /**
-     * Space is named because Space works. Upstream says `Enter/Space to change · Esc to cancel`;
-     * pig keeps its own second half, because Escape here means done rather than cancelled, and
-     * had quietly dropped the first — a key that works and is not on the list is the Ctrl+G rule
-     * from the other side. With a search line, upstream's `Type to search` leads.
+     * Space is named because Space works. Upstream says `enter/space to change · escape to cancel`,
+     * naming the configured keys (#12541); pig keeps its own second half, because Escape here means
+     * done rather than cancelled. Space stays literal: the handler checks `" "` itself. With a
+     * search line, upstream's `Type to search` leads.
      */
     private function hintText(): string
     {
-        return ($this->search !== null ? 'Type to search · ' : '') . 'Enter or Space to change · Esc when done';
+        $kb = Keybindings::getKeybindings();
+        $keys = implode('/', [...$kb->getKeys('tui.select.confirm'), 'space']) . ' to change · '
+            . implode('/', $kb->getKeys('tui.select.cancel')) . ' when done';
+
+        return ($this->search !== null ? 'Type to search · ' : '') . $keys;
     }
 
     /**

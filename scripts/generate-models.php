@@ -1654,6 +1654,21 @@ function openRouterRows(?string $file): array
     return $rows;
 }
 
+/** Upstream's `perMillion()` (`providers/openrouter-api.ts`): one $/token price as $/1M tokens — see `openRouterCost()`. */
+function openRouterPerMillion(mixed $value, float $fallback): float
+{
+    // `Number.parseFloat()`: the longest number the text starts with, or NaN.
+    $text = is_string($value) ? trim($value) : (is_int($value) || is_float($value) ? (string) $value : '');
+
+    if (preg_match('/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/', $text, $match) !== 1) {
+        return $fallback;
+    }
+
+    $perToken = (float) $match[0];
+
+    return $perToken >= 0 ? roundCost($perToken * 1_000_000) : $fallback;
+}
+
 /**
  * Upstream's `openRouterCost()` (`providers/openrouter-api.ts`), which `openrouter-catalog.ts` uses:
  * "Convert one $/token price to $/1M tokens. 0 means free. Missing, invalid and negative prices use
@@ -1665,18 +1680,7 @@ function openRouterRows(?string $file): array
  */
 function openRouterCost(array $pricing): array
 {
-    $perMillion = static function (mixed $value, float $fallback): float {
-        // `Number.parseFloat()`: the longest number the text starts with, or NaN.
-        $text = is_string($value) ? trim($value) : (is_int($value) || is_float($value) ? (string) $value : '');
-
-        if (preg_match('/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?/', $text, $match) !== 1) {
-            return $fallback;
-        }
-
-        $perToken = (float) $match[0];
-
-        return $perToken >= 0 ? roundCost($perToken * 1_000_000) : $fallback;
-    };
+    $perMillion = openRouterPerMillion(...);
     $base = [
         'input' => $perMillion($pricing['prompt'] ?? null, 0.0),
         'out' => $perMillion($pricing['completion'] ?? null, 0.0),
@@ -2005,8 +2009,10 @@ function classifierRows(?string $decisionsFile, ?string $openRouterDecisionsFile
 /**
  * OpenRouter's image models, keyed `provider/id` — the image half of `buildOpenRouterCatalog()`:
  * every model of the `?output_modalities=image` listing whose output modalities include `image`,
- * its input modalities (text when it lists none), its price per million. A listing that cannot be
- * read is printed and gives none.
+ * its input modalities (text when it lists none), its price per million — `openRouterImageCost()`,
+ * which adds `image_output` as `imageOutput` (ccda1f74: "Image tokens often cost 10x or more the
+ * `completion` rate that the same response's text and reasoning tokens cost"). A listing that cannot
+ * be read is printed and gives none.
  *
  * @return array<string, array<string, mixed>>
  */
@@ -2033,7 +2039,8 @@ function imageRows(?string $file): array
             continue;
         }
 
-        [$prices] = openRouterCost(is_array($model['pricing'] ?? null) ? $model['pricing'] : []);
+        $pricing = is_array($model['pricing'] ?? null) ? $model['pricing'] : [];
+        [$prices] = openRouterCost($pricing);
         $input = openRouterModalities($model['architecture']['input_modalities'] ?? null);
         $rows['openrouter/' . $model['id']] = [
             'name' => (string) ($model['name'] ?? $model['id']),
@@ -2042,6 +2049,8 @@ function imageRows(?string $file): array
             'input' => $input !== [] ? $input : ['text'],
             'output' => $output,
             'in' => $prices['input'], 'out' => $prices['out'], 'cacheRead' => $prices['cacheRead'], 'cacheWrite' => $prices['cacheWrite'],
+            // `perMillion(pricing.image_output, cost.output)`: an unreadable price is the text rate.
+            ...(array_key_exists('image_output', $pricing) ? ['imageOutput' => openRouterPerMillion($pricing['image_output'], $prices['out'])] : []),
         ];
     }
 
@@ -2101,7 +2110,7 @@ function renderClassifiers(array $rows): string
 function renderImages(array $rows): string
 {
     return implode("\n", array_map(static fn (string $key, array $row): string => sprintf(
-        '        %s => [%s, ImageApi::%s, %s, %s, %s, %s, %s, %s, %s],',
+        '        %s => [%s, ImageApi::%s, %s, %s, %s, %s, %s, %s, %s%s],',
         var_export($key, true),
         var_export($row['name'], true),
         $row['api']->name,
@@ -2112,6 +2121,8 @@ function renderImages(array $rows): string
         money((float) $row['out']),
         money((float) $row['cacheRead']),
         money((float) $row['cacheWrite']),
+        // The image output rate under its own key, when the listing has one.
+        array_key_exists('imageOutput', $row) ? ", 'imageOutput' => " . money((float) $row['imageOutput']) : '',
     ), array_keys($rows), $rows));
 }
 

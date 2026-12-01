@@ -39,6 +39,9 @@ class TuiAltScreen extends TuiBase implements ViewportTUI
     private const string DISABLE_MOUSE = "\x1b[?1006l\x1b[?1004l\x1b[?1003l\x1b[?1002l\x1b[?1000l";
     private const string FOCUS_IN = "\x1b[I";
     private const string FOCUS_OUT = "\x1b[O";
+
+    /** Lower-cased `TERM_PROGRAM`s that paste on right-click themselves; see `terminalPastesOnRightClick()`. */
+    private const array RIGHT_CLICK_PASTING_TERMINALS = ['vscode', 'tabby'];
     private const string BEGIN_SYNCHRONIZED_OUTPUT = "\x1b[?2026h";
     private const string END_SYNCHRONIZED_OUTPUT = "\x1b[?2026l";
     private const string OSC133_ZONE_PREFIX = '/^(?:\x1b\]133;[ABC](?:\x07|\x1b\\\\))+/';
@@ -1441,11 +1444,10 @@ class TuiAltScreen extends TuiBase implements ViewportTUI
      */
     private function handleRightClickPaste(array $event): bool
     {
-        $termProgram = getenv('TERM_PROGRAM');
         if (
             $this->onRightClickPaste === null
             || PHP_OS_FAMILY !== 'Windows'
-            || ($termProgram !== false && strtolower($termProgram) === 'vscode')
+            || self::terminalPastesOnRightClick()
             || $event['release']
             || $event['button'] !== 2
         ) {
@@ -1454,6 +1456,18 @@ class TuiAltScreen extends TuiBase implements ViewportTUI
         ($this->onRightClickPaste)();
 
         return true;
+    }
+
+    /**
+     * Upstream's `terminalPastesOnRightClick()`: terminals that forward the right-click to
+     * mouse-tracking apps and also paste the clipboard themselves (#8186, #12473). pig's synthetic
+     * paste would duplicate theirs.
+     */
+    private static function terminalPastesOnRightClick(): bool
+    {
+        $termProgram = getenv('TERM_PROGRAM');
+
+        return $termProgram !== false && in_array(strtolower($termProgram), self::RIGHT_CLICK_PASTING_TERMINALS, true);
     }
 
     /** @param array{button: int, x: int, y: int, release: bool} $event */

@@ -369,12 +369,10 @@ final class CatalogueProvidersTest extends TestCase
             'meta' => 'META_API_KEY',
             'opencode' => 'OPENCODE_API_KEY',
             'opencode-go' => 'OPENCODE_API_KEY',
-            'qwen-token-plan' => 'QWEN_TOKEN_PLAN_API_KEY',
-            // "reuses the international Token Plan environment variable"
-            'qwen-token-plan-individual' => 'QWEN_TOKEN_PLAN_API_KEY',
-            'qwen-token-plan-cn' => 'QWEN_TOKEN_PLAN_CN_API_KEY',
-            // Upstream #7989: the Individual plan on the China endpoint, with the China key.
-            'qwen-token-plan-individual-cn' => 'QWEN_TOKEN_PLAN_CN_API_KEY',
+            'qwen-token-plan' => 'QWEN_TOKEN_PLAN_TEAM_API_KEY',
+            'qwen-token-plan-individual' => 'QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY',
+            'qwen-token-plan-cn' => 'QWEN_TOKEN_PLAN_TEAM_CN_API_KEY',
+            'qwen-token-plan-individual-cn' => 'QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY',
             'xiaomi' => 'XIAOMI_API_KEY',
             'xiaomi-token-plan-cn' => 'XIAOMI_TOKEN_PLAN_CN_API_KEY',
             'xiaomi-token-plan-ams' => 'XIAOMI_TOKEN_PLAN_AMS_API_KEY',
@@ -383,6 +381,26 @@ final class CatalogueProvidersTest extends TestCase
         ] as $provider => $variable) {
             $this->assertSame('key-' . $provider, Stream::envApiKey($provider, [$variable => 'key-' . $provider]), $provider);
         }
+    }
+
+    /**
+     * Upstream #11773: each Qwen Token Plan reads its own plan's variable first and the region's
+     * shared one after it, and a plan's variable is not the other plan's key.
+     */
+    public function testQwenTokenPlansPreferTheirOwnKeyAndFallBackToTheSharedOne(): void
+    {
+        foreach ([
+            'qwen-token-plan' => ['QWEN_TOKEN_PLAN_TEAM_API_KEY', 'QWEN_TOKEN_PLAN_API_KEY'],
+            'qwen-token-plan-cn' => ['QWEN_TOKEN_PLAN_TEAM_CN_API_KEY', 'QWEN_TOKEN_PLAN_CN_API_KEY'],
+            'qwen-token-plan-individual' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY', 'QWEN_TOKEN_PLAN_API_KEY'],
+            'qwen-token-plan-individual-cn' => ['QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY', 'QWEN_TOKEN_PLAN_CN_API_KEY'],
+        ] as $provider => [$plan, $shared]) {
+            $this->assertSame('plan', Stream::envApiKey($provider, [$plan => 'plan', $shared => 'shared']), $provider);
+            $this->assertSame('shared', Stream::envApiKey($provider, [$shared => 'shared']), $provider);
+        }
+
+        $this->assertNull(Stream::envApiKey('qwen-token-plan', ['QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY' => 'test']));
+        $this->assertNull(Stream::envApiKey('qwen-token-plan-individual-cn', ['QWEN_TOKEN_PLAN_TEAM_CN_API_KEY' => 'test']));
     }
 
     /** One of the catalogue's rows, which a test that names it needs to exist. */

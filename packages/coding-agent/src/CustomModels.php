@@ -635,6 +635,7 @@ final readonly class CustomModels
                 $rate('cacheRead', $model->pricing->cacheRead),
                 $rate('cacheWrite', $model->pricing->cacheWrite),
                 is_array($cost['tiers'] ?? null) ? self::pricing(['tiers' => $cost['tiers']])->tiers : $model->pricing->tiers,
+                is_int($cost['imageOutput'] ?? null) || is_float($cost['imageOutput'] ?? null) ? (float) $cost['imageOutput'] : $model->pricing->imageOutput,
             ),
             'promptCache' => is_array($override['promptCache'] ?? null) ? [...($model->promptCache ?? []), ...$override['promptCache']] : $model->promptCache,
             'contextWindow' => $number('contextWindow', $model->contextWindow),

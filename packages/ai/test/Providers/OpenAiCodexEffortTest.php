@@ -21,8 +21,9 @@ use Pig\Async\Loop;
 use Pig\Test\WebSocketServer;
 
 /**
- * Upstream #12269 on the Codex backend: a thinking level change goes out as a `configuration_update`
- * input item under a fixed `reasoning.effort`, so it no longer invalidates the prompt cache, and
+ * Upstream #12269 and #12361 on the Codex backend: a thinking level change goes out as a
+ * `configuration_update` input item, so it no longer invalidates the prompt cache, the request's
+ * `reasoning.effort` is the first level the transcript sets, and
  * `maxTokens` goes out as `max_output_tokens`, which was dropped.
  */
 final class OpenAiCodexEffortTest extends TestCase
@@ -49,35 +50,61 @@ final class OpenAiCodexEffortTest extends TestCase
         $this->server->stop();
     }
 
-    public function testThinkingLevelChangesAreConfigurationUpdatesUnderAFixedRequestEffort(): void
+    /** Regressions for upstream #12269 (cache preservation) and #12361 (request-level starting effort). */
+    public function testTheInitialRequestEffortIsRebuiltAndOnlyLevelChangesAreItems(): void
     {
         $base = $this->server->start(static fn (): null => null, self::sse());
         $model = self::model($base, 'gpt-6.2-sol', new OpenAiCompat(supportsMidConvoEffort: true));
-        $first = $this->send($model, [new UserMessage('Say hello')], new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: 'low'));
-        $second = $this->send($model, [new UserMessage('Say hello'), $first, new UserMessage('Again')], new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: 'high'));
+        $messages = [];
 
-        self::assertSame('low', $first->providerThinkingLevel);
-        self::assertSame('high', $second->providerThinkingLevel);
+        foreach (['high', 'high', 'low', 'low'] as $effort) {
+            $messages[] = new UserMessage('Again');
+            $reply = $this->send($model, $messages, new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: $effort));
+            self::assertSame($effort, $reply->providerThinkingLevel);
+            $messages[] = $reply;
+        }
+
         $bodies = $this->bodies();
-        self::assertSame([['effort' => 'medium', 'summary' => 'auto'], ['effort' => 'medium', 'summary' => 'auto']], array_column($bodies, 'reasoning'));
+        self::assertSame(array_fill(0, 4, ['effort' => 'high', 'summary' => 'auto']), array_column($bodies, 'reasoning'));
         self::assertSame([
-            ['user', 'configuration_update:low'],
-            ['user', 'configuration_update:low', 'assistant', 'user', 'configuration_update:high'],
+            ['user'],
+            ['user', 'assistant', 'user'],
+            ['user', 'assistant', 'user', 'assistant', 'user', 'configuration_update:low'],
+            ['user', 'assistant', 'user', 'assistant', 'user', 'configuration_update:low', 'assistant', 'user'],
         ], array_map(self::summarize(...), $bodies));
     }
 
-    public function testOffAnOmittedLevelIsAConfigurationUpdateToo(): void
+    public function testOnlyRetainedRepliesOfTheRequestedModelSetTheBaseline(): void
     {
-        // Upstream: "Off is sent as effort none, so with configuration_update items switching to it
-        // keeps the cache."
+        $base = $this->server->start(static fn (): null => null, self::sse());
+        $model = self::model($base, 'gpt-6-sol', new OpenAiCompat(supportsMidConvoEffort: true));
+        $other = self::model($base, 'gpt-6-luna', new OpenAiCompat(supportsMidConvoEffort: true));
+        $user = new UserMessage('Again');
+        $first = $this->send($other, [$user], new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: 'low'));
+        $history = [$user, $first, $user];
+        $second = $this->send($model, $history, new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: 'high'));
+
+        // Resumed from the history, then compaction dropping both replies.
+        foreach ([[...$history, $second, $user], [$user]] as $messages) {
+            $this->send($model, $messages, new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, transport: 'sse', reasoningEffort: 'low'));
+        }
+
+        self::assertSame(
+            array_map(static fn (string $effort): array => ['effort' => $effort, 'summary' => 'auto'], ['low', 'high', 'high', 'low']),
+            array_column($this->bodies(), 'reasoning'),
+        );
+    }
+
+    public function testOffAnOmittedLevelIsTheRequestBaseline(): void
+    {
         $base = $this->server->start(static fn (): null => null, self::sse());
         $model = new Model('gpt-6-sol', 'gpt-6-sol', Api::OpenAiCodexResponses, 'openai-codex', "{$base}/backend-api", 400000, 128000, true, compat: new OpenAiCompat(supportsMidConvoEffort: true), thinkingLevelMap: ['off' => 'none']);
         $message = $this->send($model, [new UserMessage('Say hello')], new SimpleStreamOptions(apiKey: self::TOKEN, transport: 'sse'));
 
         self::assertSame('none', $message->providerThinkingLevel);
         [$body] = $this->bodies();
-        self::assertSame(['effort' => 'medium', 'summary' => 'auto'], $body['reasoning']);
-        self::assertSame(['user', 'configuration_update:none'], self::summarize($body));
+        self::assertSame(['effort' => 'none', 'summary' => 'auto'], $body['reasoning']);
+        self::assertSame(['user'], self::summarize($body));
     }
 
     public function testWithoutSupportsMidConvoEffortTheLevelIsTheRequestsEffort(): void
@@ -126,16 +153,41 @@ final class OpenAiCodexEffortTest extends TestCase
         }
 
         $bodies = $this->server->bodies();
-        self::assertSame(array_fill(0, 3, ['effort' => 'medium', 'summary' => 'auto']), array_column($bodies, 'reasoning'));
+        self::assertSame(array_fill(0, 3, ['effort' => 'low', 'summary' => 'auto']), array_column($bodies, 'reasoning'));
         self::assertSame([null, 'resp_1', 'resp_2'], array_map(static fn (array $body): ?string => $body['previous_response_id'] ?? null, $bodies));
         self::assertSame([
-            ['user', 'configuration_update:low'],
+            ['user'],
             ['user', 'configuration_update:high'],
-            ['user', 'configuration_update:high'],
+            ['user'],
         ], array_map(self::summarize(...), $bodies));
         $stats = OpenAiCodexResponses::webSocketDebugStats('session-effort-deltas');
         self::assertSame(1, $stats['fullContextRequests']);
         self::assertSame(2, $stats['deltaRequests']);
+    }
+
+    /** Upstream #12444: the context window clamp lowers `max_output_tokens` as the input grows. */
+    public function testTheWebSocketKeepsTheContinuationWhenMaxOutputTokensChange(): void
+    {
+        $turn = 0;
+        $base = $this->server->start(static function (mixed $message, Closure $send) use (&$turn): void {
+            $id = 'resp_' . ++$turn;
+
+            foreach (self::events($id) as $event) {
+                $send($event);
+            }
+        });
+        $model = self::model($base, 'gpt-6.2-sol');
+        $messages = [];
+
+        foreach ([9000, 8000, 7000] as $i => $maxTokens) {
+            $messages[] = new UserMessage('Turn ' . ($i + 1));
+            $messages[] = $this->send($model, $messages, new OpenAiCodexResponsesOptions(apiKey: self::TOKEN, sessionId: 'session-max-tokens', maxTokens: $maxTokens));
+        }
+
+        $bodies = $this->server->bodies();
+        self::assertSame([9000, 8000, 7000], array_column($bodies, 'max_output_tokens'));
+        self::assertSame([null, 'resp_1', 'resp_2'], array_map(static fn (array $body): ?string => $body['previous_response_id'] ?? null, $bodies));
+        self::assertSame(2, OpenAiCodexResponses::webSocketDebugStats('session-max-tokens')['deltaRequests']);
     }
 
     private static function model(string $base, string $id, ?OpenAiCompat $compat = null): Model

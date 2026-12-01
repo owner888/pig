@@ -358,6 +358,42 @@ final class EditorTest extends TestCase
         $this->assertSame('same', $this->editor->text());
     }
 
+    public function testANonConsecutiveRepeatMovesToTheMostRecentPosition(): void
+    {
+        $this->editor->addToHistory('first');
+        $this->editor->addToHistory('second');
+        $this->editor->addToHistory('first');
+
+        $seen = [];
+        foreach (range(1, 3) as $ignored) {
+            $this->type("\x1b[A");
+            $seen[] = $this->editor->text();
+        }
+
+        // Stays at "second": there is no older "first" left.
+        $this->assertSame(['first', 'second', 'second'], $seen);
+    }
+
+    /** Upstream #12279: re-rendering a session branch re-adds its prompts on every tree navigation. */
+    public function testHistoryDoesNotGrowWhenTheSamePromptsAreReAdded(): void
+    {
+        foreach (['p1', 'p2', 'p3', 'p4', 'p5'] as $prompt) {
+            $this->editor->addToHistory($prompt);
+        }
+        // Navigating back to p4 re-renders the branch p1..p3.
+        foreach (['p1', 'p2', 'p3'] as $prompt) {
+            $this->editor->addToHistory($prompt);
+        }
+
+        $seen = [];
+        foreach (range(1, 6) as $ignored) {
+            $this->type("\x1b[A");
+            $seen[] = $this->editor->text();
+        }
+
+        $this->assertSame(['p3', 'p2', 'p1', 'p5', 'p4', 'p4'], $seen);
+    }
+
     public function testTypingLeavesHistoryBrowsing(): void
     {
         $this->editor->addToHistory('older');

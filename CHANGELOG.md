@@ -50,6 +50,8 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### New Features
 
 - **A package's own command: `pig <name> …`** — a package declares `"cli": {"vless": "./cli/vless.php"}` under `extra.pig` in its `composer.json`, and `pig vless start -d` runs that file with the arguments after the name and a `Pig\CodingAgent\Cli\CliContext` (where it was typed, the `pig` that ran it, and `daemon()` for a pid file and a log of its own). Found from the packages' manifests alone, so no extension factory runs to look; pig's own subcommands come first, and a project's packages count only once the project is trusted. A word no package declares is the start of a message, as before. `pig --help` lists it.
+- **Program resume (OSC 7577)** — in terminals that set `OSC7577_TOKEN`, interactive mode reports the command that brings the session back after the terminal restarts: `pig --session <id>`, plus `--agent-dir` / `--session-dir` when not the default and the restriction and resource flags as typed. It is cleared when you quit and kept when the terminal ends pig; pig removes the token from every child's environment (upstream #12557, #12602).
+- **MCP `2026-07-28`, the stateless revision** — pig still opens every connection with `initialize`, so existing servers work as before; a server that rejects it is spoken to with `2026-07-28` (`server/discover`, `_meta` on every request, `Mcp-Method` / `Mcp-Name` / `Mcp-Param-*` headers, `input_required` rounds, tool-list changes followed with `subscriptions/listen`). `"protocol": "2026-07-28"` in `mcp.json` uses it with servers that speak both; see docs/mcp.md#protocol-versions (upstream #12652).
 
 ### Changed
 
@@ -69,12 +71,27 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Changed Gemini 3+ detection to read `gemini-N` anywhere in the model id, so prefixed ids such as `vendor-gemini-4-argon` get strict tools, tool-call ids and images inside tool results; `compat.supportsStrictMode` on google-generative-ai / google-vertex models overrides it (upstream #12371).
 - **Breaking: removed the `enableInstallTelemetry` setting, its /settings row and `PIG_TELEMETRY`**, following upstream's removal of telemetry. pig never sent install reports; the switch only turned the provider attribution headers off, and OpenRouter, NVIDIA NIM and OpenCode are now always told pig is calling, as upstream does. A settings.json that still has the key loads as before.
 - Removed the first-run setup screen: upstream's now only asks for analytics consent and defaults the theme to `system`, and pig collects nothing, so pig starts straight away with the system theme until one is chosen.
+- Changed `showCacheMissNotices` into one setting per transcript notice — `notices.cacheMisses`, `notices.cacheWarming`, `notices.compactionCosts`, `notices.reasoningDrops`, all off by default, under Notices in `/settings`; an existing `showCacheMissNotices` value carries over to all four (upstream #12497).
+- Changed key hints to name the configured keys instead of a fixed Enter/Esc/Tab or "Press esc": the settings and theme submenus, `/resume` rename and empty state, the "still working" warnings (upstream #12518, #12541).
+- Changed `onResponse` and `after_provider_response` to fire for HTTP error responses and for each retried attempt too, on OpenAI Completions/Responses, Azure, Anthropic, Gemini, Vertex, OpenRouter images and the classifiers; classifiers report a response before reading its body (upstream #12502).
+- Changed the Qwen Token Plan keys to one variable per plan — `QWEN_TOKEN_PLAN_TEAM_API_KEY`, `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY`, `QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY`, `QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY`, with the shared variables as a fallback; `qwen-token-plan` and `-cn` are named "Qwen Token Plan Team" and "Qwen Token Plan Team CN" (upstream #12112).
+- Changed Mistral's `finish_reason: error` to read "Provider stopped with: error"; the retry classifier, not the message, makes it retryable (upstream 4f3d2be9).
+- Changed a Gemini or Vertex stream that ends without a finish reason to say how many chunks it received (upstream #12357).
+- Changed OpenRouter image generation to stay without automatic retries unless `maxRetries` is set, because each completed image is billed (upstream 47396cfb).
+- Changed `Pig\Mcp\Transports\McpTransport::send()` to take an `array $headers` argument, and the interface gains `sendsHeaders()`; a transport extending `TransportEvents` only needs the new `send()` signature.
+- Changed codemode type errors to name JavaScript's types, as upstream does ("got a number", was "got a int").
 
 ### Added
 
 - Added `compat.supportsReasoningReplay` for `bedrock-converse-stream`, false for Bedrock's Kimi K3 models, which AWS documents as failing with `InternalServerException` when earlier reasoning is sent back (upstream #12555).
 - Added GPT-6.2 Astra and GPT-6.2 Sol on `openai`, `azure` and `openai-codex` (long-context pricing tier, tool search, mid-conversation effort, no `off`); Azure serves 1.05M, Codex 500K (Sol) and 272K (Astra) (upstream e56d35ce, cead615b).
 - Added the `gpt-6-luna-decisions` classifier for GitHub Copilot, at the account's `/v1/decisions` (upstream #12495).
+- Added `--agent-dir <dir>`, the command-line form of `PIG_CODING_AGENT_DIR`; it works with subcommands and is carried in the resume command (upstream #12595).
+- Added `aspectRatio` and `size` image generation options, sent as OpenRouter's `image_config`; codemode's `$models->generateImages()` takes them as an optional third argument (upstream #12586).
+- Added `reasoning` and `imageOutput` token counts to image usage, and `responseId` to System One classifier results (upstream a512c3fe, d02145c4, bff71c70).
+- Added `openai_input_transformations` diagnostics on OpenAI, Azure and Codex Responses, listing replayed reasoning items the API withheld and why, and the transcript notice "OpenAI dropped N reasoning items: <reasons>" under `notices.reasoningDrops`; the Anthropic notice names its reasons too (upstream 03de604b).
+- Added a `blockedKind` argument to `$ctx->ui->select()`, `confirm()` and `input()`, the kind of blocked program status (OSC 7501) the dialog reports; the project trust prompt reports `permission`, at startup and in session, and the "session folder missing" prompt reports blocked too (upstream #12487, #12490).
+- Added `fullOutputError` / `full_output_error` to bash results: when the full output cannot be saved (full disk, quota, unwritable directory) the result says "Could not save the full output: …" instead of a PHP warning, and the partial file is removed (upstream #12452, #12461).
 
 ### Fixed
 
@@ -113,6 +130,29 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Fixed `/login`, `/logout`, `/scoped-models`, `/resume` and `/settings` search: typing a query selects the best match instead of the row the cursor was on, and Left/Right/Home/End no longer move the selection (upstream #12246, #12334).
 - Fixed `/copy` and RPC `get_last_assistant_text` returning nothing after a turn that was interrupted, failed or only called tools; they skip such messages and return the previous answer (upstream #12121).
 - Fixed the `bash`/`powershell` truncation notice numbering lines and measuring an over-long line against the ~100KB tail pig keeps in memory instead of the whole output (`seq 1 100000` said "Showing lines 15069-17068 of 17068").
+- Fixed `openai-codex` starting GPT-6 requests at `medium` whatever level was selected: requests start at the selected effort and send `configuration_update` items only when it changes (upstream #12437).
+- Fixed the OpenAI Codex WebSocket losing its continuation, and resending the whole history, whenever the output token limit shrank as the context grew (upstream b9aae359).
+- Fixed OpenRouter image output tokens being priced at the text rate, which undercharged by 10x or more and priced image-only models such as FLUX.2 at nothing; they use the model's `cost.imageOutput`, tiers included, and the count survives the session file (upstream #12586 ccda1f74).
+- Fixed OpenRouter image generation reporting success when the response had no choices, carried an error, or ended with a `finish_reason` other than `stop`; it also uses OpenRouter's billed cost, as the OpenRouter classifiers now do (upstream 596540d4, bff71c70).
+- Fixed OpenAI Decisions usage counting cached and cache-write input tokens as uncached input (upstream #12358).
+- Fixed a `modelOverrides` cost that does not name `imageOutput` dropping the model's image price.
+- Fixed `/login` showing a stored `!command` API key that does not resolve as configured: it says "stored key did not resolve", and saving the same key runs the command again, so signing in to a secret manager recovers without a restart (upstream #12454, 71356387).
+- Fixed a session whose model is gone or has no key switching models silently: "Could not restore model x/y. Using a/b" is shown in the chat, or on stderr in print and RPC modes (upstream #12234).
+- Fixed a `$pig->events()` handler that throws being only logged: it is reported as that extension's error (`events:<channel>`) in every mode; errors from a handler still running after its session was replaced are dropped (upstream #12233).
+- Fixed git package commands able to wait on an ssh prompt: ssh runs in batch mode unless `GIT_SSH_COMMAND` is set, and a failure caused by a credentials prompt says to set up a credential helper or an ssh agent (upstream #12236).
+- Fixed `bash`, `read`, `ls`, `find` and `grep` counting the empty line after a final newline: `seq 1 100000` is "of 100000", and a 2,000-line file that ends in a newline is read whole (upstream splitLinesForCounting).
+- Fixed llama.cpp decision models that read images being sent text only (upstream #12335).
+- Fixed a Mermaid diagram too wide for the terminal showing its source without saying why: once the message is complete it says how many columns it needs (upstream #12442).
+- Fixed up-arrow history filling with copies: a repeated prompt moves to the front instead of being added again (upstream #12370).
+- Fixed an external `kill -TSTP` leaving the terminal in pig's modes: it is handled like Ctrl+Z while pig's screen owns the terminal (upstream #12283, #12339).
+- Fixed an overlay over an inline image leaving a hole and covering its own text: the covered image is hidden and comes back when the overlay closes, and images beside an overlay stay (upstream #12109).
+- Fixed true colour under GNU screen with an inherited `COLORTERM`: pig uses 256 colours unless `TERM` ends in `-direct`; `PIG_TRUE_COLOR=1` or `terminal.trueColor` opts in (upstream d87e3273).
+- Fixed WSL detection missing a terminal started by a systemd service: `WSL_DISTRO_NAME`, `WSL_INTEROP` or `WSLENV`, else `/proc/version`, everywhere (upstream #12634).
+- Fixed right-click in Tabby on Windows pasting twice in fullscreen (upstream #12473).
+- Fixed URLs over 8192 characters being wrapped in OSC 8 hyperlinks (upstream #12475).
+- Fixed Alt+Enter (follow-up) ignoring the highlighted completion: a command name is applied and queued, a file or argument completion is only inserted (upstream 27157503).
+- Fixed an invalid MCP server `protocol` failing only at connect time: it is rejected when the config is loaded.
+- Fixed the `/bug` hint wording: "use /bug to send a report to the developers." (upstream e3c63263).
 
 ## [2.0.45] - 2026-11-29
 

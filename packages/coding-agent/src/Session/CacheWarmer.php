@@ -313,7 +313,7 @@ final class CacheWarmer
 
             if ($message instanceof AssistantMessage && $message->stopReason !== StopReason::Error && $message->stopReason !== StopReason::Aborted) {
                 // The session announces it (`CacheWarmedEvent`), for the terminal's "Cache warmed"
-                // line behind `showCacheMissNotices`.
+                // line behind `notices.cacheWarming`.
                 ($this->record)(
                     'cache_warm',
                     $message->provider,

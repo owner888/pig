@@ -121,15 +121,25 @@ final class MermaidTransformer
     {
         $art = Mermaid::render($source);
 
-        if ($art === null || $art->width > $availableWidth) {
+        if ($art === null) {
             return $raw;
         }
 
+        $withWarning = static fn (string $warning): string => "{$raw}\n\n" . self::codeSpan(Themes::theme()->fg('warning', $warning)) . '  ';
+
+        // Warnings come first: a diagram with warnings stays unrendered at any width. While
+        // streaming, warnings come from unfinished source, so the partial diagram renders.
         if (!$streaming && $art->warnings !== []) {
             $suffix = count($art->warnings) > 1 ? ' (+' . (count($art->warnings) - 1) . ' more)' : '';
-            $warning = Themes::theme()->fg('warning', "Mermaid diagram not rendered: {$art->warnings[0]}{$suffix}");
 
-            return "{$raw}\n\n" . self::codeSpan($warning) . '  ';
+            return $withWarning("Mermaid diagram not rendered: {$art->warnings[0]}{$suffix}");
+        }
+
+        // Upstream 9034e8a8: too wide says why the source is shown, once the message is complete.
+        if ($art->width > $availableWidth) {
+            return $streaming
+                ? $raw
+                : $withWarning("Mermaid diagram not rendered: needs {$art->width} columns, {$availableWidth} available");
         }
 
         return implode("  \n", array_map(self::codeSpan(...), self::themedLines($art)));

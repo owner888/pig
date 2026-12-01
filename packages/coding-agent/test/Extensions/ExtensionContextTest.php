@@ -29,6 +29,7 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Extensions\EventBus;
+use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Extensions\Events\InputEvent;
@@ -117,6 +118,50 @@ final class ExtensionContextTest extends TestCase
         $this->assertSame(['Event handler error (ping): RuntimeException: handler failed'], $this->loggedWarnings(), 'and the throw is logged, not lost');
     }
 
+    /**
+     * Upstream 18e99051: a throwing `events()` handler is that extension's error, `events:<channel>`,
+     * through the runner's `onError` — and dropped once the runner is invalidated.
+     */
+    public function testAThrowingEventHandlerIsReportedAsItsExtensionsError(): void
+    {
+        $bus = new EventBus();
+        $api = new ExtensionApi($this->home, '/ext/boom.php', events: $bus);
+        $late = new \Pig\Async\Deferred();
+        $api->events()->on('test:boom', static function (): void {
+            throw new RuntimeException('handler failed');
+        });
+        $api->events()->on('test:late', static function () use ($late): void {
+            $late->future->await();
+
+            throw new RuntimeException('late failure');
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('/ext/boom.php', '/ext/boom.php', 'boom', $api)]);
+        $errors = [];
+        $runner->onError(static function (ExtensionError $error) use (&$errors): void {
+            $errors[] = $error;
+        });
+
+        $this->capturingLog(static fn () => $bus->emit('test:boom'));
+
+        $this->assertCount(1, $errors);
+        $this->assertSame(['/ext/boom.php', 'events:test:boom', 'RuntimeException: handler failed'], [$errors[0]->path, $errors[0]->stage, $errors[0]->message]);
+        $this->assertSame([], $this->loggedWarnings(), 'reported, not logged');
+
+        // A handler still running when its session is replaced reports nothing into the next one.
+        $errors = [];
+        $this->capturingLog(static function () use ($bus, $late, $runner): void {
+            \Pig\Async\Async::run(static function () use ($bus, $late, $runner): void {
+                \Pig\Async\Async::spawn(static fn () => $bus->emit('test:late'));
+                \Pig\Async\Async::delay(0.001);
+                $runner->invalidate();
+                $late->complete(null);
+                \Pig\Async\Async::delay(0.001);
+            });
+        });
+        $this->assertSame([], $errors);
+        $this->assertSame([], $this->loggedWarnings());
+    }
+
     public function testLoadedExtensionsShareTheSameEventBusAndClearRemovesAll(): void
     {
         $extDir = $this->home . '/extensions';
@@ -144,9 +189,14 @@ PHP);
         $this->assertSame([], $errors);
         $this->assertCount(2, $loaded);
 
-        // Producer runs first due to alphabetical sort, but wait: consumer registers handler, producer emits.
-        // Let's verify both apis have the exact same EventBus instance.
-        $this->assertSame($loaded[0]->api->events(), $loaded[1]->api->events());
+        // Each has its own view of the bus (so a throwing handler is its own error), over the same
+        // channels: what one emits, the other hears.
+        $heard = [];
+        $loaded[1]->api->events()->on('later', static function (mixed $data) use (&$heard): void {
+            $heard[] = $data;
+        });
+        $loaded[0]->api->events()->emit('later', 'hello');
+        $this->assertSame(['hello'], $heard);
     }
 
     // ---- InputEvent chaining and handled ---------------------------------------------

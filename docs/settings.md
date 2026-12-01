@@ -16,7 +16,10 @@ This reference lists user-configurable settings, their types, defaults, and purp
 | `enabledModels` | `string[]` | All available models | Model patterns used for startup selection and model cycling. Uses the same format as `--models`. `/scoped-models` writes it. |
 | `fallbackModels` | `string[]` | None | pig-only. Model patterns, in `--models` format, that a turn moves on to, in order, when the current model has run out of quota. |
 | `hideThinkingBlock` | boolean | `false` | Hide thinking blocks in the transcript. |
-| `showCacheMissNotices` | boolean | `false` | Show notices for significant cache misses (20,000 tokens or $0.10 and up), cache warming, compaction and branch-summary cost, and dropped thinking blocks; `/session` adds the total re-billed. |
+| `notices.cacheMisses` | boolean | `false` | Show a notice when a response re-bills a significant part of the prompt cache (20,000 tokens or $0.10 and up), such as after a model switch or an idle gap; `/session` adds the total re-billed. |
+| `notices.cacheWarming` | boolean | `false` | Show the cost of cache warming requests. |
+| `notices.compactionCosts` | boolean | `false` | Show the cost of compactions and branch summaries. |
+| `notices.reasoningDrops` | boolean | `false` | Show a notice when a provider drops reasoning items from a request, such as Anthropic thinking blocks during recovery. |
 | `cacheWarming` | `"off" \| "streaming" \| "idle"` | `"idle"` | Keep eligible provider prompt caches warm during active runs and, with `"idle"`, for up to 30 minutes between runs. `"streaming"` warms only during active runs. Global setting only. |
 
 Cache warming runs only when the model declares a cache lifetime and pig estimates at least $0.05 in avoided cache-miss cost. Refresh usage counts toward session totals but does not enter model context. `/session` shows the next decision; extensions can override it with `cache_warming_decision`. Only the interactive terminal and `--mode rpc` warm; `-p` and `--mode json` end with their answer and never do. See [Prompt Cache Lifetimes](/docs/latest/models#prompt-cache-lifetimes).

@@ -30,7 +30,8 @@ use Pig\Async\AbortSignal;
  * at the bottom, and the first nine hundred lines are a log.
  *
  * Two results, as upstream returns them: the text the model reads, cut to 2000 lines or 50KB,
- * and `structuredContent` — `{output, truncated, full_output_path?, exit_code, wall_time_seconds}`,
+ * and `structuredContent` — `{output, truncated, full_output_path?, full_output_error?, exit_code,
+ * wall_time_seconds}`,
  * the `outputSchema` below — for a codemode script, whose `output` holds up to 1 MiB. A command that
  * exits non-zero is an error to the model and still carries the structured result, on the
  * `AgentError`, so a script resolves to it either way.
@@ -52,6 +53,7 @@ final class ShellTool implements AgentTool
             'output' => ['type' => 'string', 'description' => 'Combined stdout and stderr, possibly truncated'],
             'truncated' => ['type' => 'boolean'],
             'full_output_path' => ['type' => 'string', 'description' => 'Full output, when truncated'],
+            'full_output_error' => ['type' => 'string', 'description' => 'Why the full output could not be saved, when truncated and saving failed'],
             'exit_code' => ['type' => 'number'],
             'wall_time_seconds' => ['type' => 'number'],
         ],
@@ -201,6 +203,8 @@ final class ShellTool implements AgentTool
             [
                 'truncation' => $truncation,
                 'fullOutputPath' => $run->spillPath,
+                // Upstream 8209929f: why there is no file, for the renderer to say as it says the path.
+                'fullOutputError' => $run->spillError,
                 'notice' => $notice,
             ],
             static fn (mixed $value): bool => $value !== null,
@@ -213,6 +217,7 @@ final class ShellTool implements AgentTool
             'output' => $full['content'],
             'truncated' => $full['truncated'],
             ...($full['truncated'] && $run->spillPath !== null ? ['full_output_path' => $run->spillPath] : []),
+            ...($full['truncated'] && $run->spillError !== null ? ['full_output_error' => $run->spillError] : []),
             'exit_code' => $exit,
             'wall_time_seconds' => $wallTime,
         ];
@@ -269,12 +274,16 @@ final class ShellTool implements AgentTool
         return $output === '' ? $note : $output . "\n\n" . $note;
     }
 
-    /** Where the output was cut, and where the whole of it is. */
+    /** Where the output was cut, and where the whole of it is — or why it could not be saved. */
     private static function notice(Truncation $truncation, Truncation $tail, Run $run): string
     {
         $first = $truncation->totalLines - $truncation->outputLines + 1;
         $last = $truncation->totalLines;
-        $where = $run->spillPath === null ? '' : ". Full output: {$run->spillPath}";
+        $where = match (true) {
+            $run->spillError !== null => ". Could not save the full output: {$run->spillError}",
+            $run->spillPath !== null => ". Full output: {$run->spillPath}",
+            default => '',
+        };
 
         if ($truncation->lastLinePartial) {
             // One line longer than the whole budget — a progress bar with no newlines,

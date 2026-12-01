@@ -164,7 +164,7 @@ final class StdioTransport extends TransportEvents
     }
 
     #[\Override]
-    public function send(array $message, ?AbortSignal $signal = null): void
+    public function send(array $message, ?AbortSignal $signal = null, array $headers = []): void
     {
         if (!$this->started || $this->closed || !is_resource($this->stdin)) {
             throw new McpConnectionClosedError();

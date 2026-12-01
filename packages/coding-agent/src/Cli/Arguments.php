@@ -86,6 +86,22 @@ final readonly class Arguments
         'xt' => 'exclude-tools',
     ];
 
+    /**
+     * Upstream's `RESUME_FLAGS`: the restriction and resource options, by long name (a short one
+     * resolves to its long name first), repeated as typed in the command a terminal resumes pig
+     * with (OSC 7577). Without them a resumed session would have other tools, resources or
+     * instructions than the one that ran, possibly more access. The other options either live in
+     * the session (model, thinking level, name), pick the session, are cosmetic, or are secrets
+     * (`--api-key`) a terminal must not store. pig's own `--read-only` and `--skills-dir` are the
+     * same kind of thing as upstream's, so they are repeated too.
+     */
+    public const array RESUME_FLAGS = [
+        'tools', 'exclude-tools', 'no-tools', 'no-builtin-tools', 'extension', 'no-extensions', 'no-mcp',
+        'skill', 'no-skills', 'prompt-template', 'no-prompt-templates', 'theme', 'no-themes',
+        'no-context-files', 'system-prompt', 'append-system-prompt', 'approve', 'no-approve', 'models',
+        'read-only', 'skills-dir',
+    ];
+
     /** The modes `--mode` accepts: upstream's three, then pig's `web` and `mcp`. */
     public const array MODES = ['text', 'json', 'rpc', 'web', 'mcp'];
 
@@ -104,6 +120,8 @@ final readonly class Arguments
      * @param array<string, string|true> $unknownFlags upstream's `unknownFlags`: the long options no
      *        list names, for an extension to have registered — `true` when no value followed
      * @param list<array{type: 'error'|'warning', message: string}> $diagnostics upstream's, in order
+     * @param list<string> $resumeFlags upstream's `resumeFlags`: the `RESUME_FLAGS` options with the
+     *        values they consumed, as typed and in order
      */
     public function __construct(
         public array $options,
@@ -112,6 +130,7 @@ final readonly class Arguments
         public array $repeated = [],
         public array $unknownFlags = [],
         public array $diagnostics = [],
+        public array $resumeFlags = [],
     ) {
     }
 
@@ -124,12 +143,25 @@ final readonly class Arguments
         $diagnostics = [];
         $rest = [];
         $count = count($arguments);
+        $resumeFlags = [];
+        // The option being read and where it started, recorded as typed once the next one starts:
+        // a terminal compares the resume command with pig's command line word for word, so `-t read`
+        // must stay `-t read` and `./ext.ts` must stay relative.
+        $started = null;
+        $record = static function (int $end) use (&$started, &$resumeFlags, $arguments): void {
+            if ($started !== null && in_array($started[1], self::RESUME_FLAGS, true)) {
+                array_push($resumeFlags, ...array_slice($arguments, $started[0], $end - $started[0]));
+            }
+
+            $started = null;
+        };
 
         $error = static function (string $message) use (&$diagnostics): void {
             $diagnostics[] = ['type' => 'error', 'message' => $message];
         };
 
         for ($at = 0; $at < $count; $at++) {
+            $record($at);
             $argument = $arguments[$at];
 
             if ($argument === '--') {
@@ -164,6 +196,7 @@ final readonly class Arguments
                 continue;
             }
 
+            $started = [$at, $name];
             $next = $arguments[$at + 1] ?? null;
             $known = in_array($name, self::TAKES_A_VALUE, true) || in_array($name, self::FLAGS, true) || $name === 'list-models';
 
@@ -271,6 +304,7 @@ final readonly class Arguments
             }
         }
 
+        $record($at);
         [$messages, $files] = self::split($rest);
 
         // Sanitised because a shell hands over **bytes**, not text: `pig $'ask about \x80 this'`
@@ -280,7 +314,48 @@ final readonly class Arguments
         // read — the platform doing for free what has to be said here.
         $said = array_map(Utf8::sanitize(...), $messages);
 
-        return new self($options, $said, $files, $repeated, $unknown, $diagnostics);
+        return new self($options, $said, $files, $repeated, $unknown, $diagnostics, $resumeFlags);
+    }
+
+    /**
+     * Upstream's `applyAgentDirArg()`, without the applying: the arguments without `--agent-dir
+     * <dir>`, and the directory it named (the last one wins). Taken out before anything else reads
+     * the arguments, so it works with the subcommands too (`pig --agent-dir D install …`);
+     * arguments after `--` are messages.
+     *
+     * @param list<string> $arguments usually `array_slice($argv, 1)`
+     * @return array{0: list<string>, 1: ?string}
+     * @throws \Pig\CodingAgent\CodingAgentError when `--agent-dir` has no directory after it
+     */
+    public static function takeAgentDir(array $arguments): array
+    {
+        $rest = [];
+        $agentDir = null;
+        $count = count($arguments);
+
+        for ($at = 0; $at < $count; $at++) {
+            $argument = $arguments[$at];
+
+            if ($argument === '--') {
+                array_push($rest, ...array_slice($arguments, $at));
+
+                break;
+            }
+
+            if ($argument !== '--agent-dir') {
+                $rest[] = $argument;
+
+                continue;
+            }
+
+            $agentDir = $arguments[++$at] ?? '';
+
+            if ($agentDir === '') {
+                throw new \Pig\CodingAgent\CodingAgentError('--agent-dir requires a directory');
+            }
+        }
+
+        return [$rest, $agentDir];
     }
 
     /**

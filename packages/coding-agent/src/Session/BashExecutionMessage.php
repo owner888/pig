@@ -22,7 +22,8 @@ use Pig\Ai\Timestamp;
  *
  * Ported from upstream's `BashExecutionMessage` in `core/messages.ts`, field for field:
  * `fullOutputPath` is the file the whole output was written to when it was too long to keep, and
- * is the session file's field name as pi writes it.
+ * is the session file's field name as pi writes it; `fullOutputError` is why that file could not be
+ * saved (upstream 943a99e3), when it could not.
  */
 final readonly class BashExecutionMessage
 {
@@ -38,6 +39,7 @@ final readonly class BashExecutionMessage
         ?int $timestamp = null,
         /** Upstream's `excludeFromContext`: `!!`, kept in the session and not sent to the model. */
         public bool $excludeFromContext = false,
+        public ?string $fullOutputError = null,
     ) {
         $this->timestamp = $timestamp ?? Timestamp::nowMs();
     }
@@ -60,10 +62,23 @@ final readonly class BashExecutionMessage
             $text .= "\n\nCommand exited with code {$this->exitCode}";
         }
 
-        if ($this->truncated && $this->fullOutputPath !== null) {
-            $text .= "\n\n[Output truncated. Full output: {$this->fullOutputPath}]";
+        if ($this->truncated) {
+            $text .= "\n\n[" . self::truncationNote($this->fullOutputPath, $this->fullOutputError) . ']';
         }
 
         return $text;
+    }
+
+    /**
+     * Upstream's `bashTruncationNote()`: what a truncated command says about its full output —
+     * where it is, or why it could not be saved.
+     */
+    public static function truncationNote(?string $fullOutputPath, ?string $fullOutputError): string
+    {
+        return match (true) {
+            $fullOutputPath !== null => "Output truncated. Full output: {$fullOutputPath}",
+            $fullOutputError !== null => "Output truncated. Could not save the full output: {$fullOutputError}",
+            default => 'Output truncated',
+        };
     }
 }

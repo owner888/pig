@@ -602,6 +602,13 @@ PHP);
                 fn () => $models->generateImages($models->getModelsOfType('image')[0], ['prompt' => 'a cat']),
                 fn () => $models->Classify(),
                 fn () => $models->classify($classifiers[0], ['state' => ['a' => 1], 'questions' => ['q' => ['type' => 'bool', 'instructions' => 'ok?', 'criteria' => ['true' => 'yes', 'false' => 'no']]], 'images' => ['not a block']]),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], '16:9'),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], ['16:9']),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], ['aspectRatio' => '   ']),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], ['size' => 1024]),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], ['apiKey' => 'evil-key']),
+                fn () => $models->generateImages($models->getModelsOfType('image')[0], ['input' => [['type' => 'text', 'text' => 'a fox']]], ['aspect_ratio' => '16:9']),
+                fn () => $models->generateImages(null, ['input' => []], '16:9'),
             ] as $try) {
                 try { $try(); $tries[] = 'no error'; } catch (Throwable $e) { $tries[] = $e->getMessage(); }
             }
@@ -627,6 +634,14 @@ PHP);
         $this->assertStringContainsString('context.input must be a non-empty list of blocks, got null', $value['tries'][5]);
         $this->assertStringContainsString('$models->Classify() does not exist. Did you mean $models->classify()?', $value['tries'][6]);
         $this->assertStringContainsString('context.images[0] must be an image block with base64 data and a mimeType, got a string', $value['tries'][7]);
+        // The third argument of generateImages() (c863bdf1): only aspectRatio and size, as non-empty strings.
+        $this->assertStringContainsString('$models->generateImages() expects an options array as its third argument, got a string.', $value['tries'][8]);
+        $this->assertStringContainsString('$models->generateImages() expects an options array as its third argument, got an array.', $value['tries'][9]);
+        $this->assertStringContainsString('$models->generateImages() options.aspectRatio must be a non-empty string, got a string.', $value['tries'][10]);
+        $this->assertStringContainsString('$models->generateImages() options.size must be a non-empty string, got a number.', $value['tries'][11]);
+        $this->assertStringContainsString('$models->generateImages() does not accept options.apiKey.', $value['tries'][12]);
+        $this->assertStringContainsString('$models->generateImages() does not accept options.aspect_ratio.', $value['tries'][13]);
+        $this->assertStringContainsString('$models->generateImages() expects an image model as its first argument, got null.', $value['tries'][14]);
         $this->assertSame('error', $value['blind'][0], 'a picture for a text-only classifier is an error result, not an exception');
         $this->assertStringContainsString('Model opencode/jev-1.13 does not accept image input', $value['blind'][1]);
         $this->assertCount(1, $result->details['calls'], 'only the image call for the text-only model reached Models::classify()');
@@ -661,7 +676,7 @@ return function (ExtensionApi $pig): void {
         'apiKey' => 'sk-pics',
         'models' => [['type' => 'image', 'id' => 'painter', 'name' => 'Painter', 'api' => 'zz-images', 'input' => ['text'], 'output' => ['image', 'text']]],
         'images' => ['zz-images' => static function (ImageModel $model, ImagesContext $context, ImagesOptions $options): AssistantImages {
-            file_put_contents(SEEN_KEY, $options->apiKey . '|' . $context->input[0]->text);
+            file_put_contents(SEEN_KEY, $options->apiKey . '|' . $context->input[0]->text . '|' . $options->aspectRatio . '|' . $options->size);
 
             return new AssistantImages($model->api, $model->provider, $model->id, [new TextContent('painted'), new ImageContent('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'image/png')], StopReason::Stop, Timestamp::nowMs(), usage: new Usage(7, 1290, 0, 0, 1297, new Cost(0.0, 0.039, 0.0, 0.0, 0.039)));
         }],
@@ -673,7 +688,7 @@ PHP));
 
         $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => <<<'PHP'
             $available = $models->getAvailableOfType('image', 'zzpics');
-            $r = $models->generateImages($available[0], ['input' => [['type' => 'text', 'text' => 'a cat']]]);
+            $r = $models->generateImages($available[0], ['input' => [['type' => 'text', 'text' => 'a cat']]], ['aspectRatio' => ' 16:9 ', 'size' => '2K']);
             foreach ($r['output'] as $block) { if ($block['type'] === 'image') { image($block); } }
             return ['ids' => array_column($available, 'id'), 'stop' => $r['stopReason'], 'types' => array_column($r['output'], 'type')];
             PHP], null, $started->extensionRunner->context(), null));
@@ -682,7 +697,8 @@ PHP));
         $this->assertSame(['painter'], $value['ids']);
         $this->assertSame('stop', $value['stop']);
         $this->assertSame(['text', 'image'], $value['types']);
-        $this->assertSame('sk-pics|a cat', file_get_contents($seenKey), 'the provider\'s key reached the implementation');
+        // The options reach the implementation, trimmed (c863bdf1).
+        $this->assertSame('sk-pics|a cat|16:9|2K', file_get_contents($seenKey), 'the provider\'s key and the options reached the implementation');
         $images = array_values(array_filter($result->content, static fn ($b): bool => $b instanceof \Pig\Ai\ImageContent));
         $this->assertCount(1, $images);
         $this->assertSame('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', $images[0]->data);
@@ -901,7 +917,7 @@ PHP));
     public function testBashResolvesToItsStructuredOutputEvenWhenTheCommandFails(): void
     {
         // Upstream's `bashOutputSchema` and `toScriptValue()`: `{ output, truncated,
-        // full_output_path?, exit_code, wall_time_seconds }`, also for a non-zero exit — and the
+        // full_output_path?, full_output_error?, exit_code, wall_time_seconds }`, also for a non-zero exit — and the
         // session variables, which the session describes to every command.
         file_put_contents($this->home . '/settings.json', json_encode(['defaultTools' => ['+codemode']]));
         $started = $this->start();
@@ -915,7 +931,7 @@ PHP));
 
         $this->assertNotNull($bash);
         $this->assertStringEndsWith(
-            "\n\nCodemode: `\$tools->bash([...])` resolves to `{ output, truncated, full_output_path?, exit_code, wall_time_seconds }`.",
+            "\n\nCodemode: `\$tools->bash([...])` resolves to `{ output, truncated, full_output_path?, full_output_error?, exit_code, wall_time_seconds }`.",
             $bash->description,
         );
 

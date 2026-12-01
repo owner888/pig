@@ -57,9 +57,9 @@ final class Settings
         private readonly ?string $projectPath = null,
         private readonly bool $projectTrusted = true,
     ) {
-        $this->global = $global;
-        $this->project = $project;
-        $this->merged = self::merge($global, $project);
+        $this->global = self::migrateNotices($global);
+        $this->project = self::migrateNotices($project);
+        $this->merged = self::merge($this->global, $this->project);
     }
 
     /**
@@ -1256,18 +1256,54 @@ final class Settings
     }
 
     /**
-     * Upstream's `getShowCacheMissNotices()`: whether the transcript says what cache traffic cost —
-     * a significant miss, a warming refresh, what a summary billed, a thinking block Anthropic
-     * dropped. Off by default.
+     * Upstream's `NoticeSettings`: one setting per transcript notice — a significant cache miss, a
+     * warming refresh, what a compaction or branch summary billed, reasoning a provider dropped.
      */
-    public function showCacheMissNotices(): bool
+    public const array NOTICES = ['cacheMisses', 'cacheWarming', 'compactionCosts', 'reasoningDrops'];
+
+    /**
+     * Upstream's `getNotices()`: which transcript notices to show, each off by default.
+     *
+     * @return array{cacheMisses: bool, cacheWarming: bool, compactionCosts: bool, reasoningDrops: bool}
+     */
+    public function notices(): array
     {
-        return $this->get('showCacheMissNotices') === true;
+        $notices = [];
+
+        foreach (self::NOTICES as $key) {
+            $notices[$key] = $this->get("notices.{$key}") === true;
+        }
+
+        return $notices;
     }
 
-    public function setShowCacheMissNotices(bool $shown): void
+    /**
+     * Upstream's `setNotice()`: show or hide one transcript notice. Writes only that key, so the
+     * other notices keep following their defaults.
+     */
+    public function setNotice(string $key, bool $shown): void
     {
-        $this->set('showCacheMissNotices', $shown);
+        $this->set("notices.{$key}", $shown);
+    }
+
+    /**
+     * Upstream's migration of `showCacheMissNotices`, which once switched all four notices: its
+     * value becomes each `notices.*` key not already set, and the old key goes. On load, for the
+     * person's file and the project's; written back with the next save.
+     *
+     * @param array<string, mixed> $settings
+     * @return array<string, mixed>
+     */
+    private static function migrateNotices(array $settings): array
+    {
+        if (is_bool($settings['showCacheMissNotices'] ?? null)) {
+            $notices = is_array($settings['notices'] ?? null) ? $settings['notices'] : [];
+            $settings['notices'] = [...array_fill_keys(self::NOTICES, $settings['showCacheMissNotices']), ...$notices];
+        }
+
+        unset($settings['showCacheMissNotices']);
+
+        return $settings;
     }
 
     /**

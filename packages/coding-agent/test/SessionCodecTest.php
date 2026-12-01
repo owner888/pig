@@ -174,6 +174,19 @@ final class SessionCodecTest extends TestCase
         $this->assertArrayNotHasKey('excludeFromContext', $plain);
     }
 
+    /** Upstream 943a99e3: `fullOutputError`, why the full output could not be saved, kept and told the model. */
+    public function testABashLineKeepsWhyItsFullOutputCouldNotBeSaved(): void
+    {
+        $line = ['role' => 'bashExecution', 'command' => 'seq 9', 'output' => '9', 'exitCode' => 0, 'cancelled' => false, 'truncated' => true, 'fullOutputError' => 'No space left on device', 'timestamp' => 5];
+        $decoded = SessionCodec::decode($line);
+
+        $this->assertInstanceOf(BashExecutionMessage::class, $decoded);
+        $this->assertSame('No space left on device', $decoded->fullOutputError);
+        $this->assertSame($line, SessionCodec::encode($decoded));
+        $this->assertStringEndsWith("\n\n[Output truncated. Could not save the full output: No space left on device]", $decoded->toText());
+        $this->assertArrayNotHasKey('fullOutputError', SessionCodec::encode(new BashExecutionMessage('ls', 'a', 0, timestamp: 6)));
+    }
+
     public function testEveryOneOfThemCarriesTheMomentItNames(): void
     {
         $expected = [

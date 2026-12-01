@@ -6,6 +6,7 @@ namespace Pig\CodingAgent\Cli;
 
 use Pig\Async\Async;
 use Pig\Async\Loop;
+use Pig\CodingAgent\Interactive\ProgramStatusReporter;
 use Pig\CodingAgent\ProjectTrust;
 use Pig\CodingAgent\Theme\Themes;
 use Pig\CodingAgent\TrustChoice;
@@ -36,7 +37,8 @@ final class TrustPrompt
      */
     public static function ask(string $cwd, array $choices, ?Terminal $terminal = null): ?TrustChoice
     {
-        $tui = new TuiMainScreen($terminal ?? new ProcessTerminal());
+        $terminal ??= new ProcessTerminal();
+        $tui = new TuiMainScreen($terminal);
         $chosen = null;
 
         $items = [];
@@ -69,6 +71,9 @@ final class TrustPrompt
         $tui->addChild(new Spacer(1));
         $tui->addChild(new Text(Themes::theme()->fg('muted', 'enter to choose · esc for this session only, untrusted'), 1, 0));
         $tui->setFocus($list);
+        // Upstream's trust prompt passes `{ blockedKind: "permission" }` (#12490): it asks to let
+        // the project's code run, an approval rather than a question.
+        ProgramStatusReporter::reportStartupDialog($terminal, ProgramStatusReporter::dialogBlockedStatus('permission', ProjectTrust::prompt($cwd)));
 
         Async::run(static function () use ($tui): void {
             $tui->start();

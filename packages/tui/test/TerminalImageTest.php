@@ -231,6 +231,28 @@ final class TerminalImageTest extends TestCase
         $this->assertNull($caps->images);
     }
 
+    /** Upstream #12475: wrapping re-opens a link on every line with the full URL, quadratic in its length. */
+    public function testDoesNotHyperlinkAUrlOver8192Characters(): void
+    {
+        $atLimit = 'https://example.com/' . str_repeat('x', 8192 - 20);
+        $this->assertSame("\x1b]8;;{$atLimit}\x1b\\text\x1b]8;;\x1b\\", TerminalImage::hyperlink('text', $atLimit));
+
+        $tooLong = "{$atLimit}x";
+        $this->assertSame('text', TerminalImage::hyperlink('text', $tooLong));
+    }
+
+    /** Upstream #10618: screen drops 24-bit color unless its `truecolor` option is on. */
+    public function testIgnoresAnInheritedColortermUnderScreen(): void
+    {
+        self::env(['TERM' => 'screen.xterm-256color', 'COLORTERM' => 'truecolor']);
+        $this->assertFalse(TerminalImage::detectCapabilities()->trueColor);
+
+        // A direct-color terminfo entry is set inside screen, so it still counts.
+        putenv('COLORTERM');
+        self::env(['TERM' => 'screen-direct']);
+        $this->assertTrue(TerminalImage::detectCapabilities()->trueColor);
+    }
+
     /** @return array<string, array{array<string, string>, TerminalCapabilities}> */
     public static function terminals(): array
     {

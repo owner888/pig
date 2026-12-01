@@ -219,4 +219,18 @@ pig automatically detects OSC 8 hyperlinks, inline image protocols, and truecolo
 
 Settings take precedence over environment variables. An unset value or `auto` preserves automatic detection.
 
+GNU screen forwards truecolor only with `truecolor on` in `~/.screenrc` (screen 4.7 or later), so pig uses 256 colors when `TERM` starts with `screen`. If you enabled it, set `PIG_TRUE_COLOR=1`.
+
 Only force a capability supported by the complete terminal path. Unsupported escape sequences can corrupt rendering. See [Environment Variables](/docs/latest/environment-variables#pig-process-configuration) and [Settings](/docs/latest/settings) for the canonical value definitions.
+
+## Program resume
+
+pig tells the terminal how to bring the session back after the terminal restarts, with the [Program Resume Protocol (OSC 7577)](https://www.superlogical.com/rex/docs/build/program-resume). Terminals that support it set `OSC7577_TOKEN` in the environment; pig reports only when it is set.
+
+The command contains everything needed to resume the session, because the terminal runs it without pig's environment: the session ID, `--agent-dir` and `--session-dir` when those folders are not the default, and the restriction and resource flags pig was started with, as typed (tools, `--read-only`, extensions, skills, prompt templates, themes, context files, system prompts, project trust, `--models`). For example, `pig --session <id> -t read,grep`. The terminal runs it in the session's directory. Other flags are left out, because the session keeps its model, thinking level, and name. The command pig prints when you quit is the same without the repeated flags.
+
+pig updates the command when you start, resume, or fork a session, and once a new session has its first exchange. It removes the command while a new session has no messages, when you quit (`Ctrl+D`, `Ctrl+C` twice, `/quit`), and, if pig was started with flags, when you open a session from another directory, because relative paths in the flags would point elsewhere. When the terminal closes or restarts and ends pig, pig leaves the command in place, so the terminal can resume it.
+
+The terminal resumes a command only if a rule trusts it, so add one rule per flag combination you use, with the flags in the order you type them. A pig started with a combination no rule lists comes back as a plain shell, not without its flags.
+
+pig removes `OSC7577_TOKEN` from its own environment at startup, so shells, editors, and extension processes it starts cannot replace its command or register commands of their own. Whether and when the terminal resumes a command is up to the terminal.

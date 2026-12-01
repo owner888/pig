@@ -51,6 +51,15 @@ final class PackageManager
     /** A clone or a fetch of something large: long, and still not forever. */
     private const float CLONE_TIMEOUT = 600.0;
 
+    /** Upstream's `GIT_PROMPT_FAILURE`: git, or the ssh it runs, failed because it could not ask for credentials. */
+    private const string GIT_PROMPT_FAILURE = '/terminal prompts disabled|could not read (Username|Password)|Permission denied \(publickey|Host key verification failed|passphrase/i';
+
+    /**
+     * Upstream's `GIT_CREDENTIALS_HINT`, without its "install it once from the shell with `pi
+     * install`": pig's git never prompts, from the shell either.
+     */
+    private const string GIT_CREDENTIALS_HINT = 'git cannot ask for a password or passphrase while pig runs. Set up a git credential helper or an ssh agent.';
+
     /** @var (Closure(string, string, string, ?string): void)|null type, action, source, message */
     private ?Closure $onProgress = null;
 
@@ -1494,20 +1503,37 @@ final class PackageManager
     }
 
     /**
-     * Run git, and throw with its words when it fails. `GIT_TERMINAL_PROMPT=0` as upstream sets
-     * it: a repository that wants a password fails rather than waiting on a prompt nobody sees.
+     * Run git, and throw with its words when it fails. Git and ssh never prompt (`gitEnv()`): a
+     * repository that wants a password fails rather than waiting on a prompt nobody sees, and the
+     * failure says what to set up instead — upstream b513b64d's hint.
      *
      * @param list<string> $arguments
      */
     private function git(array $arguments, ?string $cwd, float $timeout = self::NETWORK_TIMEOUT * 6): void
     {
-        [$exit, , $stderr] = Process::run(['env', 'GIT_TERMINAL_PROMPT=0', 'git', ...$arguments], $timeout, $cwd);
+        [$exit, , $stderr] = Process::run([...self::gitEnv(), 'git', ...$arguments], $timeout, $cwd);
 
         if ($exit !== 0) {
             $detail = trim($stderr);
+            $hint = preg_match(self::GIT_PROMPT_FAILURE, $detail) === 1 ? "\n" . self::GIT_CREDENTIALS_HINT : '';
 
-            throw new PackageError('git ' . implode(' ', $arguments) . ' failed' . ($detail !== '' ? ": {$detail}" : ''));
+            throw new PackageError('git ' . implode(' ', $arguments) . ' failed' . ($detail !== '' ? ": {$detail}" : '') . $hint);
         }
+    }
+
+    /**
+     * Upstream's `getNonInteractiveGitEnv()`: `GIT_TERMINAL_PROMPT=0`, and ssh in batch mode unless
+     * `GIT_SSH_COMMAND` is set — a command of the user's own may be what reaches the host at all.
+     *
+     * @return list<string> an `env` prefix for the command
+     */
+    private static function gitEnv(): array
+    {
+        return [
+            'env',
+            'GIT_TERMINAL_PROMPT=0',
+            ...(getenv('GIT_SSH_COMMAND') === false ? ['GIT_SSH_COMMAND=ssh -o BatchMode=yes'] : []),
+        ];
     }
 
     /**
@@ -1519,7 +1545,7 @@ final class PackageManager
         // On the loop when there is one, as `captureComposer()`: `git ls-remote` is a network round
         // trip, and the startup update check makes one per git package (PIG_STALL_LOG measured the
         // check holding the loop for 830ms with the blocking wait).
-        [$exit, $stdout] = Process::runAsync(['env', 'GIT_TERMINAL_PROMPT=0', ...$command], $timeout, $cwd);
+        [$exit, $stdout] = Process::runAsync([...self::gitEnv(), ...$command], $timeout, $cwd);
 
         return $exit === 0 ? $stdout : null;
     }

@@ -112,14 +112,19 @@ final class GoogleVertex
                 $options?->maxRetries,
                 $options?->maxRetryDelayMs,
                 $signal,
+                onErrorResponse: $options?->onResponse !== null ? static fn (array $errorResponse): mixed => ($options->onResponse)($errorResponse, $model) : null,
             );
 
             $stream->push(new StartEvent($builder->snapshot()));
+
+            $receivedChunkCount = 0;
 
             foreach (Google::sdkChunks($response->body) as $data) {
                 if ($options?->onProviderStreamEvent !== null) {
                     ($options->onProviderStreamEvent)($data, $model);
                 }
+
+                $receivedChunkCount++;
 
                 if (is_array($data)) {
                     // "Vertex uses the same @google/genai GenerateContentResponse type as Gemini.
@@ -139,7 +144,11 @@ final class GoogleVertex
             }
 
             if ($builder->stopReason() === StopReason::Pending) {
-                throw new ProviderError('Google Vertex stream ended without a finish reason');
+                // Upstream #12330's wording. Its prompt-block message never applies here: a blocked
+                // prompt has already ended the turn in `GoogleShared::onChunk()`, pig's own rule.
+                $chunkLabel = $receivedChunkCount === 1 ? 'chunk' : 'chunks';
+
+                throw new ProviderError("Google Vertex stream ended without a finish reason after receiving {$receivedChunkCount} {$chunkLabel}");
             }
 
             if ($builder->stopReason() === StopReason::Error || $builder->stopReason() === StopReason::Aborted) {

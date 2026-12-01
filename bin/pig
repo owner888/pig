@@ -80,6 +80,29 @@ define('VERSION', Version::current());
 // rather than behind an `if` at each step.
 Timings::resetTimings();
 
+// Upstream's `applyAgentDirArg()`: `--agent-dir <dir>` is `PIG_CODING_AGENT_DIR`, as an absolute
+// path, set first — before anything reads the agent directory, and before the subcommands are
+// recognised, so `pig --agent-dir D install …` works. Set in the environment rather than kept
+// here because pig, extensions and the processes pig starts all read it from there.
+try {
+    [$withoutAgentDir, $agentDir] = Arguments::takeAgentDir(array_slice($argv, 1));
+} catch (CodingAgentError $error) {
+    fwrite(STDERR, Style::red("Error: {$error->getMessage()}\n"));
+
+    exit(1);
+}
+
+if ($agentDir !== null) {
+    putenv('PIG_CODING_AGENT_DIR=' . Pig\CodingAgent\Tools\Paths::resolve($agentDir, (string) getcwd()));
+}
+
+$argv = [$argv[0], ...$withoutAgentDir];
+
+// Taken in every mode, before anything starts a child process (OSC 7577): pig reports its own
+// resume command, and the shells, editors and extension processes it starts must not replace it
+// or register commands that later run with the person's rights.
+$programResumeToken = Pig\Tui\ProgramResume::takeToken();
+
 // What happens when pig falls over: the crash is written down for `/bug` to attach, the terminal
 // is handed back, and the message is printed with the way to report it — upstream's
 // `handleFatalRuntimeError()`. `$running` and `$session` are filled in below as they come to
@@ -352,6 +375,8 @@ if (isset($options['help'])) {
                         if there is none
       --fork <path|id>  fork a session file or ID into a new session here
       --session-dir <d> keep every session in this one directory
+      --agent-dir <d>   the config directory for settings, auth and resources
+                        (overrides PIG_CODING_AGENT_DIR)
       -n, --name <name> name this session, as /name does
       --no-session      do not write this session to disk
       --incognito       a private session: no session file, no logs or crash records,
@@ -1481,6 +1506,8 @@ if ($mode === 'rpc') {
         tuiMode: $options['tui-mode'] ?? null,
         verbose: isset($options['verbose']),
         createRuntime: $createRuntime,
+        programResumeToken: $programResumeToken,
+        programResumeFlags: $arguments->resumeFlags,
     );
 
     // **Spawned, and inside the one `Async::run()` that owns the program.** It is one HTTPS

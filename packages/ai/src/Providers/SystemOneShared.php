@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\Ai\Providers;
 
+use Closure;
 use Pig\Ai\ClientIdentity;
 use JsonException;
 use Pig\Ai\ClassifierBoolAnswer;
@@ -27,6 +28,7 @@ use Pig\Ai\Usage;
 use Pig\Ai\Utils\ErrorBody;
 use Pig\Ai\Utils\ProviderHeaders;
 use Pig\Ai\Utils\JsJson;
+use Pig\Ai\Utils\OpenRouterCost;
 use Pig\Ai\Utils\ProviderHttpError;
 use Pig\Ai\Utils\ProviderRetry;
 use Pig\Ai\Utils\TextDecoder;
@@ -74,6 +76,7 @@ final class SystemOneShared
     ): ClassifierResult {
         $timestamp = Timestamp::nowMs();
         $usage = null;
+        $responseId = null;
 
         try {
             if ($model->api !== $transport->api()) {
@@ -111,23 +114,35 @@ final class SystemOneShared
 
             $headers = self::requestHeaders($model, $apiKey, $optionsHeaders, $options?->identity);
             $body = self::encode($payload);
-            [$response, $decoded] = ProviderRetry::retryProviderRequest(
-                static fn (): array => self::postJson($http, $transport->url($model), $headers, $body, $options?->signal, $options?->timeoutMs, $transport->label()),
+            [, $decoded] = ProviderRetry::retryProviderRequest(
+                static fn (): array => self::postJson(
+                    $http,
+                    $transport->url($model),
+                    $headers,
+                    $body,
+                    $options?->signal,
+                    $options?->timeoutMs,
+                    $transport->label(),
+                    $options?->onResponse !== null ? static fn (array $response): mixed => ($options->onResponse)($response, $model) : null,
+                ),
                 $options?->maxRetries ?? 2,
                 $options?->maxRetryDelayMs,
                 $options?->signal,
             );
 
-            if ($options?->onResponse !== null) {
-                ($options->onResponse)(['status' => $response->status, 'headers' => $response->headers], $model);
-            }
-
             $result = $transport->output($decoded);
+            // OpenRouter's generation id (bff71c70).
+            $responseId = is_string($result->id ?? null) && $result->id !== '' ? $result->id : null;
             // "Set before parsing answers: a request with malformed answers was still billed."
             $usage = self::parseUsage($result->usage ?? null, $model);
+
+            if ($usage !== null && OpenRouterCost::isOpenRouterModel($model)) {
+                $usage = OpenRouterCost::apply($usage, json_decode((string) json_encode($result->usage, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR));
+            }
+
             $answers = self::parseAnswers($transport->label(), $result->answers ?? null, $context);
 
-            return new ClassifierResult($model->api, $model->provider, $model->id, $answers, StopReason::Stop, $timestamp, $usage);
+            return new ClassifierResult($model->api, $model->provider, $model->id, $answers, StopReason::Stop, $timestamp, $usage, responseId: $responseId);
         } catch (Throwable $error) {
             return new ClassifierResult(
                 $model->api,
@@ -138,6 +153,7 @@ final class SystemOneShared
                 $timestamp,
                 $usage,
                 ErrorBody::format(ErrorBody::normalizeProviderError($error), "{$transport->label()} error"),
+                $responseId,
             );
         }
     }
@@ -157,10 +173,15 @@ final class SystemOneShared
      * none) and headers, so `retryProviderRequest()` retries them as it retries an SDK's errors; a
      * fetch that never got a response is Node's `fetch failed`, which it does not.
      *
+     * `$onResponse` is upstream's `options.onResponse` call inside the attempt: "Reported before the
+     * body is read, so a body that fails to arrive still reports its status" — every attempt's
+     * response, a refused or retried one too.
+     *
      * @param array<string, string> $headers
+     * @param (Closure(array{status: int, headers: array<string, string>}): mixed)|null $onResponse
      * @return array{0: Response, 1: mixed} the response and its body, objects as `stdClass`
      */
-    public static function postJson(HttpTransport $http, string $url, array $headers, string $body, ?AbortSignal $signal, ?int $timeoutMs, string $label): array
+    public static function postJson(HttpTransport $http, string $url, array $headers, string $body, ?AbortSignal $signal, ?int $timeoutMs, string $label, ?Closure $onResponse = null): array
     {
         $signal?->throwIfAborted();
         $requestSignal = $signal;
@@ -181,10 +202,18 @@ final class SystemOneShared
         }
 
         $responded = false;
+        $observing = false;
 
         try {
             $response = $http->send(new Request('POST', $url, $headers, $body), $requestSignal);
             $responded = true;
+
+            if ($onResponse !== null) {
+                $observing = true;
+                $onResponse(['status' => $response->status, 'headers' => $response->headers]);
+                $observing = false;
+            }
+
             $text = (new TextDecoder())->decode($response->body->all(), false);
 
             if (!$response->isSuccessful()) {
@@ -195,6 +224,11 @@ final class SystemOneShared
         } catch (ProviderHttpError | JsonException $error) {
             throw $error;
         } catch (Throwable $error) {
+            if ($observing) {
+                // The hook's own failure, as upstream's `await options.onResponse?.(...)` throws it.
+                throw $error;
+            }
+
             if ($timedOut && !($signal?->aborted() ?? false)) {
                 // Upstream's `timeoutError()` has no cause, so `withCauseDetail()` leaves it as it is:
                 // the abort under it would only repeat "timed out" in other words.
@@ -322,7 +356,9 @@ final class SystemOneShared
     /**
      * Upstream's `parseUsage()`: "Usage from System One's `{ input_tokens, output_tokens }`, priced
      * from the model catalog like chat usage. A missing or malformed usage object leaves the result
-     * without usage instead of failing it."
+     * without usage instead of failing it." `input_tokens_details.cached_tokens` and `cache_write_tokens`
+     * "are included in `input_tokens`, as in the Responses API, so they are split out of `input`"
+     * (e5d93ea0) — the Decisions API reports them.
      */
     public static function parseUsage(mixed $value, ClassifierModel $model): ?Usage
     {
@@ -330,10 +366,13 @@ final class SystemOneShared
             return null;
         }
 
-        $input = self::tokenCount($value->input_tokens ?? null);
+        $totalInput = self::tokenCount($value->input_tokens ?? null);
         $output = self::tokenCount($value->output_tokens ?? null);
+        $details = self::isRecord($value->input_tokens_details ?? null) ? $value->input_tokens_details : new stdClass();
+        $cacheRead = min(self::tokenCount($details->cached_tokens ?? null), $totalInput);
+        $cacheWrite = min(self::tokenCount($details->cache_write_tokens ?? null), $totalInput - $cacheRead);
 
-        return (new Usage($input, $output, 0, 0, $input + $output))->withCost($model);
+        return (new Usage($totalInput - $cacheRead - $cacheWrite, $output, $cacheRead, $cacheWrite, $totalInput + $output))->withCost($model);
     }
 
     /**

@@ -333,6 +333,16 @@ final class WidthTest extends TestCase
         $this->assertStringContainsString('│XX│', $overlay);
     }
 
+    /** Upstream's `compositeTuiLine()`: an image line passes through, for every caller (HStack, Layout, alt screen). */
+    public function testCompositeLeavesAnImageLineAsItIs(): void
+    {
+        $kitty = "\x1b_Ga=T,f=100;iVBORw0KGgo=\x1b\\";
+        $iterm = "\x1b[2A\x1b]1337;File=inline=1:iVBORw0KGgo=\x07";
+
+        $this->assertSame($kitty, Width::composite($kitty, '[JUMP]', 2, 6, 20));
+        $this->assertSame($iterm, Width::composite($iterm, '[JUMP]', 2, 6, 20));
+    }
+
     public function testSlicesBoxDrawingArrowsAndCjkByCell(): void
     {
         // Upstream #11968: standalone characters are split without grapheme segmentation.

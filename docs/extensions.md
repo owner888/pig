@@ -158,6 +158,16 @@ $pig->on('tool_call', function ($event, $ctx) {
 });
 ```
 
+#### Program Status Kind
+
+While a dialog waits, terminals that support program status (OSC 7501) show pig as blocked, with the first line of the title as the message. `confirm()` reports `'permission'`, `select()` and `input()` report `'question'`. Pass `blockedKind` when the dialog asks for something else, for example a select that approves an action:
+
+```php
+$choice = $ctx->ui->select('Deploy to production?', ['Deploy', 'Deploy and tag', 'Cancel'],
+    blockedKind: 'permission', // 'permission' | 'question' | 'auth'
+);
+```
+
 ### 3. Task Settlement Notification (`agent_settled`)
 
 ```php

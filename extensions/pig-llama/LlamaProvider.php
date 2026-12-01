@@ -14,6 +14,7 @@ use Pig\Ai\Model;
 use Pig\Ai\Models;
 use Pig\Ai\OpenAiCompat;
 use Pig\Ai\Pricing;
+use Pig\Ai\SystemOneCompat;
 use Pig\Async\AbortSignal;
 use Throwable;
 
@@ -180,13 +181,15 @@ final class LlamaProvider
     /**
      * A llama.cpp model used as a classifier. Decision models answer natively through llama.cpp's
      * System One endpoint (`/v1/systemone`). Chat models fall back to `llama-cpp-classify`, which
-     * reads answers from next-token label probabilities.
+     * reads answers from next-token label probabilities and takes no images. llama.cpp reads System
+     * One images from the `images` list of data URLs, not from TypeSafe's `assets` (upstream 5799e217).
      *
      * @param LlamaModelInfo $model
      */
     public static function toPiClassifierModel(array $model, string $serverUrl, ?int $cachedContextWindow = null): ClassifierModel
     {
         $decision = self::isDecisionModel($model);
+        $image = $decision && in_array('image', $model['architecture']['input_modalities'] ?? [], true);
 
         return new ClassifierModel(
             id: $model['id'],
@@ -195,8 +198,9 @@ final class LlamaProvider
             provider: self::LLAMA_PROVIDER_ID,
             baseUrl: $decision ? LlamaClient::llamaInferenceUrl($serverUrl) : $serverUrl,
             contextWindow: self::contextWindowOf($model, $cachedContextWindow),
-            input: ['text'],
+            input: $image ? ['text', 'image'] : ['text'],
             pricing: new Pricing(),
+            compat: $image ? new SystemOneCompat(SystemOneCompat::IMAGES, false) : null,
         );
     }
 
@@ -383,6 +387,7 @@ final class LlamaProvider
                 'input' => $model->input,
                 'cost' => $cost,
                 'contextWindow' => $model->contextWindow,
+                ...($model->compat !== null ? ['compat' => $model->compat->toArray()] : []),
             ];
         }
 
@@ -434,7 +439,7 @@ final class LlamaProvider
         if (($stored['type'] ?? 'chat') === 'classifier') {
             $api = ClassifierApi::tryFrom((string) ($stored['api'] ?? ''));
 
-            return $api === null ? null : new ClassifierModel($id, $name, $api, $provider, $baseUrl, $contextWindow, ['text'], new Pricing());
+            return $api === null ? null : new ClassifierModel($id, $name, $api, $provider, $baseUrl, $contextWindow, $input, new Pricing(), compat: SystemOneCompat::fromArray($stored['compat'] ?? null));
         }
 
         if (($stored['type'] ?? 'chat') !== 'chat' || ($stored['api'] ?? null) !== Api::OpenAiCompletions->value) {

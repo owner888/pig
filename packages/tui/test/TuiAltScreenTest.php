@@ -972,7 +972,29 @@ final class TuiAltScreenTest extends TestCase
 
         $terminal->type("\x1b[<2;1;1M");
         $terminal->type("\x1b[<2;1;1m");
-        $this->assertSame(PHP_OS_FAMILY === 'Windows' && getenv('TERM_PROGRAM') !== 'vscode' ? 1 : 0, $pasteCount);
+        $pastesItself = in_array(strtolower((string) getenv('TERM_PROGRAM')), ['vscode', 'tabby'], true);
+        $this->assertSame(PHP_OS_FAMILY === 'Windows' && !$pastesItself ? 1 : 0, $pasteCount);
+    }
+
+    /**
+     * Upstream #12473: Tabby on Windows pastes on right-click itself, as VS Code does, so pig's
+     * synthetic paste would insert the text twice. The Windows half above cannot run here, so the
+     * terminal check is asked directly.
+     */
+    public function testTerminalsThatPasteOnRightClickThemselvesAreRecognised(): void
+    {
+        $previous = getenv('TERM_PROGRAM');
+        $pastes = new \ReflectionMethod(TuiAltScreen::class, 'terminalPastesOnRightClick');
+        try {
+            foreach (['vscode' => true, 'Tabby' => true, 'tabby' => true, 'WezTerm' => false] as $program => $expected) {
+                putenv("TERM_PROGRAM={$program}");
+                $this->assertSame($expected, $pastes->invoke(null), $program);
+            }
+            putenv('TERM_PROGRAM');
+            $this->assertFalse($pastes->invoke(null), 'no TERM_PROGRAM');
+        } finally {
+            putenv($previous === false ? 'TERM_PROGRAM' : "TERM_PROGRAM={$previous}");
+        }
     }
 
     /** #9758: wheel line counts can change at runtime; Alt keeps its multiplier. */

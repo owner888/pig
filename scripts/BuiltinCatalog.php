@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-01T08:37:53Z';
+    public const string GENERATED_AT = '2026-12-01T09:15:33Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1049,84 +1049,85 @@ final class BuiltinCatalog
      * `?output_modalities=image` listing (`buildOpenRouterCatalog()`), each model whose output
      * modalities include `image`, on the `openrouter-images` API.
      *
-     * Each row is `[name, api, baseUrl, input, output, $in, $out, $cacheRead, $cacheWrite]`; the
+     * Each row is `[name, api, baseUrl, input, output, $in, $out, $cacheRead, $cacheWrite]`, and
+     * `'imageOutput' => $rate` when OpenRouter prices image tokens apart (`openRouterImageCost()`); the
      * `inputLimits` are `applyImageInputMetadata()`'s, worked out from `input` (`inputLimits()`).
      *
-     * @var array<string, array{0: string, 1: ImageApi, 2: string, 3: list<string>, 4: list<string>, 5: float, 6: float, 7: float, 8: float}>
+     * @var array<string, array{0: string, 1: ImageApi, 2: string, 3: list<string>, 4: list<string>, 5: float, 6: float, 7: float, 8: float, imageOutput?: float}>
      */
     private const array IMAGE_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'openrouter/black-forest-labs/flux-3-image' => ['Black Forest Labs: FLUX 3 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/black-forest-labs/flux-3-image-klein' => ['Black Forest Labs: FLUX 3 Image Klein', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/black-forest-labs/flux.2-flex' => ['Black Forest Labs: FLUX.2 Flex', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/black-forest-labs/flux.2-klein-4b' => ['Black Forest Labs: FLUX.2 Klein 4B', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/black-forest-labs/flux.2-max' => ['Black Forest Labs: FLUX.2 Max', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/black-forest-labs/flux.2-pro' => ['Black Forest Labs: FLUX.2 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/bytedance-seed/seedream-4.5' => ['ByteDance Seed: Seedream 4.5', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/bytedance-seed/seedream-5-0-flash' => ['ByteDance Seed: Seedream 5.0 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/bytedance-seed/seedream-5-0-lite' => ['ByteDance Seed: Seedream 5.0 Lite', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/bytedance-seed/seedream-5-0-pro' => ['ByteDance Seed: Seedream 5.0 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/bytedance-seed/seedream-5-5' => ['ByteDance Seed: Seedream 5.5', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/google/gemini-2.5-flash-image' => ['Google: Nano Banana (Gemini 2.5 Flash Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.3, 2.5, 0.03, 0.083333],
-        'openrouter/google/gemini-3-pro-image' => ['Google: Nano Banana Pro (Gemini 3 Pro Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.0, 12.0, 0.2, 0.375],
-        'openrouter/google/gemini-3-pro-image-preview' => ['Google: Nano Banana Pro (Gemini 3 Pro Image Preview)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.0, 12.0, 0.2, 0.375],
-        'openrouter/google/gemini-3.1-flash-image' => ['Google: Nano Banana 2 (Gemini 3.1 Flash Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.5, 3.0, 0.0, 0.0],
-        'openrouter/google/gemini-3.1-flash-image-preview' => ['Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.5, 3.0, 0.0, 0.0],
-        'openrouter/google/gemini-3.1-flash-lite-image' => ['Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.25, 1.5, 0.0, 0.0],
-        'openrouter/google/gemini-nano-banana-2.1' => ['Google: Nano Banana 2.1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 1.5, 7.5, 0.0, 0.0],
-        'openrouter/krea/k3-edit' => ['Krea: K3 Edit', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/krea/krea-2-large' => ['Krea: Krea 2 Large', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/krea/krea-2-medium' => ['Krea: Krea 2 Medium', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/krea/krea-2-medium-turbo' => ['Krea: Krea 2 Medium Turbo', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/meta/muse-image' => ['Meta: Muse Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/microsoft/mai-image-2.6' => ['Microsoft AI: MAI-Image-2.6', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 5.0, 0.0, 0.0, 0.0],
-        'openrouter/microsoft/mai-image-2.6-flash' => ['Microsoft AI: MAI-Image-2.6 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 1.75, 0.0, 0.0, 0.0],
-        'openrouter/microsoft/mai-image-2.7' => ['Microsoft AI: MAI-Image-2.7', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 5.0, 0.0, 0.0, 0.0],
-        'openrouter/microsoft/mai-image-2.7-flash' => ['Microsoft AI: MAI-Image-2.7 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 1.75, 0.0, 0.0, 0.0],
-        'openrouter/minimax/minimax-h3-image' => ['MiniMax: MiniMax H3 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.3, 0.0, 0.0, 0.0],
-        'openrouter/minimax/minimax-h3-image-highspeed' => ['MiniMax: MiniMax H3 Image Highspeed', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.3, 0.0, 0.0, 0.0],
-        'openrouter/openai/gpt-5-image' => ['OpenAI: GPT-5 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 10.0, 10.0, 1.25, 0.0],
-        'openrouter/openai/gpt-5-image-mini' => ['OpenAI: GPT-5 Image Mini', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.5, 2.0, 0.25, 0.0],
-        'openrouter/openai/gpt-5.4-image-2' => ['OpenAI: GPT-5.4 Image 2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 8.0, 15.0, 2.0, 0.0],
-        'openrouter/openai/gpt-image-1' => ['OpenAI: GPT Image 1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 10.0, 10.0, 1.25, 0.0],
-        'openrouter/openai/gpt-image-1-mini' => ['OpenAI: GPT Image 1 Mini', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.5, 2.5, 0.25, 0.0],
-        'openrouter/openai/gpt-image-2' => ['OpenAI: GPT Image 2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0],
-        'openrouter/openai/gpt-image-2.5-flare' => ['OpenAI: GPT Image 2.5 Flare', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0],
-        'openrouter/openai/gpt-image-2.5-sunburst' => ['OpenAI: GPT Image 2.5 Sunburst', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0],
-        'openrouter/openai/gpt-image-2.6-flare' => ['OpenAI: GPT Image 2.6 Flare', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 10.0],
-        'openrouter/openai/gpt-image-2.6-sunburst' => ['OpenAI: GPT Image 2.6 Sunburst', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 10.0],
+        'openrouter/black-forest-labs/flux-3-image' => ['Black Forest Labs: FLUX 3 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.820359],
+        'openrouter/black-forest-labs/flux-3-image-klein' => ['Black Forest Labs: FLUX 3 Image Klein', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 1.916168],
+        'openrouter/black-forest-labs/flux.2-flex' => ['Black Forest Labs: FLUX.2 Flex', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 14.648438],
+        'openrouter/black-forest-labs/flux.2-klein-4b' => ['Black Forest Labs: FLUX.2 Klein 4B', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 3.417969],
+        'openrouter/black-forest-labs/flux.2-max' => ['Black Forest Labs: FLUX.2 Max', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 17.089844],
+        'openrouter/black-forest-labs/flux.2-pro' => ['Black Forest Labs: FLUX.2 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 7.324219],
+        'openrouter/bytedance-seed/seedream-4.5' => ['ByteDance Seed: Seedream 4.5', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
+        'openrouter/bytedance-seed/seedream-5-0-flash' => ['ByteDance Seed: Seedream 5.0 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.311377],
+        'openrouter/bytedance-seed/seedream-5-0-lite' => ['ByteDance Seed: Seedream 5.0 Lite', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 8.383234],
+        'openrouter/bytedance-seed/seedream-5-0-pro' => ['ByteDance Seed: Seedream 5.0 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 10.778443],
+        'openrouter/bytedance-seed/seedream-5-5' => ['ByteDance Seed: Seedream 5.5', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.790419],
+        'openrouter/google/gemini-2.5-flash-image' => ['Google: Nano Banana (Gemini 2.5 Flash Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.3, 2.5, 0.03, 0.083333, 'imageOutput' => 30.0],
+        'openrouter/google/gemini-3-pro-image' => ['Google: Nano Banana Pro (Gemini 3 Pro Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.0, 12.0, 0.2, 0.375, 'imageOutput' => 120.0],
+        'openrouter/google/gemini-3-pro-image-preview' => ['Google: Nano Banana Pro (Gemini 3 Pro Image Preview)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.0, 12.0, 0.2, 0.375, 'imageOutput' => 120.0],
+        'openrouter/google/gemini-3.1-flash-image' => ['Google: Nano Banana 2 (Gemini 3.1 Flash Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.5, 3.0, 0.0, 0.0, 'imageOutput' => 60.0],
+        'openrouter/google/gemini-3.1-flash-image-preview' => ['Google: Nano Banana 2 (Gemini 3.1 Flash Image Preview)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.5, 3.0, 0.0, 0.0, 'imageOutput' => 60.0],
+        'openrouter/google/gemini-3.1-flash-lite-image' => ['Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 0.25, 1.5, 0.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/google/gemini-nano-banana-2.1' => ['Google: Nano Banana 2.1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 1.5, 7.5, 0.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/krea/k3-edit' => ['Krea: K3 Edit', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 14.371257],
+        'openrouter/krea/krea-2-large' => ['Krea: Krea 2 Large', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 14.371257],
+        'openrouter/krea/krea-2-medium' => ['Krea: Krea 2 Medium', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 7.185629],
+        'openrouter/krea/krea-2-medium-turbo' => ['Krea: Krea 2 Medium Turbo', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 3.592814],
+        'openrouter/meta/muse-image' => ['Meta: Muse Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 2.39521],
+        'openrouter/microsoft/mai-image-2.6' => ['Microsoft AI: MAI-Image-2.6', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 5.0, 0.0, 0.0, 0.0, 'imageOutput' => 38.0],
+        'openrouter/microsoft/mai-image-2.6-flash' => ['Microsoft AI: MAI-Image-2.6 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 1.75, 0.0, 0.0, 0.0, 'imageOutput' => 19.0],
+        'openrouter/microsoft/mai-image-2.7' => ['Microsoft AI: MAI-Image-2.7', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 5.0, 0.0, 0.0, 0.0, 'imageOutput' => 34.0],
+        'openrouter/microsoft/mai-image-2.7-flash' => ['Microsoft AI: MAI-Image-2.7 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 1.75, 0.0, 0.0, 0.0, 'imageOutput' => 10.0],
+        'openrouter/minimax/minimax-h3-image' => ['MiniMax: MiniMax H3 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.3, 0.0, 0.0, 0.0, 'imageOutput' => 3.8],
+        'openrouter/minimax/minimax-h3-image-highspeed' => ['MiniMax: MiniMax H3 Image Highspeed', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.3, 0.0, 0.0, 0.0, 'imageOutput' => 7.6],
+        'openrouter/openai/gpt-5-image' => ['OpenAI: GPT-5 Image', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 10.0, 10.0, 1.25, 0.0, 'imageOutput' => 40.0],
+        'openrouter/openai/gpt-5-image-mini' => ['OpenAI: GPT-5 Image Mini', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 2.5, 2.0, 0.25, 0.0, 'imageOutput' => 8.0],
+        'openrouter/openai/gpt-5.4-image-2' => ['OpenAI: GPT-5.4 Image 2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['image', 'text'], ['image', 'text'], 8.0, 15.0, 2.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/openai/gpt-image-1' => ['OpenAI: GPT Image 1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 10.0, 10.0, 1.25, 0.0, 'imageOutput' => 40.0],
+        'openrouter/openai/gpt-image-1-mini' => ['OpenAI: GPT Image 1 Mini', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 2.5, 2.5, 0.25, 0.0, 'imageOutput' => 8.0],
+        'openrouter/openai/gpt-image-2' => ['OpenAI: GPT Image 2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/openai/gpt-image-2.5-flare' => ['OpenAI: GPT Image 2.5 Flare', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/openai/gpt-image-2.5-sunburst' => ['OpenAI: GPT Image 2.5 Sunburst', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 0.0, 'imageOutput' => 30.0],
+        'openrouter/openai/gpt-image-2.6-flare' => ['OpenAI: GPT Image 2.6 Flare', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 10.0, 'imageOutput' => 30.0],
+        'openrouter/openai/gpt-image-2.6-sunburst' => ['OpenAI: GPT Image 2.6 Sunburst', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 8.0, 8.0, 2.0, 10.0, 'imageOutput' => 30.0],
         'openrouter/openrouter/auto' => ['Auto Router', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['text', 'image'], 0.0, 0.0, 0.0, 0.0],
         'openrouter/openrouter/auto-beta' => ['Auto Router (Beta)', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['text', 'image'], 0.0, 0.0, 0.0, 0.0],
         'openrouter/openrouter/auto-code' => ['Auto Code', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['text', 'image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/qwen/qwen-image-2.1-pro' => ['Qwen: Qwen Image 2.1 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/qwen/qwen-image-2.1-turbo' => ['Qwen: Qwen Image 2.1 Turbo', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/qwen/qwen-image-3' => ['Qwen: Qwen Image 3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/qwen/qwen-image-3-pro' => ['Qwen: Qwen Image 3 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v3' => ['Recraft: Recraft V3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4' => ['Recraft: Recraft V4', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-pro' => ['Recraft: Recraft V4 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-pro-vector' => ['Recraft: Recraft V4 Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-styles' => ['Recraft: Recraft V4 Styles', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-styles-pro' => ['Recraft: Recraft V4 Styles Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-styles-pro-vector' => ['Recraft: Recraft V4 Styles Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-styles-vector' => ['Recraft: Recraft V4 Styles Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4-vector' => ['Recraft: Recraft V4 Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1' => ['Recraft: Recraft V4.1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-flash' => ['Recraft: Recraft V4.1 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-flash-v2' => ['Recraft: Recraft V4.1 Flash V2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-pro' => ['Recraft: Recraft V4.1 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-pro-vector' => ['Recraft: Recraft V4.1 Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-utility' => ['Recraft: Recraft V4.1 Utility', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-utility-pro' => ['Recraft: Recraft V4.1 Utility Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/recraft/recraft-v4.1-vector' => ['Recraft: Recraft V4.1 Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/sourceful/riverflow-v2-fast' => ['Sourceful: Riverflow V2 Fast', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/sourceful/riverflow-v2-pro' => ['Sourceful: Riverflow V2 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/sourceful/riverflow-v2.5-fast' => ['Sourceful: Riverflow V2.5 Fast', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/sourceful/riverflow-v2.5-pro' => ['Sourceful: Riverflow V2.5 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/sourceful/riverflow-v2.6-pro' => ['Sourceful: Riverflow V2.6 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/tencent/hy-image-v3.5-preview' => ['Tencent: Hy Image 3.5 Preview', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/tencent/hy-world-2.1-panorama' => ['Tencent: HY-World 2.1 Panorama', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0],
-        'openrouter/x-ai/grok-imagine-image-2.0' => ['xAI: Grok Imagine Image 2.0', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0],
+        'openrouter/qwen/qwen-image-2.1-pro' => ['Qwen: Qwen Image 2.1 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 11.017964],
+        'openrouter/qwen/qwen-image-2.1-turbo' => ['Qwen: Qwen Image 2.1 Turbo', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.407186],
+        'openrouter/qwen/qwen-image-3' => ['Qwen: Qwen Image 3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 7.185629],
+        'openrouter/qwen/qwen-image-3-pro' => ['Qwen: Qwen Image 3 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
+        'openrouter/recraft/recraft-v3' => ['Recraft: Recraft V3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
+        'openrouter/recraft/recraft-v4' => ['Recraft: Recraft V4', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
+        'openrouter/recraft/recraft-v4-pro' => ['Recraft: Recraft V4 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 59.88024],
+        'openrouter/recraft/recraft-v4-pro-vector' => ['Recraft: Recraft V4 Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 71.856287],
+        'openrouter/recraft/recraft-v4-styles' => ['Recraft: Recraft V4 Styles', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 8.383234],
+        'openrouter/recraft/recraft-v4-styles-pro' => ['Recraft: Recraft V4 Styles Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 23.952096],
+        'openrouter/recraft/recraft-v4-styles-pro-vector' => ['Recraft: Recraft V4 Styles Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 28.742515],
+        'openrouter/recraft/recraft-v4-styles-vector' => ['Recraft: Recraft V4 Styles Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 11.976048],
+        'openrouter/recraft/recraft-v4-vector' => ['Recraft: Recraft V4 Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 19.161677],
+        'openrouter/recraft/recraft-v4.1' => ['Recraft: Recraft V4.1', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 8.383234],
+        'openrouter/recraft/recraft-v4.1-flash' => ['Recraft: Recraft V4.1 Flash', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 1.676647],
+        'openrouter/recraft/recraft-v4.1-flash-v2' => ['Recraft: Recraft V4.1 Flash V2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 1.676647],
+        'openrouter/recraft/recraft-v4.1-pro' => ['Recraft: Recraft V4.1 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 50.299401],
+        'openrouter/recraft/recraft-v4.1-pro-vector' => ['Recraft: Recraft V4.1 Pro Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 71.856287],
+        'openrouter/recraft/recraft-v4.1-utility' => ['Recraft: Recraft V4.1 Utility', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 8.383234],
+        'openrouter/recraft/recraft-v4.1-utility-pro' => ['Recraft: Recraft V4.1 Utility Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 50.299401],
+        'openrouter/recraft/recraft-v4.1-vector' => ['Recraft: Recraft V4.1 Vector', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 19.161677],
+        'openrouter/sourceful/riverflow-v2-fast' => ['Sourceful: Riverflow V2 Fast', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.790419],
+        'openrouter/sourceful/riverflow-v2-pro' => ['Sourceful: Riverflow V2 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 35.928144],
+        'openrouter/sourceful/riverflow-v2.5-fast' => ['Sourceful: Riverflow V2.5 Fast', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.550898],
+        'openrouter/sourceful/riverflow-v2.5-pro' => ['Sourceful: Riverflow V2.5 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 31.137725],
+        'openrouter/sourceful/riverflow-v2.6-pro' => ['Sourceful: Riverflow V2.6 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 31.137725],
+        'openrouter/tencent/hy-image-v3.5-preview' => ['Tencent: Hy Image 3.5 Preview', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 1.6],
+        'openrouter/tencent/hy-world-2.1-panorama' => ['Tencent: HY-World 2.1 Panorama', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 1.6],
+        'openrouter/x-ai/grok-imagine-image-2.0' => ['xAI: Grok Imagine Image 2.0', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
         // <<< generated
     ];
 
@@ -4129,10 +4130,13 @@ final class BuiltinCatalog
     {
         $models = [];
 
-        foreach (self::IMAGE_MODELS as $key => [$name, $api, $baseUrl, $input, $output, $in, $out, $read, $write]) {
+        foreach (self::IMAGE_MODELS as $key => $row) {
+            [$name, $api, $baseUrl, $input, $output, $in, $out, $read, $write] = $row;
             [$provider, $id] = explode('/', $key, 2);
+            // Absent is "image tokens cost `output`", not free.
+            $pricing = new Pricing($in, $out, $read, $write, imageOutput: $row['imageOutput'] ?? null);
             // `applyImageInputMetadata(model)`, which an image model gets with no context window.
-            $models[$key] = new ImageModel($id, $name, $api, $provider, $baseUrl, $input, $output, self::pricing($in, $out, $read, $write), inputLimits: Models::inputLimits($provider, $input, 0));
+            $models[$key] = new ImageModel($id, $name, $api, $provider, $baseUrl, $input, $output, $pricing, inputLimits: Models::inputLimits($provider, $input, 0));
         }
 
         return array_values($models);

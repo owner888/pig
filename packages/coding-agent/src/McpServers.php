@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent;
 
+use Pig\Mcp\Protocol\Protocol;
+
 /**
  * MCP server configuration as the core sees it — upstream's `core/mcp-servers.ts`: the shape of
  * one `mcpServers` entry, validated once for a file (`PigMcp\McpConfig::load()`) and for an
@@ -82,6 +84,11 @@ final class McpServers
 
         if (array_key_exists('enabled', $value) && !is_bool($value['enabled'])) {
             return "server \"{$name}\": enabled must be a boolean";
+        }
+
+        // Upstream's `validateBaseFields()`: a protocol pig would not ask for fails at load, not at connect.
+        if (array_key_exists('protocol', $value) && $value['protocol'] !== 'auto' && $value['protocol'] !== Protocol::STATELESS_VERSION) {
+            return "server \"{$name}\": protocol must be \"auto\" or \"" . Protocol::STATELESS_VERSION . '"';
         }
 
         if (array_key_exists('timeout', $value) && (!is_numeric($value['timeout']) || !($value['timeout'] > 0))) {

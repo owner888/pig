@@ -169,6 +169,14 @@ final class PrintMode
             $this->line($this->session->sessionHeader());
         }
 
+        // Upstream c8c456c8: `-c` into a session whose model is gone or has no key says which model
+        // it used instead, on standard error.
+        $fallback = $this->session->takeModelFallback();
+
+        if ($fallback !== null) {
+            $this->complain("Warning: {$fallback}");
+        }
+
         // No shutdown handler: this mode ends when the prompt does, which is what a quit asks for.
         $this->session->setMode($this->mode === 'json' ? 'json' : 'print');
 

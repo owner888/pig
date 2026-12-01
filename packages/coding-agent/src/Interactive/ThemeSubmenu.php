@@ -17,6 +17,7 @@ use Pig\Tui\Components\Spacer;
 use Pig\Tui\Components\Text;
 use Pig\Tui\Container;
 use Pig\Tui\InputHandler;
+use Pig\Tui\Keybindings as TuiKeybindings;
 
 /**
  * The `/settings` theme row's submenu — upstream's `ThemeSubmenu` in `settings-selector.ts`.
@@ -123,7 +124,7 @@ final class ThemeSubmenu extends Container implements InputHandler, CapturesView
         $this->show(new SelectSubmenu(
             $list,
             Themes::theme()->fg('accent', 'Theme'),
-            Themes::theme()->fg('muted', '  Enter to select · Esc to go back'),
+            Themes::theme()->fg('muted', self::hint()),
         ), $list);
     }
 
@@ -202,8 +203,16 @@ final class ThemeSubmenu extends Container implements InputHandler, CapturesView
         return new SelectSubmenu(
             $list,
             Themes::theme()->fg('accent', $title),
-            Themes::theme()->fg('muted', '  Enter to select · Esc to go back'),
+            Themes::theme()->fg('muted', self::hint()),
         );
+    }
+
+    /** Upstream's `SelectSubmenu` hint, naming the configured keys (#12541). */
+    private static function hint(): string
+    {
+        $kb = TuiKeybindings::getKeybindings();
+
+        return '  ' . implode('/', $kb->getKeys('tui.select.confirm')) . ' to select · ' . implode('/', $kb->getKeys('tui.select.cancel')) . ' to go back';
     }
 
     private function show(Component $content, Component $input): void

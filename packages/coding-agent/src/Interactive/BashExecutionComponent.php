@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Interactive;
 
+use Pig\CodingAgent\Session\BashExecutionMessage;
 use Pig\CodingAgent\Theme\Themes;
 use Pig\CodingAgent\Tools\Shell;
 use Pig\Tui\Components\Loader;
@@ -46,6 +47,8 @@ final class BashExecutionComponent extends Container
     private bool $truncated = false;
 
     private ?string $fullOutputPath = null;
+
+    private ?string $fullOutputError = null;
 
     private bool $expanded = false;
 
@@ -135,7 +138,7 @@ final class BashExecutionComponent extends Container
         $this->updateDisplay();
     }
 
-    public function setComplete(?int $exitCode, bool $cancelled, bool $truncated = false, ?string $fullOutputPath = null): void
+    public function setComplete(?int $exitCode, bool $cancelled, bool $truncated = false, ?string $fullOutputPath = null, ?string $fullOutputError = null): void
     {
         $this->exitCode = $exitCode;
         $this->status = $cancelled
@@ -143,6 +146,7 @@ final class BashExecutionComponent extends Container
             : ($exitCode !== null && $exitCode !== 0 ? 'error' : 'complete');
         $this->truncated = $truncated;
         $this->fullOutputPath = $fullOutputPath;
+        $this->fullOutputError = $fullOutputError;
 
         $this->loader->stop();
         $this->updateDisplay();
@@ -210,8 +214,9 @@ final class BashExecutionComponent extends Container
             $parts[] = Themes::theme()->fg('error', "(exit {$this->exitCode})");
         }
 
-        if ($this->truncated && $this->fullOutputPath !== null) {
-            $parts[] = Themes::theme()->fg('warning', "Output truncated. Full output: {$this->fullOutputPath}");
+        // Upstream 943a99e3: where the full output is, or why it could not be saved.
+        if ($this->truncated) {
+            $parts[] = Themes::theme()->fg('warning', BashExecutionMessage::truncationNote($this->fullOutputPath, $this->fullOutputError));
         }
 
         if ($parts !== []) {

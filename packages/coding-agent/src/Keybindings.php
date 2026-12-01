@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent;
 
+use Pig\Tui\Clipboard\SystemClipboard;
 use Pig\Tui\KeybindingDefinition;
 use Pig\Tui\Keybindings as TuiKeybindings;
 use Pig\Tui\KeybindingsManager;
@@ -202,23 +203,16 @@ final class Keybindings extends KeybindingsManager
      * Upstream's `useWindowsKeybindings()`: native Windows, or Linux under WSL — where the
      * terminal in front of pig is a Windows one, and the keys it can send are Windows' keys.
      *
+     * The same WSL check as the clipboard's (upstream #12634): `WSLENV` counts too, and without any
+     * of the variables, `/proc/version` decides.
+     *
      * @param array<string, string>|null $env
      */
-    public static function useWindowsKeybindings(?string $platform = null, ?array $env = null): bool
+    public static function useWindowsKeybindings(?string $platform = null, ?array $env = null, string $procVersionPath = '/proc/version'): bool
     {
         $platform ??= self::platform();
 
-        if ($platform === 'win32') {
-            return true;
-        }
-
-        if ($platform !== 'linux') {
-            return false;
-        }
-
-        $read = static fn (string $name): string => (string) ($env === null ? getenv($name) : ($env[$name] ?? ''));
-
-        return $read('WSL_DISTRO_NAME') !== '' || $read('WSL_INTEROP') !== '';
+        return $platform === 'win32' || SystemClipboard::isWsl($platform, $env, $procVersionPath);
     }
 
     /**

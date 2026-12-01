@@ -14,6 +14,7 @@ use Pig\Ai\Utils\Oauth\OauthCredentials;
 use Pig\Ai\Utils\Oauth\OauthError;
 use Pig\Ai\Utils\Oauth\OauthProvider;
 use Pig\CodingAgent\Auth;
+use Pig\CodingAgent\ConfigValue;
 use Pig\CodingAgent\Settings;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
@@ -539,6 +540,30 @@ final class AuthTest extends TestCase
         $this->assertNull($auth->apiKey('gone-box'));
         $this->assertFalse($auth->hasKeyFor('gone-box'), 'a stored key that does not resolve is no credential');
         $this->assertSame('KEY_FOR_A_DECLARED_PROVIDER', $auth->apiKey('plain-box'), 'a bare name is a literal');
+    }
+
+    /**
+     * Upstream 71356387: a failing `!command` key stays failed for the process — reads use the cache —
+     * and saving the same key again runs it again.
+     */
+    public function testSavingACommandKeyAgainRunsItAgain(): void
+    {
+        $variable = 'PIG_AUTH_TEST_COMMAND_KEY_' . bin2hex(random_bytes(4));
+        $key = "!printenv {$variable}";
+        $auth = $this->given((string) json_encode(['cmd-box' => ['type' => 'api_key', 'key' => $key]]));
+
+        try {
+            $this->assertNull($auth->apiKey('cmd-box'));
+
+            putenv("{$variable}=from-the-secret-manager");
+            $this->assertNull($auth->apiKey('cmd-box'), 'the failure is cached until the key is saved');
+
+            $auth->setApiKey('cmd-box', $key);
+            $this->assertSame('from-the-secret-manager', $auth->apiKey('cmd-box'));
+        } finally {
+            putenv($variable);
+            ConfigValue::forget($key);
+        }
     }
 
     /** Upstream's Anthropic `resolve()`: `ANTHROPIC_AUTH_TOKEN` is a bearer header, not a key. */

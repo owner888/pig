@@ -64,6 +64,27 @@ final class ProgramStatusReporter
         $this->restingStatus = new ProgramStatus('idle');
     }
 
+    /**
+     * Upstream's `dialogBlockedStatus()`: the blocked status for a dialog. Its message is the first
+     * line of the title; later lines hold details such as paths.
+     *
+     * @param 'permission'|'question'|'auth' $kind
+     */
+    public static function dialogBlockedStatus(string $kind, string $title): BlockedStatus
+    {
+        return new BlockedStatus($kind, explode("\n", str_replace("\r\n", "\n", $title), 2)[0]);
+    }
+
+    /**
+     * Report a startup dialog as blocked on `$terminal`, before interactive mode — and its reporter
+     * — exists. Upstream's `showStartupDialog()` does it for every dialog in `startup-ui.ts`;
+     * stopping the dialog's screen clears the report, and interactive mode then reports `idle`.
+     */
+    public static function reportStartupDialog(Terminal $terminal, BlockedStatus $blocked): void
+    {
+        $terminal->setProgramStatus(new ProgramStatus('blocked', self::APP_NAME, $blocked->kind, $blocked->message));
+    }
+
     public function handleEvent(AgentEvent $event): void
     {
         switch (true) {

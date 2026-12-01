@@ -204,6 +204,7 @@ final class RpcMode
         stream_set_blocking($this->in, false);
 
         $this->bindSession();
+        $this->warnModelFallback();
 
         // Upstream's `main()`: RPC refreshes every fetched catalog in the background, unless
         // `PIG_OFFLINE` says no network.
@@ -1076,6 +1077,7 @@ final class RpcMode
             'cancelled' => $execution->cancelled,
             'truncated' => $execution->truncated,
             ...($execution->fullOutputPath === null ? [] : ['fullOutputPath' => $execution->fullOutputPath]),
+            ...($execution->fullOutputError === null ? [] : ['fullOutputError' => $execution->fullOutputError]),
         ];
     }
 
@@ -1357,6 +1359,7 @@ final class RpcMode
             return ['cancelled' => true];
         }
 
+        $this->warnModelFallback();
         $this->report($this->customTools?->notify('fork', $fork->previous) ?? []);
 
         return ['text' => $fork->editorText ?? '', 'cancelled' => false];
@@ -1377,6 +1380,7 @@ final class RpcMode
             return ['cancelled' => true];
         }
 
+        $this->warnModelFallback();
         $this->report($this->customTools?->notify('fork', $fork->previous) ?? []);
 
         return ['cancelled' => false];
@@ -1413,15 +1417,30 @@ final class RpcMode
 
         if ($switch->replacement !== null) {
             $this->rebind($switch->replacement, $switch->previous);
+            $this->warnModelFallback();
 
             return ['cancelled' => false];
         }
 
+        $this->warnModelFallback();
         $this->report($this->customTools?->notify('switch', $switch->previous) ?? []);
 
         // `{cancelled}`, upstream's whole answer: the file, the model it restored and the rest are
         // `get_state`'s to say, and saying them twice is two places to disagree.
         return ['cancelled' => false];
+    }
+
+    /**
+     * Upstream c8c456c8: a session opened on a model that is gone or has no key falls back to
+     * another, and says so on standard error — stdout is the protocol's.
+     */
+    private function warnModelFallback(): void
+    {
+        $fallback = $this->session->takeModelFallback();
+
+        if ($fallback !== null) {
+            fwrite($this->err, "Warning: {$fallback}\n");
+        }
     }
 
     /** @param array<string, mixed> $command */

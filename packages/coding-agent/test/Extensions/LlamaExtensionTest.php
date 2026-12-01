@@ -172,6 +172,28 @@ final class LlamaExtensionTest extends TestCase
         $this->assertSame('classifier', $stored['llama.cpp']['models'][2]['type']);
     }
 
+    /**
+     * Upstream 5799e217: a decision model that reads images takes them as llama.cpp's System One
+     * does — the `images` list of data URLs, without TypeSafe's opt-in header; the next-token
+     * fallback takes none, whatever the model reads. Kept through the stored catalog.
+     */
+    public function testADecisionModelThatReadsImagesIsAnImageClassifier(): void
+    {
+        $clef = LlamaProvider::toPiClassifierModel(['id' => 'clef', 'architecture' => ['input_modalities' => ['text', 'image'], 'output_modalities' => ['decisions']]], 'http://127.0.0.1:9');
+        $chat = LlamaProvider::toPiClassifierModel(['id' => 'vision-chat', 'architecture' => ['input_modalities' => ['text', 'image'], 'output_modalities' => ['text']]], 'http://127.0.0.1:9');
+        $judge = LlamaProvider::toPiClassifierModel(['id' => 'judge', 'architecture' => ['output_modalities' => ['decisions']]], 'http://127.0.0.1:9');
+
+        $this->assertSame(['text', 'image'], $clef->input);
+        $this->assertEquals(new \Pig\Ai\SystemOneCompat(\Pig\Ai\SystemOneCompat::IMAGES, false), $clef->compat);
+        $this->assertSame(['text'], $chat->input);
+        $this->assertNull($chat->compat);
+        $this->assertSame(['text'], $judge->input);
+        $this->assertNull($judge->compat);
+
+        $restored = LlamaProvider::fromStoredModel(json_decode((string) json_encode(LlamaProvider::toStoredModel($clef)), true));
+        $this->assertEquals($clef, $restored);
+    }
+
     public function testRouterAutoloadMakesUnloadedPresetsSelectable(): void
     {
         $this->catalog = [['id' => 'preset', 'status' => ['value' => 'unloaded'], 'source' => 'preset']];
