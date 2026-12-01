@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-01T20:55:01Z';
+    public const string GENERATED_AT = '2026-12-01T21:40:19Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1677,6 +1677,7 @@ final class BuiltinCatalog
         'moonshotai/kimi-k3.1-pro' => ['Kimi K3.1 Pro', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' => ['Nemotron 3 Nano Omni', 256_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3-ultra-550b-a55b' => ['Nemotron 3 Ultra 550B A55B', 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'nvidia/nemotron-3.5-bolt-e4b' => ['Nemotron 3.5 Bolt E4B', 65_536, 65_536, true, false, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3.5-lightning-30b-a3b' => ['Nemotron 3.5 Lightning 30B A3B', 262_144, 262_144, true, false, 0.0, 0.0, 0.0, 0.0],
         'nvidia/nemotron-3.5-super-vl-120b-a12b' => ['Nemotron 3.5 Super VL 120B A12B', 1_048_576, 8_192, true, true, 0.0, 0.0, 0.0, 0.0],
         'poolside/laguna-xs-2.1' => ['Laguna XS 2.1', 262_144, 16_384, true, false, 0.0, 0.0, 0.0, 0.0],
@@ -1830,6 +1831,7 @@ final class BuiltinCatalog
         'aion-labs/aion-3.0-mini' => ['AionLabs: Aion-3.0-Mini', Api::OpenAiCompletions, 131_072, 32_768, true, false, 0.7, 1.4, 0.18, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'aion-labs/aion-3.5' => ['AionLabs: Aion 3.5', Api::OpenAiCompletions, 262_144, 32_768, true, false, 3.0, 6.0, 0.75, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'aion-labs/aion-3.5-mini' => ['AionLabs: Aion 3.5 Mini', Api::OpenAiCompletions, 262_144, 32_768, true, false, 0.7, 1.4, 0.18, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'amazon/ergo-1.0' => ['Amazon Ergo', Api::OpenAiCompletions, 1_048_568, 131_072, true, false, 1.0, 3.0, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'amazon/nova-2-lite-v1' => ['Amazon: Nova 2 Lite', Api::OpenAiCompletions, 1_000_000, 65_535, true, true, 0.3, 2.5, 0.0, 0.0],
         'amazon/nova-lite-v1' => ['Amazon: Nova Lite 1.0', Api::OpenAiCompletions, 300_000, 5_120, false, true, 0.06, 0.24, 0.0, 0.0],
         'amazon/nova-micro-v1' => ['Amazon: Nova Micro 1.0', Api::OpenAiCompletions, 128_000, 5_120, false, false, 0.035, 0.14, 0.0, 0.0],
@@ -1888,7 +1890,7 @@ final class BuiltinCatalog
         'deepseek/deepseek-v4-flash-0731' => ['DeepSeek: DeepSeek V4 Flash 0731', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0456, 0.27, 0.035, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-0731:batch' => ['DeepSeek: DeepSeek V4 Flash 0731 (batch)', Api::OpenAiCompletions, 1_048_576, 384_000, true, false, 0.048, 0.144, 0.012, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-vision-exp' => ['DeepSeek: DeepSeek V4 Flash Vision Exp', Api::OpenAiCompletions, 1_048_576, 262_144, true, true, 0.2156, 0.6468, 0.00686, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.79613, 1.5722, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.76571, 1.5722, 0.21, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek/deepseek-v4-pro-0813' => ['DeepSeek: DeepSeek V4 Pro 0813', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.111, 4.3, 0.097, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash' => ['DeepSeek: DeepSeek V4.1 Flash', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.051, 0.567, 0.018, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1017' => ['DeepSeek: DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_048_576, 384_000, true, true, 0.02, 0.2, 0.001, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],

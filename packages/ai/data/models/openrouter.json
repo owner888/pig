@@ -158,6 +158,35 @@
     },
     {
         "type": "chat",
+        "id": "amazon/ergo-1.0",
+        "name": "Amazon Ergo",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 3.0,
+            "cacheRead": 0.03,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048568,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "amazon/nova-2-lite-v1",
         "name": "Amazon: Nova 2 Lite",
         "api": "openai-completions",
@@ -2427,9 +2456,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.79613,
+            "input": 0.76571,
             "output": 1.5722,
-            "cacheRead": 0.2,
+            "cacheRead": 0.21,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,

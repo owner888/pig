@@ -200,6 +200,37 @@
     },
     {
         "type": "chat",
+        "id": "nvidia/nemotron-3.5-bolt-e4b",
+        "name": "Nemotron 3.5 Bolt E4B",
+        "api": "openai-completions",
+        "provider": "nvidia",
+        "baseUrl": "https://integrate.api.nvidia.com/v1",
+        "reasoning": true,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 65536,
+        "maxTokens": 65536,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": false,
+            "maxTokensField": "max_tokens",
+            "supportsStrictMode": false,
+            "supportsLongCacheRetention": false
+        },
+        "headers": {
+            "NVCF-POLL-SECONDS": "3600"
+        }
+    },
+    {
+        "type": "chat",
         "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
         "name": "Nemotron 3.5 Lightning 30B A3B",
         "api": "openai-completions",
