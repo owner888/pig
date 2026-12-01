@@ -24,6 +24,16 @@ final class AnsiTracker
     private ?string $background = null;
 
     /**
+     * Upstream's `activeHyperlink`: the OSC 8 link open at this point, kept with its own parameters
+     * and terminator. "Preserve the original terminator because some terminals only make
+     * BEL-terminated links clickable", so a link wrapped onto the next line is reopened as it was
+     * opened. An SGR reset does not close it.
+     *
+     * @var array{params: string, url: string, terminator: string}|null
+     */
+    private ?array $hyperlink = null;
+
+    /**
      * The attributes a terminal draws on an empty cell, and the code that turns each off.
      *
      * In SGR order, so the sequence reads `24;27;29` rather than in whatever order this was
@@ -43,9 +53,17 @@ final class AnsiTracker
         29 => [9],
     ];
 
-    /** Feed one escape sequence. Anything that is not an SGR sequence is ignored. */
+    /** Feed one escape sequence. Anything that is neither an SGR sequence nor an OSC 8 link is ignored. */
     public function process(string $code): void
     {
+        $hyperlink = self::parseOsc8($code);
+
+        if ($hyperlink !== false) {
+            $this->hyperlink = $hyperlink;
+
+            return;
+        }
+
         if (!str_ends_with($code, 'm') || preg_match('/\x1b\[([\d;]*)m/', $code, $match) !== 1) {
             return;
         }
@@ -172,7 +190,42 @@ final class AnsiTracker
             $codes[] = $this->background;
         }
 
-        return $codes === [] ? '' : "\x1b[" . implode(';', $codes) . 'm';
+        $sgr = $codes === [] ? '' : "\x1b[" . implode(';', $codes) . 'm';
+
+        return $this->hyperlink === null
+            ? $sgr
+            : $sgr . "\x1b]8;{$this->hyperlink['params']};{$this->hyperlink['url']}{$this->hyperlink['terminator']}";
+    }
+
+    /** What closes the OSC 8 link open here, or nothing — upstream's `getActiveOsc8Close()`. */
+    public function hyperlinkClose(): string
+    {
+        return $this->hyperlink === null ? '' : "\x1b]8;;{$this->hyperlink['terminator']}";
+    }
+
+    /**
+     * Upstream's `parseOsc8Hyperlink()`: false for anything that is not an OSC 8 sequence, null for
+     * one that closes a link, and the link for one that opens it.
+     *
+     * @return array{params: string, url: string, terminator: string}|false|null
+     */
+    private static function parseOsc8(string $code): array|false|null
+    {
+        if (!str_starts_with($code, "\x1b]8;")) {
+            return false;
+        }
+
+        $terminator = str_ends_with($code, "\x07") ? "\x07" : "\x1b\\";
+        $body = substr($code, 4, -strlen($terminator));
+        $separator = strpos($body, ';');
+
+        if ($separator === false) {
+            return false;
+        }
+
+        $url = substr($body, $separator + 1);
+
+        return $url === '' ? null : ['params' => substr($body, 0, $separator), 'url' => $url, 'terminator' => $terminator];
     }
 
     /** The active background alone, as one sequence — upstream's `getActiveBackgroundCode()`. */
@@ -215,6 +268,8 @@ final class AnsiTracker
             }
         }
 
-        return $codes === [] ? '' : "\x1b[" . implode(';', $codes) . 'm';
+        // "Active OSC 8 hyperlinks must be closed and re-opened on the next line" — reopened by
+        // `activeCodes()` at its start, so the padding after the text is not part of the link.
+        return ($codes === [] ? '' : "\x1b[" . implode(';', $codes) . 'm') . $this->hyperlinkClose();
     }
 }

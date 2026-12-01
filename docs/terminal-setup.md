@@ -211,6 +211,8 @@ pig
 
 pig automatically detects OSC 8 hyperlinks, inline image protocols, and truecolor support. A terminal proxy or multiplexer can make that detection inaccurate.
 
+With hyperlinks, a link in pig's answers shows its text only and opens its target: Cmd+click (Ctrl+click on Linux) in most terminals, a plain click in fullscreen. A file pig made and linked as `[report.pdf](file:///…)` opens in its default app the same way. Without them, the target follows the text in parentheses. pig does not know Apple's Terminal to show hyperlinks; if yours does, set `PIG_HYPERLINKS=1`.
+
 | Capability | Environment variable | Setting |
 |---|---|---|
 | Hyperlinks | `PIG_HYPERLINKS=1\|0\|auto` | `terminal.hyperlinks: true\|false\|"auto"` |

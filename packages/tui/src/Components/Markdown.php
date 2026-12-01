@@ -752,12 +752,24 @@ final class Markdown implements Component
         return implode("\n", array_map(fn (string $line): string => $this->styled($line), explode("\n", $text)));
     }
 
+    /**
+     * Upstream's `case "link"`: in a terminal that shows OSC 8 hyperlinks, the text alone, as a link
+     * to its target — a `file://` path too, which the terminal opens, and a click on it in
+     * fullscreen opens it through `openUrl`. Elsewhere the target follows in parentheses, unless the
+     * text is the target already (an email's `mailto:` left out of the comparison, as an autolinked
+     * address has the address for text).
+     */
     private function link(Link $token): string
     {
         $text = ($this->theme->link)(($this->theme->underline)($this->inline($token->children)));
 
-        // A link whose text is its own URL would otherwise be printed twice.
-        if ($token->label === $token->href) {
+        if (TerminalImage::getCapabilities()->hyperlinks) {
+            return TerminalImage::hyperlink($text, $token->href);
+        }
+
+        $href = str_starts_with($token->href, 'mailto:') ? substr($token->href, 7) : $token->href;
+
+        if ($token->label === $token->href || $token->label === $href) {
             return $text;
         }
 

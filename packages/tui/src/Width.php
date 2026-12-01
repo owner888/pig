@@ -203,10 +203,12 @@ final class Width
 
         $result = '';
         $width = 0;
+        $tracker = new AnsiTracker();
 
         foreach (Ansi::segment($text) as [$isCode, $value]) {
             if ($isCode) {
                 $result .= $value;
+                $tracker->process($value);
 
                 continue;
             }
@@ -221,7 +223,9 @@ final class Width
             $width += $graphemeWidth;
         }
 
-        return $result . "\x1b[0m" . $ellipsis;
+        // A link cut off part-way is closed before the ellipsis, as upstream's `truncateToWidth()`
+        // does, so the ellipsis and whatever follows on the line are not part of it.
+        return $result . $tracker->hyperlinkClose() . "\x1b[0m" . $ellipsis;
     }
 
     /**

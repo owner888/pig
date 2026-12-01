@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed links in pig's answers not being clickable in the terminal: in a terminal that shows OSC 8 hyperlinks (iTerm2, Ghostty, kitty, WezTerm, VS Code, …) a link is now its text alone, linked to its target, as upstream renders it — so a generated file given as `[report.pdf](file:///…)` opens with Cmd+click, and with a plain click in fullscreen, where `openUrl` was waiting for links that were never drawn. Wrapping closes a link at the end of each row and opens it again on the next, and truncating closes it before the ellipsis; without hyperlinks the target still follows in parentheses.
+
 ## [2.0.47] - 2026-12-02
 
 ### Changed

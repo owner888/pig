@@ -368,4 +368,16 @@ final class WidthTest extends TestCase
         $this->assertSame("\x1b[31mllo\x1b[0m w", Width::sliceByColumn($line, 2, 5));
         $this->assertSame(['start' => 7, 'end' => 8], Width::graphemeCellRange($line, 7));
     }
+
+    /** Upstream's `truncateToWidth()`: a link cut off part-way is closed before the ellipsis. */
+    public function testTruncatingALinkClosesItBeforeTheEllipsis(): void
+    {
+        $line = Width::truncate("\x1b]8;;https://example.com\x07a long link text\x1b]8;;\x07", 8);
+
+        $this->assertSame('a lon...', Ansi::strip($line));
+        $this->assertSame('https://example.com', Width::getOsc8LinkAtColumn($line, 0));
+        $this->assertNull(Width::getOsc8LinkAtColumn($line, 6), 'the ellipsis is not part of the link');
+        // Closed with the terminator it was opened with.
+        $this->assertStringContainsString("a lon\x1b]8;;\x07", $line);
+    }
 }

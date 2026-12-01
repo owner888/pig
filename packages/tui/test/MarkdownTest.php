@@ -10,6 +10,7 @@ use Pig\Tui\Ansi;
 use Pig\Tui\Components\DefaultTextStyle;
 use Pig\Tui\Components\Markdown;
 use Pig\Tui\Components\MarkdownTheme;
+use Pig\Tui\Images\TerminalImage;
 use Pig\Tui\Markdown\Blockquote;
 use Pig\Tui\Markdown\CodeBlock;
 use Pig\Tui\Markdown\CodeSpan;
@@ -31,6 +32,22 @@ use Pig\Tui\Width;
 
 final class MarkdownTest extends TestCase
 {
+    /**
+     * Links render one way in a terminal that shows OSC 8 hyperlinks and another elsewhere; the
+     * terminal the suite runs in must not decide which these tests see.
+     */
+    #[\Override]
+    protected function setUp(): void
+    {
+        TerminalImage::setCapabilityOverrides(['hyperlinks' => false]);
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        TerminalImage::setCapabilityOverrides([]);
+    }
+
     /** The rendered lines with escape codes taken out and trailing padding trimmed. */
     private function rows(string $markdown, int $width = 40): array
     {
@@ -495,6 +512,47 @@ final class MarkdownTest extends TestCase
     {
         $this->assertStringContainsString('(https://example.com)', $this->rows('[docs](https://example.com)')[0]);
         $this->assertSame(1, substr_count($this->rows('<https://example.com>')[0], 'example.com'));
+    }
+
+    /** Upstream's `case "link"`: an email's `mailto:` is left out when the text is compared with the target. */
+    public function testAnAutolinkedEmailIsNotFollowedByItsMailtoTarget(): void
+    {
+        $this->assertSame(1, substr_count($this->rows('<dev@example.com>')[0], 'dev@example.com'));
+    }
+
+    /**
+     * In a terminal that shows OSC 8 hyperlinks a link is its text alone, linked — a generated file
+     * as `[report.pdf](file:///…)` too, which the terminal opens and a fullscreen click opens.
+     */
+    public function testInATerminalWithHyperlinksALinkIsItsTextLinkedToItsTarget(): void
+    {
+        TerminalImage::setCapabilityOverrides(['hyperlinks' => true]);
+        $line = (new Markdown('[report.pdf](file:///tmp/out/report.pdf)', paddingX: 0))->render(40)[0];
+
+        $this->assertStringContainsString("\x1b]8;;file:///tmp/out/report.pdf\x1b\\", $line);
+        $this->assertSame('report.pdf', rtrim(Ansi::strip($line)));
+        $this->assertSame('file:///tmp/out/report.pdf', Width::getOsc8LinkAtColumn($line, 3));
+    }
+
+    /** A link wrapped across rows is closed at the end of each and opened again on the next. */
+    public function testALinkWrappedOntoTheNextRowStaysALinkThereAndNotPastIt(): void
+    {
+        TerminalImage::setCapabilityOverrides(['hyperlinks' => true]);
+        $lines = (new Markdown('[the quarterly report for the whole year](https://example.com/r)', paddingX: 0))->render(20);
+
+        $this->assertGreaterThan(1, count($lines));
+
+        foreach ($lines as $line) {
+            $this->assertSame('https://example.com/r', Width::getOsc8LinkAtColumn($line, 0), $line);
+            $text = Width::visible(rtrim(Ansi::strip($line)));
+
+            if ($text < 20) {
+                $this->assertNull(Width::getOsc8LinkAtColumn($line, $text), 'the padding after the text is not part of it');
+            }
+        }
+
+        // The last row is the shorter one, so the padding check above ran at least there.
+        $this->assertLessThan(20, Width::visible(rtrim(Ansi::strip($lines[array_key_last($lines)]))));
     }
 
     public function testACodeBlockIsIndentedWithWhatTheThemeSays(): void
