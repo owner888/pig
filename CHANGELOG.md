@@ -43,10 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.47] - 2026-12-02
+
+### Changed
+
+- Changed `/model` to list unloaded llama.cpp models from the Hugging Face cache and `--models-dir`, not only presets, when the router loads models on demand; an unloaded model's context window is the one it was trained with, `context_length`, where it was 128000 (upstream #12730, #12736).
+- Changed `tui.editor.deleteCharBackward` and `tui.editor.deleteCharForward` to include `shift+backspace` and `shift+delete` in their defaults, in place of the editor's hard-coded handling, so text fields and the `/tree` search delete with them too and they can be rebound (upstream #12740).
 
 ### Fixed
 
+- Fixed `/login llama.cpp` saying no models were loaded before the model list had been fetched: like a provider whose default model is not in the catalogue yet, the model is chosen once the refresh is done, unless one was chosen meanwhile, and the guidance points to `/model` when there are models (upstream #12730).
+- Fixed `@` file completion passing a query that starts with `-` to `fd` as an option: `@-test` showed nothing, and `@-u` or `@--no-ignore` listed files `.gitignore` hides. A file name starting with `-` that `fd` prints as `./-name` is offered as `-name` (upstream #12719).
 - Fixed a `FiberError: Cannot resume a fiber that is not suspended` thrown from an unrelated moment of a long-running pig: when PHP destroyed an abandoned, suspended fiber, an await in one of its `finally` blocks left its callback on the future, which later resumed the ended fiber. `Future::await()` now resumes only while that await is still waiting.
 
 ## [2.0.46] - 2026-12-02

@@ -342,6 +342,21 @@ final class InputTest extends TestCase
         $this->assertStringContainsString(FakeCursor::renderFakeCursor('a'), $this->input->render(20)[0]);
     }
 
+    /**
+     * Upstream #12740: Shift+Backspace and Shift+Delete delete here as in the editor. Only the kitty
+     * encoding: pig does not turn on xterm's modifyOtherKeys, whose `\e[27;2;127~` upstream also tests.
+     */
+    public function testShiftBackspaceAndShiftDeleteDelete(): void
+    {
+        $this->given('abc');
+        $this->type("\x1b[127;2u");
+        $this->assertSame('ab', $this->input->value());
+
+        $this->type("\x01");
+        $this->type("\x1b[3;2~");
+        $this->assertSame('b', $this->input->value());
+    }
+
     /** Upstream #12676: typing and Backspace continue a prefilled value. */
     public function testSetValuePutsTheCursorAfterTheValue(): void
     {

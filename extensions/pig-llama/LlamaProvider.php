@@ -88,16 +88,17 @@ final class LlamaProvider
             return true;
         }
 
-        // Unloaded presets are routable only when llama.cpp router autoload can load them on first use.
-        return $routerAutoload && $model['status']['value'] === 'unloaded' && !($model['status']['failed'] ?? false) && ($model['source'] ?? null) === 'preset';
+        // An unloaded model — a preset, or one from the Hugging Face cache or `--models-dir` — is
+        // routable when llama.cpp's router autoload loads it on first use (upstream #12730).
+        return $routerAutoload && $model['status']['value'] === 'unloaded' && !($model['status']['failed'] ?? false);
     }
 
     /** @param list<LlamaModelInfo> $catalog */
     public static function routerAutoloadEnabled(LlamaClient $client, array $catalog, AbortSignal $signal): bool
     {
-        $presets = array_filter($catalog, static fn (array $model): bool => $model['status']['value'] === 'unloaded' && ($model['source'] ?? null) === 'preset');
+        $unloaded = array_filter($catalog, static fn (array $model): bool => $model['status']['value'] === 'unloaded');
 
-        if ($presets === []) {
+        if ($unloaded === []) {
             return false;
         }
 
@@ -150,7 +151,9 @@ final class LlamaProvider
             return $cachedContextWindow;
         }
 
-        $trainingContextWindow = $model['meta']['n_ctx_train'] ?? null;
+        // Unloaded models have no `meta`; the router reports their trained context as
+        // `context_length` (upstream #12736).
+        $trainingContextWindow = $model['meta']['n_ctx_train'] ?? $model['context_length'] ?? null;
 
         return is_int($trainingContextWindow) && $trainingContextWindow > 0 ? $trainingContextWindow : 128000;
     }
@@ -332,7 +335,7 @@ final class LlamaProvider
         }
 
         $selectable = array_values(array_filter($catalog, static fn (array $model): bool => self::modelIsSelectable($model, $routerAutoload)));
-        // Only loaded models expose their chat template without side effects. Unloaded autoload presets would
+        // Only loaded models expose their chat template without side effects. Unloaded models would
         // need to be loaded, while querying sleeping models may wake them. Those models remain without thinking
         // support until they are loaded and a later catalog refresh discovers it. Decision models need no
         // template, and llama.cpp reports them in the catalog regardless of their status.

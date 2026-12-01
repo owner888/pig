@@ -26,7 +26,8 @@ use Throwable;
  *
  * ```
  * {id, aliases?, status: {value, args?, failed?, exit_code?, progress?}, architecture?: {input_modalities?,
- *  output_modalities?}, source?, meta?: {n_ctx?, n_ctx_train?, size?, ftype?}}
+ *  output_modalities?}, source?, context_length? (the trained context from the GGUF file, reported
+ *  without loading the model), meta?: {n_ctx?, n_ctx_train?, size?, ftype?} (only while it runs)}
  * ```
  *
  * Progress is upstream's `LlamaProgress`, `{message, ratio?, detail?}`.
@@ -36,7 +37,7 @@ use Throwable;
  * `AbortSignal.timeout(15_000)` is worded as its `TimeoutError`, "The operation was aborted due to
  * timeout", so `isConnectionError()` reads it as upstream's does.
  *
- * @phpstan-type LlamaModelInfo array{id: string, status: array{value: string, args?: list<string>, failed?: bool, exit_code?: int, progress?: array<string, array{done: int|float, total: int|float}>}, aliases?: list<string>, architecture?: array{input_modalities?: list<string>, output_modalities?: list<string>}, source?: string, meta?: array{n_ctx?: int, n_ctx_train?: int, size?: int, ftype?: string}}
+ * @phpstan-type LlamaModelInfo array{id: string, status: array{value: string, args?: list<string>, failed?: bool, exit_code?: int, progress?: array<string, array{done: int|float, total: int|float}>}, aliases?: list<string>, architecture?: array{input_modalities?: list<string>, output_modalities?: list<string>}, source?: string, context_length?: int, meta?: array{n_ctx?: int, n_ctx_train?: int, size?: int, ftype?: string}}
  * @phpstan-type LlamaProgress array{message: string, ratio?: float, detail?: string}
  */
 final class LlamaClient

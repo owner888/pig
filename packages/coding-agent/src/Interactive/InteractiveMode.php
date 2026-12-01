@@ -6720,11 +6720,46 @@ final class InteractiveMode
      * one (`ModelResolver::DEFAULT_MODEL_PER_PROVIDER`) or
      * why not; where the credential went; llama.cpp's guidance (upstream's
      * `llamaCppPostLoginGuidance()`); and the provider's catalog refreshed.
+     *
+     * Upstream's `deferSelection`: "Dynamic catalogs may be empty until the first authenticated
+     * network refresh", so for llama.cpp, and for a provider whose default model is not in the
+     * catalog yet, the model is chosen once the refresh is done — unless a model or a session was
+     * chosen meanwhile. pig chose at once, and told somebody who had just signed in to llama.cpp
+     * that there were no models, before it had asked the server.
      */
     private function completeProviderAuthentication(string $providerId, string $actionLabel): void
     {
         $this->footer->invalidate();
+        $session = $this->session;
+        $defaultId = ModelResolver::DEFAULT_MODEL_PER_PROVIDER[$providerId] ?? null;
+        $deferSelection = $session->model() === null && (
+            // Matches LLAMA_PROVIDER_ID in extensions/pig-llama; kept inline, as upstream keeps it.
+            $providerId === 'llama.cpp'
+            || ($defaultId !== null && array_filter(
+                $this->auth?->availableModels() ?? [],
+                static fn (Model $model): bool => $model->provider === $providerId && $model->id === $defaultId,
+            ) === [])
+        );
+
+        if ($deferSelection) {
+            $this->say("{$actionLabel}. Credentials saved to {$this->auth?->path()}. Refreshing model catalog…");
+        } else {
+            $this->finishProviderAuthentication($providerId, $actionLabel);
+        }
+
+        $this->refreshAfterSignIn($providerId, $actionLabel, $deferSelection ? function () use ($session, $providerId, $actionLabel): void {
+            // "Do not replace a model or session selected while the refresh was running."
+            if ($this->session === $session && $session->model() === null) {
+                $this->finishProviderAuthentication($providerId, $actionLabel);
+            }
+        } : null);
+    }
+
+    /** Upstream's `finishAuthentication()`: the model chosen, or why not, and what was saved where. */
+    private function finishProviderAuthentication(string $providerId, string $actionLabel): void
+    {
         $selected = null;
+        $selectionStatus = null;
         $selectionError = null;
 
         if ($this->session->model() === null) {
@@ -6735,10 +6770,13 @@ final class InteractiveMode
             $defaultId = ModelResolver::DEFAULT_MODEL_PER_PROVIDER[$providerId] ?? null;
 
             if ($providerId === 'llama.cpp') {
-                // Matches LLAMA_PROVIDER_ID in extensions/pig-llama; kept inline, as upstream keeps it.
-                $selectionError = $providerModels === []
-                    ? "{$actionLabel}. No llama.cpp models are loaded. Use /llama to load a model, then /model to select it."
-                    : "{$actionLabel}. Use /model to select a loaded llama.cpp model, or /llama to manage models.";
+                // Upstream's `llamaCppPostLoginGuidance()` (#12730): an error only when there is nothing
+                // to choose — unloaded models count when llama.cpp loads them on first use.
+                if ($providerModels === []) {
+                    $selectionError = "{$actionLabel}. No llama.cpp models are available. Use /llama to download or load a model, then /model to select it.";
+                } else {
+                    $selectionStatus = "{$actionLabel}. Use /model to select a llama.cpp model.";
+                }
             } elseif ($defaultId === null) {
                 $selectionError = "{$actionLabel}, but no default model is configured for provider \"{$providerId}\". Use /model to select a model.";
             } elseif ($providerModels === []) {
@@ -6768,6 +6806,9 @@ final class InteractiveMode
         if ($selected !== null) {
             $this->say("{$actionLabel}. Selected {$selected->id}. Credentials saved to {$this->auth?->path()}");
             $this->maybeWarnAboutAnthropicSubscriptionAuth($selected);
+        } elseif ($selectionStatus !== null) {
+            $this->say("{$selectionStatus} Credentials saved to {$this->auth?->path()}");
+            $this->maybeWarnAboutAnthropicSubscriptionAuth();
         } else {
             $this->say("{$actionLabel}. Credentials saved to {$this->auth?->path()}");
 
@@ -6777,28 +6818,37 @@ final class InteractiveMode
                 $this->maybeWarnAboutAnthropicSubscriptionAuth();
             }
         }
-
-        $this->refreshAfterSignIn($providerId, $actionLabel);
     }
 
     /**
      * Upstream's catalog refresh after a sign-in: this provider's alone, in the background, with
      * the 15-second budget, and a warning when it timed out or failed — the cached models stay.
-     * Nothing for a provider whose catalog is not fetched.
+     * Nothing for a provider whose catalog is not fetched. `$then` runs once it is done, refreshed or
+     * not — at once when there is nothing to refresh.
+     *
+     * @param (Closure(): void)|null $then
      */
-    private function refreshAfterSignIn(string $providerId, string $actionLabel): void
+    private function refreshAfterSignIn(string $providerId, string $actionLabel, ?Closure $then = null): void
     {
         $provider = ProviderRegistry::get($providerId);
 
         if ($this->auth === null || $provider?->refreshModels === null) {
+            if ($then !== null) {
+                $then();
+            }
+
             return;
         }
 
-        ModelRefresh::inBackground($this->auth, [$providerId], done: function (ModelsRefreshResult $result) use ($actionLabel, $providerId): void {
+        ModelRefresh::inBackground($this->auth, [$providerId], done: function (ModelsRefreshResult $result) use ($actionLabel, $providerId, $then): void {
             if ($result->aborted) {
                 $this->sayWarning("{$actionLabel}, but its model catalog refresh timed out; using cached models.");
             } elseif (isset($result->errors[$providerId])) {
                 $this->sayWarning("{$actionLabel}, but its model catalog could not be refreshed; using cached models.");
+            }
+
+            if ($then !== null) {
+                $then();
             }
 
             $this->tui->requestRender();

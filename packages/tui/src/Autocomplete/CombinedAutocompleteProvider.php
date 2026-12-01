@@ -542,8 +542,11 @@ final class CombinedAutocompleteProvider implements AutocompleteProvider
             $command[] = '--full-path';
         }
 
+        // `--` first (upstream #12719): the regex escape leaves `-` alone, so `@-test` was an invalid
+        // option to fd — no suggestions — and `@-u` or `@--no-ignore` a valid one that listed what
+        // `.gitignore` hides.
         if ($query !== '') {
-            $command[] = self::buildFdPathQuery($query);
+            array_push($command, '--', self::buildFdPathQuery($query));
         }
 
         [$exit, $output] = Process::run($command, self::FD_TIMEOUT);
@@ -555,6 +558,10 @@ final class CombinedAutocompleteProvider implements AutocompleteProvider
         $results = [];
 
         foreach (explode("\n", trim($output)) as $line) {
+            // "fd prefixes paths that start with "-" with "./" (e.g. "./-config.ts") so they are not
+            // read as options" — fd 10.5, and 8.3 to 8.4.
+            $line = str_starts_with($line, './') ? substr($line, 2) : $line;
+
             if ($line !== '') {
                 // fd marks directories with a trailing slash.
                 $results[] = [$line, str_ends_with($line, '/')];

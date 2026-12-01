@@ -351,7 +351,7 @@ final class AutocompleteTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
-        foreach (['src/models/claude.php', 'src/Agent.php', 'README.md', 'noisy-fd', 'noisy-fd.stderr', 'mock-fd'] as $file) {
+        foreach (['src/models/claude.php', 'src/Agent.php', 'README.md', 'noisy-fd', 'noisy-fd.stderr', 'mock-fd', 'hyphen-fd', 'fd-argv'] as $file) {
             if (is_file("{$this->root}/{$file}")) {
                 unlink("{$this->root}/{$file}");
             }
@@ -446,6 +446,25 @@ final class AutocompleteTest extends TestCase
         $this->assertNotNull($suggestions);
         // The directory scores higher than the file inside it, so it comes first.
         $this->assertSame('@src/', $suggestions->items[0]->value);
+    }
+
+    /** Upstream #12719: a query starting with `-` goes after `--`, and fd's `./-name` comes back as `-name`. */
+    public function testAQueryStartingWithAHyphenIsAPatternAndNotAnOptionToFd(): void
+    {
+        $argv = "{$this->root}/fd-argv";
+        $quoted = escapeshellarg($argv);
+        $fd = $this->fakeFd("{$this->root}/hyphen-fd", <<<SH
+            #!/bin/sh
+            printf '%s\n' "\$@" > {$quoted}
+            echo "./-config.ts"
+            SH);
+        $provider = new CombinedAutocompleteProvider([], $this->root, $fd);
+
+        $suggestions = $this->suggest($provider, '@-con');
+
+        $args = explode("\n", trim((string) file_get_contents($argv)));
+        $this->assertSame(['--', '-con'], array_slice($args, -2));
+        $this->assertSame('@-config.ts', $suggestions?->items[0]->value);
     }
 
     public function testModifiedGitFilesArePrioritizedToTheTop(): void

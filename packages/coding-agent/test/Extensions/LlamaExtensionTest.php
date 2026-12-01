@@ -208,6 +208,27 @@ final class LlamaExtensionTest extends TestCase
         $this->assertSame(128000, Models::find('llama.cpp', 'preset')->contextWindow);
     }
 
+    /**
+     * Upstream #12730 and #12736: with autoload on, an unloaded model from the cache counts as well
+     * as a preset, and its trained context, `context_length`, is the window while it has no `meta`.
+     */
+    public function testRouterAutoloadMakesUnloadedCacheModelsSelectableAtTheirTrainedContext(): void
+    {
+        $this->catalog = [
+            ['id' => 'cached', 'status' => ['value' => 'unloaded'], 'source' => 'cache', 'context_length' => 32768],
+            ['id' => 'broken', 'status' => ['value' => 'unloaded', 'failed' => true], 'source' => 'cache'],
+        ];
+        $url = $this->startRouter(autoload: true);
+        $auth = $this->auth();
+        $auth->setApiKeyCredential('llama.cpp', new \Pig\Ai\Extension\ApiKeyCredential(null, ['LLAMA_BASE_URL' => $url]));
+        [$extension] = $this->extension($auth);
+
+        Async::run(static fn () => $extension->syncCatalog(new LlamaClient($url)));
+
+        $this->assertSame(32768, Models::find('llama.cpp', 'cached')?->contextWindow);
+        $this->assertNull(Models::find('llama.cpp', 'broken'), 'one that failed to load is not offered');
+    }
+
     public function testLoadingAskedToReplaceUnloadsTheOthersThenLoads(): void
     {
         $this->catalog = [

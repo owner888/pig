@@ -40,7 +40,10 @@ each side from its own tokens), #11514 (reordering the same active tools — `To
 registration order), #11853 (extension overlays left behind on `/reload` — `ExtensionUi::custom()`
 has no overlay mode), #11775 (CR-only SSE lines — `SseParser` already splits on them) and #11878
 (codemode scripts declaring their own `tools` or `console` — a JavaScript redeclaration error; in
-pig's PHP sandbox `$tools = …` is an ordinary assignment).
+pig's PHP sandbox `$tools = …` is an ordinary assignment) and #12727/#12728 (printable keys sent as
+kitty CSI-u or xterm `modifyOtherKeys` sequences dropped by `Input` — pig turns on neither
+`modifyOtherKeys` nor a kitty flag that encodes text keys, so they arrive as text, and its `Input`
+and editor never decoded such sequences).
 
 A terminal that goes away (#12317) is noticed by `ProcessTerminal`, since PHP has no `error` event
 on its std streams: a read or write that fails with one of upstream's `DEAD_TERMINAL_ERROR_CODES`

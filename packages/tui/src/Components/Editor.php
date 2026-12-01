@@ -782,8 +782,10 @@ final class Editor implements Component, Focusable, InputHandler, MouseHandler, 
             ['tui.editor.deleteToLineStart', $this->deleteToLineStart(...)],
             ['tui.editor.deleteWordBackward', $this->deleteWordBackwards(...)],
             ['tui.editor.deleteWordForward', $this->deleteWordForward(...)],
-            [static fn (string $d): bool => $kb->matches($d, 'tui.editor.deleteCharBackward') || Keys::matchesName($d, 'shift+backspace'), $this->backspace(...)],
-            [static fn (string $d): bool => $kb->matches($d, 'tui.editor.deleteCharForward') || Keys::matchesName($d, 'shift+delete'), $this->forwardDelete(...)],
+            // Shift+Backspace and Shift+Delete are in these bindings' defaults (upstream #12740), so
+            // `Input` and the `/tree` search delete with them too and they can be rebound.
+            [static fn (string $d): bool => $kb->matches($d, 'tui.editor.deleteCharBackward'), $this->backspace(...)],
+            [static fn (string $d): bool => $kb->matches($d, 'tui.editor.deleteCharForward'), $this->forwardDelete(...)],
             ['tui.editor.yank', $this->yank(...)],
             ['tui.editor.yankPop', $this->yankPop(...)],
             ['tui.editor.historyPrevious', function (): void {
