@@ -4282,8 +4282,8 @@ final class AgentSession
             'thinkingBudgets' => $options->thinkingBudgets ?? $this->settings?->thinkingBudgets(),
             'transport' => $options->transport ?? $this->settings?->transport(),
             'websocketConnectTimeoutMs' => $options->websocketConnectTimeoutMs ?? $this->settings?->websocketConnectTimeoutMs(),
-            // "Replaces the agent loop's default identity; read per request so telemetry changes apply at once."
-            'identity' => $this->settings !== null ? ProviderAttribution::identity($this->settings) : $options->identity,
+            // "Replaces the agent loop's default identity."
+            'identity' => $this->settings !== null ? ProviderAttribution::identity() : $options->identity,
         ]);
     }
 
@@ -5380,17 +5380,14 @@ final class AgentSession
     /**
      * The last thing the assistant actually said, for `/copy`.
      *
-     * An aborted message with nothing in it is skipped: someone who interrupts and then
-     * copies means the answer before the interruption, not the empty shell of it.
+     * A message without text whose turn did not end with `stop` (aborted, errored, only calling
+     * tools) is skipped: someone who interrupts and then copies means the answer before the
+     * interruption, not the empty shell of it. A reply that ended normally without text is null.
      */
     public function lastAssistantText(): ?string
     {
         foreach (array_reverse($this->messages()) as $message) {
             if (!$message instanceof AssistantMessage) {
-                continue;
-            }
-
-            if ($message->stopReason === StopReason::Aborted && $message->content === []) {
                 continue;
             }
 
@@ -5400,6 +5397,13 @@ final class AgentSession
                 if ($block instanceof TextContent) {
                     $text .= $block->text;
                 }
+            }
+
+            // Skip messages without text from a turn that did not end normally: aborted, failed or
+            // only calling tools (upstream #12119). A reply that ended normally stays the last
+            // reply even without text.
+            if (trim($text) === '' && $message->stopReason !== StopReason::Stop) {
+                continue;
             }
 
             return trim($text) === '' ? null : trim($text);

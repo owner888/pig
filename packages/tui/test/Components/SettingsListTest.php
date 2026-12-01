@@ -492,6 +492,31 @@ final class SettingsListTest extends TestCase
         $this->assertStringContainsString('Theme', implode("\n", $list->render(60)), 'every row is back once the query is');
     }
 
+    /** Upstream 5bcf370a: Left, Right, Home and End move the caret, not the selection. */
+    public function testACursorKeyThatLeavesTheQueryAsItIsKeepsTheSelection(): void
+    {
+        $seen = [];
+        $list = new SettingsList([
+            new SettingItem('alpha', 'Alpha mode', 'off', values: ['off', 'on']),
+            new SettingItem('beta', 'Beta mode', 'off', values: ['off', 'on']),
+            new SettingItem('other', 'Other', 'off', values: ['off', 'on']),
+        ], 10, self::plain(), enableSearch: true);
+        $list->setChangeHandler(static function (string $id, string $value) use (&$seen): void {
+            $seen[] = $id;
+        });
+
+        foreach (str_split('mode') as $key) {
+            $list->handleInput($key);
+        }
+        $list->handleInput("\x1b[B");
+        $list->handleInput("\x1b[D"); // Left
+        $list->handleInput("\x1b[H"); // Home
+        $list->handleInput("\r");
+
+        // The shorter label ranks first, so Down is on Alpha mode.
+        $this->assertSame(['alpha'], $seen);
+    }
+
     public function testEscapeClosesEvenWithAQuery(): void
     {
         $closed = 0;

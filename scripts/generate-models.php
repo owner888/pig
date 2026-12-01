@@ -223,6 +223,8 @@ const OPENAI_SHORT_CONTEXT_CAPPED_MODEL_IDS = [
     'gpt-6-luna',
     'gpt-6.1-sol',
     'gpt-6.1-terra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
 ];
 
 /** Upstream's `OPENAI_LONG_CONTEXT_PRICING_MODEL_IDS`: the `openai` rows that get the 272k tier. */
@@ -239,6 +241,8 @@ const OPENAI_LONG_CONTEXT_PRICING_MODEL_IDS = [
     'gpt-6-luna',
     'gpt-6.1-sol',
     'gpt-6.1-terra',
+    'gpt-6.2-astra',
+    'gpt-6.2-sol',
 ];
 
 /**
@@ -257,6 +261,8 @@ const OPENAI_STANDARD_COSTS = [
     'gpt-6-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.2, 'cacheWrite' => 2.5],
     'gpt-6.1-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.1, 'cacheWrite' => 2.5],
     'gpt-6.1-terra' => ['input' => 1.0, 'out' => 5.0, 'cacheRead' => 0.05, 'cacheWrite' => 1.25],
+    'gpt-6.2-astra' => ['input' => 8.0, 'out' => 40.0, 'cacheRead' => 0.4, 'cacheWrite' => 10.0],
+    'gpt-6.2-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.1, 'cacheWrite' => 2.5],
 ];
 
 /**
@@ -269,6 +275,13 @@ const AZURE_CONTEXT_WINDOW_OVERRIDES = [
     'gpt-5.6-luna' => 1_050_000,
     'gpt-5.6-sol' => 1_050_000,
     'gpt-5.6-terra' => 1_050_000,
+    'gpt-6-astra' => 1_050_000,
+    'gpt-6-luna' => 1_050_000,
+    'gpt-6-sol' => 1_050_000,
+    'gpt-6.1-sol' => 1_050_000,
+    'gpt-6.1-terra' => 1_050_000,
+    'gpt-6.2-astra' => 1_050_000,
+    'gpt-6.2-sol' => 1_050_000,
 ];
 
 /**
@@ -283,15 +296,17 @@ const AZURE_DEEPSEEK_V4_PRO_COST = ['input' => 1.925, 'out' => 3.828, 'cacheRead
  * Upstream's `codexModels`, "OpenAI Codex (ChatGPT OAuth) models": "These are not fetched from
  * models.dev; we keep a small, explicit list to avoid aliases. Only list models the Codex backend
  * accepts for ChatGPT accounts. GPT-5.5 and GPT-5.3 Codex Spark are rejected with 'not supported
- * when using Codex with a ChatGPT account' (#11173). GPT-5.6 and GPT-6 use Codex's 272k default
- * catalog limit. GPT-6.1 Sol uses the 500k default returned by /backend-api/codex/models (#10840)."
- * GPT-6.1 Terra is served with the same 500k window (`CODEX_GPT_61_CONTEXT`).
+ * when using Codex with a ChatGPT account' (#11173)." The windows are "the defaults
+ * /backend-api/codex/models returns (checked November 2026)": 500k for GPT-6.2 Sol and GPT-6.1,
+ * 272k for GPT-6.2 Astra, GPT-6 and GPT-5.6.
  * id => [name, window, takes images, price] — the price `withOpenAiLongContextPricing()` of
  * `OPENAI_STANDARD_COSTS[id]` where it names `standard`. `CODEX_MAX_TOKENS` (128000) for every one.
  *
  * @var array<string, array{0: string, 1: int, 2: bool, 3: string|array{input: float, out: float, cacheRead: float, cacheWrite: float}, 4: bool}>
  */
 const CODEX_MODELS = [
+    'gpt-6.2-astra' => ['GPT-6.2 Astra', 272_000, true, 'standard', true],
+    'gpt-6.2-sol' => ['GPT-6.2 Sol', 500_000, true, 'standard', true],
     'gpt-6.1-sol' => ['GPT-6.1 Sol', 500_000, true, 'standard', true],
     'gpt-6.1-terra' => ['GPT-6.1 Terra', 500_000, true, 'standard', true],
     'gpt-6-astra' => ['GPT-6 Astra', 272_000, true, 'standard', true],
@@ -503,6 +518,17 @@ const DEEPSEEK_ROWS = [
 /** Upstream's `fetch("https://models.dev/models.json?type=decision")`, `loadModelsDevClassifierModels()`'s source. */
 const MODELS_DEV_DECISIONS = 'https://models.dev/models.json?type=decision';
 
+/**
+ * Upstream's `OPENAI_DECISIONS_COST`, shared by `openai` and `github-copilot`: "GPT-6 Luna on the
+ * Decisions API bills input tokens only, with the same long-context multiplier as chat requests. Usage
+ * reports cache reads and writes within input_tokens; they are priced at the input rate, so splitting
+ * them out of input does not change the cost." https://developers.openai.com/api/docs/guides/decisions
+ */
+const OPENAI_DECISIONS_COST = [
+    'in' => 0.1, 'out' => 0.0, 'cacheRead' => 0.1, 'cacheWrite' => 0.1,
+    'tiers' => [[OPENAI_LONG_CONTEXT_INPUT_THRESHOLD, 0.2, 0.0, 0.2, 0.2]],
+];
+
 /** Upstream's `AI_GATEWAY_TYPESAFE_BASE_URL`, where Vercel serves its `evaluation` models. */
 const AI_GATEWAY_TYPESAFE_BASE_URL = 'https://ai-gateway.vercel.sh/typesafe/v1';
 
@@ -522,6 +548,13 @@ const HAND_KEPT_CLASSIFIERS = [
     // GitHub's Copilot pricing page does not list it. These are Azure's values, which OpenRouter and
     // Vercel AI Gateway also list." The `/v1` is added per request (`Models::classify()`), since the
     // account's endpoint replaces the base URL; the headers are Copilot's (`BuiltinCatalog`).
+    // Upstream's `GPT_6_LUNA_DECISIONS` (#12395): "The authenticated Copilot catalog lists this decision
+    // model on /v1/decisions with an 872K prompt limit and restricts it to the Pro, Pro+, Business, and
+    // Enterprise plans, among others (checked 2026-11-22), while Microsoft-Decision-1 is restricted to
+    // Business and Enterprise. It answers as gpt-6-luna and accepts images. GitHub's Copilot pricing page
+    // does not list it; these are OpenAI's Decisions API prices." `/v1` is added per request, as for
+    // Microsoft-Decision-1.
+    'github-copilot/gpt-6-luna-decisions' => ['name' => 'GPT-6 Luna Decisions', 'api' => ClassifierApi::OpenAiDecisions, 'baseUrl' => 'https://api.individual.githubcopilot.com', 'context' => 872_000, 'input' => ['text', 'image'], ...OPENAI_DECISIONS_COST],
     'github-copilot/microsoft-decision-1' => ['name' => 'Microsoft-Decision-1', 'api' => ClassifierApi::TypesafeSystemOne, 'baseUrl' => 'https://api.individual.githubcopilot.com', 'context' => 32_768, 'input' => ['text'], 'in' => 0.042, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
     'opencode/jev-1.13' => ['name' => 'Jev 1.13', 'api' => ClassifierApi::TypesafeSystemOne, 'baseUrl' => 'https://opencode.ai/inference/systemone/v1', 'context' => 32_000, 'input' => ['text'], 'in' => 0.042, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
     'opencode/jev-1.13-free' => ['name' => 'Jev 1.13 Free', 'api' => ClassifierApi::TypesafeSystemOne, 'baseUrl' => 'https://opencode.ai/inference/systemone/v1', 'context' => 32_000, 'input' => ['text'], 'in' => 0.0, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0],
@@ -539,11 +572,10 @@ const HAND_KEPT_CLASSIFIERS = [
     'cloudflare-workers-ai/typesafe/jev' => ['name' => 'Jev', 'api' => ClassifierApi::CloudflareWorkersAiSystemOne, 'baseUrl' => Cloudflare::CLOUDFLARE_WORKERS_AI_REST_BASE_URL, 'context' => 32_000, 'input' => ['text', 'image'], 'in' => 0.042, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0, 'compat' => ['imageInput' => 'assets']],
     'cloudflare-workers-ai/typesafe/jev-1.14.0' => ['name' => 'Jev 1.14', 'api' => ClassifierApi::CloudflareWorkersAiSystemOne, 'baseUrl' => Cloudflare::CLOUDFLARE_WORKERS_AI_REST_BASE_URL, 'context' => 32_000, 'input' => ['text', 'image'], 'in' => 0.042, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0, 'compat' => ['imageInput' => 'assets']],
     // Upstream's `OPENAI_CLASSIFIER_MODELS` (ce8972a0e): "OpenAI Decisions API (public beta):
-    // gpt-6-luna is its only model. It bills input tokens only, with the same long-context
-    // multiplier as chat requests. Only API keys work: Sign in with ChatGPT tokens are rejected on
+    // gpt-6-luna is its only model. Only API keys work: Sign in with ChatGPT tokens are rejected on
     // /v1/decisions." The input ceiling is 922K tokens; requests past roughly 600K time out at the
     // gateway. https://developers.openai.com/api/docs/guides/decisions
-    'openai/gpt-6-luna' => ['name' => 'GPT-6 Luna', 'api' => ClassifierApi::OpenAiDecisions, 'baseUrl' => 'https://api.openai.com/v1', 'context' => 922_000, 'input' => ['text', 'image'], 'in' => 0.1, 'out' => 0.0, 'cacheRead' => 0.0, 'cacheWrite' => 0.0, 'tiers' => [[OPENAI_LONG_CONTEXT_INPUT_THRESHOLD, 0.2, 0.0, 0.0, 0.0]]],
+    'openai/gpt-6-luna' => ['name' => 'GPT-6 Luna', 'api' => ClassifierApi::OpenAiDecisions, 'baseUrl' => 'https://api.openai.com/v1', 'context' => 922_000, 'input' => ['text', 'image'], ...OPENAI_DECISIONS_COST],
 ];
 
 /**

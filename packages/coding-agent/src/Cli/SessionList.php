@@ -602,8 +602,26 @@ final class SessionList implements Component, Focusable, InputHandler, CapturesV
                 ($this->onCancel)();
             }
         } else {
-            $this->search->handleInput($data);
-            $this->refilter();
+            $this->handleSearchInput($data);
+        }
+    }
+
+    /** Upstream's `handleSearchInput()`: a changed, non-empty query selects the top row, the best match. */
+    private function handleSearchInput(string $data): void
+    {
+        $previousQuery = $this->search->value();
+        $this->search->handleInput($data);
+        $query = $this->search->value();
+
+        // Cursor keys leave the query as it is and must not move the selection.
+        if ($query === $previousQuery) {
+            return;
+        }
+
+        $this->refilter();
+
+        if (trim($query) !== '') {
+            $this->selected = 0;
         }
     }
 

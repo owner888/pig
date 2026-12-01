@@ -115,8 +115,7 @@ in 1.9.0, the four with a "keep" option moved to the second table.
 Two conventions are deliberate and not drift, so they are not listed below: acronyms are
 PascalCased (`Api`, `Ui`, `Oauth`, `OpenAi`, `Mcp`, `Json` — `OpenAICompat` is `OpenAiCompat`,
 `OAuthCallbackServer` is `OauthCallbackServer`), and a TUI component drops upstream's `Component`
-suffix (`FirstTimeSetupComponent` is `FirstTimeSetup`, `ConfigSelectorComponent` is
-`ConfigSelector`).
+suffix (`ConfigSelectorComponent` is `ConfigSelector`).
 
 ### Same thing, different name
 
@@ -161,7 +160,6 @@ Listed so the next audit does not raise them again.
 | `Tools\BashTool` | `ShellToolConfig` | the tool here, its config there |
 | `Theme\ThemeJson` | `ValidatedThemeJson` | the docblock cites the validated form it produces |
 | `Components\Rule`, `SelectListLayout`, `SettingsList` | `DynamicBorder`, `*Options` | the component here, its options object there |
-| `Cli\FirstTimeSetup` | `FirstTimeSetupComponent` | the `Component` convention above |
 | `Pig\Ai\ReasoningEffort` | `ThinkingLevel` | `Pig\Agent\ThinkingLevel` already is upstream's `ThinkingLevel`, `off` included; this is the provider-side subset without `off`, and one name for two enums would be worse than two names |
 | `Extension\OauthFlow` | `OAuthAuth` | upstream's name says nothing a reader can use |
 | `StartedSession` | `CreateAgentSessionResult` | upstream's is a function's return type named after the function |
@@ -179,6 +177,7 @@ what was added to close the gap each had; the status indicators were then ported
 | upstream | what it is | why not |
 |---|---|---|
 | `EasterEgg3dAnimation` | a software 3D renderer for **pi's logo** and **Armin** (upstream's author) as point clouds, 1,300 lines, on a header click and `/arminsayshi` | the logo and the person are upstream's identity, not pig's; carrying them over would sign pig with someone else's name. `/arminsayshi` here says hi in text. A pig of pig's own would be a design of its own, not a port |
+| `FirstTimeSetupComponent` | the first run's screen (`shouldRunFirstTimeSetup()` / `showFirstTimeSetup()`), now only an opt-in to anonymous usage analytics since f8149d1a made the theme default to `system` | the developer had it removed: pig collects no analytics and, since upstream dropped `enableInstallTelemetry` (484da3a8), no telemetry either, so there is nothing to ask; the theme is `system` until chosen. Upstream's `blockedKind: "permission"` for it (642a705e) has nothing to apply to |
 | `EarendilAnnouncementComponent` | upstream's one-time banner: "pi has joined Earendil", a blog link, a picture | upstream's company news; pig has nothing to announce, and its changelog-on-start already says what is new |
 
 **Ported under another name, or folded into something** — closed:

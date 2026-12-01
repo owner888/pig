@@ -410,7 +410,21 @@ final class ScopedModelsSelector implements Component, Focusable, InputHandler, 
             return;
         }
 
+        // A new query moves the selection to the top row, so the best match is highlighted; toggles
+        // and reorders call refresh() too, so the reset lives here and not there. Cursor keys leave
+        // the query as it is and must not move the selection.
+        $previousQuery = $this->search->value();
         $this->search->handleInput($data);
+        $query = $this->search->value();
+
+        if ($query === $previousQuery) {
+            return;
+        }
+
+        if ($query !== '') {
+            $this->selected = 0;
+        }
+
         $this->refresh();
     }
 

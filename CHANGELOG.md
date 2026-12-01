@@ -62,10 +62,19 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Changed the default models for Mistral (`mistral-medium-latest`) and Cloudflare Workers AI / AI Gateway (`@cf/zai-org/glm-5.3`), whose old defaults left the catalogue (upstream #12449, #12552).
 - Changed the Qwen Token Plan providers to the current gateways, skipping models models.dev marks deprecated; the Individual plan lists its current models, including `qwen4-max` (upstream #12112, #12552).
 - Changed `find` path patterns to be relative to the search directory (`src/**/*.ts` no longer matches through a parent directory named `src`; `**/src/*.ts` matches at any depth), and an all-lower-case pattern stays case-insensitive whatever the search path's case (upstream #12116).
+- Changed the built-in default model to `claude-opus-5-5`, upstream's Anthropic default: models.dev no longer lists `claude-sonnet-4-5` on `anthropic`, so a fresh session resolved to `cloudflare-ai-gateway/claude-sonnet-4-5`.
+- Changed the `openai`, `azure` and `openai-codex` default model to `gpt-6.2-sol`, and the `opencode` default to `kimi-k3.1-pro`, because models.dev no longer lists `kimi-k2.7-code` there (upstream e56d35ce).
+- Changed GitHub Copilot to keep the prompt cache across thinking-level and tool changes: Claude 5.x models send effort and tool changes inside the conversation and have Anthropic's cache lifetimes, so they are cache-warmed; GPT-6 models send `configuration_update` items; GPT-5.3 Codex and the MAI-Code models receive mid-conversation system messages in place (upstream #12539).
+- Changed GitHub Copilot's Claude models to send strict tools, as direct Anthropic does (upstream #12332).
+- Changed Gemini 3+ detection to read `gemini-N` anywhere in the model id, so prefixed ids such as `vendor-gemini-4-argon` get strict tools, tool-call ids and images inside tool results; `compat.supportsStrictMode` on google-generative-ai / google-vertex models overrides it (upstream #12371).
+- **Breaking: removed the `enableInstallTelemetry` setting, its /settings row and `PIG_TELEMETRY`**, following upstream's removal of telemetry. pig never sent install reports; the switch only turned the provider attribution headers off, and OpenRouter, NVIDIA NIM and OpenCode are now always told pig is calling, as upstream does. A settings.json that still has the key loads as before.
+- Removed the first-run setup screen: upstream's now only asks for analytics consent and defaults the theme to `system`, and pig collects nothing, so pig starts straight away with the system theme until one is chosen.
 
 ### Added
 
 - Added `compat.supportsReasoningReplay` for `bedrock-converse-stream`, false for Bedrock's Kimi K3 models, which AWS documents as failing with `InternalServerException` when earlier reasoning is sent back (upstream #12555).
+- Added GPT-6.2 Astra and GPT-6.2 Sol on `openai`, `azure` and `openai-codex` (long-context pricing tier, tool search, mid-conversation effort, no `off`); Azure serves 1.05M, Codex 500K (Sol) and 272K (Astra) (upstream e56d35ce, cead615b).
+- Added the `gpt-6-luna-decisions` classifier for GitHub Copilot, at the account's `/v1/decisions` (upstream #12495).
 
 ### Fixed
 
@@ -93,6 +102,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Fixed Markdown shown raw after an unclosed currency `$` (`Costs +$50 for **this**`): an unclosed `$` before a digit, or across a line break, is no longer a formula still streaming (upstream #12472).
 - Fixed copies on Wayland being dropped by Klipper when the text looked like code: `wl-copy` is told the text is `text/plain` (upstream #12446).
 - Fixed `/llama` → "Download model…" downloading the typed `owner/repository` after the selection had moved to another result (upstream #12537).
+- Fixed changing the thinking level on `openai-codex` GPT-6 models invalidating the prompt cache: changes are `configuration_update` items, and `off` is sent as effort `none` (upstream fcc33744).
+- Fixed `openai-codex` ignoring `maxTokens`: it is sent as `max_output_tokens` (at least 16) unless `compat.supportsMaxOutputTokens` is false (upstream fcc33744).
+- Fixed Azure listing GPT-6 and GPT-6.1 with a 272K window instead of 1.05M.
+- Fixed GitHub Copilot Gemini and Kimi models never receiving the thinking level, and their reasoning tokens always counting as 0 (upstream #12110).
+- Fixed GitHub Copilot listing classifier models the account cannot use, such as `microsoft-decision-1` on plans without it: after `/login` or the next token refresh, only the decision models in the account's Copilot catalogue are listed (upstream #12495).
+- Fixed errors containing `request_too_large` inside a longer identifier (`plugin_request_too_large`) being treated as context overflow and sent into compact-and-retry (upstream #12438).
+- Fixed non-strict Anthropic tool schemas dropping a root `additionalProperties` and the declared `$schema` dialect (upstream #12100, 4245b07b).
+- Fixed Gemini's `CONTINUATION` finish reason ending the turn as an error instead of `length` (upstream f72f799a).
+- Fixed `/login`, `/logout`, `/scoped-models`, `/resume` and `/settings` search: typing a query selects the best match instead of the row the cursor was on, and Left/Right/Home/End no longer move the selection (upstream #12246, #12334).
+- Fixed `/copy` and RPC `get_last_assistant_text` returning nothing after a turn that was interrupted, failed or only called tools; they skip such messages and return the previous answer (upstream #12121).
+- Fixed the `bash`/`powershell` truncation notice numbering lines and measuring an over-long line against the ~100KB tail pig keeps in memory instead of the whole output (`seq 1 100000` said "Showing lines 15069-17068 of 17068").
 
 ## [2.0.45] - 2026-11-29
 

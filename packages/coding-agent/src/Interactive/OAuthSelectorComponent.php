@@ -182,8 +182,14 @@ final class OAuthSelectorComponent extends Container implements Focusable, Input
         } elseif ($kb->matches($data, 'tui.select.cancel')) {
             ($this->onCancel)();
         } else {
+            // Cursor keys leave the query as it is and must not move the selection.
+            $previousQuery = $this->search->value();
             $this->search->handleInput($data);
-            $this->filter($this->search->value());
+            $query = $this->search->value();
+
+            if ($query !== $previousQuery) {
+                $this->filter($query);
+            }
         }
     }
 
@@ -205,7 +211,8 @@ final class OAuthSelectorComponent extends Container implements Focusable, Input
                 $query,
                 static fn (AuthSelectorProvider $p): string => "{$p->name} {$p->id} {$p->authType} {$p->methodName}",
             );
-        $this->selected = max(0, min($this->selected, max(0, count($this->filtered) - 1)));
+        // A query moves the selection to the top row, so the best match is highlighted.
+        $this->selected = $query !== '' ? 0 : min($this->selected, max(0, count($this->filtered) - 1));
     }
 
     /** Upstream's `updateList()`, at render time so a theme change reaches it. */

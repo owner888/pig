@@ -495,6 +495,21 @@ final class OpenAiCompletionsTest extends TestCase
         $this->assertSame(0, $plain->usage->reasoning);
     }
 
+    public function testTopLevelReasoningTokensAreReadWhenTheDetailsHaveNone(): void
+    {
+        // Upstream #12019: Copilot reports them as `usage.reasoning_tokens`, not inside
+        // `completion_tokens_details`, so its reasoning was always 0. Still a split of the output.
+        $url = $this->serve([
+            ['choices' => [['delta' => ['content' => 'OK'], 'finish_reason' => 'stop']]],
+            ['usage' => ['prompt_tokens' => 10, 'completion_tokens' => 40, 'prompt_tokens_details' => ['cached_tokens' => 0], 'reasoning_tokens' => 30]],
+        ]);
+
+        [, $message] = $this->collect($url, new Context([new UserMessage('hi')]));
+
+        $this->assertSame(30, $message->usage->reasoning);
+        $this->assertSame(40, $message->usage->output);
+    }
+
     public function testTheFirstChunkIdIsTheResponseIdAndOnlyAnotherModelIsTheResponseModel(): void
     {
         // Every chunk of one completion carries the same id; upstream keeps the first it sees

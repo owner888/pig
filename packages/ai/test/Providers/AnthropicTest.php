@@ -649,6 +649,56 @@ final class AnthropicTest extends TestCase
         $this->assertSame(['path'], $body['tools'][0]['input_schema']['required']);
     }
 
+    /**
+     * Upstream #12067: a non-strict schema keeps a root `additionalProperties`, whatever its value,
+     * so the model is told whether extra arguments are allowed. Other root keywords still stay out.
+     */
+    public function testANonStrictSchemaKeepsItsRootAdditionalProperties(): void
+    {
+        foreach ([false, true, ['type' => 'string']] as $additional) {
+            $tool = new Tool('read', 'Read a file', [
+                'type' => 'object',
+                'title' => 'Read',
+                'properties' => ['path' => ['type' => 'string']],
+                'required' => ['path'],
+                'additionalProperties' => $additional,
+            ]);
+
+            [, $body] = $this->capture($this->model(), new Context([new UserMessage('hi')], tools: [$tool]), $this->options());
+
+            $this->assertArrayNotHasKey('strict', $body['tools'][0]);
+            $this->assertSame([
+                'type' => 'object',
+                'properties' => ['path' => ['type' => 'string']],
+                'required' => ['path'],
+                'additionalProperties' => $additional,
+            ], $body['tools'][0]['input_schema']);
+        }
+    }
+
+    /** Upstream #12212: a non-strict schema keeps its declared dialect, so Draft 7 tuple `items` reads right. */
+    public function testANonStrictSchemaKeepsItsDeclaredDialect(): void
+    {
+        $parameters = [
+            '$schema' => 'http://json-schema.org/draft-07/schema#',
+            'type' => 'object',
+            'properties' => [
+                'pair' => [
+                    'type' => 'array',
+                    'items' => [['type' => 'string'], ['type' => 'string']],
+                    'minItems' => 2,
+                    'maxItems' => 2,
+                ],
+            ],
+            'required' => ['pair'],
+        ];
+
+        [, $body] = $this->capture($this->model(), new Context([new UserMessage('hi')], tools: [new Tool('pair', 'Pair', $parameters)]), $this->options());
+
+        $this->assertArrayNotHasKey('strict', $body['tools'][0]);
+        $this->assertEquals($parameters, $body['tools'][0]['input_schema']);
+    }
+
     /** Upstream #9557: a non-strict schema keeps the root definitions its properties `$ref`. */
     public function testANonStrictSchemaKeepsTheDefinitionsItsPropertiesReferTo(): void
     {

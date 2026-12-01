@@ -133,7 +133,7 @@ final class ProviderConfigTest extends TestCase
         $this->assertSame('https://api.anthropic.com', $anthropic[0]->baseUrl);
 
         $api->unregisterProvider('anthropic');
-        $this->assertNotNull(Models::find('anthropic', 'claude-sonnet-4-5'));
+        $this->assertNotNull(Models::find('anthropic', 'claude-sonnet-4-6'));
     }
 
     public function testStreamSimpleSpeaksForTheModelsOnTheConfigsApi(): void

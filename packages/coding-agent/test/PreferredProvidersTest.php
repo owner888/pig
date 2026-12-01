@@ -73,4 +73,44 @@ final class PreferredProvidersTest extends TestCase
         $plain = new OAuthSelectorComponent('login', [new AuthSelectorProvider('openrouter', 'OpenRouter', 'api_key', null)], static fn () => null, static fn () => null);
         $this->assertStringContainsString($theme->fg('accent', 'OpenRouter'), implode("\n", $plain->render(120)), 'without a TUI to animate in, the accent');
     }
+
+    /** Upstream #12245: typing a query selects the best match, not the row the cursor was on. */
+    public function testAQuerySelectsTheBestMatchEvenAfterScrolling(): void
+    {
+        $this->assertSame('openai', self::pickAfter(
+            ['Anthropic', 'Google', 'Groq', 'Mistral', 'OpenAI', 'OpenCode Go', 'OpenCode Zen', 'xAI'],
+            ["\e[B", "\e[B", "\e[B", "\e[B", "\e[B", ...str_split('openai'), "\r"],
+        ));
+    }
+
+    /** Upstream 5bcf370a: Left and Home move the caret, not the selection. */
+    public function testACursorKeyThatLeavesTheQueryAsItIsKeepsTheSelection(): void
+    {
+        $this->assertSame('opencode-zen', self::pickAfter(
+            ['OpenAI', 'OpenCode Go', 'OpenCode Zen'],
+            [...str_split('open'), "\e[B", "\e[B", "\e[D", "\e[H", "\r"],
+        ));
+    }
+
+    /**
+     * @param list<string> $names
+     * @param list<string> $keys
+     */
+    private static function pickAfter(array $names, array $keys): ?string
+    {
+        $picked = null;
+        $providers = array_map(
+            static fn (string $name): AuthSelectorProvider => new AuthSelectorProvider(strtolower(str_replace(' ', '-', $name)), $name, 'api_key', null),
+            $names,
+        );
+        $selector = new OAuthSelectorComponent('login', $providers, static function (AuthSelectorProvider $p) use (&$picked): void {
+            $picked = $p->id;
+        }, static fn () => null);
+
+        foreach ($keys as $key) {
+            $selector->handleInput($key);
+        }
+
+        return $picked;
+    }
 }

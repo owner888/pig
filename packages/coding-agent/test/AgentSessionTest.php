@@ -1157,6 +1157,46 @@ final class AgentSessionTest extends TestCase
         $this->assertSame('the answer', $session->lastAssistantText());
     }
 
+    /** Upstream #12119: Escape during a tool call leaves a tool call and an empty aborted message. */
+    public function testATurnInterruptedDuringAToolCallIsSkippedInFavourOfTheRealOne(): void
+    {
+        $session = $this->session(['the answer']);
+        Async::run(static fn () => $session->prompt('hi'));
+
+        $session->agent->appendMessage(self::bare([new ToolCall('t1', 'bash', ['command' => 'ls'])], StopReason::ToolUse));
+        $session->agent->appendMessage(self::bare([], StopReason::Aborted));
+
+        $this->assertSame('the answer', $session->lastAssistantText());
+    }
+
+    /** Upstream #12119: a provider error leaves an empty error message. */
+    public function testAnEmptyErrorMessageIsSkippedInFavourOfTheRealOne(): void
+    {
+        $session = $this->session(['the answer']);
+        Async::run(static fn () => $session->prompt('hi'));
+
+        $session->agent->appendMessage(self::bare([], StopReason::Error));
+
+        $this->assertSame('the answer', $session->lastAssistantText());
+    }
+
+    /** A reply that ended normally stays the last one even without text: nothing older is copied. */
+    public function testAReplyThatEndedNormallyWithoutTextIsNull(): void
+    {
+        $session = $this->session(['the answer']);
+        Async::run(static fn () => $session->prompt('hi'));
+
+        $session->agent->appendMessage(self::bare([], StopReason::Stop));
+
+        $this->assertNull($session->lastAssistantText());
+    }
+
+    /** @param list<\Pig\Ai\AssistantContent> $content */
+    private static function bare(array $content, StopReason $stopReason): AssistantMessage
+    {
+        return new AssistantMessage($content, Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), $stopReason);
+    }
+
     public function testNoAssistantMessageAtAllIsNull(): void
     {
         $this->assertNull($this->session([])->lastAssistantText());

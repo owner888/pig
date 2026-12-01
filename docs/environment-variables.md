@@ -91,7 +91,6 @@ These variables are read by pig itself:
 | `PIG_SKIP_VERSION_CHECK` | Any non-empty value disables the Packagist latest-version request; `--offline` sets it |
 | `PIG_SELF_UPDATE_COMMAND` | Custom command `pig update` runs to update pig itself; `{packageName}`, `{version}`, and `{installSpec}` are expanded |
 | `PIG_THEME` | Initial theme for this run, like `--use-theme`; `--use-theme` wins |
-| `PIG_TELEMETRY` | Override `enableInstallTelemetry` (the provider attribution headers): `1`/`true`/`yes` turns them on, anything else off |
 | `PIG_CACHE_RETENTION` | Set to `long` for extended provider prompt caching where supported |
 | `PIG_SHARE_VIEWER_URL` | Override the gist viewer base URL `/share` prints with `sessionShareDestination: "gist"` (default `https://pigagent.dev/session/`) |
 | `PIG_SHARE_SERVER` | Where `/share` keeps encrypted sessions and `/unshare` deletes them (default `https://pigagent.dev`) |

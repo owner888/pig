@@ -999,20 +999,6 @@ final class Settings
     }
 
     /**
-     * Upstream's `getEnableInstallTelemetry()`: whether pig names itself to the providers that ask
-     * (`ProviderAttribution`). On unless set false; `PIG_TELEMETRY` overrides it.
-     */
-    public function installTelemetry(): bool
-    {
-        return $this->get('enableInstallTelemetry') !== false;
-    }
-
-    public function setInstallTelemetry(bool $enabled): void
-    {
-        $this->set('enableInstallTelemetry', $enabled);
-    }
-
-    /**
      * Where `/share` can upload, in the order `/settings` offers them: upstream's `SessionShareDestination`
      * without `radius` (pig uses no pi service).
      */

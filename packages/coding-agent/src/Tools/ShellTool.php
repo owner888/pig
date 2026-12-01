@@ -170,9 +170,24 @@ final class ShellTool implements AgentTool
             throw new AgentError(self::withNote($output, 'Command timed out after ' . self::seconds($timeout ?? 0.0) . ' seconds'));
         }
 
-        $truncation = Truncate::tail($output);
+        // Upstream's `OutputAccumulator.snapshot()`: the tail is cut from what was kept, and the
+        // totals are the whole output's, so the notice numbers the lines as the full file does.
+        $tail = Truncate::tail($output);
+        $truncation = new Truncation(
+            $tail->content,
+            $tail->truncated,
+            $tail->truncatedBy,
+            $run->totalLines(),
+            $run->totalBytes(),
+            $tail->outputLines,
+            $tail->outputBytes,
+            $tail->maxLines,
+            $tail->maxBytes,
+            $tail->lastLinePartial,
+            $tail->firstLineExceedsLimit,
+        );
         $text = $truncation->content === '' ? '(no output)' : $truncation->content;
-        $notice = $truncation->truncated ? self::notice($truncation, $output, $run->spillPath) : null;
+        $notice = $truncation->truncated ? self::notice($truncation, $tail, $run) : null;
 
         if ($notice !== null) {
             $text .= "\n\n[{$notice}]";
@@ -255,18 +270,19 @@ final class ShellTool implements AgentTool
     }
 
     /** Where the output was cut, and where the whole of it is. */
-    private static function notice(Truncation $truncation, string $output, ?string $spillPath): string
+    private static function notice(Truncation $truncation, Truncation $tail, Run $run): string
     {
         $first = $truncation->totalLines - $truncation->outputLines + 1;
         $last = $truncation->totalLines;
-        $where = $spillPath === null ? '' : ". Full output: {$spillPath}";
+        $where = $run->spillPath === null ? '' : ". Full output: {$run->spillPath}";
 
         if ($truncation->lastLinePartial) {
             // One line longer than the whole budget — a progress bar with no newlines,
             // usually. There are no line numbers worth quoting. It is the first line shown, which
-            // is the last line only when no blank lines follow it (upstream #12355).
-            $lines = explode("\n", $output);
-            $size = Truncate::size(strlen($lines[$first - 1]));
+            // is the last line only when no blank lines follow it (upstream #12355). Measured in
+            // the kept tail, plus what of it was trimmed off the tail's front.
+            $index = $tail->totalLines - $tail->outputLines;
+            $size = Truncate::size(strlen(explode("\n", $run->output())[$index]) + ($index === 0 ? $run->firstLineCutBytes() : 0));
 
             return 'Showing the last ' . Truncate::size($truncation->outputBytes)
                 . " of line {$first}, which is {$size}{$where}";

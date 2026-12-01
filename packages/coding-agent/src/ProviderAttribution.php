@@ -9,15 +9,14 @@ use Pig\Ai\ClientIdentity;
 use Pig\Ai\Model;
 
 /**
- * Upstream's `core/client-identity.ts`, `core/telemetry.ts` and what is left of
- * `core/provider-attribution.ts`: how pig's requests identify it to providers.
+ * Upstream's `core/client-identity.ts` and what is left of `core/provider-attribution.ts`: how
+ * pig's requests identify it to providers.
  *
  * **pig's name, not pi's**, as the developer asked: a detailed `User-Agent` with pig's version
  * (`pig/<version> (…)`), and attribution to pig as a CLI agent (`ClientAttribution::pig()`:
  * `X-OpenRouter-Title: pig` with `https://pigagent.dev`, `X-BILLING-INVOKE-ORIGIN: Pig`,
- * `x-opencode-client: pig`) while `enableInstallTelemetry` is on (the default), which `PIG_TELEMETRY`
- * overrides either way (`1`/`true`/`yes`, anything else off). And **no install ping**: upstream's
- * `reportInstallTelemetry()` reports to pi.dev, which counts pi's installs, not pig's.
+ * `x-opencode-client: pig`), always — upstream dropped the `enableInstallTelemetry` switch with its
+ * telemetry, and pig never sent the install ping.
  *
  * The providers send the identity's headers under every other header of a request (`pig/ai`'s
  * `ClientIdentity`), so `before_provider_headers` handlers no longer see the attribution headers;
@@ -28,25 +27,8 @@ final class ProviderAttribution
 {
     private const string OPENCODE_HOST = 'opencode.ai';
 
-    /**
-     * Upstream's `isInstallTelemetryEnabled()`: the environment when it says anything, else the
-     * setting.
-     */
-    public static function telemetryEnabled(Settings $settings, string|false|null $environment = null): bool
-    {
-        $value = $environment ?? getenv('PIG_TELEMETRY');
-
-        if ($value === false) {
-            return $settings->installTelemetry();
-        }
-
-        return in_array(strtolower($value), ['1', 'true', 'yes'], true);
-    }
-
-    /**
-     * Upstream's `getClientIdentity()`: read per request, so a change of the setting applies at once.
-     */
-    public static function identity(Settings $settings, string|false|null $environment = null): ClientIdentity
+    /** Upstream's `getClientIdentity()`. */
+    public static function identity(): ClientIdentity
     {
         try {
             $version = Version::current();
@@ -56,7 +38,7 @@ final class ProviderAttribution
 
         return new ClientIdentity(
             'detailed',
-            self::telemetryEnabled($settings, $environment) ? ClientAttribution::pig() : false,
+            ClientAttribution::pig(),
             $version,
         );
     }

@@ -58,12 +58,14 @@ use Throwable;
 final class CodingAgent
 {
     /**
-     * What a session opens on when nothing names a model: not `--model`, not the settings. The
-     * one this document and both READMEs have said all along; for a while the code said
-     * `gemini-3.8-flash` on `antigravity`, which was a provider that only exists once an
-     * extension has loaded and is the extension's default to make, not the core's.
+     * What a session opens on when nothing names a model: not `--model`, not the settings.
+     * Upstream's Anthropic default, as `ModelResolver::DEFAULT_MODEL_PER_PROVIDER` has it. It was
+     * `claude-sonnet-4-5` until models.dev dropped that model from `anthropic`, after which a
+     * fresh session resolved to `cloudflare-ai-gateway/claude-sonnet-4-5`. For a while the code
+     * said `gemini-3.8-flash` on `antigravity`, a provider that only exists once an extension has
+     * loaded and is the extension's default to make, not the core's.
      */
-    public const string DEFAULT_MODEL = 'claude-sonnet-4-5';
+    public const string DEFAULT_MODEL = 'claude-opus-5-5';
 
     /** Upstream's `DEFAULT_THINKING_LEVEL` (`core/defaults.ts`): what a session opens on when nothing says otherwise. */
     public const ThinkingLevel DEFAULT_THINKING_LEVEL = ThinkingLevel::Medium;

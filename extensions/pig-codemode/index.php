@@ -815,7 +815,7 @@ return static function (ExtensionApi $pig): void {
             'models.getModelsOfType' => static fn (array $args): array => array_map($modelInfo, $modelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
             'models.getAvailableOfType' => static fn (array $args): array => array_map($modelInfo, array_values(array_filter(
                 $modelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null)),
-                static fn (Model|ImageModel|ClassifierModel $m): bool => $auth?->hasKeyFor($m->provider) ?? false,
+                static fn (Model|ImageModel|ClassifierModel $m): bool => $auth?->canUseModel($m) ?? false,
             ))),
             'models.getModelOfType' => static function (array $args) use ($toModelType, $modelInfo, $describeValue): ?array {
                 [$type, $provider, $id] = [$args[0] ?? null, $args[1] ?? null, $args[2] ?? null];

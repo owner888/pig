@@ -93,20 +93,20 @@ final class ProviderRegistryTest extends TestCase
     {
         // `Models::RESOLD`'s dynamic half: an extension reselling Anthropic's ids says so, and
         // `--model sonnet` keeps meaning Anthropic's.
-        $anthropic = Models::get('claude-sonnet-4-5');
+        $anthropic = Models::get('claude-sonnet-4-6');
         $this->assertNotNull($anthropic);
 
         ProviderRegistry::register(new Provider(
             'zzp',
             'Probe',
-            [self::model('claude-sonnet-4-5')],
+            [self::model('claude-sonnet-4-6')],
             api: new ProbeApi(),
             resold: true,
         ));
 
         $this->assertTrue(Models::isResold('zzp'));
-        $this->assertSame('anthropic', Models::get('claude-sonnet-4-5')?->provider);
-        $this->assertSame('zzp', Models::find('zzp', 'claude-sonnet-4-5')?->provider);
+        $this->assertSame('anthropic', Models::get('claude-sonnet-4-6')?->provider);
+        $this->assertSame('zzp', Models::find('zzp', 'claude-sonnet-4-6')?->provider);
     }
 
     public function testTheProvidersOwnEnvironmentVariableIsReadForItsKey(): void

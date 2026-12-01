@@ -67,6 +67,9 @@ final class Run
 
     private int $totalLines = 0;
 
+    /** The bytes of the buffer's first line that were trimmed off its front. */
+    private int $firstLineCutBytes = 0;
+
     private readonly BashOperations $operations;
 
     /**
@@ -125,9 +128,32 @@ final class Run
         }
     }
 
+    /** The tail of the output: at most twice `Truncate::MAX_BYTES`, so counts in it are the tail's. */
     public function output(): string
     {
         return $this->buffer;
+    }
+
+    /**
+     * Upstream's `OutputAccumulator` `totalLines`: how many lines the whole output has, where
+     * `output()` holds only the tail. Counted as `Truncate` counts them, so an output ending in a
+     * newline has an empty last line.
+     */
+    public function totalLines(): int
+    {
+        return $this->totalLines + 1;
+    }
+
+    /** Upstream's `totalDecodedBytes`: the size of the whole output. */
+    public function totalBytes(): int
+    {
+        return $this->totalBytes;
+    }
+
+    /** How many bytes of `output()`'s first line were trimmed off its front with what came before. */
+    public function firstLineCutBytes(): int
+    {
+        return $this->firstLineCutBytes;
     }
 
     /**
@@ -256,7 +282,10 @@ final class Run
         // The tail is what gets reported, so only the tail is kept — twice the limit, so
         // truncation always has whole lines to work with.
         if (strlen($this->buffer) > self::KEEP_BYTES) {
-            $this->buffer = substr($this->buffer, -self::KEEP_BYTES);
+            $cut = strlen($this->buffer) - self::KEEP_BYTES;
+            $newline = strrpos(substr($this->buffer, 0, $cut), "\n");
+            $this->firstLineCutBytes = $newline === false ? $this->firstLineCutBytes + $cut : $cut - $newline - 1;
+            $this->buffer = substr($this->buffer, $cut);
         }
 
         if ($this->onUpdate === null || $this->updateTimer !== null) {

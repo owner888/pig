@@ -436,8 +436,10 @@ What is knowingly not there:
 
 Upstream's `provider-attribution.ts`, under pig's name: `X-OpenRouter-Title: pig` with
 `https://pigagent.dev`, `X-BILLING-INVOKE-ORIGIN: Pig`, `User-Agent: pig-coding-agent` for
-Cloudflare, and `x-opencode-client: pig` beside OpenCode's session header. The first three ride on
-`enableInstallTelemetry` (on by default; `PIG_TELEMETRY` overrides it either way); the request's own
-headers win over all of them, and the `before_provider_headers` hooks see the result
-(`AgentSession::buildRequestOptions()`). **There is no install ping**: upstream's reports to pi.dev,
-which counts pi's installs. `enableAnalytics` is not ported — upstream reads it nowhere.
+Cloudflare, and `x-opencode-client: pig` beside OpenCode's session header. They are always sent, as
+upstream's since it removed its telemetry (484da3a8) and with it `enableInstallTelemetry` and
+`PI_TELEMETRY` — pig's `PIG_TELEMETRY` went too, and a `settings.json` that still has the key loads
+as before, the key unread. The request's own headers win over all of them, and the
+`before_provider_headers` hooks see the result (`AgentSession::buildRequestOptions()`). **There is
+no telemetry**: pig never ported upstream's install ping to pi.dev, and `enableAnalytics` is not
+ported — upstream reads it nowhere but its first-time setup, which pig does not have (`upstream.md`).

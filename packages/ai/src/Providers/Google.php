@@ -375,7 +375,7 @@ final class Google
         // Upstream's `buildParams()`: Gemini 3+ takes strict tools, and a strict tool makes the
         // calling mode `VALIDATED` unless the caller said `none` or `any`. The schema goes as
         // `parametersJsonSchema`, full JSON Schema as written (`convertTools(tools, false, …)`).
-        $supportsStrictMode = GoogleShared::supportsGoogleStrictToolSampling($model->id);
+        $supportsStrictMode = GoogleShared::supportsGoogleStrictToolSampling($model);
         $functionCallingMode = $currentTools !== []
             ? GoogleShared::resolveGoogleFunctionCallingMode($currentTools, $options?->toolChoice, $supportsStrictMode)
             : null;

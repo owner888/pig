@@ -7,6 +7,7 @@ namespace Pig\Ai\Providers;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Model;
+use Pig\Ai\OpenAiCompat;
 use Pig\Ai\ProviderError;
 use Pig\Ai\StopReason;
 use Pig\Ai\TextContent;
@@ -120,7 +121,7 @@ final class GoogleShared
 
         return preg_match('/gemini-3(?:\.\d+)?-(?:pro|flash)/', $id) === 1
             // "Match Gemini 4 and later, such as gemini-4-argon (#10890)."
-            || preg_match('/gemini-(?:[4-9]|[1-9]\d)/', $id) === 1
+            || (self::geminiMajorVersion($id) ?? 0) >= 4
             || $id === 'gemini-flash-latest'
             || $id === 'gemini-flash-lite-latest'
             || preg_match('/gemma-?4/', $id) === 1;
@@ -230,10 +231,13 @@ final class GoogleShared
             || ($geminiMajorVersion !== null && $geminiMajorVersion >= 3);
     }
 
-    /** Upstream's `getGeminiMajorVersion()`: `gemini-3.8-flash` is 3, `gemini-live-2.5-…` is 2, `claude-…` is null. */
+    /**
+     * Upstream's `getGeminiMajorVersion()`: `gemini-3.8-flash` is 3, `gemini-live-2.5-…` is 2, `claude-…` is null.
+     * Unanchored like `usesGoogleThinkingLevel()`: some hosts prefix the id, e.g. `randomprefix-gemini-4-argon` (#12321).
+     */
     private static function geminiMajorVersion(string $modelId): ?int
     {
-        return preg_match('/^gemini(?:-live)?-(\d+)/', strtolower($modelId), $match) === 1 ? (int) $match[1] : null;
+        return preg_match('/gemini(?:-live)?-(\d+)/', strtolower($modelId), $match) === 1 ? (int) $match[1] : null;
     }
 
     /**
@@ -311,12 +315,19 @@ final class GoogleShared
         ]];
     }
 
-    /** Upstream's `supportsGoogleStrictToolSampling()`: Gemini 3+ enforces required function parameters in validated tool-calling modes. */
-    public static function supportsGoogleStrictToolSampling(string $modelId): bool
+    /**
+     * Upstream's `supportsGoogleStrictToolSampling()`: Gemini 3+ enforces required function
+     * parameters in validated tool-calling modes. `compat.supportsStrictMode` overrides the model id
+     * detection, e.g. for Gemini models served under ids without the version. A Google row's compat
+     * block decodes to `OpenAiCompat` (`ModelJson::compat()`), whose `strictMode` is that key, as
+     * `Mistral` reads it.
+     */
+    public static function supportsGoogleStrictToolSampling(Model $model): bool
     {
-        $majorVersion = self::geminiMajorVersion($modelId);
+        $majorVersion = self::geminiMajorVersion($model->id);
 
-        return $majorVersion !== null && $majorVersion >= 3;
+        return ($model->compat instanceof OpenAiCompat ? $model->compat->strictMode : null)
+            ?? ($majorVersion !== null && $majorVersion >= 3);
     }
 
     /** Upstream's `mapToolChoice()`: a tool choice as Gemini's `FunctionCallingConfigMode`; anything unknown is `AUTO`. */
@@ -465,7 +476,9 @@ final class GoogleShared
     {
         return match ($reason) {
             'STOP' => StopReason::Stop,
-            'MAX_TOKENS' => StopReason::Length,
+            // Upstream #12097: the per-request token limit reached before generation completed;
+            // pig, like upstream, does not resume with the continuation token.
+            'MAX_TOKENS', 'CONTINUATION' => StopReason::Length,
             default => StopReason::Error,
         };
     }

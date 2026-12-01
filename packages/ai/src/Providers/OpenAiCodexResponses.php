@@ -51,8 +51,12 @@ use Throwable;
  *   as `chatgpt-account-id`, with `originator: pi`.
  * - **The leading system prompt is the first input item**, as the Codex CLI sends it, not
  *   top-level `instructions` (upstream #12273), and the body always says `store: false`, `text.verbosity`,
- *   `include: ["reasoning.encrypted_content"]`, `tool_choice` (`auto`) and `parallel_tool_calls`.
- *   There is no `max_output_tokens`: the backend takes none.
+ *   `include: ["reasoning.encrypted_content"]`, `tool_choice` (`auto`) and `parallel_tool_calls`,
+ *   and `maxTokens` as `max_output_tokens` (at least 16) unless the model's compat says
+ *   `supportsMaxOutputTokens: false` (upstream #12269; it used to be dropped).
+ * - **A thinking level change is a `configuration_update` input item** on a model whose compat says
+ *   `supportsMidConvoEffort` (the GPT-6 family), under a fixed `reasoning.effort`, as on the `openai`
+ *   provider and in Codex, so a change keeps the prompt cache (upstream #12269).
  * - **Its own retry loop**, not `retryProviderRequest()`: `maxRetries` attempts (none by default),
  *   a 429/5xx or a rate-limit text retried after `retry-after-ms`/`retry-after` or a doubling second,
  *   a terminal quota message never; and a ChatGPT usage limit worded as one (`parseErrorResponse()`).
@@ -106,6 +110,12 @@ final class OpenAiCodexResponses
 
     private const string OPENAI_BETA_RESPONSES_WEBSOCKETS = 'responses_websockets=2026-02-06';
 
+    /** Upstream's `MIN_OUTPUT_TOKENS`: "The Responses API rejects max_output_tokens below 16" (#6265). */
+    private const int MIN_OUTPUT_TOKENS = 16;
+
+    /** Upstream's `CONFIGURATION_UPDATE_REQUEST_EFFORT`: "Fixed reasoning.effort while configuration_update items carry the thinking level." */
+    private const string CONFIGURATION_UPDATE_REQUEST_EFFORT = 'medium';
+
     /** Upstream's `SESSION_WEBSOCKET_CACHE_TTL_MS`: how long a session's connection waits unused. */
     private const int SESSION_WEBSOCKET_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -152,6 +162,10 @@ final class OpenAiCodexResponses
     {
         $builder = new AssistantMessageBuilder($model);
         $builder->setStopReason(StopReason::Pending);
+        // Upstream's `providerThinkingLevel: configurationUpdateEffort`: the level this reply was asked
+        // for in a `configuration_update` item, so later requests rebuild it unchanged.
+        $configurationUpdateEffort = self::getConfigurationUpdateEffort($model, $options);
+        $builder->setProviderThinkingLevel($configurationUpdateEffort);
         $signal = $options?->signal;
 
         try {
@@ -170,7 +184,7 @@ final class OpenAiCodexResponses
             // given, not resolved: `PIG_CACHE_RETENTION` plays no part here.
             $cacheSessionId = $options?->cacheRetention === 'none' ? null : $options?->sessionId;
             $codexSessionId = OpenAiPromptCache::clampOpenAIPromptCacheKey($cacheSessionId);
-            $body = self::buildRequestBody($model, $context, $options, $codexSessionId, $grammar);
+            $body = self::buildRequestBody($model, $context, $options, $codexSessionId, $grammar, $configurationUpdateEffort);
             $nextBody = $options?->onPayload !== null ? ($options->onPayload)($body, $model) : null;
 
             if ($nextBody !== null) {
@@ -973,12 +987,42 @@ final class OpenAiCodexResponses
     // ---- request building ------------------------------------------------------------------
 
     /**
-     * Upstream's `buildRequestBody(model, context, options, cacheSessionId, grammarToolInputProperties)`.
+     * Upstream's `getConfigurationUpdateEffort()`: "Effort to send in configuration_update items, or
+     * undefined to send it as reasoning.effort" — only for a model whose compat says
+     * `supportsMidConvoEffort`, with an effort asked for that the model sends.
+     */
+    private static function getConfigurationUpdateEffort(Model $model, ?OpenAiCodexResponsesOptions $options): ?string
+    {
+        if ((self::compat($model)?->supportsMidConvoEffort ?? false) !== true || $options?->reasoningEffort === null) {
+            return null;
+        }
+
+        return self::resolveReasoningEffort($model, $options->reasoningEffort);
+    }
+
+    /**
+     * Upstream's `resolveReasoningEffort()`: "Provider-native effort for a requested level; null when
+     * the model takes no reasoning field for it." `none` is the map's `off` — itself when the map does
+     * not say — and any other level the map's word for it, its own name when the map has none (`??`,
+     * so a null entry too).
+     */
+    private static function resolveReasoningEffort(Model $model, string $reasoningEffort): ?string
+    {
+        if ($reasoningEffort === 'none') {
+            return array_key_exists('off', $model->thinkingLevelMap) ? $model->thinkingLevelMap['off'] : 'none';
+        }
+
+        return $model->thinkingLevelMap[$reasoningEffort] ?? $reasoningEffort;
+    }
+
+    /**
+     * Upstream's `buildRequestBody(model, context, options, cacheSessionId, grammarToolInputProperties,
+     * configurationUpdateEffort)`.
      *
      * @param array<string, string> $grammar
      * @return array<string, mixed>
      */
-    private static function buildRequestBody(Model $model, TranscriptContext $context, ?OpenAiCodexResponsesOptions $options, ?string $cacheSessionId, array $grammar): array
+    private static function buildRequestBody(Model $model, TranscriptContext $context, ?OpenAiCodexResponsesOptions $options, ?string $cacheSessionId, array $grammar, ?string $configurationUpdateEffort): array
     {
         $compat = self::compat($model);
         $supportsStrictMode = $compat?->strictMode ?? true;
@@ -1000,6 +1044,7 @@ final class OpenAiCodexResponses
             'supportsAdditionalTools' => $supportsAdditionalTools,
             'supportsToolSearch' => $supportsToolSearch,
             'toolOptions' => $toolOptions,
+            'configurationUpdateEffort' => $configurationUpdateEffort,
         ]);
 
         $textVerbosity = $options?->textVerbosity;
@@ -1016,6 +1061,11 @@ final class OpenAiCodexResponses
             'parallel_tool_calls' => true,
         ];
 
+        // `options?.maxTokens && …`: 0 sends nothing, as an unset one.
+        if (($options?->maxTokens ?? 0) !== 0 && ($compat?->supportsMaxOutputTokens ?? true)) {
+            $body['max_output_tokens'] = max($options->maxTokens, self::MIN_OUTPUT_TOKENS);
+        }
+
         if ($options?->temperature !== null) {
             $body['temperature'] = $options->temperature;
         }
@@ -1031,11 +1081,10 @@ final class OpenAiCodexResponses
         $reasoningEffort = $options?->reasoningEffort;
 
         if ($reasoningEffort !== null) {
-            // `"none"` is the map's `off` — itself when the map does not say — and any other level the
-            // map's word for it, its own name when the map has none (`??`, so a null entry too).
-            $effort = $reasoningEffort === 'none'
-                ? (array_key_exists('off', $model->thinkingLevelMap) ? $model->thinkingLevelMap['off'] : 'none')
-                : ($model->thinkingLevelMap[$reasoningEffort] ?? $reasoningEffort);
+            // Held fixed while `configuration_update` items carry the level.
+            $effort = $configurationUpdateEffort === null
+                ? self::resolveReasoningEffort($model, $reasoningEffort)
+                : self::CONFIGURATION_UPDATE_REQUEST_EFFORT;
 
             if ($effort !== null) {
                 $body['reasoning'] = [

@@ -20,9 +20,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.075,
+            "input": 0.33,
+            "output": 0.71,
+            "cacheRead": 0.17,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
@@ -52,9 +52,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.3,
-            "cacheRead": 0.0375,
+            "input": 0.17,
+            "output": 0.36,
+            "cacheRead": 0.09,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
@@ -84,9 +84,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.3,
-            "cacheRead": 0.0375,
+            "input": 0.17,
+            "output": 0.36,
+            "cacheRead": 0.09,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,

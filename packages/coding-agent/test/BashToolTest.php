@@ -542,6 +542,29 @@ final class BashToolTest extends ToolTestCase
         unlink($result->details['fullOutputPath']);
     }
 
+    /**
+     * `Run` keeps only a tail of about 100KB, and the notice counted the lines in that: `seq 1
+     * 100000` said "Showing lines 15069-17068 of 17068". The numbers are the whole output's.
+     */
+    public function testTheNoticeNumbersTheLinesOfTheWholeOutputAndNotOfTheKeptTail(): void
+    {
+        $result = $this->bash(['command' => 'seq 1 100000']);
+
+        $this->assertStringStartsWith('Showing lines 98002-100001 of 100001. Full output: ', $result->details['notice']);
+        $this->assertSame(100001, $result->details['truncation']->totalLines);
+        $this->assertSame(strlen((string) file_get_contents($result->details['fullOutputPath'])), $result->details['truncation']->totalBytes);
+        unlink($result->details['fullOutputPath']);
+    }
+
+    /** Upstream #12062's case, past the kept tail: the line is the second, and its size is all of it. */
+    public function testAnOverLongLineLongerThanTheKeptTailIsNumberedAndMeasuredWhole(): void
+    {
+        $result = $this->bash(['command' => "printf 'first line\\n'; head -c 219000 /dev/zero | tr '\\0' y; printf 'END\\n'"]);
+
+        $this->assertStringContainsString('Showing the last 50.0KB of line 2, which is 213.9KB', $result->details['notice']);
+        unlink($result->details['fullOutputPath']);
+    }
+
     public function testTheNoticeNamesTheCutLineAndNotTheBlankOneAfterIt(): void
     {
         $result = $this->bash(['command' => "printf 'first line\\n'; head -c 60000 /dev/zero | tr '\\0' y; printf 'END\\n\\n'"]);

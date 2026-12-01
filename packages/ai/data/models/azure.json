@@ -966,7 +966,7 @@
                 }
             ]
         },
-        "contextWindow": 272000,
+        "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true
@@ -1065,7 +1065,7 @@
                 }
             ]
         },
-        "contextWindow": 272000,
+        "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true
@@ -1117,7 +1117,7 @@
                 }
             ]
         },
-        "contextWindow": 272000,
+        "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true
@@ -1169,7 +1169,7 @@
                 }
             ]
         },
-        "contextWindow": 272000,
+        "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true
@@ -1268,7 +1268,7 @@
                 }
             ]
         },
-        "contextWindow": 272000,
+        "contextWindow": 1050000,
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true
@@ -1293,6 +1293,11 @@
         "baseUrl": "",
         "reasoning": true,
         "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
             "xhigh": "xhigh",
             "max": "max"
         },
@@ -1387,6 +1392,11 @@
         "baseUrl": "",
         "reasoning": true,
         "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
             "xhigh": "xhigh",
             "max": "max"
         },

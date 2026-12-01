@@ -420,8 +420,16 @@ final class SettingsList implements Component, Focusable, InputHandler, MouseHan
             return;
         }
 
+        // Cursor keys leave the query as it is and must not move the selection.
+        $previousQuery = $this->search->value();
         $this->search->handleInput($data);
-        $this->filtered = Fuzzy::filter($this->items, $this->search->value(), static fn (SettingItem $item): string => $item->label);
+        $query = $this->search->value();
+
+        if ($query === $previousQuery) {
+            return;
+        }
+
+        $this->filtered = Fuzzy::filter($this->items, $query, static fn (SettingItem $item): string => $item->label);
         // Upstream's `applyFilter()`: the best match is the selection.
         $this->selected = 0;
     }

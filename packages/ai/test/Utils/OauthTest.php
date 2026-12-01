@@ -55,6 +55,23 @@ final class OauthTest extends TestCase
         ]);
     }
 
+    /**
+     * The Copilot token answer, then the account's `/models` catalogue, which the swap reads next.
+     *
+     * @param array<string, mixed> $token
+     * @param list<array<string, mixed>> $models
+     */
+    private function serveCopilot(array $token, array $models = []): string
+    {
+        $reply = static function (array $body): array {
+            $payload = (string) json_encode($body);
+
+            return ["HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: " . strlen($payload) . "\r\nconnection: close\r\n\r\n" . $payload];
+        };
+
+        return $this->server->startSequence([$reply($token), $reply(['data' => $models])]);
+    }
+
     private function onTheLoop(callable $work): mixed
     {
         return Async::run($work);
@@ -849,7 +866,7 @@ final class OauthTest extends TestCase
     public function testTheGitHubTokenIsTradedForACopilotOne(): void
     {
         $expires = (int) (microtime(true)) + 3600;
-        $url = $this->serve(['token' => 'tid=x;proxy-ep=proxy.individual.githubcopilot.com', 'expires_at' => $expires]);
+        $url = $this->serveCopilot(['token' => 'tid=x;proxy-ep=proxy.individual.githubcopilot.com', 'expires_at' => $expires]);
 
         $credentials = $this->onTheLoop(fn (): OauthCredentials => $this->copilot($url)->refresh('gho_abc'));
 
@@ -871,13 +888,36 @@ final class OauthTest extends TestCase
 
     public function testAnEnterpriseSignInRemembersWhichGitHubItWas(): void
     {
-        $url = $this->serve(['token' => 'tid=x', 'expires_at' => 1_800_000_000]);
+        $url = $this->serveCopilot(['token' => 'tid=x', 'expires_at' => 1_800_000_000]);
 
         $credentials = $this->onTheLoop(fn (): OauthCredentials => $this->copilot($url)->refresh('gho_abc', 'company.ghe.com'));
 
         // Kept, because renewing has to go back to the same GitHub and nothing else in the
         // file says which one it was.
         $this->assertSame('company.ghe.com', $credentials->enterpriseUrl);
+    }
+
+    public function testTheSwapRecordsTheDecisionModelsTheAccountsCatalogueLists(): void
+    {
+        // Upstream #12395: Microsoft-Decision-1 is limited to Business and Enterprise plans, so the
+        // classifiers listed are the account catalogue's decision models that are not switched off.
+        $url = $this->serveCopilot(
+            ['token' => 'tid=x', 'expires_at' => 1_800_000_000],
+            [
+                ['id' => 'gpt-6-luna', 'model_picker_enabled' => true, 'capabilities' => ['type' => 'chat', 'supports' => ['tool_calls' => true]]],
+                ['id' => 'gpt-6-luna-decisions', 'model_picker_enabled' => false, 'capabilities' => ['type' => 'decisions', 'supports' => []]],
+                ['id' => 'disabled-decisions', 'policy' => ['state' => 'disabled'], 'capabilities' => ['type' => 'decisions', 'supports' => []]],
+            ],
+        );
+
+        $credentials = $this->onTheLoop(fn (): OauthCredentials => $this->copilot($url)->refresh('gho_abc'));
+
+        $this->assertSame(['gpt-6-luna-decisions'], $credentials->availableClassifierModelIds);
+        // Asked with the Copilot token, as Copilot's own API.
+        $this->assertStringContainsString('GET /models', $this->server->received());
+        $this->assertStringContainsString('authorization: Bearer tid=x', $this->server->received());
+
+        $this->assertThrows(OauthError::class, static fn (): array => GithubCopilot::parseClassifierModelIds(['data' => 'no']), 'Invalid Copilot models response');
     }
 
     public function testACopilotTokenAnswerWithoutATokenIsRefused(): void

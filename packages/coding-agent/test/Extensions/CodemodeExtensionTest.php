@@ -590,12 +590,12 @@ PHP);
         $codemode = $started->customTools->find('codemode');
 
         $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => <<<'PHP'
-            $chat = $models->getModelOfType('chat', 'anthropic', 'claude-sonnet-4-5');
+            $chat = $models->getModelOfType('chat', 'anthropic', 'claude-sonnet-4-6');
             $classifiers = $models->getModelsOfType('classifier');
             $tries = [];
             foreach ([
                 fn () => $models->getModelOfType('oops', 'a', 'b'),
-                fn () => $models->getModelOfType('chat', 'anthropic/claude-sonnet-4-5'),
+                fn () => $models->getModelOfType('chat', 'anthropic/claude-sonnet-4-6'),
                 fn () => $models->classify(null, []),
                 fn () => $models->classify($chat, ['state' => [], 'questions' => []]),
                 fn () => $models->classify($classifiers[0], ['state' => ['a' => 1], 'questions' => ['q' => ['type' => 'score', 'instructions' => 'rate', 'criteria' => 'bad']]]),
@@ -614,7 +614,7 @@ PHP);
             PHP], null, $started->extensionRunner->context(), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
-        $this->assertSame('claude-sonnet-4-5', $value['id']);
+        $this->assertSame('claude-sonnet-4-6', $value['id']);
         $this->assertFalse($value['keys'], 'headers can carry credentials and never reach a script');
         $this->assertTrue($value['cost'], 'the price list goes out under upstream\'s name');
         $this->assertTrue($value['classifiers']);
@@ -622,7 +622,7 @@ PHP);
         $this->assertStringContainsString('Unknown model type "oops". Use "chat", "image", or "classifier".', $value['tries'][0]);
         $this->assertStringContainsString('expects three strings', $value['tries'][1]);
         $this->assertStringContainsString('expects a classifier model as its first argument, got null. $models->getModelOfType() returns null', $value['tries'][2]);
-        $this->assertStringContainsString('"anthropic/claude-sonnet-4-5" is a chat model, not a classifier model.', $value['tries'][3]);
+        $this->assertStringContainsString('"anthropic/claude-sonnet-4-6" is a chat model, not a classifier model.', $value['tries'][3]);
         $this->assertStringContainsString('context.questions.q is a "score" question, so criteria must list the levels', $value['tries'][4]);
         $this->assertStringContainsString('context.input must be a non-empty list of blocks, got null', $value['tries'][5]);
         $this->assertStringContainsString('$models->Classify() does not exist. Did you mean $models->classify()?', $value['tries'][6]);

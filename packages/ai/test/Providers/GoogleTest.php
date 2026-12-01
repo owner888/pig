@@ -6,16 +6,20 @@ namespace Pig\Ai\Test\Providers;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Pig\Ai\AnthropicMessagesCompat;
 use Pig\Ai\Api;
 use Pig\Ai\AssistantMessage;
+use Pig\Ai\BedrockCompat;
 use Pig\Ai\Context;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Model;
 use Pig\Ai\Models;
+use Pig\Ai\OpenAiCompat;
 use Pig\Ai\Pricing;
 use Pig\Ai\Providers\Google;
 use Pig\Ai\Providers\GoogleOptions;
 use Pig\Ai\Providers\GoogleShared;
+use Pig\Ai\Providers\GoogleVertex;
 use Pig\Ai\ReasoningEffort;
 use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\StopReason;
@@ -271,6 +275,22 @@ final class GoogleTest extends TestCase
             $this->assertSame($expected, $message->stopReason);
             $this->assertNull($message->errorMessage);
         }
+    }
+
+    public function testAContinuationIsALengthLikeMaxTokens(): void
+    {
+        // Upstream #12097: CONTINUATION is the per-request token limit reached before the answer was
+        // done; pig, like upstream, does not resume with the continuation token, so it is `length`.
+        $url = $this->serve([
+            ['candidates' => [['content' => ['parts' => [['text' => 'partial']]], 'finishReason' => 'CONTINUATION', 'continuationToken' => 'token-1']]],
+        ]);
+
+        [, $message] = $this->collect($url, new Context([new UserMessage('hi')]));
+
+        $this->assertSame(StopReason::Length, $message->stopReason);
+        $this->assertSame('CONTINUATION', $message->rawStopReason);
+        $this->assertNull($message->errorMessage);
+        $this->assertSame(StopReason::Length, GoogleShared::stopReason('CONTINUATION'));
     }
 
     public function testARefusedTurnKeepsWhatItSaidAndWhatItCost(): void
@@ -769,10 +789,10 @@ final class GoogleTest extends TestCase
         $strict = new Tool('t', 'd', ['type' => 'object', 'properties' => []], ['type' => 'json_schema', 'strict' => 'prefer']);
         $plain = new Tool('t', 'd', ['type' => 'object', 'properties' => []]);
 
-        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling('gemini-3-flash'));
-        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling('Gemini-Live-3.1'));
-        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling('gemini-2.5-pro'));
-        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling('claude-sonnet-4-5'));
+        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'gemini-3-flash')));
+        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'Gemini-Live-3.1')));
+        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'gemini-2.5-pro')));
+        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'claude-sonnet-4-5')));
 
         $this->assertSame('VALIDATED', GoogleShared::resolveGoogleFunctionCallingMode([$plain, $strict], null, true));
         $this->assertSame('VALIDATED', GoogleShared::resolveGoogleFunctionCallingMode([$strict], 'auto', true));
@@ -781,6 +801,68 @@ final class GoogleTest extends TestCase
         // `mapToolChoice()`'s default arm: an unknown choice is AUTO, not upper-cased.
         $this->assertSame('AUTO', GoogleShared::resolveGoogleFunctionCallingMode([$plain], 'required', true));
         $this->assertNull(GoogleShared::resolveGoogleFunctionCallingMode([$plain], null, true));
+    }
+
+    /**
+     * Upstream #12321: the Gemini version is read anywhere in the id, as the thinking-level check
+     * already did — a host's prefixed `x-gemini-4-argon` was old Gemini for tools and Gemini 4 for
+     * thinking. `compat.supportsStrictMode` decides when set, for ids that carry no version.
+     */
+    public function testPrefixedGeminiThreeIdsAreStrictAndTheCompatFlagOverridesTheId(): void
+    {
+        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'randomprefix-gemini-4-argon')));
+        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'vendor-gemini-2.5-pro')));
+        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'argon-latest')));
+        $this->assertTrue(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'argon-latest', compat: new OpenAiCompat(strictMode: true))));
+        $this->assertFalse(GoogleShared::supportsGoogleStrictToolSampling($this->model(id: 'gemini-3.1-pro-preview', compat: new OpenAiCompat(strictMode: false))));
+
+        $this->assertTrue(GoogleShared::requiresToolCallId('randomprefix-gemini-4-argon'));
+        $this->assertFalse(GoogleShared::requiresToolCallId('vendor-gemini-2.5-flash'));
+    }
+
+    /** Upstream #12321: both adapters send VALIDATED for a prefixed Gemini 3+ id and for the compat flag. */
+    public function testPrefixedGeminiThreeIdsAndTheCompatFlagReachTheRequestOfBothAdapters(): void
+    {
+        $tool = new Tool('t', 'd', ['type' => 'object', 'properties' => []], ['type' => 'json_schema', 'strict' => 'prefer']);
+        $context = new Context([new UserMessage('Hi')], tools: [$tool]);
+        $cases = [
+            ['randomprefix-gemini-4-argon', null, 'VALIDATED'],
+            ['argon-latest', null, null],
+            ['argon-latest', new OpenAiCompat(strictMode: true), 'VALIDATED'],
+        ];
+
+        foreach ($cases as [$id, $compat, $mode]) {
+            $this->server = new CannedServer();
+            $this->send($context, $this->model(id: $id, compat: $compat));
+            $this->assertSame($mode, $this->server->receivedJson()['toolConfig']['functionCallingConfig']['mode'] ?? null, "google {$id}");
+
+            $vertex = new Model($id, $id, Api::GoogleVertex, 'google-vertex', 'https://example.invalid/v1', 128_000, 4_096, compat: $compat);
+            $buildParams = new \ReflectionMethod(GoogleVertex::class, 'buildParams');
+            $params = $buildParams->invoke(null, $vertex, Transcript::normalizeContext($context), null);
+            $this->assertSame($mode, $params['config']['toolConfig']['functionCallingConfig']['mode'] ?? null, "vertex {$id}");
+        }
+    }
+
+    /** Upstream #12321: a prefixed Gemini 3+ id takes a tool result's image inside the `functionResponse`. */
+    public function testAPrefixedGeminiThreeIdTakesImagesInsideAToolResult(): void
+    {
+        $context = new Context([
+            new UserMessage('hi'),
+            $this->assistant([new ToolCall('c1', 'shot', [])]),
+            new ToolResultMessage('c1', 'shot', [new ImageContent('AAA', 'image/png')]),
+        ]);
+
+        $this->send($context, $this->model(images: true, id: 'randomprefix-gemini-4-argon'));
+        $contents = $this->server->receivedJson()['contents'];
+
+        $this->assertCount(3, $contents);
+        $this->assertCount(1, $contents[2]['parts'][0]['functionResponse']['parts'] ?? []);
+
+        // A prefixed older Gemini is older Gemini: it used to read as "not Gemini at all".
+        $this->server = new CannedServer();
+        $this->send($context, $this->model(images: true, id: 'vendor-gemini-2.5-pro'));
+        $contents = $this->server->receivedJson()['contents'];
+        $this->assertSame('Tool result image:', $contents[count($contents) - 1]['parts'][0]['text']);
     }
 
     public function testARequiredStrictToolFailsTheTurnWhereStrictIsUnavailable(): void
@@ -1563,7 +1645,7 @@ final class GoogleTest extends TestCase
 
         Async::run(function () use ($url, $context, $model, $options): void {
             $stream = (new Google())->stream(
-                $this->model($url, $model->reasoning, $model->acceptsImages(), $model->id, $model->thinkingLevelMap),
+                $this->model($url, $model->reasoning, $model->acceptsImages(), $model->id, $model->thinkingLevelMap, $model->compat),
                 Transcript::normalizeContext($context),
                 $options,
             );
@@ -1583,6 +1665,7 @@ final class GoogleTest extends TestCase
         bool $images = true,
         string $id = 'test-model',
         array $thinkingLevelMap = [],
+        OpenAiCompat|AnthropicMessagesCompat|BedrockCompat|null $compat = null,
     ): Model {
         return new Model(
             $id,
@@ -1595,6 +1678,7 @@ final class GoogleTest extends TestCase
             $reasoning,
             $images ? ['text', 'image'] : ['text'],
             new Pricing(input: 1.0, output: 2.0),
+            compat: $compat,
             thinkingLevelMap: $thinkingLevelMap,
         );
     }

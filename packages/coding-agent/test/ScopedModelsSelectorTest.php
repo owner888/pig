@@ -9,9 +9,62 @@ use PHPUnit\Framework\TestCase;
 use Pig\Ai\Api;
 use Pig\Ai\Model;
 use Pig\CodingAgent\Interactive\ScopedModelsSelector;
+use Pig\Tui\Keybindings;
 
 final class ScopedModelsSelectorTest extends TestCase
 {
+    #[\Override]
+    protected function setUp(): void
+    {
+        Keybindings::setKeybindings(new \Pig\CodingAgent\Keybindings(platform: 'linux', env: []));
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        Keybindings::reset();
+    }
+
+    /**
+     * Every model enabled, so Enter on one disables it and `onChange` gets the rest.
+     *
+     * @param list<string> $ids
+     * @param list<string> $keys
+     * @return list<string>|null what `onChange` was last given
+     */
+    private static function toggleAfter(array $ids, array $keys): ?array
+    {
+        $changed = null;
+        $models = array_map(static fn (string $id): Model => new Model($id, '', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 1_000, 100), $ids);
+        $selector = new ScopedModelsSelector($models, null, static function (?array $ids) use (&$changed): void {
+            $changed = $ids;
+        }, static fn () => null, static fn () => null);
+
+        foreach ($keys as $key) {
+            $selector->handleInput($key);
+        }
+
+        return $changed;
+    }
+
+    /** Upstream #12245: typing a query selects the best match, not the row the cursor was on. */
+    public function testAQuerySelectsTheBestMatchEvenAfterScrolling(): void
+    {
+        $this->assertSame(
+            ['anthropic/gpt-4o-mini', 'anthropic/claude', 'anthropic/gemini'],
+            self::toggleAfter(['gpt-4o', 'gpt-4o-mini', 'claude', 'gemini'], ["\e[B", "\e[B", "\e[B", ...str_split('gpt-4o'), "\r"]),
+        );
+    }
+
+    /** Upstream 5bcf370a: Left moves the caret, not the selection. */
+    public function testACursorKeyThatLeavesTheQueryAsItIsKeepsTheSelection(): void
+    {
+        $this->assertSame(
+            ['anthropic/gpt-4o', 'anthropic/claude'],
+            self::toggleAfter(['gpt-4o', 'gpt-4o-mini', 'claude'], ['g', 'p', 't', "\e[B", "\e[D", "\r"]),
+        );
+    }
+
     /** @return iterable<string, array{string, string, ?string}> */
     public static function names(): iterable
     {

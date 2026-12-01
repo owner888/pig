@@ -7610,15 +7610,6 @@ final class InteractiveMode
             'Show condensed changelog after updates',
             values: ['true', 'false'],
         );
-        // Upstream's row and key; pig sends no install ping, so the description says what the
-        // setting still does (`ProviderAttribution`).
-        $rows[] = new SettingItem(
-            'installTelemetry',
-            'Install telemetry',
-            $this->settings->installTelemetry() ? 'true' : 'false',
-            'Tell OpenRouter, NVIDIA and Cloudflare that pig is the client calling them',
-            values: ['true', 'false'],
-        );
         $rows[] = new SettingItem(
             'defaultProjectTrust',
             'Default project trust',
@@ -7838,7 +7829,6 @@ final class InteractiveMode
             // nothing about the ones already waiting changes, and nothing should.
             'steeringMode' => $this->session->setSteeringMode(QueueMode::tryFrom($value) ?? QueueMode::OneAtATime),
             'followUpMode' => $this->session->setFollowUpMode(QueueMode::tryFrom($value) ?? QueueMode::OneAtATime),
-            'installTelemetry' => $this->settings->setInstallTelemetry($value === 'true'),
             'mermaid' => $this->useMermaidRenderingMode($value),
             'transport' => $this->settings->setTransport(in_array($value, Settings::TRANSPORTS, true) ? $value : 'auto'),
             'shareDestination' => $this->settings->setSessionShareDestination(in_array($value, Settings::SESSION_SHARE_DESTINATIONS, true) ? $value : 'auto'),

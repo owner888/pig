@@ -401,9 +401,12 @@ final class ModelResolverTest extends TestCase
         $this->assertSame([], $warnings);
     }
 
-    public function testOpenAisDefaultModelIsGpt61SolAndIsInTheCatalogue(): void
+    /** Upstream's "openai defaults track current models" (e56d35ce). */
+    public function testOpenAisDefaultModelIsGpt62SolAndIsInTheCatalogue(): void
     {
-        $this->assertSame('gpt-6.1-sol', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['openai']);
+        $this->assertSame('gpt-6.2-sol', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['openai']);
+        $this->assertSame('gpt-6.2-sol', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['azure']);
+        $this->assertSame('gpt-6.2-sol', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['openai-codex']);
         $this->assertNotNull(Models::find('openai', ModelResolver::DEFAULT_MODEL_PER_PROVIDER['openai']));
     }
 

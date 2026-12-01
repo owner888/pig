@@ -368,7 +368,7 @@ final class GoogleVertex
             $config['maxOutputTokens'] = $options->maxTokens;
         }
 
-        $supportsStrictMode = GoogleShared::supportsGoogleStrictToolSampling($model->id);
+        $supportsStrictMode = GoogleShared::supportsGoogleStrictToolSampling($model);
         $functionCallingMode = $currentTools !== []
             ? GoogleShared::resolveGoogleFunctionCallingMode($currentTools, $options?->toolChoice, $supportsStrictMode)
             : null;

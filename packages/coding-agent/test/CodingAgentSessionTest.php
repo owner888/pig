@@ -378,9 +378,11 @@ final class CodingAgentSessionTest extends TestCase
     public function testAThinkingLevelThatIsNotOneClampsToSupportedLevel(): void
     {
         // A level that is not one reads as `off`, and a model that refuses `off` clamps that up
-        // to the nearest level it has.
+        // to the nearest level it has. The built-in default (Opus 5.5) is such a model, so the
+        // plain `off` case names one that has it.
         $this->assertSame(ThinkingLevel::Low, $this->start(['model' => 'github-copilot/zzp-thinker', 'thinking' => 'very hard'])->thinking);
-        $this->assertSame(ThinkingLevel::Off, $this->start(['thinking' => 'very hard'])->thinking);
+        $this->assertSame(ThinkingLevel::Low, $this->start(['thinking' => 'very hard'])->thinking);
+        $this->assertSame(ThinkingLevel::Off, $this->start(['model' => 'anthropic/claude-sonnet-4-6', 'thinking' => 'very hard'])->thinking);
     }
 
     public function testAModelThatCannotReasonIsClampedRatherThanRefused(): void
@@ -496,7 +498,7 @@ final class CodingAgentSessionTest extends TestCase
         $settings = Settings::load($this->cwd, $this->home);
         $auth = Auth::inMemory($settings);
 
-        $this->start(['model' => 'claude-sonnet-4-5', 'apiKey' => 'sk-typed'], $auth);
+        $this->start(['model' => 'claude-sonnet-4-6', 'apiKey' => 'sk-typed'], $auth);
 
         $this->assertSame('sk-typed', Async::run(static fn (): ?string => $auth->apiKey('anthropic')));
     }

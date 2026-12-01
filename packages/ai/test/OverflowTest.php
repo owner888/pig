@@ -105,6 +105,36 @@ final class OverflowTest extends TestCase
         $this->assertFalse(Overflow::happened(self::failed('400 {"error":"expected 413 bytes"}')));
     }
 
+    /** Upstream #12343: `request_too_large` is a complete error code, in any case, bare or quoted. */
+    public function testACompleteRequestSizeErrorCodeIsAnOverflow(): void
+    {
+        $this->assertTrue(Overflow::happened(self::failed('request_too_large')));
+        $this->assertTrue(Overflow::happened(self::failed('400 {"error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}')));
+        $this->assertTrue(Overflow::happened(self::failed('Anthropic error: REQUEST_TOO_LARGE')));
+        // The status alone says it, whatever identifier the body carries.
+        $this->assertTrue(Overflow::happened(self::failed('413: {"code":"plugin_request_too_large","message":"request too large"}')));
+    }
+
+    /**
+     * Upstream #12343: the code inside a longer identifier is somebody else's error, and taking it
+     * for an overflow sent an unrelated 400 into compact-and-retry.
+     */
+    #[DataProvider('longerIdentifiers')]
+    public function testTheRequestSizeCodeInsideALongerIdentifierIsNotAnOverflow(string $error): void
+    {
+        $this->assertFalse(Overflow::happened(self::failed($error), 200_000));
+    }
+
+    /** @return iterable<string, array{0: string}> */
+    public static function longerIdentifiers(): iterable
+    {
+        yield 'prefixed in JSON' => ['400 {"code":"plugin_request_too_large","message":"plugin input rejected"}'];
+        yield 'both sides' => ['400 invalid_request_error: my_plugin_request_too_large_flag was set'];
+        yield 'a letter before' => ['Unknown error code xrequest_too_large'];
+        yield 'a digit after' => ['Unknown error code request_too_large2'];
+        yield 'a suffix' => ['Unknown error code request_too_large_flag'];
+    }
+
     public function testCerebrasBodilessFourHundredThroughARealProvider(): void
     {
         // Through a real provider rather than by quoting the string, so the pattern and the message

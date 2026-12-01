@@ -140,8 +140,8 @@ final class ModelsTest extends TestCase
         $this->assertSame($reseller, Models::find($reseller, $id)?->provider, $id);
 
         // Vertex AI serves Google's ids too, and is on the list for it.
-        $this->assertSame('google', Models::get('gemini-2.5-flash')?->provider);
-        $this->assertSame('google-vertex', Models::find('google-vertex', 'gemini-2.5-flash')?->provider);
+        $this->assertSame('google', Models::get('gemini-3.5-flash-lite')?->provider);
+        $this->assertSame('google-vertex', Models::find('google-vertex', 'gemini-3.5-flash-lite')?->provider);
     }
 
     public function testEveryDuplicatedIdIsOneOfTheResoldOnes(): void
@@ -237,7 +237,7 @@ final class ModelsTest extends TestCase
                 // and Copilot's, which treats a tool without `strict` as strict (upstream #12286).
                 $model->api === Api::OpenAiResponses => in_array($model->provider, ['openai', 'cloudflare-ai-gateway', Models::COPILOT], true),
                 $model->api === Api::OpenAiCompletions => !in_array($model->provider, ['cerebras', 'moonshotai', 'moonshotai-cn', 'kimi-coding', 'together', 'nvidia', 'cloudflare-ai-gateway'], true),
-                $model->api === Api::AnthropicMessages => $model->provider === Models::ANTHROPIC,
+                $model->api === Api::AnthropicMessages => in_array($model->provider, [Models::ANTHROPIC, Models::COPILOT], true), // Copilot: upstream #12332
                 default => false,
             };
             $actual = match (true) {
@@ -330,16 +330,16 @@ final class ModelsTest extends TestCase
     public function testVertexRowsAreUpstreamsCatalogueRows(): void
     {
         // Pinned from upstream's published catalogue (`google-vertex.json`, pi-ai 1.1.0): the base
-        // URL is the location template the provider fills, and 2.5 Flash's cache read is upstream's
-        // correction of models.dev's.
-        $model = Models::find(Models::GOOGLE_VERTEX, 'gemini-2.5-flash');
+        // URL is the location template the provider fills. models.dev dropped the Gemini 2.5 rows
+        // (December 2026), so the row checked is 3.5 Flash Lite.
+        $model = Models::find(Models::GOOGLE_VERTEX, 'gemini-3.5-flash-lite');
 
         $this->assertNotNull($model);
         $this->assertSame(Api::GoogleVertex, $model->api);
         $this->assertSame('https://{location}-aiplatform.googleapis.com', $model->baseUrl);
         $this->assertSame([0.3, 2.5, 0.03, 0.0], [$model->pricing->input, $model->pricing->output, $model->pricing->cacheRead, $model->pricing->cacheWrite]);
         $this->assertSame(['images' => ['resize' => ['maxWidth' => 2000, 'maxHeight' => 2000, 'maxBytes' => 4_718_592, 'jpegQuality' => 80]]], $model->inputLimits);
-        $this->assertCount(17, self::of(Models::GOOGLE_VERTEX));
+        $this->assertCount(14, self::of(Models::GOOGLE_VERTEX));
     }
 
     public function testBedrockRowsAreUpstreamsCatalogueRows(): void
@@ -432,8 +432,9 @@ final class ModelsTest extends TestCase
     public function testCodexRowsAreUpstreamsCatalogueRows(): void
     {
         // Pinned from upstream's published catalogue (`openai-codex.json`, pi-ai 1.1.0), less the two
-        // models the backend rejects for ChatGPT accounts (#11173), plus GPT-6.1 Terra (363ad78).
-        $this->assertCount(8, self::of(Models::OPENAI_CODEX));
+        // models the backend rejects for ChatGPT accounts (#11173), plus GPT-6.1 Terra (363ad78) and
+        // GPT-6.2 Astra and Sol (e56d35ce).
+        $this->assertCount(10, self::of(Models::OPENAI_CODEX));
 
         $luna = Models::find(Models::OPENAI_CODEX, 'gpt-5.6-luna');
         $this->assertNotNull($luna);
@@ -457,6 +458,52 @@ final class ModelsTest extends TestCase
             ['off' => null, 'minimal' => 'low', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'],
             Models::find(Models::OPENAI_CODEX, 'gpt-6-astra')?->thinkingLevelMap,
         );
+    }
+
+    /**
+     * Upstream e56d35ce and cead615b: GPT-6.2 Astra and Sol on `openai`, `azure` and `openai-codex` at
+     * OpenAI's prices with the long-context tier, tool search, additional tools and mid-conversation
+     * effort; both reject `none` and `minimal`, so no off. Azure serves 1.05M, Codex the window its
+     * `/backend-api/codex/models` reports (500K Sol, 272K Astra). And #12269: Codex's GPT-6 take effort
+     * changes as `configuration_update` items too.
+     */
+    public function testGpt62IsOfferedByOpenAiAzureAndCodexWithoutOff(): void
+    {
+        $prices = [
+            'gpt-6.2-astra' => new Pricing(8.0, 40.0, 0.4, 10.0, [new ModelCostTier(272_000, 16.0, 60.0, 0.8, 20.0)]),
+            'gpt-6.2-sol' => new Pricing(2.0, 10.0, 0.1, 2.5, [new ModelCostTier(272_000, 4.0, 15.0, 0.2, 5.0)]),
+        ];
+
+        foreach ($prices as $id => $pricing) {
+            foreach (['openai' => ['low', 'medium', 'high', 'xhigh', 'max'], Models::AZURE => ['low', 'medium', 'high', 'xhigh', 'max'], Models::OPENAI_CODEX => ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']] as $provider => $levels) {
+                $model = Models::find($provider, $id);
+                $this->assertNotNull($model, "{$provider}/{$id}");
+                $this->assertSame($levels, $model->supportedThinkingLevels(), "{$provider}/{$id}");
+                $this->assertArrayHasKey('off', $model->thinkingLevelMap, "{$provider}/{$id}");
+                $this->assertNull($model->thinkingLevelMap['off'], "{$provider}/{$id}");
+                $this->assertEquals($pricing, $model->pricing, "{$provider}/{$id}");
+            }
+
+            $this->assertSame(272_000, Models::find('openai', $id)?->contextWindow);
+            $this->assertSame(1_050_000, Models::find(Models::AZURE, $id)?->contextWindow);
+
+            foreach (['openai', Models::OPENAI_CODEX] as $provider) {
+                $compat = Models::find($provider, $id)?->compat;
+                $this->assertInstanceOf(OpenAiCompat::class, $compat);
+                $this->assertSame([true, true, true], [$compat->supportsToolSearch, $compat->supportsAdditionalTools, $compat->supportsMidConvoEffort], "{$provider}/{$id}");
+            }
+        }
+
+        $this->assertSame(500_000, Models::find(Models::OPENAI_CODEX, 'gpt-6.2-sol')?->contextWindow);
+        $this->assertSame(272_000, Models::find(Models::OPENAI_CODEX, 'gpt-6.2-astra')?->contextWindow);
+
+        // The rest of GPT-6 on Azure is 1.05M too, and Codex's GPT-6 take `configuration_update` items.
+        foreach (['gpt-6-astra', 'gpt-6-luna', 'gpt-6-sol', 'gpt-6.1-sol', 'gpt-6.1-terra'] as $id) {
+            $this->assertSame(1_050_000, Models::find(Models::AZURE, $id)?->contextWindow, $id);
+            $this->assertTrue(Models::find(Models::OPENAI_CODEX, $id)?->compat?->supportsMidConvoEffort, $id);
+        }
+
+        $this->assertNull(Models::find(Models::OPENAI_CODEX, 'gpt-5.6-sol')?->compat?->supportsMidConvoEffort);
     }
 
     public function testGpt61TerraIsOfferedByOpenAiAzureAndCodexWithOffButNotMinimal(): void
@@ -796,16 +843,18 @@ final class ModelsTest extends TestCase
     public function testMidConversationTranscriptKeysFollowUpstreamsGenerator(): void
     {
         // `getAnthropicMessagesCompat()`: both keys for the `anthropic` provider's models that
-        // `supportsAnthropicMidConvoSystemMessages()` names; only the system-message key for
-        // `opencode` and `github-copilot`, which "reject `tool_addition`/`tool_removal` blocks";
-        // neither elsewhere, and neither for an id the patterns leave out.
+        // `supportsAnthropicMidConvoSystemMessages()` names, and for `github-copilot`'s, which passes the
+        // blocks through (upstream #12316); only the system-message key for `opencode`, which "rejects
+        // `tool_addition`/`tool_removal` blocks"; neither elsewhere, and neither for an id the patterns
+        // leave out.
         $both = AnthropicMessagesCompat::forBuiltIn('anthropic', 'claude-opus-4-8');
         $this->assertTrue($both?->supportsMidConvoSystemMessages);
         $this->assertTrue($both?->supportsMidConvoToolChanges);
 
         $copilot = AnthropicMessagesCompat::forBuiltIn('github-copilot', 'claude-opus-4.8');
         $this->assertTrue($copilot?->supportsMidConvoSystemMessages);
-        $this->assertNull($copilot?->supportsMidConvoToolChanges);
+        $this->assertTrue($copilot?->supportsMidConvoToolChanges);
+        $this->assertNull(AnthropicMessagesCompat::forBuiltIn('opencode', 'claude-opus-4-8')?->supportsMidConvoToolChanges);
 
         $this->assertNull(AnthropicMessagesCompat::forBuiltIn('openrouter', 'anthropic/claude-opus-4.8')?->supportsMidConvoSystemMessages);
         $this->assertNull(AnthropicMessagesCompat::forBuiltIn('anthropic', 'claude-opus-4-7')?->supportsMidConvoSystemMessages);
@@ -1004,11 +1053,12 @@ final class ModelsTest extends TestCase
             }
         }
 
-        // `applyPromptCacheMetadata()`: direct Anthropic only, five minutes and an hour — "Do not add
-        // OpenAI lifetimes yet", and a proxy's cache is not assumed to behave the same.
+        // `applyPromptCacheMetadata()`: direct Anthropic, five minutes and an hour, and Copilot's Claude,
+        // measured to keep the same lifetimes (upstream #12316) — no OpenAI lifetimes, and no other
+        // proxy's cache is assumed to behave the same.
         foreach (Models::all() as $model) {
             $this->assertSame(
-                $model->provider === Models::ANTHROPIC ? ['short' => 300, 'long' => 3600] : null,
+                $model->provider === Models::ANTHROPIC || ($model->provider === Models::COPILOT && $model->api === Api::AnthropicMessages) ? ['short' => 300, 'long' => 3600] : null,
                 $model->promptCache,
                 "{$model->provider}/{$model->id}",
             );
@@ -1107,9 +1157,9 @@ final class ModelsTest extends TestCase
 
     /**
      * A Copilot Claude carries what upstream's generator gives one: `forceAdaptiveThinking` and
-     * `supportsTemperature: false` by the same id rules as Anthropic's own models, no
-     * `supportsStrictTools` (that is `provider === "anthropic"` only) and no `supportsMidConvoEffort`
-     * (`anthropic`/`openrouter` only), and Copilot's headers like every Copilot row.
+     * `supportsTemperature: false` by the same id rules as Anthropic's own models, `supportsStrictTools`
+     * (upstream #12332), `supportsMidConvoEffort` only on the managed-effort models (upstream #12316),
+     * and Copilot's headers like every Copilot row.
      */
     public function testCopilotsClaudeModelsCarryAnthropicsCompatTheWayUpstreamsGeneratorWritesIt(): void
     {
@@ -1122,7 +1172,8 @@ final class ModelsTest extends TestCase
         $this->assertNotNull($opus);
         $this->assertInstanceOf(AnthropicMessagesCompat::class, $sonnet->compat);
         $this->assertTrue($sonnet->compat->forceAdaptiveThinking);
-        $this->assertNull($sonnet->compat->strictTools);
+        $this->assertTrue($sonnet->compat->strictTools);
+        $this->assertTrue($haiku->compat?->strictTools);
         $this->assertNull($sonnet->compat->supportsTemperature, 'Sonnet 4.6 still takes a temperature');
         // Haiku 4.5 thinks on a budget; its one flag is the eager-streaming refusal upstream lists.
         $this->assertNull($haiku->compat?->forceAdaptiveThinking);
@@ -1130,6 +1181,35 @@ final class ModelsTest extends TestCase
         $this->assertFalse($opus->compat?->supportsTemperature);
         $this->assertNull($opus->compat?->supportsMidConvoEffort);
         $this->assertSame('vscode-chat', $sonnet->headers['Copilot-Integration-Id'] ?? null);
+    }
+
+    /**
+     * Upstream #12316: "Copilot forwards per-message `output_config` effort, mid-conversation system
+     * messages, and `tool_addition`/`tool_removal` blocks with their betas", applies `configuration_update`
+     * effort items on GPT-6, and keeps Anthropic's cache lifetimes, so the prompt cache survives effort
+     * and tool changes there and its Claude models are warmed.
+     */
+    public function testCopilotKeepsThePromptCacheAcrossEffortAndToolChanges(): void
+    {
+        $opus = Models::find(Models::COPILOT, 'claude-opus-5.5');
+        $this->assertInstanceOf(AnthropicMessagesCompat::class, $opus?->compat);
+        $this->assertTrue($opus->compat->supportsMidConvoEffort);
+        $this->assertTrue($opus->compat->supportsMidConvoSystemMessages);
+        $this->assertTrue($opus->compat->supportsMidConvoToolChanges);
+        $this->assertSame(['short' => 300, 'long' => 3600], $opus->promptCache);
+
+        // Opus 4.8 takes the in-place changes but not the per-message effort.
+        $opus48 = Models::find(Models::COPILOT, 'claude-opus-4.8');
+        $this->assertNull($opus48?->compat?->supportsMidConvoEffort);
+        $this->assertTrue($opus48?->compat?->supportsMidConvoToolChanges);
+        // Sonnet 4.6 takes neither.
+        $this->assertNull(Models::find(Models::COPILOT, 'claude-sonnet-4.6')?->compat?->supportsMidConvoToolChanges);
+
+        $this->assertTrue(Models::find(Models::COPILOT, 'gpt-6-sol')?->compat?->supportsMidConvoEffort);
+        $this->assertNull(Models::find(Models::COPILOT, 'gpt-5.6-sol')?->compat?->supportsMidConvoEffort);
+        $this->assertTrue(Models::find(Models::COPILOT, 'gpt-5.3-codex')?->compat?->supportsMidConvoSystemMessages);
+        $this->assertTrue(Models::find(Models::COPILOT, 'mai-code-2-flash')?->compat?->supportsMidConvoSystemMessages);
+        $this->assertNull(Models::find(Models::COPILOT, 'grok-4.7')?->compat?->supportsMidConvoSystemMessages);
     }
 
     /**
@@ -1149,7 +1229,7 @@ final class ModelsTest extends TestCase
         $whole = ['minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max', 'off' => null];
 
         foreach ([
-            [Models::ANTHROPIC, 'claude-sonnet-4-5', []],
+            [Models::ANTHROPIC, 'claude-haiku-4-5', []],
             [Models::ANTHROPIC, 'claude-opus-4-6', ['max' => 'max']],
             [Models::ANTHROPIC, 'claude-sonnet-4-6', ['max' => 'max']],
             [Models::ANTHROPIC, 'claude-opus-4-7', ['xhigh' => 'xhigh', 'max' => 'max']],
@@ -1216,7 +1296,7 @@ final class ModelsTest extends TestCase
         }
 
         foreach ([
-            [Models::ANTHROPIC, 'claude-haiku-4-5'], [Models::ANTHROPIC, 'claude-sonnet-4-5'],
+            [Models::ANTHROPIC, 'claude-haiku-4-5'], [Models::ANTHROPIC, 'claude-opus-4-5'],
             [Models::ANTHROPIC, 'claude-sonnet-4-6'], [Models::ANTHROPIC, 'claude-sonnet-5'],
             [Models::ANTHROPIC, 'claude-opus-4-6'], [Models::ANTHROPIC, 'claude-opus-4-8'],
             [Models::COPILOT, 'claude-sonnet-4.6'], [Models::COPILOT, 'claude-opus-4.8'],
@@ -1239,7 +1319,22 @@ final class ModelsTest extends TestCase
         // whatever the token says: an enterprise install answers at `copilot-api.<domain>`.
         $this->assertFalse($model->compat->store);
         $this->assertFalse($model->compat->developerRole);
-        $this->assertFalse($model->compat->reasoningEffort);
+    }
+
+    /**
+     * Upstream #12019 / #12110: `reasoning_effort` goes to a Copilot completions model whose models.dev
+     * entry lists effort levels, and those levels are its thinking levels; it used to be off for all.
+     */
+    public function testCopilotsCompletionsModelsWithEffortLevelsAreSentTheirEffort(): void
+    {
+        $argon = Models::find(Models::COPILOT, 'gemini-4-argon');
+        $this->assertInstanceOf(OpenAiCompat::class, $argon?->compat);
+        $this->assertTrue($argon->compat->reasoningEffort);
+        $this->assertSame(['low', 'medium', 'high'], $argon->supportedThinkingLevels());
+
+        $kimi = Models::find(Models::COPILOT, 'kimi-k3');
+        $this->assertTrue($kimi?->compat instanceof OpenAiCompat && $kimi->compat->reasoningEffort === true);
+        $this->assertSame(['low', 'high', 'max'], $kimi->supportedThinkingLevels());
     }
 
     public function testCopilotsResponsesModelsSayOnlyThatGptFiveAndLaterTakeGrammarTools(): void
@@ -1251,8 +1346,11 @@ final class ModelsTest extends TestCase
         // (`applyOpenAIResponsesTranscriptMetadata()`; no tool search, which is "not verified through
         // those proxies"). And `supportsStrictMode` on every one (upstream #12286), so `grok-…` and
         // `mai-…` carry that alone.
+        // Upstream #12316 adds mid-conversation system messages for gpt-5.3-codex and the MAI-Code
+        // models, and `supportsMidConvoEffort` for the GPT-6 family.
         $topLevelTools = ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-pro', 'gpt-5.5'];
-        $transcript = [...$topLevelTools, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra'];
+        $transcript = [...$topLevelTools, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol'];
+        $midConvoEffort = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol'];
 
         foreach (self::of(Models::COPILOT) as $model) {
             if ($model->api !== Api::OpenAiResponses) {
@@ -1262,7 +1360,11 @@ final class ModelsTest extends TestCase
             if (in_array($model->id, $topLevelTools, true)) {
                 $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true), $model->compat, $model->id);
             } elseif (in_array($model->id, $transcript, true)) {
-                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true, supportsAdditionalTools: true), $model->compat, $model->id);
+                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true, supportsAdditionalTools: true, supportsMidConvoEffort: in_array($model->id, $midConvoEffort, true) ? true : null), $model->compat, $model->id);
+            } elseif ($model->id === 'gpt-5.3-codex') {
+                $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true, supportsMidConvoSystemMessages: true), $model->compat, $model->id);
+            } elseif (str_starts_with($model->id, 'mai-code-')) {
+                $this->assertEquals(new OpenAiCompat(strictMode: true, supportsMidConvoSystemMessages: true), $model->compat, $model->id);
             } elseif (preg_match('/^gpt-(\d+)/', $model->id, $match) === 1 && (int) $match[1] >= 5) {
                 $this->assertEquals(new OpenAiCompat(strictMode: true, grammarTools: true), $model->compat, $model->id);
             } else {
@@ -1394,19 +1496,28 @@ final class ModelsTest extends TestCase
         self::fail('no id is claimed by both a reseller and a direct provider');
     }
 
-    /** Upstream #11679: Copilot's System One classifier, with Copilot's headers. */
-    public function testCopilotsDecisionModelIsAClassifierWithCopilotsHeaders(): void
+    /** Upstream #11679 and #12395: Copilot's two decision models, with Copilot's headers. */
+    public function testCopilotsDecisionModelsAreClassifiersWithCopilotsHeaders(): void
     {
         $models = array_values(array_filter(
             BuiltinCatalog::classifiers(),
             static fn (\Pig\Ai\ClassifierModel $model): bool => $model->provider === 'github-copilot',
         ));
 
-        $this->assertCount(1, $models);
-        $this->assertSame('microsoft-decision-1', $models[0]->id);
-        $this->assertSame(\Pig\Ai\ClassifierApi::TypesafeSystemOne, $models[0]->api);
-        $this->assertSame(32_768, $models[0]->contextWindow);
-        $this->assertSame('vscode-chat', $models[0]->headers['Copilot-Integration-Id'] ?? null);
+        $this->assertSame(['gpt-6-luna-decisions', 'microsoft-decision-1'], array_map(static fn (\Pig\Ai\ClassifierModel $m): string => $m->id, $models));
+        [$luna, $decision] = $models;
+        $this->assertSame(\Pig\Ai\ClassifierApi::OpenAiDecisions, $luna->api);
+        $this->assertSame(['text', 'image'], $luna->input);
+        $this->assertSame(872_000, $luna->contextWindow);
+        // OpenAI's Decisions price, shared with `openai/gpt-6-luna`.
+        $openai = Models::findOfType(\Pig\Ai\ModelType::Classifier, 'openai', 'gpt-6-luna');
+        $this->assertEquals($openai?->pricing, $luna->pricing);
+        $this->assertSame(\Pig\Ai\ClassifierApi::TypesafeSystemOne, $decision->api);
+        $this->assertSame(32_768, $decision->contextWindow);
+
+        foreach ($models as $model) {
+            $this->assertSame('vscode-chat', $model->headers['Copilot-Integration-Id'] ?? null);
+        }
     }
 
     /**
@@ -1415,17 +1526,22 @@ final class ModelsTest extends TestCase
      */
     public function testACopilotClassificationGoesToTheAccountsV1(): void
     {
-        $model = BuiltinCatalog::classifiers();
-        $model = array_values(array_filter($model, static fn (\Pig\Ai\ClassifierModel $m): bool => $m->provider === 'github-copilot'))[0];
-        $resolve = new \ReflectionMethod(Models::class, 'copilotSystemOne');
+        $resolve = new \ReflectionMethod(Models::class, 'copilotV1');
 
-        $this->assertSame(
-            'https://api.enterprise.githubcopilot.com/v1',
-            $resolve->invoke(null, $model, 'tid=x;proxy-ep=proxy.enterprise.githubcopilot.com;st=dotcom')->baseUrl,
-        );
-        $this->assertSame('https://api.individual.githubcopilot.com/v1', $resolve->invoke(null, $model, 'ghp_a-plain-key')->baseUrl);
+        // System One (`/v1/systemone`) and, upstream #12395, Decisions (`/v1/decisions`).
+        foreach (['microsoft-decision-1', 'gpt-6-luna-decisions'] as $id) {
+            $model = Models::findOfType(\Pig\Ai\ModelType::Classifier, 'github-copilot', $id);
+            $this->assertInstanceOf(\Pig\Ai\ClassifierModel::class, $model);
+            $this->assertSame(
+                'https://api.enterprise.githubcopilot.com/v1',
+                $resolve->invoke(null, $model, 'tid=x;proxy-ep=proxy.enterprise.githubcopilot.com;st=dotcom')->baseUrl,
+            );
+            $this->assertSame('https://api.individual.githubcopilot.com/v1', $resolve->invoke(null, $model, 'ghp_a-plain-key')->baseUrl);
+        }
 
         $other = array_values(array_filter(BuiltinCatalog::classifiers(), static fn (\Pig\Ai\ClassifierModel $m): bool => $m->provider === 'opencode'))[0];
         $this->assertSame($other, $resolve->invoke(null, $other, 'k'), 'any other System One model goes as it is');
+        $openai = Models::findOfType(\Pig\Ai\ModelType::Classifier, 'openai', 'gpt-6-luna');
+        $this->assertSame($openai, $resolve->invoke(null, $openai, 'sk-k'), 'and any other Decisions model');
     }
 }

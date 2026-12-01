@@ -192,7 +192,7 @@ final class ExtensionApiTest extends TestCase
         });
 
         $events = [
-            ['message_start', ['message' => ['id' => 'msg_1', 'model' => 'claude-sonnet-4-5', 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]]],
+            ['message_start', ['message' => ['id' => 'msg_1', 'model' => 'claude-sonnet-4-6', 'usage' => ['input_tokens' => 1, 'output_tokens' => 0]]]],
             ['content_block_start', ['index' => 0, 'content_block' => ['type' => 'text', 'text' => '']]],
             ['content_block_delta', ['index' => 0, 'delta' => ['type' => 'text_delta', 'text' => 'ok']]],
             ['content_block_stop', ['index' => 0]],
@@ -210,7 +210,7 @@ final class ExtensionApiTest extends TestCase
         $url = $this->server->start($pieces);
 
         $agent = new Agent(new AgentOptions(apiKey: 'test-key'));
-        $sonnet = Models::get('claude-sonnet-4-5') ?? throw new \RuntimeException('no sonnet');
+        $sonnet = Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet');
         $agent->setModel(new Model($sonnet->id, $sonnet->name, $sonnet->api, $sonnet->provider, rtrim($url, '/'), $sonnet->contextWindow, $sonnet->maxTokens, $sonnet->reasoning, $sonnet->input, $sonnet->pricing, $sonnet->headers, $sonnet->compat, $sonnet->thinkingLevelMap));
         $extensionRunner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
         $session = new AgentSession($agent, '/work', null, Settings::inMemory(), $extensionRunner);
@@ -229,7 +229,7 @@ final class ExtensionApiTest extends TestCase
             ['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop'],
             array_column($seen['events'], 3),
         );
-        $this->assertSame(['anthropic', 'anthropic-messages', 'claude-sonnet-4-5'], array_slice($seen['events'][0], 0, 3));
+        $this->assertSame(['anthropic', 'anthropic-messages', 'claude-sonnet-4-6'], array_slice($seen['events'][0], 0, 3));
 
         $session->dispose();
     }
@@ -301,7 +301,7 @@ final class ExtensionApiTest extends TestCase
 
         $this->assertNull($api->getSettings());
         $this->assertNull($api->getModel(), 'no session yet');
-        $this->assertFalse($api->setModel(Models::get('claude-sonnet-4-5') ?? throw new \RuntimeException('no sonnet')), 'nothing to switch');
+        $this->assertFalse($api->setModel(Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet')), 'nothing to switch');
 
         $settings = Settings::inMemory(['theme' => 'light']);
         ExtensionApi::useSettings($settings);
@@ -311,7 +311,7 @@ final class ExtensionApiTest extends TestCase
         $session = $this->session($runner);
         $api->withContext(static fn () => $runner->context());
 
-        $this->assertSame('claude-sonnet-4-5', $api->getModel()?->id);
+        $this->assertSame('claude-sonnet-4-6', $api->getModel()?->id);
         $this->assertSame(ThinkingLevel::Off, $api->getThinkingLevel());
 
         $api->setThinkingLevel(ThinkingLevel::High);
@@ -357,7 +357,7 @@ final class ExtensionApiTest extends TestCase
                 return $stream;
             },
         ));
-        $agent->setModel(Models::get('claude-sonnet-4-5') ?? throw new \RuntimeException('no sonnet'));
+        $agent->setModel(Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet'));
 
         $session = new AgentSession($agent, '/work', null, Settings::inMemory(), $extensionRunner);
         $extensionRunner->setSession($session);

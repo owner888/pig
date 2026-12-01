@@ -74,6 +74,9 @@ final class GithubCopilot
         'Copilot-Integration-Id' => 'vscode-chat',
     ];
 
+    /** Upstream's `COPILOT_API_VERSION`, sent on the `/models` request. */
+    private const string API_VERSION = '2026-06-01';
+
     /** Five minutes, which is upstream's margin: a token is treated as dead before it is. */
     private const int MARGIN_MS = 5 * 60 * 1000;
 
@@ -287,6 +290,11 @@ final class GithubCopilot
      *
      * Also the renewal: the Copilot token lasts under an hour and this is the only way to get
      * another, which is why the GitHub token is what gets stored as `refresh`.
+     *
+     * Then, as upstream's sign-in and `refreshGitHubCopilotToken()` do, the account's `/models`
+     * catalogue is read for the decision models it may call (`availableClassifierModelIds`, #12395):
+     * Microsoft-Decision-1 is limited to Business and Enterprise plans, and listing it elsewhere meant
+     * a 400 on every call. A catalogue that cannot be read fails the renewal, as upstream's does.
      */
     public function refresh(string $githubToken, ?string $enterpriseDomain = null): OauthCredentials
     {
@@ -310,7 +318,66 @@ final class GithubCopilot
             // Seconds there, milliseconds here, less the margin.
             $expires * 1000 - self::MARGIN_MS,
             $enterpriseDomain,
+            availableClassifierModelIds: $this->classifierModelIds($token, $enterpriseDomain),
         );
+    }
+
+    /**
+     * Upstream's `fetchGitHubCopilotModels()`, the half pig keeps: the account's catalogue at
+     * `<its endpoint>/models`, and of it the decision models whose policy is not `disabled` — "Decision
+     * models are never picker-enabled; the catalog lists only those the account can call."
+     *
+     * @return list<string>
+     */
+    private function classifierModelIds(string $copilotToken, ?string $enterpriseDomain): array
+    {
+        $base = $this->origin ?? self::baseUrl($copilotToken, $enterpriseDomain);
+        $data = $this->json('GET', rtrim($base, '/') . '/models', null, [
+            'authorization' => "Bearer {$copilotToken}",
+            ...self::HEADERS,
+            'x-github-api-version' => self::API_VERSION,
+        ]);
+
+        return self::parseClassifierModelIds($data);
+    }
+
+    /**
+     * Upstream's `parseGitHubCopilotModelCatalog()`, its `classifierModelIds`: entries without a string
+     * id, or whose `capabilities.supports.tool_calls` is false, are skipped; the rest of type
+     * `decisions` count unless their `policy.state` is `disabled`.
+     *
+     * @param array<string, mixed> $catalogue
+     * @return list<string>
+     */
+    public static function parseClassifierModelIds(array $catalogue): array
+    {
+        $data = $catalogue['data'] ?? null;
+
+        if (!is_array($data) || !array_is_list($data)) {
+            throw new OauthError('Invalid Copilot models response');
+        }
+
+        $ids = [];
+
+        foreach ($data as $item) {
+            if (!is_array($item) || !is_string($item['id'] ?? null)) {
+                continue;
+            }
+
+            $capabilities = is_array($item['capabilities'] ?? null) ? $item['capabilities'] : [];
+            $supports = is_array($capabilities['supports'] ?? null) ? $capabilities['supports'] : [];
+            $policy = is_array($item['policy'] ?? null) ? $item['policy'] : [];
+
+            if (($supports['tool_calls'] ?? null) === false
+                || ($capabilities['type'] ?? null) !== 'decisions'
+                || ($policy['state'] ?? null) === 'disabled') {
+                continue;
+            }
+
+            $ids[] = $item['id'];
+        }
+
+        return $ids;
     }
 
     /**

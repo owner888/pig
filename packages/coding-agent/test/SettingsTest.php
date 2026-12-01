@@ -555,14 +555,25 @@ final class SettingsTest extends TestCase
         $this->load()->websocketConnectTimeoutMs();
     }
 
-    public function testMermaidAndInstallTelemetryHaveUpstreamsDefaults(): void
+    /**
+     * Upstream removed `enableInstallTelemetry` with its telemetry; a settings file written before
+     * still loads, the key read by nothing and reported as nothing, as upstream's schema lets it be.
+     */
+    public function testTheRemovedInstallTelemetryKeyStillLoads(): void
+    {
+        $this->writeGlobal(['enableInstallTelemetry' => false, 'markdown' => ['mermaid' => 'final']]);
+        $settings = $this->load();
+
+        $this->assertSame([], $settings->problems());
+        $this->assertSame('final', $settings->mermaidRenderingMode());
+    }
+
+    public function testMermaidHasUpstreamsDefault(): void
     {
         $this->assertSame('streaming', $this->load()->mermaidRenderingMode());
-        $this->assertTrue($this->load()->installTelemetry());
 
-        $this->writeGlobal(['markdown' => ['mermaid' => 'final'], 'enableInstallTelemetry' => false]);
+        $this->writeGlobal(['markdown' => ['mermaid' => 'final']]);
         $this->assertSame('final', $this->load()->mermaidRenderingMode());
-        $this->assertFalse($this->load()->installTelemetry());
 
         $this->writeGlobal(['markdown' => ['mermaid' => 'sometimes']]);
         $this->assertSame('streaming', $this->load()->mermaidRenderingMode());

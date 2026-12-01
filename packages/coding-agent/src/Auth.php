@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Pig\CodingAgent;
 
 use Closure;
+use Pig\Ai\ClassifierModel;
+use Pig\Ai\ImageModel;
 use Pig\Ai\Model;
 use Pig\Ai\Models;
 use Pig\Ai\Stream;
@@ -182,8 +184,8 @@ final class Auth
     {
         $secrets = [];
         $walk = static function (mixed $value, string $field) use (&$walk, &$secrets): void {
-            // The scopes a sign-in was granted are words, not secrets.
-            if (is_array($value) && $field !== 'scopes') {
+            // The scopes a sign-in was granted and the model ids it recorded are words, not secrets.
+            if (is_array($value) && $field !== 'scopes' && $field !== 'availableClassifierModelIds') {
                 foreach ($value as $key => $inner) {
                     $walk($inner, (string) $key);
                 }
@@ -307,6 +309,28 @@ final class Auth
         return $available;
     }
 
+    /**
+     * Whether a model of any type is listed as available — upstream's `getAvailableOfType()`: its
+     * provider has a key, and a GitHub Copilot classifier is one the sign-in recorded in the
+     * account's catalogue (upstream's Copilot `filterAllModels`, #12395). A Copilot credential with
+     * no recorded list — `COPILOT_GITHUB_TOKEN`, or a sign-in from before the list was kept — lists
+     * every classifier until its next renewal.
+     */
+    public function canUseModel(Model|ImageModel|ClassifierModel $model): bool
+    {
+        if (!$this->hasKeyFor($model->provider)) {
+            return false;
+        }
+
+        if (!$model instanceof ClassifierModel || $model->provider !== Models::COPILOT) {
+            return true;
+        }
+
+        $recorded = $this->credentials(OauthProvider::GithubCopilot)?->availableClassifierModelIds;
+
+        return $recorded === null || in_array($model->id, $recorded, true);
+    }
+
     /** `api_key`, `oauth`, or null for a provider nothing is stored for. */
     public function kind(string $provider): ?string
     {
@@ -373,6 +397,11 @@ final class Auth
             self::text($entry, 'accountId'),
             self::text($entry, 'clientId'),
             is_array($entry['scopes'] ?? null) ? array_values(array_filter($entry['scopes'], is_string(...))) : null,
+            // Upstream's `accountModelIds()`: "Stored credentials are read from auth.json", so a list
+            // that is not all strings counts as none recorded.
+            is_array($entry['availableClassifierModelIds'] ?? null) && array_is_list($entry['availableClassifierModelIds'])
+                && array_filter($entry['availableClassifierModelIds'], is_string(...)) === $entry['availableClassifierModelIds']
+                ? $entry['availableClassifierModelIds'] : null,
         );
     }
 
@@ -497,6 +526,7 @@ final class Auth
                 'accountId' => $credentials->accountId,
                 'clientId' => $credentials->clientId,
                 'scopes' => $credentials->scopes,
+                'availableClassifierModelIds' => $credentials->availableClassifierModelIds,
             ],
             static fn (mixed $value): bool => $value !== null,
         );

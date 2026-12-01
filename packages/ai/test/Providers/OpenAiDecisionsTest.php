@@ -206,7 +206,9 @@ final class OpenAiDecisionsTest extends TestCase
         $this->assertSame(['text', 'image'], $row->input);
         $this->assertSame(922_000, $row->contextWindow);
         $this->assertSame(0.1, $row->pricing->input);
-        $this->assertEquals([new ModelCostTier(272_000, 0.2)], $row->pricing->tiers, 'the chat requests\' long-context multiplier, on input only');
+        // Upstream's `OPENAI_DECISIONS_COST` (#12358, #12395): cache reads and writes at the input rate.
+        $this->assertSame([0.1, 0.1], [$row->pricing->cacheRead, $row->pricing->cacheWrite]);
+        $this->assertEquals([new ModelCostTier(272_000, 0.2, 0.0, 0.2, 0.2)], $row->pricing->tiers, 'the chat requests\' long-context multiplier');
     }
 
     public function testImagesForAModelThatCannotSeeAreRefusedBeforeItsProviderIs(): void

@@ -259,18 +259,20 @@ final class CatalogueProvidersTest extends TestCase
         }
     }
 
-    public function testTheChinaCodingPlanCarriesGlm46vAndApiEquivalentCosts(): void
+    public function testTheChinaCodingPlanCarriesItsVisionModelsAndApiEquivalentCosts(): void
     {
-        $model = self::model('zai-coding-cn', 'glm-4.6v');
+        // models.dev dropped GLM-4.6V and GLM-5.3 Highspeed from the plan (December 2026); its vision
+        // model is now GLM-5.3 Flash, at the API's prices.
+        $model = self::model('zai-coding-cn', 'glm-5.3-flash');
 
         $this->assertSame([Api::OpenAiCompletions, 'https://open.bigmodel.cn/api/coding/paas/v4', true, ['text', 'image']], [$model->api, $model->baseUrl, $model->reasoning, $model->input]);
-        $this->assertSame([0.3, 0.9, 0.05, 0.0], [$model->pricing->input, $model->pricing->output, $model->pricing->cacheRead, $model->pricing->cacheWrite]);
-        $this->assertSame([128_000, 32_768], [$model->contextWindow, $model->maxTokens]);
+        $this->assertSame([0.15, 0.5, 0.03, 0.0], [$model->pricing->input, $model->pricing->output, $model->pricing->cacheRead, $model->pricing->cacheWrite]);
+        $this->assertSame([1_000_000, 131_072], [$model->contextWindow, $model->maxTokens]);
         $this->assertInstanceOf(OpenAiCompat::class, $model->compat);
         $this->assertSame(['max_tokens', 'zai', true], [$model->compat->maxTokensField, $model->compat->thinkingFormat, $model->compat->zaiToolStream]);
 
-        $highspeed = self::model('zai-coding-cn', 'glm-5.3-highspeed');
-        $this->assertSame([0.0, 0.0, 0.0, 0.0], [$highspeed->pricing->input, $highspeed->pricing->output, $highspeed->pricing->cacheRead, $highspeed->pricing->cacheWrite]);
+        $unpriced = self::model('zai-coding-cn', 'glm-5.4');
+        $this->assertSame([0.0, 0.0, 0.0, 0.0], [$unpriced->pricing->input, $unpriced->pricing->output, $unpriced->pricing->cacheRead, $unpriced->pricing->cacheWrite]);
         $this->assertSame([1.4, 4.4, 0.26], [self::model('zai-coding-cn', 'glm-5.3')->pricing->input, self::model('zai-coding-cn', 'glm-5.3')->pricing->output, self::model('zai-coding-cn', 'glm-5.3')->pricing->cacheRead]);
     }
 

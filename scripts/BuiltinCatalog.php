@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-11-30T19:10:32Z';
+    public const string GENERATED_AT = '2026-12-01T08:37:53Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -118,6 +118,8 @@ final class BuiltinCatalog
         'gpt-6-luna',
         'gpt-6.1-sol',
         'gpt-6.1-terra',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
     ];
 
     /**
@@ -226,11 +228,38 @@ final class BuiltinCatalog
     ];
 
     /**
-     * Upstream's generator `OPENAI_MID_CONVO_EFFORT_MODEL_IDS`: "OpenAI documents configuration_update
-     * for the GPT-6 family." Only the `openai` provider on the Responses API: "Not enabled for
-     * openai-codex (Codex CLI keeps it behind a flag that is off by default) or proxies."
+     * Upstream's `OPENAI_MID_CONVO_EFFORT_MODEL_IDS`, "Models that take reasoning effort changes as
+     * configuration_update input items": "OpenAI documents configuration_update for the GPT-6
+     * family; the Codex backend applies it to the same models (verified November 2026)." On
+     * `openai`, `openai-codex` (#12269) and Copilot's Responses API (#12316).
      */
-    private const array OPENAI_MID_CONVO_EFFORT_MODEL_IDS = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra'];
+    private const array OPENAI_MID_CONVO_EFFORT_MODEL_IDS = [
+        'gpt-6-astra',
+        'gpt-6-sol',
+        'gpt-6-luna',
+        'gpt-6.1-sol',
+        'gpt-6.1-terra',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
+    ];
+
+    /**
+     * Upstream's `GPT_6_MODEL_IDS`, whose thinking levels `applyOpenAiFamilyRules()` writes on every
+     * Responses API, and `GPT_6_NO_NONE_EFFORT_MODEL_IDS`: "GPT-6 models that reject
+     * reasoning.effort "none", so `off` is unavailable. For GPT-6.2 see
+     * https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+     */
+    private const array GPT_6_MODEL_IDS = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol'];
+
+    private const array GPT_6_NO_NONE_EFFORT_MODEL_IDS = ['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.2-astra', 'gpt-6.2-sol'];
+
+    /**
+     * Upstream's Copilot `MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS`: "Copilot-served Responses models outside
+     * OpenAI's verified list that follow a developer message sent mid-conversation and keep the prompt
+     * cache with it; folded into the leading prompt, the flash models and gpt-5.3-codex ignored it
+     * (#12316, checked 2026-11-25)."
+     */
+    private const array COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS = ['gpt-5.3-codex', 'mai-code-1.1-flash', 'mai-code-2', 'mai-code-2-flash'];
 
     /**
      * Upstream's generator `OPENAI_TOOL_SEARCH_MODEL_IDS`, which is also its
@@ -249,6 +278,8 @@ final class BuiltinCatalog
         'gpt-6-luna',
         'gpt-6.1-sol',
         'gpt-6.1-terra',
+        'gpt-6.2-astra',
+        'gpt-6.2-sol',
     ];
 
     /**
@@ -293,8 +324,6 @@ final class BuiltinCatalog
         'claude-opus-4-8' => ['Claude Opus 4.8', 1_000_000, 128_000, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-5' => ['Claude Opus 5', 1_000_000, 128_000, true, 5.0, 25.0, 0.5, 6.25, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-opus-5-5' => ['Claude Opus 5.5', 1_000_000, 128_000, true, 4.0, 20.0, 0.2, 5.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
-        'claude-sonnet-4-5' => ['Claude Sonnet 4.5 (latest)', 200_000, 64_000, true, 3.0, 15.0, 0.3, 3.75],
-        'claude-sonnet-4-5-20250929' => ['Claude Sonnet 4.5', 200_000, 64_000, true, 3.0, 15.0, 0.3, 3.75],
         'claude-sonnet-4-6' => ['Claude Sonnet 4.6', 1_000_000, 128_000, true, 3.0, 15.0, 0.3, 3.75, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'claude-sonnet-5' => ['Claude Sonnet 5', 1_000_000, 128_000, true, 2.0, 10.0, 0.2, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'claude-sonnet-5-5' => ['Claude Sonnet 5.5', 1_000_000, 128_000, true, 2.0, 10.0, 0.1, 2.5, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'noThinkingToggle' => true],
@@ -316,9 +345,9 @@ final class BuiltinCatalog
      */
     private const array GROQ_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'openai/gpt-oss-120b' => ['GPT OSS 120B', 131_072, 65_536, true, false, 0.15, 0.6, 0.075, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'openai/gpt-oss-20b' => ['GPT OSS 20B', 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'openai/gpt-oss-safeguard-20b' => ['Safety GPT OSS 20B', 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'openai/gpt-oss-120b' => ['GPT OSS 120B', 131_072, 65_536, true, false, 0.33, 0.71, 0.17, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'openai/gpt-oss-20b' => ['GPT OSS 20B', 131_072, 65_536, true, false, 0.17, 0.36, 0.09, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'openai/gpt-oss-safeguard-20b' => ['Safety GPT OSS 20B', 131_072, 65_536, true, false, 0.17, 0.36, 0.09, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'qwen/qwen3.8-27b' => ['Qwen3.8 27B', 131_072, 16_384, true, true, 0.8, 4.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         // <<< generated
     ];
@@ -339,7 +368,6 @@ final class BuiltinCatalog
         'codestral-2508' => ['Codestral 25.08', 256_000, 8_192, false, false, 0.3, 0.9, 0.03, 0.0],
         'codestral-latest' => ['Codestral (latest)', 256_000, 4_096, false, false, 0.3, 0.9, 0.03, 0.0],
         'deepseek-v4-1-flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 128_000, true, true, 0.3, 1.2, 0.007, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'glm-5-2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 1.4, 4.4, 0.14, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'magistral-medium-latest' => ['Magistral Medium (latest)', 262_144, 262_144, true, true, 1.5, 7.5, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'ministral-14b-2512' => ['Ministral 3 14B', 262_144, 262_144, false, true, 0.2, 0.2, 0.02, 0.0],
         'ministral-14b-latest' => ['Ministral 3 14B (latest)', 262_144, 262_144, false, true, 0.2, 0.2, 0.02, 0.0],
@@ -356,7 +384,6 @@ final class BuiltinCatalog
         'mistral-small-latest' => ['Mistral Small (latest)', 262_144, 256_000, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'voxtral-small-2507' => ['Voxtral Small', 32_768, 32_000, false, false, 0.1, 0.3, 0.01, 0.0],
         'voxtral-small-latest' => ['Voxtral Small (latest)', 32_768, 32_000, false, false, 0.1, 0.3, 0.01, 0.0],
-        'zai-glm-5-2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 1.4, 4.4, 0.14, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-glm-5-3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 1.4, 4.4, 0.14, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-glm-5-3-flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
@@ -438,9 +465,9 @@ final class BuiltinCatalog
         'gpt-6.1-sol' => ['GPT-6.1 Sol', 272_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.1-sol-healthcare' => ['GPT-6.1 Sol Healthcare', 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 0.0, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 0.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.1-terra' => ['GPT-6.1 Terra', 272_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'gpt-6.2-astra' => ['GPT-6.2 Astra', 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'gpt-6.2-astra' => ['GPT-6.2 Astra', 272_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.2-astra-healthcare' => ['GPT-6.2 Astra Healthcare', 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'gpt-6.2-sol' => ['GPT-6.2 Sol', 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'gpt-6.2-sol' => ['GPT-6.2 Sol', 272_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.2-sol-healthcare' => ['GPT-6.2 Sol Healthcare', 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-daybreak-blue-latest' => ['Daybreak Blue', 1_050_000, 128_000, true, true, 4.0, 20.0, 0.4, 5.0, 'tiers' => [[272_000, 8.0, 30.0, 0.8, 10.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-daybreak-red-latest' => ['Daybreak Red', 400_000, 128_000, true, true, 12.5, 75.0, 1.25, 15.625, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
@@ -514,9 +541,6 @@ final class BuiltinCatalog
      */
     private const array GOOGLE_VERTEX_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'gemini-2.5-flash' => ['Gemini 2.5 Flash', 1_048_576, 65_536, true, true, 0.3, 2.5, 0.03, 0.0],
-        'gemini-2.5-flash-lite' => ['Gemini 2.5 Flash-Lite', 1_048_576, 65_536, true, true, 0.1, 0.4, 0.01, 0.0],
-        'gemini-2.5-pro' => ['Gemini 2.5 Pro', 1_048_576, 65_536, true, true, 1.25, 10.0, 0.125, 0.0],
         'gemini-3-flash-preview' => ['Gemini 3 Flash Preview', 1_048_576, 65_536, true, true, 0.5, 3.0, 0.05, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-3.1-flash-lite' => ['Gemini 3.1 Flash Lite', 1_048_576, 65_536, true, true, 0.25, 1.5, 0.025, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'gemini-3.1-flash-lite-image' => ['Nano Banana 2 Lite', 65_536, 4_096, true, true, 0.25, 1.5, 0.025, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -867,13 +891,13 @@ final class BuiltinCatalog
         'gpt-5.6-luna' => ['GPT-5.6 Luna', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 0.2, 1.2, 0.02, 0.25, 'tiers' => [[272_000, 0.4, 1.8, 0.04, 0.5]]],
         'gpt-5.6-sol' => ['GPT-5.6 Sol', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 4.0, 20.0, 0.4, 5.0, 'tiers' => [[272_000, 8.0, 30.0, 0.8, 10.0]]],
         'gpt-5.6-terra' => ['GPT-5.6 Terra', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 12.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 18.0, 0.4, 5.0]]],
-        'gpt-6-astra' => ['GPT-6 Astra', Api::AzureOpenAiResponses, 272_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'tiers' => [[272_000, 20.0, 75.0, 2.0, 25.0]]],
+        'gpt-6-astra' => ['GPT-6 Astra', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5, 'tiers' => [[272_000, 20.0, 75.0, 2.0, 25.0]]],
         'gpt-6-astra-healthcare' => ['GPT-6 Astra Healthcare', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 10.0, 50.0, 1.0, 0.0, 'tiers' => [[272_000, 20.0, 75.0, 2.0, 0.0]]],
-        'gpt-6-luna' => ['GPT-6 Luna', Api::AzureOpenAiResponses, 272_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]]],
-        'gpt-6-sol' => ['GPT-6 Sol', Api::AzureOpenAiResponses, 272_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.4, 5.0]]],
-        'gpt-6.1-sol' => ['GPT-6.1 Sol', Api::AzureOpenAiResponses, 272_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],
+        'gpt-6-luna' => ['GPT-6 Luna', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]]],
+        'gpt-6-sol' => ['GPT-6 Sol', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.4, 5.0]]],
+        'gpt-6.1-sol' => ['GPT-6.1 Sol', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],
         'gpt-6.1-sol-healthcare' => ['GPT-6.1 Sol Healthcare', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 0.0, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 0.0]]],
-        'gpt-6.1-terra' => ['GPT-6.1 Terra', Api::AzureOpenAiResponses, 272_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]]],
+        'gpt-6.1-terra' => ['GPT-6.1 Terra', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]]],
         'gpt-6.2-astra' => ['GPT-6.2 Astra', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
         'gpt-6.2-astra-healthcare' => ['GPT-6.2 Astra Healthcare', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
         'gpt-6.2-sol' => ['GPT-6.2 Sol', Api::AzureOpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],
@@ -905,6 +929,8 @@ final class BuiltinCatalog
         'gpt-6-sol' => ['GPT-6 Sol', 272_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.4, 5.0]]],
         'gpt-6.1-sol' => ['GPT-6.1 Sol', 500_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],
         'gpt-6.1-terra' => ['GPT-6.1 Terra', 500_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]]],
+        'gpt-6.2-astra' => ['GPT-6.2 Astra', 272_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
+        'gpt-6.2-sol' => ['GPT-6.2 Sol', 500_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],
         // <<< generated
     ];
 
@@ -936,8 +962,9 @@ final class BuiltinCatalog
         'cloudflare-workers-ai/@cf/cloudflare/clef-omni' => ['Clef Omni', ClassifierApi::CloudflareWorkersAiSystemOne, 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai', 64_000, ['text', 'image'], 0.15, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'images']],
         'cloudflare-workers-ai/typesafe/jev' => ['Jev', ClassifierApi::CloudflareWorkersAiSystemOne, 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai', 32_000, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'assets']],
         'cloudflare-workers-ai/typesafe/jev-1.14.0' => ['Jev 1.14', ClassifierApi::CloudflareWorkersAiSystemOne, 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai', 32_000, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'assets']],
+        'github-copilot/gpt-6-luna-decisions' => ['GPT-6 Luna Decisions', ClassifierApi::OpenAiDecisions, 'https://api.individual.githubcopilot.com', 872_000, ['text', 'image'], 0.1, 0.0, 0.1, 0.1, 'tiers' => [[272_000, 0.2, 0.0, 0.2, 0.2]]],
         'github-copilot/microsoft-decision-1' => ['Microsoft-Decision-1', ClassifierApi::TypesafeSystemOne, 'https://api.individual.githubcopilot.com', 32_768, ['text'], 0.042, 0.0, 0.0, 0.0],
-        'openai/gpt-6-luna' => ['GPT-6 Luna', ClassifierApi::OpenAiDecisions, 'https://api.openai.com/v1', 922_000, ['text', 'image'], 0.1, 0.0, 0.0, 0.0, 'tiers' => [[272_000, 0.2, 0.0, 0.0, 0.0]]],
+        'openai/gpt-6-luna' => ['GPT-6 Luna', ClassifierApi::OpenAiDecisions, 'https://api.openai.com/v1', 922_000, ['text', 'image'], 0.1, 0.0, 0.1, 0.1, 'tiers' => [[272_000, 0.2, 0.0, 0.2, 0.2]]],
         'opencode/jev-1.13' => ['Jev 1.13', ClassifierApi::TypesafeSystemOne, 'https://opencode.ai/inference/systemone/v1', 32_000, ['text'], 0.042, 0.0, 0.0, 0.0],
         'opencode/jev-1.13-free' => ['Jev 1.13 Free', ClassifierApi::TypesafeSystemOne, 'https://opencode.ai/inference/systemone/v1', 32_000, ['text'], 0.0, 0.0, 0.0, 0.0],
         'openrouter/antdigital/lingdt-decision-fast-1.0:free' => ['Ant Digital: LingDT Decision Fast 1.0 (free)', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text'], 0.0, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
@@ -957,6 +984,7 @@ final class BuiltinCatalog
         'openrouter/liquid/d1-ultra' => ['LiquidAI: d1-ultra', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text', 'image'], 0.042, 0.0, 0.042, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/liquid/d1.2' => ['LiquidAI: d1.2', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.02, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/liquid/d1.2-ultra' => ['LiquidAI: d1.2-ultra', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
+        'openrouter/liquid/d1.3-ultra' => ['LiquidAI: d1.3-ultra', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/microsoft/microsoft-decision-1' => ['Microsoft: Microsoft-Decision-1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/microsoft/microsoft-decision-1.1' => ['Microsoft: Microsoft-Decision-1.1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/morph/reflex' => ['Morph: Reflex', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.042, 0.0, 0.002, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
@@ -1336,8 +1364,8 @@ final class BuiltinCatalog
         'gpt-6-sol' => ['GPT-6 Sol', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.2, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.4, 5.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.1-sol' => ['GPT-6.1 Sol', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'gpt-6.1-terra' => ['GPT-6.1 Terra', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 1.0, 5.0, 0.05, 1.25, 'tiers' => [[272_000, 2.0, 7.5, 0.1, 2.5]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'gpt-6.2-astra' => ['GPT-6.2 Astra', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 12.0, 60.0, 0.6, 15.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'gpt-6.2-sol' => ['GPT-6.2 Sol', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 3.0, 15.0, 0.15, 3.75]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'gpt-6.2-astra' => ['GPT-6.2 Astra', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'gpt-6.2-sol' => ['GPT-6.2 Sol', Api::OpenAiResponses, 1_050_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'o3' => ['o3', Api::OpenAiResponses, 200_000, 100_000, true, true, 2.0, 8.0, 0.5, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'o3-mini' => ['o3-mini', Api::OpenAiResponses, 200_000, 100_000, true, false, 1.1, 4.4, 0.55, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'o4-mini' => ['o4-mini', Api::OpenAiResponses, 200_000, 100_000, true, true, 1.1, 4.4, 0.275, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1409,7 +1437,7 @@ final class BuiltinCatalog
         'accounts/fireworks/models/glm-5p3-flash' => ['GLM 5.3 Flash', Api::OpenAiCompletions, 1_048_573, 131_072, true, true, 0.15, 0.5, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'supportsEffort' => true],
         'accounts/fireworks/models/hy4-flash' => ['Hy4 flash', Api::AnthropicMessages, 524_288, 65_536, true, true, 0.07, 0.281, 0.003, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null], 'supportsEffort' => true],
         'accounts/fireworks/models/inkling-2-mini' => ['Inkling 2 Mini', Api::AnthropicMessages, 1_048_576, 65_536, true, true, 0.15, 0.5, 0.015, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'supportsEffort' => true],
-        'accounts/fireworks/models/inkling-2-small' => ['Inkling 2 Small', Api::AnthropicMessages, 1_048_576, 131_072, true, true, 0.3, 1.0, 0.03, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'supportsEffort' => true],
+        'accounts/fireworks/models/inkling-2-small' => ['Inkling 2 Small', Api::AnthropicMessages, 1_048_576, 262_144, true, true, 0.3, 1.0, 0.03, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'supportsEffort' => true],
         'accounts/fireworks/models/kimi-k3' => ['Kimi K3', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 3.0, 15.0, 0.3, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'supportsToggle' => true, 'supportsEffort' => true],
         'accounts/fireworks/models/kimi-k3p1-pro' => ['Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 2.0, 10.0, 0.2, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'supportsToggle' => true, 'supportsEffort' => true],
         'accounts/fireworks/models/minimax-m3' => ['MiniMax-M3', Api::AnthropicMessages, 512_000, 512_000, true, false, 0.3, 1.2, 0.06, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null], 'supportsEffort' => true],
@@ -1464,28 +1492,27 @@ final class BuiltinCatalog
         'Qwen/Qwen2.5-Coder-32B-Instruct' => ['Qwen2.5-Coder-32B-Instruct', 32_768, 8_192, false, false, 0.66, 1.0, 0.0, 0.0],
         'Qwen/Qwen2.5-VL-72B-Instruct' => ['Qwen2.5-VL 72B Instruct', 128_000, 8_192, false, true, 0.8, 1.0, 0.0, 0.0],
         'Qwen/Qwen3-14B' => ['Qwen3 14B', 40_960, 32_768, true, false, 0.17, 0.34, 0.0, 0.0],
-        'Qwen/Qwen3-235B-A22B-Instruct-2507' => ['Qwen3 235B-A22B Instruct 2507', 131_072, 16_384, false, false, 0.15, 0.75, 0.0, 0.0],
-        'Qwen/Qwen3-30B-A3B' => ['Qwen3 30B A3B', 40_960, 16_384, true, false, 0.18, 0.75, 0.0, 0.0],
+        'Qwen/Qwen3-235B-A22B-Instruct-2507' => ['Qwen3 235B-A22B Instruct 2507', 262_144, 16_384, false, false, 0.09, 0.55, 0.0, 0.0],
+        'Qwen/Qwen3-30B-A3B' => ['Qwen3 30B A3B', 40_960, 16_384, true, false, 0.12, 0.5, 0.0, 0.0],
         'Qwen/Qwen3-30B-A3B-Instruct-2507' => ['Qwen3 30B-A3B Instruct 2507', 262_144, 16_384, false, false, 0.1, 0.3, 0.0, 0.0],
-        'Qwen/Qwen3-32B' => ['Qwen3 32B', 20_000, 16_384, true, false, 0.14, 0.4, 0.0, 0.0],
+        'Qwen/Qwen3-32B' => ['Qwen3 32B', 40_960, 16_384, true, false, 0.08, 0.28, 0.0, 0.0],
         'Qwen/Qwen3-Coder-30B-A3B-Instruct' => ['Qwen3-Coder 30B-A3B Instruct', 262_144, 65_536, false, false, 0.15, 0.6, 0.0, 0.0],
-        'Qwen/Qwen3-Coder-480B-A35B-Instruct' => ['Qwen3-Coder 480B-A35B Instruct', 256_000, 65_536, false, false, 0.35, 1.5, 0.0, 0.0],
+        'Qwen/Qwen3-Coder-480B-A35B-Instruct' => ['Qwen3-Coder 480B-A35B Instruct', 262_144, 65_536, false, false, 0.3, 1.0, 0.0, 0.0],
         'Qwen/Qwen3-Coder-Next' => ['Qwen3-Coder-Next', 262_144, 65_536, false, false, 0.12, 0.8, 0.0, 0.0],
-        'Qwen/Qwen3-Next-80B-A3B-Instruct' => ['Qwen3-Next-80B-A3B-Instruct', 262_144, 32_768, false, false, 0.1, 1.1, 0.0, 0.0],
-        'Qwen/Qwen3-VL-235B-A22B-Instruct' => ['Qwen3 VL 235B A22B Instruct', 131_072, 32_768, false, true, 0.21, 1.9, 0.0, 0.0],
+        'Qwen/Qwen3-Next-80B-A3B-Instruct' => ['Qwen3-Next-80B-A3B-Instruct', 262_144, 32_768, false, false, 0.09, 1.1, 0.0, 0.0],
+        'Qwen/Qwen3-VL-235B-A22B-Instruct' => ['Qwen3 VL 235B A22B Instruct', 262_144, 32_768, false, true, 0.2, 0.88, 0.0, 0.0],
         'Qwen/Qwen3-VL-30B-A3B-Instruct' => ['Qwen3 VL 30B A3B Instruct', 262_144, 32_768, false, true, 0.15, 0.6, 0.0, 0.0],
         'Qwen/Qwen3-VL-8B-Instruct' => ['Qwen3 VL 8B Instruct', 262_144, 32_768, false, true, 0.25, 0.75, 0.0, 0.0],
-        'Qwen/Qwen3.5-27B' => ['Qwen3.5 27B', 262_144, 65_536, true, true, 0.39, 3.9, 0.0, 0.0],
+        'Qwen/Qwen3.5-27B' => ['Qwen3.5 27B', 262_144, 65_536, true, true, 0.26, 2.6, 0.0, 0.0],
         'Qwen/Qwen3.5-35B-A3B' => ['Qwen3.5 35B-A3B', 262_144, 65_536, true, true, 0.14, 1.0, 0.0, 0.0],
         'Qwen/Qwen3.5-397B-A17B' => ['Qwen3.5-397B-A17B', 262_144, 32_768, true, true, 0.45, 3.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'Qwen/Qwen3.5-9B' => ['Qwen3.5 9B', 262_144, 65_536, true, true, 0.085, 0.125, 0.0, 0.0],
         'Qwen/Qwen3.6-27B' => ['Qwen3.6 27B', 262_144, 65_536, true, true, 0.32, 3.2, 0.0, 0.0],
-        'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.114, 0.857, 0.0, 0.0],
+        'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.1, 0.89, 0.0, 0.0],
         'Qwen/Qwen3.8-2.4T-A95B' => ['Qwen3.8 2.4T A95B', 1_000_000, 131_072, true, false, 2.0, 6.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
-        'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 1_000_000, 32_768, true, true, 0.04, 1.35, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
-        'Qwen/Qwen3.8-Flash-Next' => ['Qwen3.8 Flash Next', 262_144, 131_072, true, true, 0.15, 0.5, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
+        'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 1_000_000, 131_072, true, true, 0.04, 1.35, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
+        'RadixArk/DaisyRose-27B' => ['DaisyRose-27B', 262_144, 262_144, true, true, 0.15, 1.875, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'RekaAI/reka-edge-2603' => ['Reka Edge', 16_384, 14_745, false, true, 0.1, 0.1, 0.0, 0.0],
-        'XiaomiMiMo/MiMo-V2.6-Flash-MOPD' => ['MiMo-V2.6-Flash-MOPD', 1_048_576, 131_072, true, false, 0.5, 1.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'XiaomiMiMo/MiMo-V2.6-Flash-RL' => ['MiMo-V2.6-Flash', 1_048_576, 131_072, true, false, 0.14, 0.28, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'XiaomiMiMo/MiMo-V2.6-Pro-RL' => ['MiMo-V2.6-Pro', 1_048_576, 131_072, true, false, 0.387, 0.783, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-R1-0528' => ['DeepSeek-R1-0528', 163_840, 32_768, true, false, 0.5, 2.15, 0.0, 0.0],
@@ -1493,14 +1520,14 @@ final class BuiltinCatalog
         'deepseek-ai/DeepSeek-V3-0324' => ['DeepSeek V3 0324', 131_072, 131_072, false, false, 1.0, 2.625, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3.1' => ['DeepSeek-V3.1', 163_840, 8_192, true, false, 0.25, 0.95, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3.2' => ['DeepSeek-V3.2', 163_840, 65_536, true, false, 0.26, 0.38, 0.0, 0.0],
-        'deepseek-ai/DeepSeek-V4-Flash' => ['DeepSeek V4 Flash', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.0, 0.0],
+        'deepseek-ai/DeepSeek-V4-Flash' => ['DeepSeek V4 Flash', 1_048_576, 384_000, true, false, 0.09, 0.18, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V4-Flash-0731' => ['DeepSeek V4 Flash 0731', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp' => ['DeepSeek V4 Flash Vision Exp', 1_048_576, 384_000, true, true, 0.2156, 0.6468, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 0.76909, 1.5851, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 0.888188, 1.5082, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'deepseek-ai/DeepSeek-V4-Pro-0813' => ['DeepSeek V4 Pro 0813', 1_048_576, 384_000, true, false, 1.3, 2.6, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash' => ['DeepSeek V4.1 Flash', 1_048_576, 384_000, true, true, 0.14, 0.42, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        'deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 384_000, true, true, 0.04, 0.1, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.35, 0.45, 0.0, 0.0],
+        'deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 384_000, true, true, 0.02, 0.2, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.05, 0.15, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Gemma 3 27B IT', 131_072, 131_072, false, true, 0.08, 0.16, 0.0, 0.0],
         'google/gemma-3-4b-it' => ['Gemma 3 4B IT', 131_072, 131_072, false, true, 0.04, 0.05, 0.0, 0.0],
         'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.07, 0.24, 0.0, 0.0],
@@ -1510,9 +1537,9 @@ final class BuiltinCatalog
         'inclusionAI/Ling-3.0-flash-VL' => ['Ling 3.0 Flash VL', 131_072, 32_768, true, true, 0.06, 0.18, 0.0, 0.0],
         'inclusionAI/LingSante-3.1-air-VL' => ['LingSante 3.1 Air VL', 131_072, 32_768, true, true, 0.06, 0.18, 0.0, 0.0],
         'meta-llama/Llama-3.1-70B-Instruct' => ['Llama-3.1-70B-Instruct', 131_072, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
-        'meta-llama/Llama-3.1-8B-Instruct' => ['Llama-3.1-8B-Instruct', 131_072, 4_096, false, false, 0.05, 0.08, 0.0, 0.0],
+        'meta-llama/Llama-3.1-8B-Instruct' => ['Llama-3.1-8B-Instruct', 131_072, 4_096, false, false, 0.02, 0.04, 0.0, 0.0],
         'meta-llama/Llama-3.2-3B-Instruct' => ['Llama 3.2 3B Instruct', 131_072, 131_072, false, false, 0.05, 0.33, 0.0, 0.0],
-        'meta-llama/Llama-3.3-70B-Instruct' => ['Llama-3.3-70B-Instruct', 131_072, 4_096, false, false, 0.22, 0.5, 0.0, 0.0],
+        'meta-llama/Llama-3.3-70B-Instruct' => ['Llama-3.3-70B-Instruct', 131_072, 128_000, false, false, 0.1, 0.32, 0.0, 0.0],
         'meta-llama/Llama-4-Maverick-17B-128E-Instruct' => ['Llama 4 Maverick 17B Instruct', 524_288, 16_384, false, true, 0.35, 1.0, 0.0, 0.0],
         'meta-llama/Llama-4-Scout-17B-16E-Instruct' => ['Llama 4 Scout 17B Instruct', 327_680, 16_384, false, true, 0.1, 0.3, 0.0, 0.0],
         'meta-models/Muse-Glimmer-30B' => ['Muse Glimmer 30B', 131_072, 131_072, true, true, 0.3, 1.2, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -1534,16 +1561,15 @@ final class BuiltinCatalog
         'reflection/Beam-1.0-501B-A23B' => ['Beam 1.0 501B A23B', 1_048_576, 131_072, true, false, 0.25, 1.0, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'tencent/Hy4' => ['Hy4', 1_048_576, 65_536, true, true, 0.834, 2.501, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/Hy4-flash' => ['Hy4 flash', 1_048_576, 65_536, true, true, 0.05, 0.2, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'tencent/Hy4-preview' => ['Hy4 preview', 1_048_576, 65_536, true, false, 1.0425, 3.12625, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling' => ['Inkling', 1_048_576, 1_048_576, true, true, 1.0, 4.05, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling-2-Mini' => ['Inkling 2 Mini', 1_048_576, 65_536, true, true, 0.06, 0.24, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 131_072, true, true, 0.15, 0.5, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.15, 0.5, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/Inkling-Small' => ['Inkling Small', 524_288, 524_288, true, true, 0.45, 1.2, 0.0, 0.0],
         'zai-org/GLM-4.6' => ['GLM-4.6', 202_752, 131_072, true, false, 0.43, 1.75, 0.0, 0.0],
         'zai-org/GLM-4.7' => ['GLM-4.7', 202_752, 131_072, true, false, 0.4, 1.75, 0.0, 0.0],
         'zai-org/GLM-4.7-Flash' => ['GLM-4.7-Flash', 131_072, 128_000, true, false, 0.0605, 0.4, 0.0, 0.0],
         'zai-org/GLM-5' => ['GLM-5', 202_752, 131_072, true, false, 1.0, 3.2, 0.0, 0.0],
-        'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 0.0069, 2.61, 0.0, 0.0],
+        'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 0.5625, 1.8, 0.0, 0.0],
         'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.0698, 1.32, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3-Flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.0356, 0.0815, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
@@ -1737,7 +1763,6 @@ final class BuiltinCatalog
         'grok-build-0.1' => ['Grok Build 0.1', Api::OpenAiResponses, 256_000, 256_000, true, true, 1.0, 2.0, 0.2, 0.0],
         'hy4-flash-free' => ['Hy4 flash Free', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'iceman-free' => ['Iceman Free', Api::OpenAiCompletions, 262_144, 131_072, true, false, 0.0, 0.0, 0.0, 0.0],
-        'kimi-k2.7-code' => ['Kimi K2.7 Code', Api::OpenAiCompletions, 262_144, 262_144, true, true, 0.95, 4.0, 0.19, 0.0],
         'kimi-k3' => ['Kimi K3', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 3.0, 15.0, 0.3, 3.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'kimi-k3.1-pro' => ['Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 2.0, 10.0, 0.2, 2.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'mimo-v2.6-flash-free' => ['MiMo-V2.6-Flash Free', Api::OpenAiCompletions, 200_000, 32_000, true, true, 0.0, 0.0, 0.0, 0.0],
@@ -1778,7 +1803,6 @@ final class BuiltinCatalog
         'hy4-flash' => ['Hy4 flash', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.07, 0.281, 0.003, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'hy4-preview' => ['Hy4 preview', Api::OpenAiCompletions, 1_048_576, 65_536, true, false, 0.834, 2.501, 0.042, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'iceman-contributor-free' => ['Iceman Contributor Free', Api::OpenAiCompletions, 262_144, 131_072, true, false, 0.0, 0.0, 0.0, 0.0],
-        'kimi-k2.7-code' => ['Kimi K2.7 Code', Api::OpenAiCompletions, 262_144, 262_144, true, true, 0.95, 4.0, 0.19, 0.0],
         'kimi-k3' => ['Kimi K3', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 3.0, 15.0, 0.3, 3.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => null, 'xhigh' => null, 'max' => 'max']],
         'kimi-k3.1-pro' => ['Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 1_048_576, true, true, 2.0, 10.0, 0.2, 2.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'longcat-2.5' => ['LongCat-2.5', Api::OpenAiCompletions, 1_000_000, 262_144, true, true, 0.3, 1.2, 0.006, 0.0],
@@ -1869,10 +1893,10 @@ final class BuiltinCatalog
         'deepseek/deepseek-v4-flash-0731' => ['DeepSeek: DeepSeek V4 Flash 0731', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0456, 0.27, 0.035, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-0731:batch' => ['DeepSeek: DeepSeek V4 Flash 0731 (batch)', Api::OpenAiCompletions, 1_048_576, 384_000, true, false, 0.048, 0.144, 0.012, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4-flash-vision-exp' => ['DeepSeek: DeepSeek V4 Flash Vision Exp', Api::OpenAiCompletions, 1_048_576, 262_144, true, true, 0.2156, 0.6468, 0.00686, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.73698, 1.5063, 0.21, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
-        'deepseek/deepseek-v4-pro-0813' => ['DeepSeek: DeepSeek V4 Pro 0813', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.0999, 5.0, 0.0999, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek/deepseek-v4-pro' => ['DeepSeek: DeepSeek V4 Pro 0423', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.888188, 1.5082, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'deepseek/deepseek-v4-pro-0813' => ['DeepSeek: DeepSeek V4 Pro 0813', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.111, 4.3, 0.097, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash' => ['DeepSeek: DeepSeek V4.1 Flash', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.051, 0.567, 0.018, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek/deepseek-v4.1-flash-1017' => ['DeepSeek: DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_048_576, 393_216, true, true, 0.15, 0.6, 0.003, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek/deepseek-v4.1-flash-1017' => ['DeepSeek: DeepSeek V4.1 Flash 1017', Api::OpenAiCompletions, 1_048_576, 384_000, true, true, 0.02, 0.2, 0.001, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1017:batch' => ['DeepSeek: DeepSeek V4.1 Flash 1017 (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.035, 0.149, 0.0029, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash:batch' => ['DeepSeek: DeepSeek V4.1 Flash (batch)', Api::OpenAiCompletions, 1_048_576, 384_000, true, true, 0.05, 0.15, 0.004, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'elorian/glimpse' => ['Elorian: Glimpse', Api::OpenAiCompletions, 262_144, 256_000, true, true, 0.6, 3.0, 0.06, 0.0],
@@ -1910,7 +1934,7 @@ final class BuiltinCatalog
         'google/gemini-4-neon:batch' => ['Google: Gemini 4 Neon (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.5, 7.5, 0.075, 0.083333, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'google/gemini-nano-banana-2.1' => ['Google: Nano Banana 2.1', Api::OpenAiCompletions, 65_536, 58_982, true, true, 1.5, 7.5, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'google/gemma-3-12b-it' => ['Google: Gemma 3 12B', Api::OpenAiCompletions, 131_072, 16_384, false, true, 0.05, 0.15, 0.0, 0.0],
-        'google/gemma-3-27b-it' => ['Google: Gemma 3 27B', Api::OpenAiCompletions, 131_072, 16_384, false, true, 0.08, 0.16, 0.0, 0.0],
+        'google/gemma-3-27b-it' => ['Google: Gemma 3 27B', Api::OpenAiCompletions, 131_072, 117_964, false, true, 0.08, 0.45, 0.04, 0.0],
         'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.09, 0.3, 0.05, 0.0],
         'google/gemma-4-26b-a4b-it:free' => ['Google: Gemma 4 26B A4B  (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.2, 0.4, 0.0, 0.0],
@@ -1944,7 +1968,7 @@ final class BuiltinCatalog
         'minimax/minimax-m2.5' => ['MiniMax: MiniMax M2.5', Api::OpenAiCompletions, 65_536, 58_982, true, false, 0.3, 1.2, 0.06, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'minimax/minimax-m2.7' => ['MiniMax: MiniMax M2.7', Api::OpenAiCompletions, 196_608, 131_072, true, false, 0.6, 1.8, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'minimax/minimax-m3' => ['MiniMax: MiniMax M3', Api::OpenAiCompletions, 524_288, 512_000, true, true, 0.3, 1.2, 0.06, 0.0],
-        'minimax/minimax-m3.1-flash' => ['MiniMax: MiniMax M3.1 Flash', Api::OpenAiCompletions, 1_048_576, 524_288, true, true, 0.075, 0.3, 0.0075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'minimax/minimax-m3.1-flash' => ['MiniMax: MiniMax M3.1 Flash', Api::OpenAiCompletions, 1_048_576, 524_288, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'minimax/minimax-m3:batch' => ['MiniMax: MiniMax M3 (batch)', Api::OpenAiCompletions, 524_288, 512_000, true, true, 0.224, 0.88, 0.0448, 0.0],
         'mistralai/codestral-2508' => ['Mistral: Codestral 2508', Api::OpenAiCompletions, 256_000, 204_800, false, false, 0.3, 0.9, 0.03, 0.0],
         'mistralai/codestral-2508:batch' => ['Mistral: Codestral 2508 (batch)', Api::OpenAiCompletions, 256_000, 204_800, false, false, 0.15, 0.45, 0.015, 0.0],
@@ -1984,7 +2008,7 @@ final class BuiltinCatalog
         'nvidia/nemotron-3-ultra-550b-a55b:free' => ['NVIDIA: Nemotron 3 Ultra (free)', Api::OpenAiCompletions, 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'nvidia/nemotron-3.5-lightning' => ['NVIDIA: Nemotron 3.5 Lightning', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.07, 0.2, 0.04, 0.0],
         'nvidia/nemotron-3.5-lightning:free' => ['NVIDIA: Nemotron 3.5 Lightning (free)', Api::OpenAiCompletions, 1_000_000, 65_536, true, false, 0.0, 0.0, 0.0, 0.0],
-        'nvidia/nemotron-3.5-super-vl' => ['NVIDIA: Nemotron 3.5 Super VL', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.15, 0.45, 0.02, 0.0],
+        'nvidia/nemotron-3.5-super-vl' => ['NVIDIA: Nemotron 3.5 Super VL', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.15, 0.47, 0.02, 0.0],
         'nvidia/nemotron-3.5-super-vl:free' => ['NVIDIA: Nemotron 3.5 Super VL (free)', Api::OpenAiCompletions, 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0],
         'openai/gpt-3.5-turbo-0613' => ['OpenAI: GPT-3.5 Turbo (older v0613)', Api::OpenAiCompletions, 4_095, 3_685, false, false, 1.0, 2.0, 0.0, 0.0],
         'openai/gpt-3.5-turbo-16k' => ['OpenAI: GPT-3.5 Turbo 16k', Api::OpenAiCompletions, 16_385, 4_096, false, false, 3.0, 4.0, 0.0, 0.0],
@@ -2081,9 +2105,9 @@ final class BuiltinCatalog
         'openai/gpt-chat-latest' => ['OpenAI: GPT Chat Latest', Api::OpenAiCompletions, 400_000, 128_000, false, true, 5.0, 30.0, 0.5, 0.0],
         'openai/gpt-oss-120b' => ['OpenAI: gpt-oss-120b', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.05, 0.25, 0.05, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-120b:batch' => ['OpenAI: gpt-oss-120b (batch)', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.0296, 0.136, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'openai/gpt-oss-20b' => ['OpenAI: gpt-oss-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'openai/gpt-oss-20b' => ['OpenAI: gpt-oss-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.17, 0.36, 0.09, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-20b:batch' => ['OpenAI: gpt-oss-20b (batch)', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.024, 0.112, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'openai/gpt-oss-safeguard-20b' => ['OpenAI: gpt-oss-safeguard-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.075, 0.3, 0.0375, 0.0, 'thinkingLevelMap' => ['off' => null]],
+        'openai/gpt-oss-safeguard-20b' => ['OpenAI: gpt-oss-safeguard-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.17, 0.36, 0.09, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3' => ['OpenAI: o3', Api::OpenAiCompletions, 200_000, 100_000, true, true, 2.0, 8.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3-mini:batch' => ['OpenAI: o3 Mini (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, false, 0.55, 2.2, 0.275, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3-pro' => ['OpenAI: o3 Pro', Api::OpenAiCompletions, 200_000, 100_000, true, true, 20.0, 80.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
@@ -2119,7 +2143,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b' => ['Qwen: Qwen3.5-27B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.26, 2.6, 0.0, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.14, 1.0, 0.05, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.5, 3.6, 0.3, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.0765, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.082, 0.12, 0.073, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
@@ -2142,7 +2166,7 @@ final class BuiltinCatalog
         'qwen/qwen4-max' => ['Qwen: Qwen4 Max', Api::OpenAiCompletions, 1_000_000, 131_072, true, true, 1.425, 4.275, 0.07125, 1.78125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'radixark/daisyrose-27b' => ['RadixArk: DaisyRose 27B', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.15, 1.875, 0.0375, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'recursive/flint-v1.0:free' => ['Recursive: Flint (free)', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
-        'reflection/beam-1.0-501b-a23b' => ['Reflection: Beam 1.0 501B A23B', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.3, 1.0, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'reflection/beam-1.0-501b-a23b' => ['Reflection: Beam 1.0 501B A23B', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.25, 1.0, 0.05, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'rekaai/reka-edge' => ['Reka Edge', Api::OpenAiCompletions, 16_384, 14_745, false, true, 0.1, 0.1, 0.0, 0.0],
         'relace/relace-search' => ['Relace: Relace Search', Api::OpenAiCompletions, 256_000, 128_000, false, false, 1.0, 3.0, 0.0, 0.0],
         'ricursiveai/ripple-65b-preview' => ['Ricursive: Ripple 65B Preview', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.1, 0.3, 0.025, 0.0],
@@ -2153,10 +2177,10 @@ final class BuiltinCatalog
         'stepfun/step-3.7-flash' => ['StepFun: Step 3.7 Flash', Api::OpenAiCompletions, 256_000, 230_400, true, true, 0.2, 1.15, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'stepfun/step-5' => ['StepFun: Step 5', Api::OpenAiCompletions, 1_000_000, 64_000, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'stepfun/step-5-preview' => ['StepFun: Step 5 Preview', Api::OpenAiCompletions, 262_144, 32_768, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'tencent/hy3' => ['Tencent: Hy3', Api::OpenAiCompletions, 262_144, 128_000, true, false, 0.0825, 0.33, 0.020625, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'tencent/hy3' => ['Tencent: Hy3', Api::OpenAiCompletions, 262_144, 128_000, true, false, 0.132, 0.528, 0.033, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/hy4' => ['Tencent: Hy4', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.417, 1.2505, 0.021, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'tencent/hy4-flash' => ['Tencent: Hy4 flash', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.07, 0.281, 0.003, 0.0],
-        'tencent/hy4-preview' => ['Tencent: Hy4 preview', Api::OpenAiCompletions, 1_048_576, 64_000, true, false, 0.7506, 2.2509, 0.0378, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'tencent/hy4-preview' => ['Tencent: Hy4 preview', Api::OpenAiCompletions, 1_048_576, 64_000, true, false, 0.834, 2.501, 0.042, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/inkling' => ['Thinking Machines: Inkling', Api::OpenAiCompletions, 524_288, 471_859, true, true, 1.0, 4.05, 0.17, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-mini' => ['Thinking Machines: Inkling 2 Mini', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.06, 0.24, 0.012, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-small' => ['Thinking Machines: Inkling 2 Small', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2189,7 +2213,7 @@ final class BuiltinCatalog
         'z-ai/glm-5' => ['Z.ai: GLM 5', Api::OpenAiCompletions, 202_752, 131_072, true, false, 0.6, 1.9, 0.119, 0.0],
         'z-ai/glm-5-turbo' => ['Z.ai: GLM 5 Turbo', Api::OpenAiCompletions, 202_752, 131_072, true, false, 1.2, 4.0, 0.24, 0.0],
         'z-ai/glm-5.1' => ['Z.ai: GLM 5.1', Api::OpenAiCompletions, 202_752, 131_072, true, false, 1.4, 4.4, 0.26, 0.0],
-        'z-ai/glm-5.2' => ['Z.ai: GLM 5.2', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.007, 6.8, 0.006, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'z-ai/glm-5.2' => ['Z.ai: GLM 5.2', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.007, 5.8, 0.006, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'z-ai/glm-5.3' => ['Z.ai: GLM 5.3', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0699, 1.4, 0.0689, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3-flash' => ['Z.ai: GLM 5.3 Flash', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.0356, 0.0815, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3-flash:batch' => ['Z.ai: GLM 5.3 Flash (batch)', Api::OpenAiCompletions, 1_048_575, 943_717, true, true, 0.023, 0.068, 0.009, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2202,10 +2226,13 @@ final class BuiltinCatalog
         '~anthropic/claude-haiku-latest' => ['Anthropic: Claude Haiku Latest', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[100_000, 0.5, 2.5, 0.05, 0.625]]],
         '~anthropic/claude-opus-latest' => ['Anthropic: Claude Opus Latest', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 4.0, 20.0, 0.2, 5.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         '~anthropic/claude-sonnet-latest' => ['Anthropic: Claude Sonnet Latest', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-        '~deepseek/deepseek-flash-latest' => ['DeepSeek: DeepSeek Flash Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.036, 0.5, 0.01, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~deepseek/deepseek-flash-latest' => ['DeepSeek: DeepSeek Flash Latest', Api::OpenAiCompletions, 1_048_576, 384_000, true, true, 0.02, 0.2, 0.001, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~deepseek/deepseek-pro-latest' => ['DeepSeek: DeepSeek Pro Latest', Api::OpenAiCompletions, 1_048_576, 393_216, true, false, 0.0999, 5.0, 0.0999, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        '~deepseek/deepseek-v4-flash-latest' => ['DeepSeek: DeepSeek V4 Flash Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.04532, 0.13596, 0.001442, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~deepseek/deepseek-v4-flash-latest' => ['DeepSeek: DeepSeek V4 Flash Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0456, 0.27, 0.035, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~google/gemini-carbon-latest' => ['Google: Gemini Carbon Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 2.0, 10.0, 0.1, 0.1875, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         '~google/gemini-flash-latest' => ['Google: Gemini Flash Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.5, 7.5, 0.075, 0.083333, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        '~google/gemini-hydrogen-latest' => ['Google: Gemini Hydrogen Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.5, 7.5, 0.075, 0.083333, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        '~google/gemini-neon-latest' => ['Google: Gemini Neon Latest', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 3.0, 15.0, 0.15, 0.083333, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         '~google/gemini-pro-latest' => ['Google: Gemini Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 2.0, 10.0, 0.1, 0.1875, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         '~moonshotai/kimi-latest' => ['MoonshotAI: Kimi Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.1453, 12.2894, 0.14, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~moonshotai/kimi-pro-latest' => ['MoonshotAI: Kimi Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.2403, 8.1523, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2343,7 +2370,7 @@ final class BuiltinCatalog
         'reflection/Beam-1.0-501B-A23B' => ['Beam 1.0 501B A23B', 1_048_576, 131_072, true, false, 0.4, 1.2, 0.04, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'ricursive-ai/Ripple-65B-Preview' => ['Ripple 65B Preview', 131_072, 131_072, true, false, 0.2, 0.6, 0.02, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null]],
         'tencent/Hy4' => ['Hy4', 1_048_576, 65_536, true, true, 0.834, 2.501, 0.042, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 131_072, true, true, 0.3, 1.0, 0.03, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.3, 1.0, 0.03, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_575, 164_000, true, false, 1.4, 4.4, 0.26, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_575, 262_144, true, false, 1.4, 4.4, 0.26, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3-Flash' => ['GLM-5.3-Flash', 1_048_575, 400_000, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['minimal' => null, 'low' => null, 'medium' => null], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2437,11 +2464,9 @@ final class BuiltinCatalog
         'deepseek/deepseek-v4.1-flash-fast' => ['DeepSeek V4.1 Flash Fast', 1_048_576, 32_768, true, true, 0.6, 2.4, 0.014, 0.0],
         'fireworks/ember-1' => ['Ember-1', 1_048_576, 1_048_576, true, true, 3.0, 15.0, 0.3, 0.0],
         'google/gemini-2.5-flash' => ['Gemini 2.5 Flash', 1_000_000, 65_535, true, true, 0.3, 2.5, 0.03, 0.0],
-        'google/gemini-2.5-flash-batch' => ['Gemini 2.5 Flash (Batch)', 1_000_000, 64_000, true, true, 0.15, 1.25, 0.03, 0.0],
         'google/gemini-2.5-flash-lite' => ['Gemini 2.5 Flash Lite', 1_048_576, 65_535, true, true, 0.1, 0.4, 0.01, 0.0],
         'google/gemini-2.5-flash-lite-batch' => ['Gemini 2.5 Flash Lite (Batch)', 1_048_576, 65_535, true, true, 0.05, 0.2, 0.01, 0.0],
         'google/gemini-2.5-pro' => ['Gemini 2.5 Pro', 1_048_576, 65_535, true, true, 1.25, 10.0, 0.125, 0.0, 'tiers' => [[200_000, 2.5, 15.0, 0.25, 0.0]]],
-        'google/gemini-2.5-pro-batch' => ['Gemini 2.5 Pro (Batch)', 1_048_576, 65_535, true, true, 0.625, 5.0, 0.125, 0.0, 'tiers' => [[200_000, 1.25, 7.5, 0.25, 0.0]]],
         'google/gemini-3-flash' => ['Gemini 3 Flash', 1_000_000, 65_000, true, true, 0.5, 3.0, 0.05, 0.0, 'tiers' => [[200_000, 0.5, 3.0, 0.05, 0.0]]],
         'google/gemini-3-flash-batch' => ['Gemini 3 Flash (Batch)', 1_000_000, 64_000, true, true, 0.25, 1.5, 0.05, 0.0, 'tiers' => [[200_000, 0.25, 1.5, 0.05, 0.0]]],
         'google/gemini-3.1-flash-lite' => ['Gemini 3.1 Flash Lite', 1_000_000, 65_000, true, true, 0.25, 1.5, 0.03, 0.0],
@@ -2615,7 +2640,7 @@ final class BuiltinCatalog
         'sakana/fugu-max' => ['Fugu Max', 1_000_000, 1_000_000, true, true, 2.0, 6.0, 0.25, 0.0],
         'sakana/fugu-ultra' => ['Fugu Ultra', 1_000_000, 1_000_000, true, true, 5.0, 30.0, 0.5, 0.0, 'tiers' => [[272_000, 10.0, 45.0, 1.0, 0.0]]],
         'sakana/fugu-ultra-v2' => ['Fugu Ultra v2', 1_000_000, 1_000_000, true, true, 5.0, 30.0, 0.5, 0.0, 'tiers' => [[272_000, 10.0, 45.0, 1.0, 0.0]]],
-        'sakana/namazu' => ['Sakana Namazu', 256_000, 256_000, true, true, 0.95, 4.0, 0.15, 0.0],
+        'sakana/namazu' => ['Sakana Namazu', 256_000, 256_000, true, true, 1.9, 6.0, 0.3, 0.0],
         'spacexai/grok-4.20-multi-agent' => ['Grok 4.20 Multi-Agent', 2_000_000, 2_000_000, true, true, 1.25, 2.5, 0.2, 0.0, 'tiers' => [[200_000, 2.5, 5.0, 0.4, 0.0]]],
         'spacexai/grok-4.20-multi-agent-batch' => ['Grok 4.20 Multi-Agent (Batch)', 2_000_000, 2_000_000, true, true, 1.0, 2.0, 0.16, 0.0, 'tiers' => [[200_000, 2.0, 4.0, 0.32, 0.0]]],
         'spacexai/grok-4.20-multi-agent-beta' => ['Grok 4.20 Multi Agent Beta', 2_000_000, 2_000_000, true, true, 1.25, 2.5, 0.2, 0.0, 'tiers' => [[200_000, 2.5, 5.0, 0.4, 0.0]]],
@@ -2715,10 +2740,8 @@ final class BuiltinCatalog
      */
     private const array ZAI_CODING_CN_MODELS = [
         // >>> generated from models.dev — rewritten by scripts/generate-models.php
-        'glm-4.6v' => ['GLM-4.6V', 128_000, 32_768, true, true, 0.3, 0.9, 0.05, 0.0],
         'glm-5.3' => ['GLM-5.3', 1_000_000, 131_072, true, false, 1.4, 4.4, 0.26, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5.3-flash' => ['GLM-5.3-Flash', 1_000_000, 131_072, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'glm-5.3-highspeed' => ['GLM-5.3 Highspeed', 1_000_000, 131_072, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'glm-5.4' => ['GLM-5.4', 1_000_000, 131_072, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max'], 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
     ];
@@ -3273,9 +3296,9 @@ final class BuiltinCatalog
      *    `CLAUDE_55_THINKING_LEVELS`, `{minimal: null, low, medium, high, xhigh, max}`;
      * 2. (upstream #12429 dropped `{off: null}` on a `supportsMidConvoEffort` model, see the Claude arms);
      * 3. `applyThinkingLevelMetadata()`, every arm that can match a provider pig has:
-     *    - a Responses or Azure Responses `gpt-5…` gets `{off: null}`; GPT-6 Astra/Sol/Luna and 6.1 Sol/Terra
-     *      on the Responses, Azure Responses or Codex API get `{off: "none" | null, minimal: null, low,
-     *      medium, high, xhigh, max}` (Astra and 6.1 Sol reject `none`, so `off: null`);
+     *    - a Responses or Azure Responses `gpt-5…` gets `{off: null}`; `GPT_6_MODEL_IDS` on the
+     *      Responses, Azure Responses or Codex API get `{off: "none" | null, minimal: null, low,
+     *      medium, high, xhigh, max}` (`GPT_6_NO_NONE_EFFORT_MODEL_IDS` reject `none`, so `off: null`);
      *    - a Copilot `gpt-5…` gets `{minimal: "low"}`;
      *    - `openai`'s Responses models in `OPENAI_RESPONSES_NONE_REASONING_MODELS` get `{off: "none"}`;
      *    - an xAI Responses model with no map yet gets `{off: null, minimal: null}`;
@@ -3357,12 +3380,11 @@ final class BuiltinCatalog
             $map = [...$map, 'off' => null];
         }
 
-        if (($responses || $azure || $codex) && in_array($id, ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra'], true)) {
+        if (($responses || $azure || $codex) && in_array($id, self::GPT_6_MODEL_IDS, true)) {
             $map = [
                 ...$map,
-                // `// GPT-6 Astra and GPT-6.1 Sol reject reasoning.effort "none"; GPT-6.1 Terra accepts it. All reject`
-                // `// "minimal" (verified on Codex, October 2026).`
-                'off' => $id === 'gpt-6-astra' || $id === 'gpt-6.1-sol' ? null : 'none',
+                // `// All reject "minimal" (verified on Codex, October 2026).`
+                'off' => in_array($id, self::GPT_6_NO_NONE_EFFORT_MODEL_IDS, true) ? null : 'none',
                 'minimal' => null,
                 'low' => 'low',
                 'medium' => 'medium',
@@ -3555,13 +3577,16 @@ final class BuiltinCatalog
 
     /**
      * Upstream's generator `applyPromptCacheMetadata()`: direct Anthropic on its own API gets
-     * `ANTHROPIC_PROMPT_CACHE`, and nothing else gets anything — "Do not add OpenAI lifetimes yet."
+     * `ANTHROPIC_PROMPT_CACHE`, and so does every Copilot Claude model: "Copilot keeps Anthropic's
+     * cache lifetimes: a default entry was hit after 270 s and missed after 330 s, a `ttl: "1h"` entry
+     * was hit after 420 s (#12316, checked 2026-11-23)." Nothing else gets anything — no OpenAI
+     * lifetimes, so pig does not warm OpenAI prompt caches.
      *
      * @return array{short: int, long: int}|null
      */
     private static function promptCache(string $provider, Api $api): ?array
     {
-        return $provider === Models::ANTHROPIC && $api === Api::AnthropicMessages ? self::ANTHROPIC_PROMPT_CACHE : null;
+        return ($provider === Models::ANTHROPIC || $provider === Models::COPILOT) && $api === Api::AnthropicMessages ? self::ANTHROPIC_PROMPT_CACHE : null;
     }
 
     /**
@@ -3662,17 +3687,23 @@ final class BuiltinCatalog
      * `OPENAI_TOOL_SEARCH_MODEL_IDS`, and no tool search. And `supportsStrictMode` on every one:
      * "Copilot's /responses treats a function tool without `strict` as strict and fills omitted optional
      * arguments with "" or invented values (#12286); it accepts both `strict: false` and `strict: true`."
+     * Then upstream #12316: mid-conversation system messages for `COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS`
+     * too, and `supportsMidConvoEffort` for `OPENAI_MID_CONVO_EFFORT_MODEL_IDS` — "Copilot applies
+     * `configuration_update` effort items and keeps the prompt cache across effort changes, which a
+     * changed `reasoning.effort` drops (#12316, checked 2026-11-23)."
      */
     private static function copilotResponsesCompat(string $id): OpenAiCompat
     {
         $grammar = self::isGrammarToolModel($id);
-        $transcript = in_array($id, self::OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS, true);
+        $transcript = in_array($id, self::OPENAI_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS, true)
+            || in_array($id, self::COPILOT_MID_CONVO_SYSTEM_MESSAGE_MODEL_IDS, true);
 
         return new OpenAiCompat(
             strictMode: true,
             grammarTools: $grammar ? true : null,
             supportsMidConvoSystemMessages: $transcript ? true : null,
             supportsAdditionalTools: in_array($id, self::OPENAI_TOOL_SEARCH_MODEL_IDS, true) ? true : null,
+            supportsMidConvoEffort: in_array($id, self::OPENAI_MID_CONVO_EFFORT_MODEL_IDS, true) ? true : null,
         );
     }
 
@@ -3733,7 +3764,8 @@ final class BuiltinCatalog
      * A Codex row's compat: `applyOpenAIGrammarToolCompatMetadata()` for `gpt-<n>` with n >= 5,
      * `applyOpenAIToolSearchMetadata()` — tool search for `OPENAI_TOOL_SEARCH_MODEL_IDS`, and
      * `additional_tools` for `OPENAI_CODEX_ADDITIONAL_TOOLS_MODEL_IDS` — and
-     * `applyOpenAIResponsesTranscriptMetadata()`'s mid-conversation system messages for the same ids.
+     * `applyOpenAIResponsesTranscriptMetadata()`'s mid-conversation system messages for the same ids,
+     * and `supportsMidConvoEffort` for `OPENAI_MID_CONVO_EFFORT_MODEL_IDS` (#12269).
      */
     private static function codexCompat(string $id): ?OpenAiCompat
     {
@@ -3749,19 +3781,22 @@ final class BuiltinCatalog
             supportsMidConvoSystemMessages: $toolSearch ? true : null,
             supportsToolSearch: $toolSearch ? true : null,
             supportsAdditionalTools: $toolSearch && in_array($id, self::OPENAI_CODEX_ADDITIONAL_TOOLS_MODEL_IDS, true) ? true : null,
+            supportsMidConvoEffort: in_array($id, self::OPENAI_MID_CONVO_EFFORT_MODEL_IDS, true) ? true : null,
         );
     }
 
     /**
      * What Copilot rejects, attached to the model rather than guessed from the host.
      *
-     * `store`, the `developer` role and `reasoning_effort` are all refused. A method and not a
-     * constant because `new` is not allowed in a class constant, and explicit rather than
-     * `OpenAiCompat::detect()` because Copilot's base URL is whatever the token says it is —
-     * an enterprise install answers at `copilot-api.<domain>`, which contains no
-     * `githubcopilot.com` for a host check to find.
+     * `store` and the `developer` role are refused. `reasoning_effort` is sent where models.dev lists
+     * effort levels for the model — upstream's `supportsReasoningEffort: source.reasoningOptions?.some(
+     * (option) => option.type === "effort") ?? false` (#12110), which is the row having an
+     * `effortLevelMap` (`$efforts`). A method and not a constant because `new` is not allowed in a
+     * class constant, and explicit rather than `OpenAiCompat::detect()` because Copilot's base URL is
+     * whatever the token says it is — an enterprise install answers at `copilot-api.<domain>`, which
+     * contains no `githubcopilot.com` for a host check to find.
      */
-    private static function copilotCompat(string $id): OpenAiCompat
+    private static function copilotCompat(string $id, bool $efforts): OpenAiCompat
     {
         // `strictMode` is upstream's generated metadata rather than its Copilot block: detection
         // at generation time gives every Copilot completions model `supportsStrictMode: true`.
@@ -3770,7 +3805,7 @@ final class BuiltinCatalog
         return new OpenAiCompat(
             store: false,
             developerRole: false,
-            reasoningEffort: false,
+            reasoningEffort: $efforts,
             strictMode: true,
             supportsMidConvoSystemMessages: $id === 'kimi-k3' ? true : null,
         );
@@ -4031,14 +4066,9 @@ final class BuiltinCatalog
             [$name, $api, $window, $maxTokens, $reasoning, $images, $in, $out, $read, $write] = $row;
             $input = $images ? ['text', 'image'] : ['text'];
             $compat = match ($api) {
-                Api::OpenAiCompletions => self::copilotCompat($id),
-                // Upstream's generator for a Copilot Claude (`api: "anthropic-messages"`):
-                // `forceAdaptiveThinking` and `supportsTemperature: false` by the same id rules
-                // as on Anthropic's own models, `supportsEagerToolInputStreaming: false` on the
-                // three it lists, `supportsMidConvoSystemMessages` (but not `…ToolChanges`, which
-                // Copilot rejects) on the ids that take it — and no `supportsStrictTools` (that is
-                // `provider === "anthropic"` only) or `supportsMidConvoEffort` (`anthropic`/
-                // `openrouter` only).
+                Api::OpenAiCompletions => self::copilotCompat($id, isset($row['effortLevelMap'])),
+                // Upstream's generator for a Copilot Claude, with its #12316 and #12332 rules — see
+                // `AnthropicMessagesCompat::forBuiltIn()`.
                 Api::AnthropicMessages => AnthropicMessagesCompat::forBuiltIn(Models::COPILOT, $id),
                 // `applyOpenAIGrammarToolCompatMetadata()`: Copilot passes OpenAI's custom
                 // grammar tools through on the Responses API, for `gpt-<n>` with n >= 5; and
@@ -4071,6 +4101,7 @@ final class BuiltinCatalog
                     noThinkingToggle: ($row['noThinkingToggle'] ?? false) === true,
                 ),
                 inputLimits: Models::inputLimits(Models::COPILOT, $input, $window),
+                promptCache: self::promptCache(Models::COPILOT, $api),
             );
         }
 

@@ -18,7 +18,9 @@ use Pig\Ai\Timestamp;
  * null for the others: a GitHub Enterprise host, a Google Cloud project, the address a token was
  * issued to, the ChatGPT account an OpenAI Codex token belongs to, and — for Sign in with ChatGPT
  * (`OpenAiChatGpt`) — the client id OpenAI issued at sign-in, which every renewal must send, and
- * the scopes it granted.
+ * the scopes it granted. And for GitHub Copilot, the decision models the account's `/models`
+ * catalogue lists (upstream's `availableClassifierModelIds`, #12395), recorded at sign-in and at
+ * every renewal, so only the classifiers the account's plan includes are listed.
  */
 final readonly class OauthCredentials
 {
@@ -28,6 +30,7 @@ final readonly class OauthCredentials
      *        fails the request it was attached to, so every flow here hands back a moment it
      *        is certainly still good at
      * @param list<string>|null $scopes
+     * @param list<string>|null $availableClassifierModelIds null when nothing was recorded (an older sign-in)
      */
     public function __construct(
         public string $refresh,
@@ -39,6 +42,7 @@ final readonly class OauthCredentials
         public ?string $accountId = null,
         public ?string $clientId = null,
         public ?array $scopes = null,
+        public ?array $availableClassifierModelIds = null,
     ) {
     }
 

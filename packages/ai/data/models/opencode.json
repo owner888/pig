@@ -2403,7 +2403,9 @@
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true,
-            "sessionAffinityFormat": "openai-nosession"
+            "sessionAffinityFormat": "openai-nosession",
+            "supportsMidConvoSystemMessages": true,
+            "supportsAdditionalTools": true
         },
         "inputLimits": {
             "images": {
@@ -2456,7 +2458,9 @@
         "maxTokens": 128000,
         "compat": {
             "supportsOpenAIGrammarTools": true,
-            "sessionAffinityFormat": "openai-nosession"
+            "sessionAffinityFormat": "openai-nosession",
+            "supportsMidConvoSystemMessages": true,
+            "supportsAdditionalTools": true
         },
         "inputLimits": {
             "images": {
@@ -2736,43 +2740,6 @@
             "supportsDeveloperRole": false,
             "maxTokensField": "max_tokens",
             "supportsStrictMode": true
-        }
-    },
-    {
-        "type": "chat",
-        "id": "kimi-k2.7-code",
-        "name": "Kimi K2.7 Code",
-        "api": "openai-completions",
-        "provider": "opencode",
-        "baseUrl": "https://opencode.ai/inference/openai/v1",
-        "reasoning": true,
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.95,
-            "output": 4.0,
-            "cacheRead": 0.19,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144,
-        "maxTokens": 262144,
-        "compat": {
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "maxTokensField": "max_tokens",
-            "supportsStrictMode": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
         }
     },
     {

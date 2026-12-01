@@ -307,6 +307,37 @@ final class SessionPickerTest extends TestCase
         $this->assertSame('/two.jsonl', $chosen);
     }
 
+    /** Upstream #12245: typing a query selects the best match, not the row the cursor was on. */
+    public function testAQuerySelectsTheBestMatchEvenAfterScrolling(): void
+    {
+        $chosen = $this->pick(
+            [
+                self::session('/login.jsonl', 'fix login', modified: 6000),
+                self::session('/logout.jsonl', 'fix logout', modified: 5000),
+                self::session('/refactor.jsonl', 'refactor', modified: 4000),
+                self::session('/docs.jsonl', 'docs', modified: 3000),
+                self::session('/tests.jsonl', 'tests', modified: 2000),
+            ],
+            [self::DOWN, self::DOWN, self::DOWN, self::DOWN, 'f', 'i', 'x', self::ENTER],
+        );
+
+        $this->assertSame('/login.jsonl', $chosen);
+    }
+
+    /** Upstream 5bcf370a: Left moves the caret, not the selection. */
+    public function testACursorKeyThatLeavesTheQueryAsItIsKeepsTheSelection(): void
+    {
+        $chosen = $this->pick(
+            [
+                self::session('/login.jsonl', 'fix login', modified: 6000),
+                self::session('/logout.jsonl', 'fix logout', modified: 5000),
+            ],
+            ['f', 'i', 'x', self::DOWN, "\e[D", self::ENTER],
+        );
+
+        $this->assertSame('/logout.jsonl', $chosen);
+    }
+
     // ---- what the list says --------------------------------------------------------
 
     public function testEachRowIsTheOpeningTheCountAndTheAge(): void

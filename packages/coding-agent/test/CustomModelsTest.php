@@ -1086,7 +1086,7 @@ final class CustomModelsTest extends TestCase
         $other = null;
 
         foreach ($shipped as $model) {
-            if ($model->provider === 'anthropic' && $model->id !== 'claude-sonnet-4-5') {
+            if ($model->provider === 'anthropic' && $model->id !== 'claude-sonnet-4-6') {
                 $other = $model;
                 break;
             }
@@ -1095,10 +1095,10 @@ final class CustomModelsTest extends TestCase
         $this->assertNotNull($other);
 
         $this->load([
-            'models' => [self::model(['id' => 'claude-sonnet-4-5', 'name' => 'Mine'])],
+            'models' => [self::model(['id' => 'claude-sonnet-4-6', 'name' => 'Mine'])],
         ], name: 'anthropic')->install();
 
-        $replaced = Models::find('anthropic', 'claude-sonnet-4-5');
+        $replaced = Models::find('anthropic', 'claude-sonnet-4-6');
         $this->assertSame('Mine', $replaced?->name);
         // `api` and `baseUrl` from the provider's models, as `findModelDefaults()` takes them.
         $this->assertSame(Api::AnthropicMessages, $replaced?->api);
@@ -1127,11 +1127,11 @@ final class CustomModelsTest extends TestCase
 
     public function testModelOverridesChangeFieldsOfAnExistingModelById(): void
     {
-        $before = Models::find('anthropic', 'claude-sonnet-4-5');
+        $before = Models::find('anthropic', 'claude-sonnet-4-6');
         $this->assertNotNull($before);
 
         $custom = $this->load(['modelOverrides' => [
-            'claude-sonnet-4-5' => [
+            'claude-sonnet-4-6' => [
                 'name' => 'Sonnet, mine',
                 'contextWindow' => 1_000_000,
                 'cost' => ['input' => 1.5],
@@ -1144,7 +1144,7 @@ final class CustomModelsTest extends TestCase
         $custom->install();
 
         $this->assertSame([], $custom->problems, 'an unknown id is ignored, not a problem');
-        $after = Models::find('anthropic', 'claude-sonnet-4-5');
+        $after = Models::find('anthropic', 'claude-sonnet-4-6');
         $this->assertSame('Sonnet, mine', $after?->name);
         $this->assertSame(1_000_000, $after?->contextWindow);
         $this->assertSame(1.5, $after?->pricing->input);
@@ -1165,12 +1165,12 @@ final class CustomModelsTest extends TestCase
 
     public function testAnOverrideTheSchemaRefusesIsNamedAndDropped(): void
     {
-        $custom = $this->load(['modelOverrides' => ['claude-sonnet-4-5' => ['contextWindow' => 0, 'cost' => ['input' => 'cheap']]]], name: 'anthropic');
+        $custom = $this->load(['modelOverrides' => ['claude-sonnet-4-6' => ['contextWindow' => 0, 'cost' => ['input' => 'cheap']]]], name: 'anthropic');
         $custom->install();
 
         $this->assertCount(1, $custom->problems);
-        $this->assertStringContainsString('modelOverrides "claude-sonnet-4-5": invalid models.json schema: providers.anthropic.modelOverrides.claude-sonnet-4-5.cost.input: must be number; providers.anthropic.modelOverrides.claude-sonnet-4-5.contextWindow: must be > 0', $custom->problems[0]);
-        $this->assertNotSame(0, Models::find('anthropic', 'claude-sonnet-4-5')?->contextWindow);
+        $this->assertStringContainsString('modelOverrides "claude-sonnet-4-6": invalid models.json schema: providers.anthropic.modelOverrides.claude-sonnet-4-6.cost.input: must be number; providers.anthropic.modelOverrides.claude-sonnet-4-6.contextWindow: must be > 0', $custom->problems[0]);
+        $this->assertNotSame(0, Models::find('anthropic', 'claude-sonnet-4-6')?->contextWindow);
     }
 
     // ---- a bad file names what is wrong ---------------------------------------------------

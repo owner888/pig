@@ -1002,8 +1002,11 @@ final class OpenAiCompletions
         // `completion_tokens` already includes the reasoning tokens, so it is the output as it
         // stands; adding `reasoning_tokens` again counts them twice. Upstream has no provider
         // branch here — a provider that left reasoning out of `completion_tokens` would be
-        // under-counted there too. `reasoning` is the split, 0 when none was reported.
+        // under-counted there too. `reasoning` is the split, 0 when none was reported — read from
+        // `completion_tokens_details`, or where Copilot puts it, a top-level `reasoning_tokens`
+        // (upstream #12019: `details?.reasoning_tokens || rawUsage.reasoning_tokens || 0`).
         $output = (int) ($usage['completion_tokens'] ?? 0);
+        $reasoning = (int) ($usage['completion_tokens_details']['reasoning_tokens'] ?? 0) ?: (int) ($usage['reasoning_tokens'] ?? 0);
 
         return new Usage(
             $input,
@@ -1011,7 +1014,7 @@ final class OpenAiCompletions
             $cacheRead,
             $cacheWrite,
             $input + $output + $cacheRead + $cacheWrite,
-            reasoning: (int) ($usage['completion_tokens_details']['reasoning_tokens'] ?? 0),
+            reasoning: $reasoning,
         );
     }
 

@@ -10,28 +10,24 @@ use Pig\Ai\ClientAttribution;
 use Pig\Ai\ClientIdentity;
 use Pig\Ai\Model;
 use Pig\CodingAgent\ProviderAttribution;
-use Pig\CodingAgent\Settings;
 
 /**
  * Upstream's `client-identity.ts` under pig's name: a detailed `User-Agent` with pig's version, the
- * attribution switched by the setting and `PIG_TELEMETRY`, and OpenCode's session header.
+ * attribution always on, and OpenCode's session header.
  */
 final class ProviderAttributionTest extends TestCase
 {
-    public function testPigIsAttributedWhileTelemetryIsOnAndTheEnvironmentWins(): void
+    public function testPigIsAlwaysAttributed(): void
     {
-        $on = ProviderAttribution::identity(Settings::inMemory(), false);
+        $identity = ProviderAttribution::identity();
 
-        $this->assertSame('detailed', $on->userAgent);
-        $this->assertEquals(ClientAttribution::pig(), $on->attribution);
-        $this->assertFalse(ProviderAttribution::identity(Settings::inMemory(['enableInstallTelemetry' => false]), false)->attribution);
-        $this->assertEquals(ClientAttribution::pig(), ProviderAttribution::identity(Settings::inMemory(['enableInstallTelemetry' => false]), 'yes')->attribution, 'PIG_TELEMETRY=yes beats the setting');
-        $this->assertFalse(ProviderAttribution::identity(Settings::inMemory(), '0')->attribution);
+        $this->assertSame('detailed', $identity->userAgent);
+        $this->assertEquals(ClientAttribution::pig(), $identity->attribution);
     }
 
     public function testEachProviderThatAsksIsToldPigIsCalling(): void
     {
-        $identity = ProviderAttribution::identity(Settings::inMemory(), false);
+        $identity = ProviderAttribution::identity();
 
         $this->assertSame(
             ['HTTP-Referer' => 'https://pigagent.dev', 'X-OpenRouter-Title' => 'pig', 'X-OpenRouter-Categories' => 'cli-agent'],

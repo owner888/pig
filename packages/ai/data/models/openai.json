@@ -1522,12 +1522,16 @@
                 }
             ]
         },
-        "contextWindow": 1050000,
+        "contextWindow": 272000,
         "maxTokens": 128000,
         "compat": {
             "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
-            "supportsExplicitPromptCacheMode": true
+            "supportsExplicitPromptCacheMode": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsToolSearch": true,
+            "supportsAdditionalTools": true,
+            "supportsMidConvoEffort": true
         },
         "inputLimits": {
             "maxRequestBytes": 536870912,
@@ -1634,12 +1638,16 @@
                 }
             ]
         },
-        "contextWindow": 1050000,
+        "contextWindow": 272000,
         "maxTokens": 128000,
         "compat": {
             "supportsStrictMode": true,
             "supportsOpenAIGrammarTools": true,
-            "supportsExplicitPromptCacheMode": true
+            "supportsExplicitPromptCacheMode": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsToolSearch": true,
+            "supportsAdditionalTools": true,
+            "supportsMidConvoEffort": true
         },
         "inputLimits": {
             "maxRequestBytes": 536870912,
@@ -1915,15 +1923,15 @@
         "cost": {
             "input": 0.1,
             "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 0.1,
             "tiers": [
                 {
                     "inputTokensAbove": 272000,
                     "input": 0.2,
                     "output": 0.0,
-                    "cacheRead": 0.0,
-                    "cacheWrite": 0.0
+                    "cacheRead": 0.2,
+                    "cacheWrite": 0.2
                 }
             ]
         },

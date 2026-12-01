@@ -35,9 +35,9 @@ final class ModelResolver
         'amazon-bedrock' => 'us.anthropic.claude-opus-5-5',
         'ant-ling' => 'Ling-3.1-flash',
         'anthropic' => 'claude-opus-5-5',
-        'openai' => 'gpt-6.1-sol',
-        'azure' => 'gpt-6.1-sol',
-        'openai-codex' => 'gpt-6.1-sol',
+        'openai' => 'gpt-6.2-sol',
+        'azure' => 'gpt-6.2-sol',
+        'openai-codex' => 'gpt-6.2-sol',
         'nvidia' => 'nvidia/nemotron-3.5-super-vl-120b-a12b',
         'deepseek' => 'deepseek-v4-pro',
         'google' => 'gemini-4-argon',
@@ -59,7 +59,9 @@ final class ModelResolver
         'fireworks' => 'accounts/fireworks/models/kimi-k3',
         'together' => 'moonshotai/Kimi-K3',
         'baseten' => 'zai-org/GLM-5.3',
-        'opencode' => 'kimi-k2.7-code',
+        // Upstream still names `kimi-k2.7-code`, which models.dev no longer lists for OpenCode Zen
+        // (December 2026); the newest Kimi there instead, as upstream's `opencode-go` default.
+        'opencode' => 'kimi-k3.1-pro',
         'opencode-go' => 'kimi-k3.1-pro',
         'kimi-coding' => 'kimi-for-coding',
         'meta' => 'muse-spark-1.3',

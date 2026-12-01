@@ -290,7 +290,7 @@ final class RpcClientTest extends TestCase
                 [new \Pig\Ai\TextContent('answered')],
                 \Pig\Ai\Api::AnthropicMessages,
                 'anthropic',
-                'claude-sonnet-4-5',
+                'claude-sonnet-4-6',
                 new \Pig\Ai\Usage(),
                 \Pig\Ai\StopReason::Stop,
             ));
@@ -752,7 +752,7 @@ final class RpcClientTest extends TestCase
         // word for this list — "available" — is the whole of it: a host drawing a menu from it
         // would otherwise offer twenty models and have nineteen of them fail.
         $this->assertContains('stand-in', $ids, 'a model declared in a file is on the wire too');
-        $this->assertNotContains('claude-sonnet-4-5', $ids, 'and a model with no key is not');
+        $this->assertNotContains('claude-sonnet-4-6', $ids, 'and a model with no key is not');
     }
 
     public function testAProviderKeyInTheEnvironmentIsEnoughToBeOnTheList(): void
@@ -772,7 +772,7 @@ final class RpcClientTest extends TestCase
 
         // The other half of the same rule, so neither test can pass by the list being empty or
         // by it being everything.
-        $this->assertContains('claude-sonnet-4-5', $ids);
+        $this->assertContains('claude-sonnet-4-6', $ids);
         $this->assertContains('stand-in', $ids);
     }
 

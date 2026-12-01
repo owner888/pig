@@ -473,11 +473,12 @@ final class Stream
                 reasoningEffort: self::clampedReasoning($model, $options?->reasoning),
                 toolChoice: $options?->toolChoice,
             ),
-            // Upstream's `streamSimple()` in `openai-codex-responses.ts`: the same again — the level
-            // clamped, `off` meaning none — and the key required up front.
+            // Upstream's `streamSimple()` in `openai-codex-responses.ts`: the level clamped, and the key
+            // required up front. Off — asked for, or no level at all — is the effort `none` on a model
+            // that reasons, "so with configuration_update items switching to it keeps the cache" (#12269).
             Api::OpenAiCodexResponses => new OpenAiCodexResponsesOptions(
                 ...$base,
-                reasoningEffort: self::clampedReasoning($model, $options?->reasoning)?->value,
+                reasoningEffort: self::clampedReasoning($model, $options?->reasoning)?->value ?? ($model->reasoning ? 'none' : null),
                 toolChoice: $options?->toolChoice,
             ),
             Api::GoogleGenerativeAi => self::gemini($model, $options, $base),

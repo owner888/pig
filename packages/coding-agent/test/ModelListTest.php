@@ -195,7 +195,7 @@ final class ModelListTest extends TestCase
         // Upstream's `listModels()` lists `getAvailable()`, and the point of the table is to find
         // an id for `--model`: a row for a provider this machine cannot reach is a row that sends
         // somebody to a failing turn.
-        $this->assertStringContainsString('claude-sonnet-4-5', $table);
+        $this->assertStringContainsString('claude-sonnet-4-6', $table);
         $this->assertStringNotContainsString('openai', $table);
     }
 

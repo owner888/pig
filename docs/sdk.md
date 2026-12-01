@@ -51,7 +51,7 @@ Async::run(static function (): void {
         $cwd,
         $settings,
         $auth,
-        model: 'claude-sonnet-4-5',
+        model: 'claude-opus-5-5',
         thinking: 'medium',
     );
 
@@ -72,7 +72,7 @@ Async::run(static function (): void {
 });
 ```
 
-`model` takes the same patterns as `--model` (`sonnet`, `anthropic/claude-sonnet-4-5`, `sonnet:high`); `provider` restricts the lookup. Other named arguments mirror the command line: `tools`, `excludeTools`, `noTools`, `readOnly`, `models`, `resume` (a session file), `continue`, `save`, `sessionId`, `systemPrompt`, `appendSystemPrompt`, `extensionPaths`, `skillPaths`, `promptTemplatePaths`, `withExtensions`, `withSkills`, `withPromptTemplates`, `withContextFiles`, and `projectTrusted`. `Settings::load($cwd, projectTrusted: false)` and `projectTrusted: false` keep the project's own files out.
+`model` takes the same patterns as `--model` (`sonnet`, `anthropic/claude-opus-5-5`, `sonnet:high`); `provider` restricts the lookup. Other named arguments mirror the command line: `tools`, `excludeTools`, `noTools`, `readOnly`, `models`, `resume` (a session file), `continue`, `save`, `sessionId`, `systemPrompt`, `appendSystemPrompt`, `extensionPaths`, `skillPaths`, `promptTemplatePaths`, `withExtensions`, `withSkills`, `withPromptTemplates`, `withContextFiles`, and `projectTrusted`. `Settings::load($cwd, projectTrusted: false)` and `projectTrusted: false` keep the project's own files out.
 
 `CodingAgent::session()` throws `CodingAgentError` with a message worth showing as is, for example when no model has credentials.
 
@@ -100,7 +100,7 @@ use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Tools\ToolSet;
 
 // Resolve a model from the catalog
-$model = Models::find('anthropic', 'claude-sonnet-4-5');
+$model = Models::find('anthropic', 'claude-opus-5-5');
 
 // Read-only agent: read, grep, find, ls
 $agent = CodingAgent::create(

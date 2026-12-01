@@ -5300,15 +5300,6 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('graph LR', $this->screen(), 'the answer already drawn is drawn again');
     }
 
-    public function testTheInstallTelemetryRowIsInSlashSettings(): void
-    {
-        $this->start();
-        $this->openSettings();
-        $this->typeUntilRow('Install telemetry');
-        $this->type(self::ENTER);
-        $this->assertFalse($this->settings->installTelemetry());
-    }
-
     public function testNothingIsDrawnWhenThereIsNoUpgradeNote(): void
     {
         $this->start();

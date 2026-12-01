@@ -112,7 +112,8 @@ final readonly class ModelRegistry
     {
         return array_values(array_filter(
             $this->getModelsOfType($type, $provider),
-            fn (Model|ImageModel|ClassifierModel $model): bool => $this->hasKey($model->provider),
+            // A Copilot classifier only where the account's catalogue lists it (`Auth::canUseModel()`).
+            fn (Model|ImageModel|ClassifierModel $model): bool => $this->auth?->canUseModel($model) ?? $this->hasKey($model->provider),
         ));
     }
 

@@ -28,8 +28,20 @@ final readonly class AnthropicMessagesCompat
         'github-copilot:claude-sonnet-4.5',
     ];
 
-    /** Upstream's generator `VERIFIED_ANTHROPIC_MID_CONVO_EFFORT_PROVIDERS`. */
-    private const array MID_CONVO_EFFORT_PROVIDERS = ['anthropic', 'openrouter'];
+    /**
+     * The providers whose Claude models take per-message effort: upstream's generator
+     * `VERIFIED_ANTHROPIC_MID_CONVO_EFFORT_PROVIDERS`, and GitHub Copilot, whose catalogue enables it
+     * (#12316: "Copilot forwards per-message `output_config` effort, mid-conversation system messages,
+     * and `tool_addition`/`tool_removal` blocks with their betas", checked 2026-11-23).
+     */
+    private const array MID_CONVO_EFFORT_PROVIDERS = ['anthropic', 'openrouter', 'github-copilot'];
+
+    /**
+     * The providers whose Claude models take strict tools and mid-conversation tool changes:
+     * Anthropic, and GitHub Copilot — "Its Messages endpoint accepts strict tools on Claude and passes
+     * Claude's strict tool limit errors through" (#12332), and the tool changes per #12316.
+     */
+    private const array STRICT_TOOLS_AND_TOOL_CHANGES_PROVIDERS = ['anthropic', 'github-copilot'];
 
     /** Upstream's generator `MID_CONVO_EFFORT_UNSUPPORTED_ANTHROPIC_MODELS`, keyed `provider:id`. */
     private const array MID_CONVO_EFFORT_UNSUPPORTED = ['openrouter:anthropic/claude-opus-5'];
@@ -41,7 +53,7 @@ final readonly class AnthropicMessagesCompat
      *        model of this API
      * @param bool|null $strictTools a tool asking for strict sampling is sent strict — upstream's
      *        `supportsStrictTools` (default false), which its generator sets on every `anthropic`
-     *        provider model
+     *        and GitHub Copilot Claude model
      * @param bool|null $supportsTemperature the request may carry `temperature` — upstream's
      *        `supportsTemperature` (default true). Claude Opus 4.7+ rejects a non-default one, and
      *        the generator writes false by `isTemperatureUnsupportedModel()`
@@ -196,10 +208,10 @@ final readonly class AnthropicMessagesCompat
      * writes into a built-in `anthropic-messages` model's `compat`. Null when it writes nothing, as
      * upstream leaves `compat` off such a model.
      *
-     * `supportsMidConvoSystemMessages` and `supportsMidConvoToolChanges` for the `anthropic` provider's
-     * models that take them, and the first alone for `opencode` and `github-copilot` ("OpenCode Zen
-     * and GitHub Copilot forward mid-conversation system messages but reject
-     * `tool_addition`/`tool_removal` blocks, so tool changes stay top-level there");
+     * `supportsMidConvoSystemMessages` and `supportsMidConvoToolChanges` for the `anthropic` and
+     * `github-copilot` models that take them (upstream #12316: Copilot passes the blocks through), and
+     * the first alone for `opencode` ("OpenCode Zen forwards mid-conversation system messages but
+     * rejects `tool_addition`/`tool_removal` blocks, so tool changes stay top-level");
      * `allowEmptySignature` for Xiaomi's providers and for OpenCode's Qwen 3.8 Flash ("emits and
      * accepts thinking blocks with empty signatures"). `allowedFallbackModels` needs the other rows'
      * prices, so `Models::table()` adds it after every Anthropic row exists.
@@ -217,7 +229,7 @@ final readonly class AnthropicMessagesCompat
 
         $rules = new self(
             forceAdaptiveThinking: self::isAdaptiveThinkingModel($modelId) ? true : null,
-            strictTools: $provider === 'anthropic' ? true : null,
+            strictTools: in_array($provider, self::STRICT_TOOLS_AND_TOOL_CHANGES_PROVIDERS, true) ? true : null,
             supportsTemperature: self::isTemperatureUnsupportedModel($modelId) ? false : null,
             supportsEagerToolInputStreaming: in_array($key, self::EAGER_TOOL_INPUT_STREAMING_UNSUPPORTED, true) ? false : null,
             supportsMidConvoEffort: $midConvoEffort ? true : null,
@@ -225,7 +237,7 @@ final readonly class AnthropicMessagesCompat
                 || (($provider === 'opencode' || $provider === 'opencode-go') && $modelId === 'qwen3.8-flash') ? true : null,
             supportsMidConvoSystemMessages: in_array($provider, ['anthropic', 'opencode', 'github-copilot'], true)
                 && self::supportsMidConvoSystemMessagesModel($modelId) ? true : null,
-            supportsMidConvoToolChanges: $provider === 'anthropic' && self::supportsMidConvoSystemMessagesModel($modelId) ? true : null,
+            supportsMidConvoToolChanges: in_array($provider, self::STRICT_TOOLS_AND_TOOL_CHANGES_PROVIDERS, true) && self::supportsMidConvoSystemMessagesModel($modelId) ? true : null,
         );
         $compat = $own === null ? $rules : new self(...[
             ...get_object_vars($own),

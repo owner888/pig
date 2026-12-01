@@ -279,11 +279,6 @@
         }
       }
     },
-    "enableInstallTelemetry": {
-      "type": "boolean",
-      "description": "Send an anonymous version and update ping after changelog-detected updates.",
-      "default": true
-    },
     "packages": {
       "type": "array",
       "items": {

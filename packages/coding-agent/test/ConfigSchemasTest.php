@@ -138,7 +138,6 @@ final class ConfigSchemasTest extends TestCase
             'defaultProjectTrust' => $settings->defaultProjectTrust(),
             'collapseChangelog' => $settings->collapseChangelog(),
             'update.check' => $settings->updateCheckEnabled(),
-            'enableInstallTelemetry' => $settings->installTelemetry(),
             'enableSkillCommands' => $settings->enableSkillCommands(),
             'terminal.showImages' => $settings->showImages(),
             'terminal.imageWidthCells' => $settings->imageWidthCells(),

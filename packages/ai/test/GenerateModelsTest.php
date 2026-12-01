@@ -536,13 +536,16 @@ final class GenerateModelsTest extends TestCase
         self::assertStringContainsString("        'cloudflare-workers-ai/@cf/cloudflare/clef' => ['Clef', ClassifierApi::CloudflareWorkersAiSystemOne, 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai', 65_536, ['text', 'image'], 0.24, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'images']],", $output);
         // A listed model whose output is not decisions is not a classifier.
         self::assertStringNotContainsString("'openrouter/vendor/chatty'", $output);
-        // The hand-kept Decisions row, with the first classifier price tier.
-        self::assertStringContainsString("        'openai/gpt-6-luna' => ['GPT-6 Luna', ClassifierApi::OpenAiDecisions, 'https://api.openai.com/v1', 922_000, ['text', 'image'], 0.1, 0.0, 0.0, 0.0, 'tiers' => [[272_000, 0.2, 0.0, 0.0, 0.0]]],", $output);
+        // The hand-kept Decisions row, with the first classifier price tier: `OPENAI_DECISIONS_COST`,
+        // cache reads and writes at the input rate.
+        self::assertStringContainsString("        'openai/gpt-6-luna' => ['GPT-6 Luna', ClassifierApi::OpenAiDecisions, 'https://api.openai.com/v1', 922_000, ['text', 'image'], 0.1, 0.0, 0.1, 0.1, 'tiers' => [[272_000, 0.2, 0.0, 0.2, 0.2]]],", $output);
         self::assertStringContainsString("        'cloudflare-workers-ai/@cf/cloudflare/clef-flash' => ['Clef Flash', ClassifierApi::CloudflareWorkersAiSystemOne, 'https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai', 24_576, ['text', 'image'], 0.038, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'images']],", $output);
         self::assertStringContainsString("        'cloudflare-workers-ai/typesafe/jev-1.14.0' => ['Jev 1.14', ClassifierApi::CloudflareWorkersAiSystemOne,", $output);
         // Upstream's hand-kept Copilot decision model (#11679).
         self::assertStringContainsString("        'github-copilot/microsoft-decision-1' => ['Microsoft-Decision-1', ClassifierApi::TypesafeSystemOne, 'https://api.individual.githubcopilot.com', 32_768, ['text'], 0.042, 0.0, 0.0, 0.0],", $output);
-        self::assertStringContainsString('classifiers      12 models', $output);
+        // And its Decisions model at OpenAI's Decisions price (#12395).
+        self::assertStringContainsString("        'github-copilot/gpt-6-luna-decisions' => ['GPT-6 Luna Decisions', ClassifierApi::OpenAiDecisions, 'https://api.individual.githubcopilot.com', 872_000, ['text', 'image'], 0.1, 0.0, 0.1, 0.1, 'tiers' => [[272_000, 0.2, 0.0, 0.2, 0.2]]],", $output);
+        self::assertStringContainsString('classifiers      13 models', $output);
     }
 
     public function testImageRowsAreOpenRoutersImageListing(): void
@@ -715,6 +718,15 @@ final class GenerateModelsTest extends TestCase
         );
         self::assertStringContainsString(
             "'gpt-6-sol' => ['GPT-6 Sol', 272_000, 128_000,",
+            $output,
+        );
+        // GPT-6.2 at the windows `/backend-api/codex/models` returns (e56d35ce, cead615b).
+        self::assertStringContainsString(
+            "'gpt-6.2-sol' => ['GPT-6.2 Sol', 500_000, 128_000, true, true, 2.0, 10.0, 0.1, 2.5, 'tiers' => [[272_000, 4.0, 15.0, 0.2, 5.0]]],",
+            $output,
+        );
+        self::assertStringContainsString(
+            "'gpt-6.2-astra' => ['GPT-6.2 Astra', 272_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],",
             $output,
         );
         self::assertStringNotContainsString("'gpt-5.3-codex-spark' => ['GPT-5.3 Codex Spark', 128_000, 128_000,", $output);

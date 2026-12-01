@@ -1258,10 +1258,10 @@ final class RpcModeTest extends TestCase
     public function testSetModelTakesAWholeIdAndAnswersWithTheModel(): void
     {
         $this->start();
-        $model = $this->data(['type' => 'set_model', 'modelId' => 'claude-sonnet-4-5']);
+        $model = $this->data(['type' => 'set_model', 'modelId' => 'claude-sonnet-4-6']);
 
-        $this->assertSame('claude-sonnet-4-5', $model['id']);
-        $this->assertSame('claude-sonnet-4-5', $this->data(['type' => 'get_state'])['model']['id']);
+        $this->assertSame('claude-sonnet-4-6', $model['id']);
+        $this->assertSame('claude-sonnet-4-6', $this->data(['type' => 'get_state'])['model']['id']);
     }
 
     public function testSetModelAcceptsAProviderBesideTheId(): void
@@ -1270,7 +1270,7 @@ final class RpcModeTest extends TestCase
 
         $this->assertSame('anthropic', $this->data([
             'type' => 'set_model',
-            'modelId' => 'claude-sonnet-4-5',
+            'modelId' => 'claude-sonnet-4-6',
             'provider' => 'anthropic',
         ])['provider']);
     }
@@ -1325,9 +1325,9 @@ final class RpcModeTest extends TestCase
         $settings = Settings::inMemory();
         $this->start(settings: $settings);
 
-        $this->data(['type' => 'set_model', 'modelId' => 'claude-sonnet-4-5']);
+        $this->data(['type' => 'set_model', 'modelId' => 'claude-sonnet-4-6']);
 
-        $this->assertSame('claude-sonnet-4-5', $this->session->model()?->id);
+        $this->assertSame('claude-sonnet-4-6', $this->session->model()?->id);
         $this->assertNull($settings->defaultModel());
     }
 

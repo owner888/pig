@@ -128,6 +128,35 @@ final class AuthTest extends TestCase
         $this->assertSame('oauth', $this->auth()->kind('openai'));
     }
 
+    /**
+     * Upstream #12395: a Copilot sign-in records the decision models its account's catalogue lists,
+     * and only those Copilot classifiers are available; a credential without the list (an older
+     * sign-in) keeps listing every one. The ids are model names, not secrets.
+     */
+    public function testCopilotClassifiersAreTheOnesTheAccountsCatalogueListed(): void
+    {
+        $luna = \Pig\Ai\Models::findOfType(\Pig\Ai\ModelType::Classifier, 'github-copilot', 'gpt-6-luna-decisions');
+        $decision = \Pig\Ai\Models::findOfType(\Pig\Ai\ModelType::Classifier, 'github-copilot', 'microsoft-decision-1');
+        $this->assertNotNull($luna);
+        $this->assertNotNull($decision);
+
+        $this->auth()->setCredentials(OauthProvider::GithubCopilot, new OauthCredentials('gho_0001', 'tid=copilot-0001', PHP_INT_MAX, availableClassifierModelIds: ['gpt-6-luna-decisions']));
+
+        $auth = $this->auth();
+        $this->assertSame(['gpt-6-luna-decisions'], $auth->credentials(OauthProvider::GithubCopilot)?->availableClassifierModelIds);
+        $this->assertTrue($auth->canUseModel($luna));
+        $this->assertFalse($auth->canUseModel($decision), 'not in this plan');
+        $this->assertSame(['gpt-6-luna-decisions'], array_map(
+            static fn ($model): string => $model->id,
+            (new \Pig\CodingAgent\ModelRegistry($auth))->getAvailableOfType('classifier', 'github-copilot'),
+        ));
+        $this->assertTrue($auth->canUseModel(\Pig\Ai\Models::find('github-copilot', 'gpt-6-luna') ?? throw new \RuntimeException('no gpt-6-luna')), 'chat models are not filtered by it');
+        $this->assertSame(['gho_0001', 'tid=copilot-0001'], $auth->storedSecrets());
+
+        $this->auth()->setCredentials(OauthProvider::GithubCopilot, new OauthCredentials('gho_0001', 'tid=copilot-0001', PHP_INT_MAX));
+        $this->assertTrue($this->auth()->canUseModel($decision), 'nothing recorded lists every classifier');
+    }
+
     public function testSignInWithChatGptNeedsTheInstallationsIdBeforeAnyBrowser(): void
     {
         // No settings and no id handed over: upstream's refusal, before a URL is shown.
