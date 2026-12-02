@@ -73,6 +73,35 @@ final class ExtensionDiscoveryTest extends TestCase
         $this->assertSame(['my-hook.php', 'pig-vless'], ExtensionDiscovery::discover([$pigExt . '/pig-vless/index.php', $pigExt . '/my-hook.php']));
     }
 
+    /**
+     * Upstream's compact labels for a package's extensions: the package — its repository's or
+     * Composer name, with the pinned ref or its `composer.json` version — and, for an entry below
+     * the root, `:` and where (`extensions/` and a closing `index.php` left out). A loose file
+     * keeps its own name.
+     */
+    public function testAPackagesExtensionsAreNamedByThePackage(): void
+    {
+        $git = $this->homeDir . '/git/github.com/owner888/pig-antigravity';
+        $web = $this->homeDir . '/vendor/acme/pig-web';
+        mkdir($git . '/extensions', 0755, true);
+        mkdir($web . '/dist', 0755, true);
+        file_put_contents($git . '/extensions/index.php', '<?php');
+        file_put_contents($git . '/composer.json', '{"name": "owner888/pig-antigravity", "version": "0.7.2"}');
+        file_put_contents($web . '/dist/index.php', '<?php');
+        file_put_contents($web . '/tokens.php', '<?php');
+
+        $this->assertSame('pig-antigravity@0.7.2', ExtensionDiscovery::packageLabel('git:github.com/owner888/pig-antigravity', $git));
+        $this->assertSame('pig-antigravity@v1.0.0', ExtensionDiscovery::packageLabel('git:github.com/owner888/pig-antigravity@v1.0.0', $git), 'a pinned ref says which');
+        $this->assertSame('acme/pig-web', ExtensionDiscovery::packageLabel('composer:acme/pig-web', $web));
+        $this->assertSame('pig-tokens', ExtensionDiscovery::packageLabel('./local/pig-tokens', null));
+
+        $packages = [$git => 'pig-antigravity@0.7.2', $web => 'acme/pig-web'];
+        $this->assertSame(
+            ['acme/pig-web:dist', 'acme/pig-web:tokens.php', 'my-hook.php', 'pig-antigravity@0.7.2'],
+            ExtensionDiscovery::discover([$git . '/extensions/index.php', $web . '/dist/index.php', $web . '/tokens.php', '/elsewhere/my-hook.php'], $packages),
+        );
+    }
+
     public function testExtraPathsAreIncluded(): void
     {
         $labels = ExtensionDiscovery::discover(['/path/to/custom-hook.php']);

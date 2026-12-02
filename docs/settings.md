@@ -170,7 +170,7 @@ The built-in extensions are named `builtin:mcp`, `builtin:llama.cpp`, `builtin:c
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
-| `collapseChangelog` | boolean | `false` | Show a condensed changelog after an update. |
+| `collapseChangelog` | boolean | `false` | After an update pig shows the newest version's notes and counts the versions before it in one line; `true` shows only `Updated to vX`. `/changelog` shows them all either way. |
 | `selfUpdateCommand` | `string[]` | `[]` | Command argv to update pig itself (e.g. `["mise", "use", "-g", "composer:{packageName}@{version}"]`). Expands `{packageName}`, `{version}`, and `{installSpec}`. |
 | `update.check` | boolean | `true` | Ask Packagist at startup whether a newer pig exists. `--no-update-check` and `--update-check` override it for one run. |
 | `deviceId` | string | Created when needed | A random UUID naming this installation, written the first time a sign-in needs one: Sign in with ChatGPT sends it to OpenAI as the installation (`urn:uuid:…`). Read from agent-directory settings only, so a project file cannot give every clone the same id. |

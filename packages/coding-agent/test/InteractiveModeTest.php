@@ -2680,6 +2680,30 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('claude-', $screen);
     }
 
+    /**
+     * Upstream's `sortModels()`: the model in use on the first row, the default on the second, the
+     * rest by provider — so `/model` after a switch opens on what was switched to.
+     */
+    public function testTheModelListOpensOnTheModelInUseWithTheDefaultNext(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setRuntimeApiKey('anthropic', 'for-this-run');
+        $settings = Settings::inMemory();
+        $settings->setDefaultModel('claude-opus-5', 'anthropic');
+        $this->start(settings: $settings, auth: $auth);
+        $haiku = Models::find('anthropic', 'claude-haiku-4-5');
+        $this->assertNotNull($haiku);
+        $this->session->setModel($haiku);
+
+        $this->type('/model');
+        $this->type(self::ENTER);
+
+        $rows = array_values(array_filter(explode("\n", $this->screen()), static fn (string $line): bool => preg_match('/claude-[a-z0-9-]+/', $line) === 1));
+        $this->assertStringContainsString('claude-haiku-4-5', $rows[0]);
+        $this->assertStringContainsString('claude-opus-5 ', $rows[1] . ' ');
+        $this->assertStringContainsString('claude-haiku-4-5', $this->selectedRow());
+    }
+
     public function testTypingInTheModelListNarrowsItAndSwitchesToWhatIsLeft(): void
     {
         // Anthropic's key only: Bedrock and Vertex serve Claude and Gemini under ids of their own

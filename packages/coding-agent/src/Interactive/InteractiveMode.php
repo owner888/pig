@@ -1639,7 +1639,7 @@ final class InteractiveMode
             $extraPaths[] = is_string($ext) ? $ext : $ext->path;
         }
 
-        return ExtensionDiscovery::discover($extraPaths);
+        return ExtensionDiscovery::discover($extraPaths, ExtensionDiscovery::packageLabels($this->cwd, $this->settings));
     }
 
     /**
@@ -4898,6 +4898,34 @@ final class InteractiveMode
     }
 
     /**
+     * Upstream's `ModelSelectorComponent.sortModels()`: the model in use first, the default
+     * (`defaultProvider`/`defaultModel`) second, then by provider — so `/model` opens on what was
+     * just switched to. A scope keeps its own order, as upstream's scoped view does.
+     *
+     * @param list<Model> $models
+     * @return list<Model>
+     */
+    private function sortForPicker(array $models, ?Model $current): array
+    {
+        if ($this->session->modelScope() !== []) {
+            return $models;
+        }
+
+        $defaultProvider = $this->settings->defaultProvider();
+        $defaultModel = $this->settings->defaultModel();
+        $rank = static fn (Model $model): int => match (true) {
+            $current !== null && $model->is($current) => 0,
+            $model->provider === $defaultProvider && $model->id === $defaultModel => 1,
+            default => 2,
+        };
+
+        // `usort()` is stable, as `Array.prototype.sort` is: within a provider, the list keeps its order.
+        usort($models, static fn (Model $a, Model $b): int => [$rank($a), $a->provider] <=> [$rank($b), $b->provider]);
+
+        return $models;
+    }
+
+    /**
      * The `/model` list over `$models`; with `$previous`, the filter typed into it and the model
      * under its cursor carried over.
      *
@@ -4906,6 +4934,7 @@ final class InteractiveMode
     private function modelPicker(array $models, ?SelectList $previous = null): SelectList
     {
         $current = $this->session->model();
+        $models = $this->sortForPicker($models, $current);
         $items = [];
 
         foreach ($models as $index => $model) {

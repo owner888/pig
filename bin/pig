@@ -1476,7 +1476,8 @@ if ($mode === 'rpc') {
         } else {
             $unseen = Changelog::newerThan($entries, $seen);
             if ($unseen !== []) {
-                $changelog = Changelog::join($unseen);
+                // The newest in full and the rest counted in one line (`Changelog::forStartup()`).
+                $changelog = Changelog::forStartup($unseen);
                 $toRecord = Version::isRelease(VERSION) ? VERSION : ($entries[0]->version ?? VERSION);
                 $settings->setLastChangelogVersion($toRecord);
             }

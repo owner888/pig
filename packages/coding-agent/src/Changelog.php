@@ -124,6 +124,36 @@ final readonly class Changelog
     }
 
     /**
+     * What startup shows of the entries an upgrade has not shown yet: the newest one in full, and
+     * the rest as one line that counts them and points at `/changelog`.
+     *
+     * **pig's own.** Upstream shows every unseen entry, so someone fifty versions behind got fifty
+     * of them before their prompt; `collapseChangelog` is upstream's way out, and it hides the
+     * newest one too. The developer asked for the newest only.
+     *
+     * @param list<self> $unseen newest first, as `parse()` and `newerThan()` give them
+     */
+    public static function forStartup(array $unseen): string
+    {
+        if ($unseen === []) {
+            return '';
+        }
+
+        $earlier = count($unseen) - 1;
+
+        if ($earlier === 0) {
+            return $unseen[0]->content;
+        }
+
+        $oldest = $unseen[$earlier]->version;
+        $versions = $earlier === 1 ? 'version' : 'versions';
+
+        return $unseen[0]->content . "
+
+*{$earlier} earlier {$versions} since v{$oldest} not shown — `/changelog` has them all.*";
+    }
+
+    /**
      * Several entries as one piece of markdown.
      *
      * @param list<self> $entries

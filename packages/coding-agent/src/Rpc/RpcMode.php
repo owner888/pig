@@ -795,7 +795,7 @@ final class RpcMode
             'skills' => array_map(static fn (Skill $skill): string => $skill->name, $this->session->skills()),
             'prompts' => $prompts,
             // Not the built-ins, which the terminal leaves out of [Extensions] too.
-            'extensions' => ExtensionDiscovery::discover($this->extensionRunner?->paths() ?? []),
+            'extensions' => ExtensionDiscovery::discover($this->extensionRunner?->paths() ?? [], ExtensionDiscovery::packageLabels($this->session->cwd(), $this->settings)),
             'tools' => $this->session->activeTools(),
             // `quietStartup` (`true` or `header`), under which the terminal lists none of the above
             // at startup — nor does the page under a new conversation. The lists stay, for the

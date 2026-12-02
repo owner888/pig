@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Changed
+
+- Changed the notes shown after an upgrade to the newest version's alone, with the versions before it counted in one line (`3 earlier versions since v2.0.51 not shown — /changelog has them all`): someone many versions behind got every one of them before their prompt. `collapseChangelog` still makes it one line, and `/changelog` still shows them all.
+- Changed [Extensions] at startup (and under a new conversation in `pig web`) to name a package's extensions by the package, as upstream does: `pig-antigravity@0.7.2`, or `acme/pig-web:dist` for an entry below the package's root — the repository's or Composer name, with the pinned ref or the `composer.json` version. It named each by its folder, so every package with an `extensions/index.php` showed as `extensions`.
+
+### Fixed
+
+- Fixed `/model` not opening on the model in use: the list now puts it first and the default model second, then sorts by provider, as upstream's model selector does, so after a switch `/model` starts on what was switched to.
+
 ## [2.0.54] - 2026-12-02
 
 ### Added

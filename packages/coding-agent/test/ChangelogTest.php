@@ -55,6 +55,22 @@ final class ChangelogTest extends TestCase
         $this->assertStringStartsWith('## [0.2.0]', $entries[0]->content);
     }
 
+    /** After an upgrade, startup shows the newest version in full and counts the rest in one line. */
+    public function testStartupShowsTheNewestVersionAndCountsTheRest(): void
+    {
+        $entries = $this->parse("## [0.4.0]\n\n- Four.\n\n## [0.3.0]\n\n- Three.\n\n## [0.2.0]\n\n- Two.\n\n## [0.1.0]\n\n- One.\n");
+
+        $shown = Changelog::forStartup(Changelog::newerThan($entries, '0.1.0'));
+        $this->assertStringContainsString('- Four.', $shown);
+        $this->assertStringNotContainsString('Three', $shown);
+        $this->assertStringNotContainsString('Two', $shown);
+        $this->assertStringEndsWith('*2 earlier versions since v0.2.0 not shown — `/changelog` has them all.*', $shown);
+
+        $this->assertStringEndsWith('*1 earlier version since v0.3.0 not shown — `/changelog` has them all.*', Changelog::forStartup(Changelog::newerThan($entries, '0.2.0')));
+        $this->assertSame($entries[0]->content, Changelog::forStartup(Changelog::newerThan($entries, '0.3.0')), 'one version behind: just it');
+        $this->assertSame('', Changelog::forStartup([]));
+    }
+
     public function testBothSpellingsOfAVersionHeadingWork(): void
     {
         // The brackets are Keep a Changelog's and optional, here as upstream.
