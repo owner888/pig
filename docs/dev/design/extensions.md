@@ -908,3 +908,20 @@ label plus two, between a minimum and a maximum (32 and 32 when none is given, t
 column), with an optional `truncatePrimary` hook. The pickers use upstream's bounds: 12–32 for the
 theme, thinking, settings submenus and slash commands, 12–46 for the per-model thinking picker's
 models, 36–56 for `/llama`.
+
+## External resources owned by a deleted session
+
+The developer requested linked deletion for ACP conversations. Upstream has no deletion extension
+hook. `registerSessionDeletionHandler(customType, handler)` associates trusted extension code with
+one custom-entry type; the handler receives the deleted session's ID and entries, never the current
+conversation or an executable command from a session file. `SessionList::deleteSessionFile()` runs
+it after the existing user confirmation and before `SessionStore::remove()`. Failure keeps the
+local link for retry; handlers must be idempotent. This is not an undo mechanism for the external
+service, even though JSONL removal can go to trash.
+
+The startup `--resume` picker precedes normal extension loading. Its on-demand helper loads only
+installed user extensions in a separate PHP process, without trusting the target project or
+running factories twice in the eventual interactive process. Session metadata is streamed rather
+than opening a whole long conversation. The Web shell's loaded handlers can clean local JSONL
+sessions; a matching SQL-session handler is refused because the daemon's local credentials must
+not be used for another account's external conversation. Regression: `SessionDeletionTest`.

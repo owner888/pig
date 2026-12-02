@@ -172,6 +172,9 @@ final class ExtensionApi
     /** @var array<string, UsageSource> the plan limits extensions report, by id — see `registerUsage()` */
     private static array $usageSources = [];
 
+    /** @var array<string, Closure(string, array): void> cleanup for a deleted session's custom entries, by type */
+    private static array $sessionDeletionHandlers = [];
+
     /** @var array<string, array{key: string, handler: Closure, description: string}> */
     private array $shortcuts = [];
 
@@ -1017,6 +1020,32 @@ final class ExtensionApi
     public static function forgetUsageSources(): void
     {
         self::$usageSources = [];
+    }
+
+    /**
+     * Clean up external resources owned by the session being deleted. The user has already
+     * confirmed the deletion. A throw keeps the local session so the cleanup can be retried.
+     *
+     * @param Closure(string, list<\Pig\CodingAgent\Session\CustomEntry>): void $handler target session ID and entries of this type
+     */
+    public function registerSessionDeletionHandler(string $customType, Closure $handler): void
+    {
+        $type = self::customType($customType);
+        if (isset(self::$sessionDeletionHandlers[$type])) {
+            throw new InvalidArgumentException("Session deletion handler already registered for '{$type}'");
+        }
+        self::$sessionDeletionHandlers[$type] = $handler;
+    }
+
+    /** @return array<string, Closure> */
+    public static function sessionDeletionHandlers(): array
+    {
+        return self::$sessionDeletionHandlers;
+    }
+
+    public static function forgetSessionDeletionHandlers(): void
+    {
+        self::$sessionDeletionHandlers = [];
     }
 
     // ---- the session, from an extension's side ------------------------------------------

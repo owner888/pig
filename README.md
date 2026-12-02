@@ -165,6 +165,7 @@ pig
 - **Resume Sessions**:
   - `pig -c` / `pig --continue`: Instantly resume the most recently modified session in the current directory.
   - `pig -r` / `pig --resume`: Open the interactive session picker — fuzzy words, `"phrases"` or `re:<pattern>`; Tab switches between this folder and all projects, `Ctrl+S` cycles threaded / recent / fuzzy order, `Ctrl+N` shows named sessions only, `Ctrl+D` deletes.
+  - Installed extensions can register linked-session cleanup (`registerSessionDeletionHandler()`): after the usual deletion confirmation, an external conversation owned by the selected local session is cleaned up before its JSONL is removed. Failure retains the local session; external deletion may be permanent even when the JSONL goes to trash.
   - `pig --session <id|path>`: Open a specific session by ID prefix or file path; an ID found only in another project is offered as a fork into this one. A resumed session carries on in its own working directory.
   - `pig --fork <id|path>` copies a session into a new one here; `pig --session-id <id>` opens or creates a session with that exact id; `pig --no-session` runs without saving the conversation.
   - `/discard` decides it afterwards: it asks, quits, and moves the session's file to the trash — for a question not worth keeping in `/resume`.

@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.58] - 2026-12-02
+
+### Added
+
+- `registerSessionDeletionHandler()` lets installed extensions clean up a deleted session's linked external resources before local removal, using the target session's custom entries. The startup picker discovers installed handlers in an isolated helper; a cleanup failure retains the local session. Server-owned SQL sessions do not use daemon credentials for external cleanup.
+
+### Changed
+
+- Regenerated the official model catalogue from models.dev and provider listings, including updated model availability, limits and pricing.
+
 ## [2.0.57] - 2026-12-02
 
 ### Fixed

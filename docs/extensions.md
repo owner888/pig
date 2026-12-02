@@ -51,6 +51,19 @@ The fetch runs in a fiber and may make network calls. Registering the same id ag
 
 ---
 
+## Clean up a deleted session's external resources (`registerSessionDeletionHandler`)
+
+Register a handler for the extension's custom entry type when a saved pig session owns an external conversation or resource. After the normal session deletion is confirmed, pig passes the **target session ID** and that type's custom entries to the handler before removing the local session. A thrown error keeps the local session for retry. The handler must only act on resources whose ownership matches that exact session, be idempotent, and must not ask for a second confirmation. External cleanup can be permanent even when the local file goes to the system trash.
+
+```php
+$pig->registerSessionDeletionHandler('external-conversation', function (string $sessionId, array $entries): void {
+    // Check the recorded owner and exact external ID; clean up with the service's supported API.
+    // Throw on failure. Do not execute commands supplied by a session file.
+});
+```
+
+The initial `pig -r` picker discovers installed user extensions in an isolated helper only on deletion; target-project extensions are not trusted or loaded for cleanup. Local JSONL sessions are supported, including local Web deletion with the extension loaded. Linked external cleanup for a server-owned SQL session is refused rather than using the daemon's credentials. Extensions must be installed and enabled to supply their handlers.
+
 ## Create and Load an Extension
 
 An extension file returns a PHP closure receiving a `Pig\CodingAgent\Extensions\ExtensionApi` instance:

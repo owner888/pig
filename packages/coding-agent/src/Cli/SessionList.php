@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Cli;
 
 use Closure;
+use Pig\CodingAgent\Session\SessionDeletion;
 use Pig\CodingAgent\Session\SessionInfo;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Theme\Themes;
@@ -182,10 +183,15 @@ final class SessionList implements Component, Focusable, InputHandler, CapturesV
      *
      * @return string|null why the file is still there, or null when it is gone
      */
-    public static function deleteSessionFile(string $path): ?string
+    public static function deleteSessionFile(string $path, bool $discoverDeleteHandlers = false): ?string
     {
+        $store = SessionManager::sessionStore();
+        $error = SessionDeletion::before($store, $path, $discoverDeleteHandlers);
+        if ($error !== null) {
+            return $error;
+        }
         // The store decides: pi's files go to the trash (`JsonlSessionStore::remove()`).
-        return SessionManager::sessionStore()->remove($path);
+        return $store->remove($path);
     }
 
     /**

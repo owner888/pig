@@ -45,7 +45,7 @@ final class SessionPicker
      * @param (Closure(): list<SessionInfo>)|null $loadAll what Tab switches to — upstream's
      *        `SessionManager.listAll(sessionDir)`; every project's sessions when not given
      */
-    public static function ask(array $sessions, ?Terminal $terminal = null, ?Closure $loadAll = null): SessionChoice
+    public static function ask(array $sessions, ?Terminal $terminal = null, ?Closure $loadAll = null, bool $discoverDeleteHandlers = true): SessionChoice
     {
         if ($sessions === []) {
             return new SessionChoice();
@@ -81,7 +81,7 @@ final class SessionPicker
         });
 
         // `app.session.delete` (ctrl+d), confirmed in the list — upstream's resume picker has it too.
-        $list->setDeleteHandler(SessionList::deleteSessionFile(...));
+        $list->setDeleteHandler(static fn (string $path): ?string => SessionList::deleteSessionFile($path, $discoverDeleteHandlers));
 
         $tui->addChild(new Spacer(1));
         $tui->addChild($list);

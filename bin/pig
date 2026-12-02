@@ -688,7 +688,7 @@ if ($choosesASession) {
         // not a new session; Ctrl+C leaves without a word. Either way the list has already put the
         // terminal back, so this is an ordinary end to the program and not a signal.
         $initStartupTheme();
-        $choice = SessionPicker::ask(SessionManager::listFor($cwd));
+        $choice = SessionPicker::ask(SessionManager::listFor($cwd), discoverDeleteHandlers: !isset($options['no-extensions']));
 
         if ($choice->quit) {
             exit(0);
@@ -1294,6 +1294,7 @@ $createRuntime = static function (string $runtimeCwd, SessionManager $opened, ?C
 
     \Pig\Ai\Extension\ProviderRegistry::forget();
     \Pig\CodingAgent\Extensions\ExtensionApi::forgetHttpRoutes();
+    \Pig\CodingAgent\Extensions\ExtensionApi::forgetSessionDeletionHandlers();
     \Pig\CodingAgent\Extensions\ExtensionApi::forgetFlags();
     \Pig\CodingAgent\McpServerRegistry::reset();
     \Pig\CodingAgent\VirtualModelRegistry::reset();

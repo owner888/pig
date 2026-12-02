@@ -4695,6 +4695,7 @@ final class InteractiveMode
         ExtensionApi::forgetHttpRoutes();
         $this->usageStatus?->stop();
         ExtensionApi::forgetUsageSources();
+        ExtensionApi::forgetSessionDeletionHandlers();
         ExtensionApi::forgetWebPanels();
         ExtensionApi::forgetFlags();
         McpServerRegistry::reset();

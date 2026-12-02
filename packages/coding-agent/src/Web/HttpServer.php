@@ -342,6 +342,7 @@ final class HttpServer
         \Pig\Ai\Extension\ProviderRegistry::forget();
         ExtensionApi::forgetHttpRoutes();
         ExtensionApi::forgetUsageSources();
+        ExtensionApi::forgetSessionDeletionHandlers();
         ExtensionApi::forgetWebPanels();
         ExtensionApi::forgetFlags();
 
