@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-02T07:32:29Z';
+    public const string GENERATED_AT = '2026-12-02T08:04:10Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2106,7 +2106,6 @@ final class BuiltinCatalog
         'openai/gpt-oss-20b:batch' => ['OpenAI: gpt-oss-20b (batch)', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.024, 0.112, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'openai/gpt-oss-safeguard-20b' => ['OpenAI: gpt-oss-safeguard-20b', Api::OpenAiCompletions, 131_072, 65_536, true, false, 0.17, 0.36, 0.09, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3' => ['OpenAI: o3', Api::OpenAiCompletions, 200_000, 100_000, true, true, 2.0, 8.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null]],
-        'openai/o3-mini:batch' => ['OpenAI: o3 Mini (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, false, 0.55, 2.2, 0.275, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3-pro' => ['OpenAI: o3 Pro', Api::OpenAiCompletions, 200_000, 100_000, true, true, 20.0, 80.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3:batch' => ['OpenAI: o3 (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, true, 1.0, 4.0, 0.25, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o4-mini:batch' => ['OpenAI: o4 Mini (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, true, 0.55, 2.2, 0.1375, 0.0, 'thinkingLevelMap' => ['off' => null]],
@@ -2139,7 +2138,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b' => ['Qwen: Qwen3.5-27B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.26, 2.6, 0.0, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.14, 1.0, 0.05, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.5, 3.6, 0.3, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.0765, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.083, 0.122, 0.075, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],

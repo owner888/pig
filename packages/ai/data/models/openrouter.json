@@ -11487,34 +11487,6 @@
     },
     {
         "type": "chat",
-        "id": "openai/o3-mini:batch",
-        "name": "OpenAI: o3 Mini (batch)",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": null
-        },
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.55,
-            "output": 2.2,
-            "cacheRead": 0.275,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 200000,
-        "maxTokens": 100000,
-        "compat": {
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        }
-    },
-    {
-        "type": "chat",
         "id": "openai/o3-pro",
         "name": "OpenAI: o3 Pro",
         "api": "openai-completions",
@@ -12614,9 +12586,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.083,
+            "output": 0.122,
+            "cacheRead": 0.075,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
