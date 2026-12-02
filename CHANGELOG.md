@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Fixed
 
+- Fixed Markdown images in `pig web` answers showing as a `!` and a link: `![alt](path)` to a file on the server's disk is now the picture in the text, opening in the lightbox, and gets no card of its own. A web image stays a link, not loaded unless clicked, so its server does not learn who is reading.
 - Fixed `/model` listing every OpenCode Go model whatever the subscription: with an OpenCode Go key, the catalog is narrowed to the models `GET /inference/go/v1/models` lists for that key's workspace, as an OpenRouter key's is to `/models/user`. The narrowed list is saved in `models-store.json` and stands offline; a rejected key, or rows a `models.json` points at a proxy, keep every model.
 
 ## [2.0.48] - 2026-12-02

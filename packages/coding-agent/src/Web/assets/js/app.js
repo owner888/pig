@@ -1023,10 +1023,17 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       }
     });
     // A card's picture that is not there (yet) — the file was moved, or the answer names it before
-    // writing it — becomes the tile any other file has, rather than a broken image.
+    // writing it — becomes the tile any other file has, rather than a broken image; a picture in
+    // the text becomes its link's words.
     document.addEventListener("error", (e) => {
       const img = e.target;
-      const card = img?.tagName === "IMG" ? img.closest?.("a.file-card") : null;
+      if (img?.tagName !== "IMG") return;
+      const inline = img.closest?.("a.file-link");
+      if (inline) {
+        img.replaceWith(document.createTextNode(img.alt));
+        return;
+      }
+      const card = img.closest?.("a.file-card");
       if (!card) return;
       const name = card.dataset.path.split("/").pop();
       card.innerHTML = fileTileHtml({ name, kind: "other", glyph: fileKindOf(name).glyph, meta: "" });

@@ -2329,6 +2329,19 @@ final class WebModeTest extends TestCase
         assert.match(cards, /data-kind="pdf"[\s\S]*pending-file-name">report Q4\.pdf<[\s\S]*pending-file-meta">\/tmp\/out</);
 
         assert.equal(renderMarkdown("[site](https://pigagent.dev)").includes("file-cards"), false, "no cards without files");
+
+        // `![alt](target)`: a local image is a picture in the text, opening in the lightbox, and
+        // gets no card; a local file that is not an image is its link and card; a web image is a
+        // link, not loaded unasked; anything else is its alt text. Never a `!` and a link.
+        const pictures = renderMarkdown("![my_chart](/tmp/out/a_b.png) ![](file:///tmp/out/r.pdf) ![remote](https://e.com/a.png) ![inline](data:image/png;base64,AA)");
+        assert.match(pictures, /<a class="file-link" href="\/api\/file\?path=%2Ftmp%2Fout%2Fa_b\.png"[^>]*data-kind="image"[^>]*><img class="msg-image-inline" src="\/api\/file\?path=%2Ftmp%2Fout%2Fa_b\.png" alt="my_chart"/, "alt and target are not emphasis");
+        assert.match(pictures, /data-kind="pdf"[^>]*>r\.pdf<\/a>/, "a picture with no alt is named by the file");
+        assert.match(pictures, /<a href="https:\/\/e\.com\/a\.png"[^>]*>remote<\/a>/);
+        assert.doesNotMatch(pictures, /<img[^>]*e\.com|data:image|!</);
+        assert.match(pictures, / inline<\/p>/);
+        const pictureCards = pictures.slice(pictures.indexOf("file-cards"));
+        assert.equal((pictureCards.match(/class="file-card"/g) || []).length, 1, "the PDF's card; the picture shown in the text has none");
+        assert.doesNotMatch(pictureCards, /a_b\.png/);
         console.log("file links ok");
         JS;
 

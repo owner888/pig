@@ -5,6 +5,34 @@ import { localFilePath, fileUrl, linkKindOf, fileCardsHtml } from "./files.js";
 /** The files the text being rendered links to, for its cards (`renderMarkdown()`); null outside it. */
 let linkedFiles = null;
 
+/** The images it already shows in the text (`![alt](path)`), which get no card. */
+let shownImages = null;
+
+/**
+ * `![alt](target)`: a picture of a file on the server's disk, in the text, opening in the lightbox
+ * (`app.js`); a link for a web address, which the page does not load unasked — a remote image
+ * would tell its server who is reading — and the alt text for anything else. A local file that is
+ * not an image is its link, as `[alt](target)` is.
+ */
+function imageHtml(alt, url) {
+  const u = url.trim();
+  const path = localFilePath(unescapeHtml(u));
+  if (path !== null) {
+    const name = path.split("/").pop();
+    const kind = linkKindOf(name);
+    const href = escapeHtml(fileUrl(path));
+    const attrs = `class="file-link" href="${href}" target="_blank" rel="noopener noreferrer" data-kind="${kind}" data-path="${escapeHtml(path)}"`;
+    if (kind !== "image") {
+      linkedFiles?.push(path);
+      return `<a ${attrs}>${alt || escapeHtml(name)}</a>`;
+    }
+    shownImages?.add(path);
+    return `<a ${attrs}><img class="msg-image-inline" src="${href}" alt="${alt || escapeHtml(name)}" loading="lazy"></a>`;
+  }
+  if (/^https?:/i.test(u)) return `<a href="${u}" target="_blank" rel="noopener noreferrer">${alt || u}</a>`;
+  return alt;
+}
+
 /** `escapeHtml()` undone, for a link's target taken out of escaped text. */
 function unescapeHtml(str) {
   return str.replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -27,6 +55,8 @@ function renderInline(escapedStr) {
   const spans = [];
   const html = String(escapedStr)
     .replace(/`([^`]+)`/g, (m, code) => `\u0000${spans.push(`<code>${code}</code>`) - 1}\u0000`)
+    // Before emphasis and links: an image is not `!` and a link, and its target and alt are not markup.
+    .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, url) => `\u0000${spans.push(imageHtml(alt, url)) - 1}\u0000`)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^\p{L}\p{N}_])__(?=\S)([^_]+?)(?<=\S)__(?![\p{L}\p{N}_])/gu, "$1<strong>$2</strong>")
     .replace(/\*([^*]+)\*/g, "<em>$1</em>")
@@ -96,10 +126,13 @@ function parseTable(lines) {
 export function renderMarkdown(rawMd) {
   if (!rawMd) return "";
   linkedFiles = [];
+  shownImages = new Set();
   try {
-    return renderBlocks(rawMd) + fileCardsHtml(linkedFiles);
+    const html = renderBlocks(rawMd);
+    return html + fileCardsHtml(linkedFiles.filter((path) => !shownImages.has(path)));
   } finally {
     linkedFiles = null;
+    shownImages = null;
   }
 }
 
