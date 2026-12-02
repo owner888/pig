@@ -25,6 +25,7 @@ The test suite, mutation sweeps, live provider tests, packaging. Moved out of `A
 - [Binding a fixed callback port in a test triggered an unhandled PHP warning when already taken by the OS](#binding-a-fixed-callback-port-in-a-test-triggered-an-unhandled-php-warning-when-already-taken-by-the-os)
 - [`RpcModeTest` gave a `bash` command forty milliseconds and read the stream before the shell had answered](#rpcmodetest-gave-a-bash-command-forty-milliseconds-and-read-the-stream-before-the-shell-had-answered)
 - [`FooterTest` constructed a `CompactionSummary` and a post-compaction `AssistantMessage` in the same millisecond](#footertest-constructed-a-compactionsummary-and-a-post-compaction-assistantmessage-in-the-same-millisecond)
+- [`OauthTest` probed a free port, then let the token server take it](#oauthtest-probed-a-free-port-then-let-the-token-server-take-it)
 
 ## Every run of the test suite opened the developer's browser on Anthropic's authorize page
 
@@ -1201,3 +1202,12 @@ passes the new.
 $this->pending .= $bytes;
 $this->flush(); // fwrite() what fits, then Loop::onWritable() for the rest
 ```
+
+## `OauthTest` probed a free port, then let the token server take it
+
+**Symptom**: on CI, `OauthTest::testEscapingTheBrowserFlowsPasteBoxIsACancellation` failed with `Could not listen on 127.0.0.1:37371 for the sign-in to come back to: Address already in use`, and passed on every rerun.
+
+**Cause**: `freePort()` binds port 0, reads the port it was given and closes it. The test then started the canned token server (`serve()`), which binds port 0 as well — and the system may hand out the port just released. By the time the sign-in listened on the probed port, the test's own token server held it.
+
+**Rule**: a port probed with `freePort()` is taken before anything else in the process binds: start the other test servers first, then probe, then listen. Better still is binding port 0 where the code allows it and reading back the port it took.
+

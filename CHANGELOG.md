@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Added
+
+- Added `PIG_OPENAI_CACHE_DIAGNOSTICS=1`: on GPT-5.6 and later, each request asks OpenAI why it missed the cache the previous response wrote (`comparison_response_id`), and the answer — `prompt_cache_diagnostics`, such as `{type: "cache_miss", reason: "tools_changed", cache_missed_tokens: 5629}` — is kept on the reply as an `openai_prompt_cache` diagnostic, in the session file and `/bug`.
+
+### Changed
+
+- Changed `PIG_CACHE_RETENTION=long` on OpenAI's GPT-5.6 and later to ask for a 12-hour cache (`prompt_cache_options.ttl: "12h"`). It asked for 30 minutes, the default, so `long` cached nothing longer than `short`.
+- Changed requests to OpenAI's GPT-5.6 and later to end the system prompt with a cache breakpoint, so the tools and instructions stay cached on their own: a conversation branched with `/tree`, compacted, or continued in another tab starts with them cached even where everything after them differs.
+
 ## [2.0.53] - 2026-12-02
 
 ### Added

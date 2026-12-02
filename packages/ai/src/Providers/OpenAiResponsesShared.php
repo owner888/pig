@@ -1448,6 +1448,14 @@ final class OpenAiResponsesShared
             $builder->setUsage(self::usage($response['usage']));
         }
 
+        // pig's own: why the request missed the cache, when it asked (`comparison_response_id`,
+        // `PIG_OPENAI_CACHE_DIAGNOSTICS`) — `{type: "cache_miss", reason: "tools_changed",
+        // cache_missed_tokens, comparison_reusable_tokens}`, or a type alone. Kept for `/bug` and
+        // the session file, as the API said it.
+        if (is_array($response['prompt_cache_diagnostics'] ?? null) && is_string($response['prompt_cache_diagnostics']['type'] ?? null)) {
+            $builder->addDiagnostic(new AssistantMessageDiagnostic('openai_prompt_cache', Timestamp::nowMs(), details: $response['prompt_cache_diagnostics']));
+        }
+
         // `if (options?.applyServiceTierPricing) { serviceTier = options.resolveServiceTier ?
         // options.resolveServiceTier(response?.service_tier, options.serviceTier) :
         // (response?.service_tier ?? options.serviceTier); options.applyServiceTierPricing(...) }`.

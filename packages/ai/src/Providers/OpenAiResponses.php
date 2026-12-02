@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\Ai\Providers;
 
+use Pig\Ai\AssistantMessage;
 use Pig\Ai\ClientIdentity;
 use Pig\Ai\DoneEvent;
 use Pig\Ai\ErrorEvent;
@@ -419,12 +420,34 @@ final class OpenAiResponses
         }
 
         // `getPromptCacheOptions()`, for the GPT-5.6-and-later models that take it: `none` asks for
-        // the explicit mode (nothing cached unless asked), `long` for a 30-minute TTL.
+        // the explicit mode (nothing cached unless asked). **pig's own for `long`: `12h`**, where
+        // upstream sends `30m` — which is the default, so `long` asked for nothing more than
+        // `short`. 12 hours is what the API offers beyond it, and what someone asking for the long
+        // lifetime (an hour on Anthropic, 24 on the older OpenAI models) means.
         if (!$omitUnsupportedFields && $supportsExplicitPromptCacheMode) {
             if ($cacheRetention === 'none') {
                 $body['prompt_cache_options'] = ['mode' => 'explicit'];
             } elseif ($cacheRetention === 'long' && $supportsLongCacheRetention) {
-                $body['prompt_cache_options'] = ['ttl' => '30m'];
+                $body['prompt_cache_options'] = ['ttl' => '12h'];
+            }
+
+            if ($cacheRetention !== 'none') {
+                // pig's own: a breakpoint at the end of the system prompt, so the tools and the
+                // instructions stay a cached prefix of their own — a conversation that branches
+                // with `/tree`, is compacted, or is replayed by another tab starts with them cached
+                // even where everything after them differs. The automatic breakpoint at the end of
+                // the input still caches the rest; a request may write four.
+                $body['input'] = self::withSystemPromptBreakpoint($body['input']);
+
+                // pig's own, asked for with `PIG_OPENAI_CACHE_DIAGNOSTICS=1`: the reason a request
+                // missed the cache its previous one wrote (`prompt_cache_diagnostics` on the
+                // response, kept as a diagnostic on the message for `/bug`). Opt-in, because it
+                // names a response OpenAI may not have kept (`store: false`).
+                $previous = self::cacheDiagnostics() ? self::previousResponseId($model, $context) : null;
+
+                if ($previous !== null) {
+                    $body['prompt_cache_options'] = [...($body['prompt_cache_options'] ?? []), 'comparison_response_id' => $previous];
+                }
             }
         }
 
@@ -528,6 +551,52 @@ final class OpenAiResponses
         }
 
         return $model->thinkingLevelMap[$level] ?? $level;
+    }
+
+    /**
+     * The input with a `prompt_cache_breakpoint` on its leading instructions: the system prompt
+     * item, its text made the one `input_text` block a breakpoint can sit on. Anything else —
+     * no system prompt, one already in blocks — is left as it is.
+     *
+     * @param list<array<string, mixed>> $input
+     * @return list<array<string, mixed>>
+     */
+    private static function withSystemPromptBreakpoint(array $input): array
+    {
+        $first = $input[0] ?? null;
+
+        if (!is_array($first) || !in_array($first['role'] ?? null, ['developer', 'system'], true) || !is_string($first['content'] ?? null) || $first['content'] === '') {
+            return $input;
+        }
+
+        $input[0]['content'] = [[
+            'type' => 'input_text',
+            'text' => $first['content'],
+            'prompt_cache_breakpoint' => ['mode' => 'explicit'],
+        ]];
+
+        return $input;
+    }
+
+    /** `PIG_OPENAI_CACHE_DIAGNOSTICS`: `1`, `true` or `yes` asks each request why it missed the cache. */
+    private static function cacheDiagnostics(): bool
+    {
+        return in_array(strtolower((string) getenv('PIG_OPENAI_CACHE_DIAGNOSTICS')), ['1', 'true', 'yes'], true);
+    }
+
+    /** The id of the latest response this model gave in the transcript, the one a miss is measured against. */
+    private static function previousResponseId(Model $model, TranscriptContext $context): ?string
+    {
+        for ($i = count($context->messages) - 1; $i >= 0; $i--) {
+            $message = $context->messages[$i];
+
+            if ($message instanceof AssistantMessage && $message->provider === $model->provider && $message->model === $model->id
+                && $message->responseId !== null && $message->responseId !== '') {
+                return $message->responseId;
+            }
+        }
+
+        return null;
     }
 
     /** The model's `OpenAiCompat`, or null — a compat of another API's type says nothing here. */

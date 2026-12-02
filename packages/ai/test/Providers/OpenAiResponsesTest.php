@@ -698,21 +698,88 @@ final class OpenAiResponsesTest extends TestCase
         $this->assertStringContainsString('x-client-request-id: s1', $head);
     }
 
-    public function testLongRetentionIsTwentyFourHoursOrAThirtyMinuteExplicitCache(): void
+    public function testLongRetentionIsTwentyFourHoursOrATwelveHourExplicitCache(): void
     {
         [, $body] = $this->capture($this->model(), new Context([new UserMessage('hi')]), new OpenAiOptions(apiKey: 'sk-test', cacheRetention: 'long'));
         $this->assertSame('24h', $body['prompt_cache_retention']);
         $this->assertArrayNotHasKey('prompt_cache_options', $body);
 
         // GPT-5.6 and later (`supportsExplicitPromptCacheMode`): `prompt_cache_options` instead —
-        // `{ttl: "30m"}` for long, `{mode: "explicit"}` for none.
+        // `{ttl: "12h"}` for long (pig's: upstream's `30m` is the default, so it asked for nothing
+        // more), `{mode: "explicit"}` for none.
         $explicit = $this->model(compat: new OpenAiCompat(supportsExplicitPromptCacheMode: true));
         [, $body] = $this->capture($explicit, new Context([new UserMessage('hi')]), new OpenAiOptions(apiKey: 'sk-test', cacheRetention: 'long'));
-        $this->assertSame(['ttl' => '30m'], $body['prompt_cache_options']);
+        $this->assertSame(['ttl' => '12h'], $body['prompt_cache_options']);
         $this->assertArrayNotHasKey('prompt_cache_retention', $body);
 
         [, $body] = $this->capture($explicit, new Context([new UserMessage('hi')]), new OpenAiOptions(apiKey: 'sk-test', cacheRetention: 'none'));
         $this->assertSame(['mode' => 'explicit'], $body['prompt_cache_options']);
+    }
+
+    /**
+     * pig's own, on GPT-5.6 and later: a cache breakpoint at the end of the system prompt, so the
+     * tools and instructions are a cached prefix of their own — not when caching is off, and not
+     * on a model without explicit cache control.
+     */
+    public function testTheSystemPromptEndsWithACacheBreakpoint(): void
+    {
+        $explicit = $this->model(reasoning: true, compat: new OpenAiCompat(supportsExplicitPromptCacheMode: true));
+        $context = new Context([new UserMessage('hi')], 'Base system prompt.');
+
+        [, $body] = $this->capture($explicit, $context, new OpenAiOptions(apiKey: 'sk-test'));
+        $this->assertSame([['type' => 'input_text', 'text' => 'Base system prompt.', 'prompt_cache_breakpoint' => ['mode' => 'explicit']]], $body['input'][0]['content']);
+        $this->assertSame('user', $body['input'][1]['role']);
+
+        [, $body] = $this->capture($explicit, $context, new OpenAiOptions(apiKey: 'sk-test', cacheRetention: 'none'));
+        $this->assertSame('Base system prompt.', $body['input'][0]['content'], 'caching off: nothing to break at');
+
+        [, $body] = $this->capture($this->model(reasoning: true), $context, new OpenAiOptions(apiKey: 'sk-test'));
+        $this->assertSame('Base system prompt.', $body['input'][0]['content']);
+    }
+
+    /**
+     * `PIG_OPENAI_CACHE_DIAGNOSTICS=1`: each request names the previous response of the same model
+     * as `comparison_response_id`, and the response's `prompt_cache_diagnostics` is kept on the
+     * message as an `openai_prompt_cache` diagnostic. Without it, nothing is asked.
+     */
+    public function testACacheMissIsExplainedWhenAskedFor(): void
+    {
+        $previous = new AssistantMessage([new TextContent('ok')], Api::OpenAiResponses, 'openai', 'gpt-test', new Usage(), StopReason::Stop, responseId: 'resp_prev');
+        $model = $this->model(id: 'gpt-test', compat: new OpenAiCompat(supportsExplicitPromptCacheMode: true));
+        $context = new Context([new UserMessage('one'), $previous, new UserMessage('two')], 'Base.');
+
+        [, $body] = $this->capture($model, $context, new OpenAiOptions(apiKey: 'sk-test'));
+        $this->assertArrayNotHasKey('prompt_cache_options', $body);
+
+        $diagnostics = ['type' => 'cache_miss', 'reason' => 'tools_changed', 'comparison_reusable_tokens' => 5629, 'cache_missed_tokens' => 5629];
+        $this->server = new CannedServer();
+        $url = $this->serve([['type' => 'response.completed', 'response' => [
+            'id' => 'resp_next',
+            'status' => 'completed',
+            'prompt_cache_diagnostics' => $diagnostics,
+            'usage' => ['input_tokens' => 10, 'output_tokens' => 1, 'total_tokens' => 11],
+        ]]]);
+        putenv('PIG_OPENAI_CACHE_DIAGNOSTICS=1');
+
+        try {
+            $message = Async::run(function () use ($url, $context) {
+                $stream = (new OpenAiResponses())->stream(
+                    $this->model(id: 'gpt-test', baseUrl: $url, compat: new OpenAiCompat(supportsExplicitPromptCacheMode: true)),
+                    Transcript::normalizeContext($context),
+                    new OpenAiOptions(apiKey: 'test-key'),
+                );
+
+                foreach ($stream as $ignored) {
+                }
+
+                return $stream->result()->await();
+            });
+        } finally {
+            putenv('PIG_OPENAI_CACHE_DIAGNOSTICS');
+        }
+
+        $this->assertSame(['comparison_response_id' => 'resp_prev'], $this->server->receivedJson()['prompt_cache_options']);
+        $this->assertSame([['openai_prompt_cache', $diagnostics]], array_map(static fn ($d): array => [$d->type, $d->details], $message->diagnostics ?? []));
     }
 
     public function testTheToolChoiceAndServiceTierGoOutAndTheTierPricesTheTurn(): void

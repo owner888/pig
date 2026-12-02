@@ -73,6 +73,15 @@ Cache warming's policy is `Pig\Ai\CacheWarming` (upstream's `cache-warming.ts`),
 `Session\CacheWarmer` as upstream moved it into `pi-ai` for its p2 app (#11857), with upstream's
 function and constant names so the two read side by side; `CacheWarmer` keeps the scheduling.
 
+OpenAI's prompt cache on GPT-5.6 and later (`supportsExplicitPromptCacheMode`) has three pig additions
+in `Providers\OpenAiResponses`, each marked "pig's own" there: `long` asks for `ttl: "12h"` where
+upstream asks for `30m` (the default, so its `long` asked for nothing more than `short`); the system
+prompt ends with a `prompt_cache_breakpoint`; and `PIG_OPENAI_CACHE_DIAGNOSTICS=1` sends
+`comparison_response_id` and keeps the response's `prompt_cache_diagnostics` as a diagnostic. Changing
+the thinking level without losing the cache is upstream's `configuration_update` (#10853), ported as it
+is. Prewarming is not used: pig warms no OpenAI cache, as upstream does not (no `promptCache` lifetimes
+for OpenAI rows), and prewarming is only worth having as the warming request.
+
 Anthropic message threads (#11545) keep upstream's function names inside `Providers\Anthropic`
 (`prepareThreadRequest()`, `sendThreadRequest()`, `recordThreadReply()`, `hashThreadPrefix()`), with
 the thread state a static of that class. Upstream registers its cleanup with

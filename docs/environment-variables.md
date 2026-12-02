@@ -91,7 +91,8 @@ These variables are read by pig itself:
 | `PIG_SKIP_VERSION_CHECK` | Any non-empty value disables the Packagist latest-version request; `--offline` sets it |
 | `PIG_SELF_UPDATE_COMMAND` | Custom command `pig update` runs to update pig itself; `{packageName}`, `{version}`, and `{installSpec}` are expanded |
 | `PIG_THEME` | Initial theme for this run, like `--use-theme`; `--use-theme` wins |
-| `PIG_CACHE_RETENTION` | Set to `long` for extended provider prompt caching where supported |
+| `PIG_CACHE_RETENTION` | Set to `long` for extended provider prompt caching where supported: an hour on Anthropic, 24 hours on OpenAI models before GPT-5.6, 12 hours on GPT-5.6 and later |
+| `PIG_OPENAI_CACHE_DIAGNOSTICS` | `1`, `true` or `yes`: on GPT-5.6 and later, each request asks OpenAI why it missed the cache the previous response wrote; the answer (`prompt_cache_diagnostics`, such as `tools_changed`) is kept on the reply as a diagnostic, in the session file and in `/bug` |
 | `PIG_SHARE_VIEWER_URL` | Override the gist viewer base URL `/share` prints with `sessionShareDestination: "gist"` (default `https://pigagent.dev/session/`) |
 | `PIG_SHARE_SERVER` | Where `/share` keeps encrypted sessions and `/unshare` deletes them (default `https://pigagent.dev`) |
 | `PIG_OAUTH_CALLBACK_HOST` | Address the OpenAI Codex sign-in callback server binds to (default `127.0.0.1`); the redirect still names `localhost` |

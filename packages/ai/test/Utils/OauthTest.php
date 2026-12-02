@@ -245,9 +245,9 @@ final class OauthTest extends TestCase
 
     public function testTheBrowserFlowTakesTheCodeOffTheSocketAndClosesThePasteBox(): void
     {
+        $url = $this->serve(['access_token' => 'sk-ant-oat-b', 'refresh_token' => 'r', 'expires_in' => 3600]);
         $port = self::freePort();
         $server = new CallbackServer($port, Anthropic::CALLBACK_PATH, 'Anthropic');
-        $url = $this->serve(['access_token' => 'sk-ant-oat-b', 'refresh_token' => 'r', 'expires_in' => 3600]);
         $shown = null;
         $boxClosed = false;
 
@@ -346,9 +346,9 @@ final class OauthTest extends TestCase
 
     public function testTheBrowserFlowTakesAPastedRedirectUrlWhenTheBrowserIsElsewhere(): void
     {
+        $url = $this->serve(['access_token' => 'sk-ant-oat-p', 'refresh_token' => 'r', 'expires_in' => 3600]);
         $port = self::freePort();
         $server = new CallbackServer($port, Anthropic::CALLBACK_PATH, 'Anthropic');
-        $url = $this->serve(['access_token' => 'sk-ant-oat-p', 'refresh_token' => 'r', 'expires_in' => 3600]);
 
         $credentials = $this->onTheLoop(function () use ($url, $server): ?OauthCredentials {
             $verifier = null;
@@ -370,9 +370,9 @@ final class OauthTest extends TestCase
 
     public function testEscapingTheBrowserFlowsPasteBoxIsACancellation(): void
     {
+        $url = $this->serve(['access_token' => 'a', 'refresh_token' => 'r', 'expires_in' => 60]);
         $port = self::freePort();
         $server = new CallbackServer($port, Anthropic::CALLBACK_PATH, 'Anthropic');
-        $url = $this->serve(['access_token' => 'a', 'refresh_token' => 'r', 'expires_in' => 60]);
 
         $credentials = $this->onTheLoop(fn (): ?OauthCredentials => (new Anthropic(new HttpClient(), $url, $server))->loginWithBrowser(
             static function (string $u, ?string $i): void {
@@ -386,9 +386,9 @@ final class OauthTest extends TestCase
 
     public function testACallbackWithTheWrongStateIsRefusedByTheBrowserFlowToo(): void
     {
+        $url = $this->serve(['access_token' => 'a', 'refresh_token' => 'r', 'expires_in' => 60]);
         $port = self::freePort();
         $server = new CallbackServer($port, Anthropic::CALLBACK_PATH, 'Anthropic');
-        $url = $this->serve(['access_token' => 'a', 'refresh_token' => 'r', 'expires_in' => 60]);
 
         $problem = $this->assertThrows(OauthError::class, function () use ($url, $server, $port): void {
             $this->onTheLoop(fn (): ?OauthCredentials => (new Anthropic(new HttpClient(), $url, $server))->loginWithBrowser(
@@ -954,6 +954,11 @@ final class OauthTest extends TestCase
         $this->assertSame(['claude-sonnet-4.5' => false, 'grok-code-fast-1' => false], $seen);
     }
 
+    /**
+     * A port free now. **Take it after the token server is up** (`serve()`), never before: the probe
+     * closes the port it was given, and the next bind of port 0 in this process — the canned server's
+     * — could be handed the same one, so the sign-in found it "already in use" (seen on CI).
+     */
     private static function freePort(): int
     {
         $probe = stream_socket_server('tcp://127.0.0.1:0');
