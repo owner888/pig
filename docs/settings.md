@@ -14,6 +14,7 @@ This reference lists user-configurable settings, their types, defaults, and purp
 | `modelThinkingLevels` | object | None | Per-model startup thinking levels keyed by exact `provider/modelId`. |
 | `thinkingBudgets` | object | Built-in budgets | Token budgets for `minimal`, `low`, `medium`, and `high` thinking levels. |
 | `enabledModels` | `string[]` | All available models | Model patterns used for startup selection, model cycling, and the models `/model` and the web UI's model picker offer. Uses the same format as `--models`. `/scoped-models` writes it. |
+| `hiddenModels` | `string[]` | None | Model patterns left out of `/model`, Ctrl+P, `/scoped-models` and the web UI's model picker; every other model stays. Globs match `provider/id` or the bare id, case-insensitively: `["openai/gpt-[1-5]*", "openai/o*"]` hides OpenAI's models before GPT-6. A hidden model is still reachable with `--model` or `/model <name>`. pig's own. |
 | `fallbackModels` | `string[]` | None | pig-only. Model patterns, in `--models` format, that a turn moves on to, in order, when the current model has run out of quota. |
 | `hideThinkingBlock` | boolean | `false` | Hide thinking blocks in the transcript. In the web UI they start collapsed. |
 | `notices.cacheMisses` | boolean | `false` | Show a notice when a response re-bills a significant part of the prompt cache (20,000 tokens or $0.10 and up), such as after a model switch or an idle gap; `/session` adds the total re-billed. |

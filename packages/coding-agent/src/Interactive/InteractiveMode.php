@@ -2316,6 +2316,17 @@ final class InteractiveMode
         return $this->session->modelsOnOffer($this->auth?->availableModels() ?? Models::all());
     }
 
+    /**
+     * What `/model`, its completions and ctrl+p list: the models on offer less `hiddenModels`.
+     * `/model <name>` still reaches a hidden one, as `--model` does.
+     *
+     * @return list<Model>
+     */
+    private function modelsListed(): array
+    {
+        return $this->session->modelsListed($this->auth?->availableModels() ?? Models::all());
+    }
+
     private function cycleThinking(): void
     {
         $level = $this->session->cycleThinkingLevel();
@@ -4415,7 +4426,7 @@ final class InteractiveMode
         $wanted = mb_strtolower(trim($typed));
         $items = [];
 
-        foreach ($this->modelsWithAKey() as $model) {
+        foreach ($this->modelsListed() as $model) {
             if ($wanted !== '' && !str_contains(mb_strtolower("{$model->provider}/{$model->id}"), $wanted)) {
                 continue;
             }
@@ -4820,7 +4831,7 @@ final class InteractiveMode
         // given. A picker that offers a model whose every turn will fail is a picker that teaches
         // people not to read it, and one that offers models ctrl+p cannot reach is the same thing
         // one step milder.
-        $models = $this->modelsWithAKey();
+        $models = $this->modelsListed();
 
         if ($models === []) {
             $this->sayError('No model has a key here. /login, or set a provider key in the environment.');
@@ -4871,7 +4882,7 @@ final class InteractiveMode
 
                 // Upstream's `loadModelsFromSnapshot()`: the list again, over what the refresh left,
                 // with what was typed and the model under the cursor kept.
-                $models = $this->modelsWithAKey();
+                $models = $this->modelsListed();
 
                 if ($models !== []) {
                     $picker = $this->modelPicker($models, $picker);
@@ -5032,7 +5043,7 @@ final class InteractiveMode
             $this->sayWarning("models.json: {$problem}");
         }
 
-        $available = $this->auth?->availableModels() ?? Models::all();
+        $available = ModelResolver::visible($this->auth?->availableModels() ?? Models::all(), $this->settings->hiddenModels());
 
         if ($available === []) {
             $this->sayError('No model has a key here. /login, or set a provider key in the environment.');
@@ -5106,7 +5117,7 @@ final class InteractiveMode
         $this->refreshModelCatalogs(
             fn (): bool => in_array($selector, $this->overlay->children(), true),
             function (?ModelsRefreshResult $result, bool $timedOut, ?Throwable $error) use ($selector, $configured, $apply, $sessionScope, &$available, &$availableIds, &$enabled, &$selectionChanged): void {
-                $available = $this->auth?->availableModels() ?? Models::all();
+                $available = ModelResolver::visible($this->auth?->availableModels() ?? Models::all(), $this->settings->hiddenModels());
                 $availableIds = array_map(ScopedModelsSelector::id(...), $available);
 
                 if (!$selectionChanged && $sessionScope === []) {

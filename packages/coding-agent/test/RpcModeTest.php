@@ -1407,6 +1407,19 @@ final class RpcModeTest extends TestCase
         $this->assertTrue($first['isScoped']);
     }
 
+    /** `hiddenModels`: ctrl+p walks past a hidden model, in a scope too, while `set_model` still reaches it. */
+    public function testCyclingWalksPastHiddenModels(): void
+    {
+        [$scope] = ModelResolver::scope(['zzp-plain', 'anthropic/zzp-alpha:high'], Models::all());
+        $settings = Settings::inMemory();
+        $settings->set('hiddenModels', ['zzp-plain']);
+        $this->start(reasoning: true, settings: $settings, modelScope: $scope);
+
+        $this->assertSame('zzp-alpha', $this->data(['type' => 'cycle_model'])['model']['id']);
+        $this->assertNull($this->response(['type' => 'cycle_model'])['data'] ?? null, 'one model left to walk');
+        $this->assertSame('zzp-plain', $this->data(['type' => 'set_model', 'modelId' => 'zzp-plain'])['id']);
+    }
+
     public function testAModelThatDoesNotExistIsAnErrorNotASilentNoChange(): void
     {
         $this->start();

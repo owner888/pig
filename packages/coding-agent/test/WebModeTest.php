@@ -313,6 +313,13 @@ final class WebModeTest extends TestCase
             file_put_contents($this->home . '/settings.json', (string) json_encode(['enabledModels' => ['nothing-like-this*']]));
             $this->assertSame($all, $ids());
 
+            // `hiddenModels` names only what goes, every other model staying.
+            file_put_contents($this->home . '/settings.json', (string) json_encode(['hiddenModels' => ['openai/gpt-[1-5]*', 'openai/o*']]));
+            $hidden = $ids();
+            $this->assertNotContains('gpt-4.1', $hidden);
+            $this->assertContains('gpt-6.2-sol', $hidden);
+            $this->assertSame(array_values(array_filter($all, static fn (string $id): bool => !preg_match('/^(gpt-[1-5]|o)/i', $id))), $hidden);
+
             $server->stop();
         });
     }

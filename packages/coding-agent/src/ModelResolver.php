@@ -125,6 +125,35 @@ final class ModelResolver
     }
 
     /**
+     * The models a list shows: those no `hiddenModels` pattern names (`Settings::hiddenModels()`).
+     * A pattern is matched as a scope's glob is — against `provider/id` and the bare id,
+     * case-insensitively — and one with no wildcard names a model exactly.
+     *
+     * @template T of Model
+     * @param list<T>      $models
+     * @param list<string> $hidden
+     * @return list<T>
+     */
+    public static function visible(array $models, array $hidden): array
+    {
+        if ($hidden === []) {
+            return $models;
+        }
+
+        return array_values(array_filter($models, static function (Model $model) use ($hidden): bool {
+            foreach ($hidden as $pattern) {
+                $pattern = trim($pattern);
+
+                if (fnmatch($pattern, "{$model->provider}/{$model->id}", FNM_CASEFOLD) || fnmatch($pattern, $model->id, FNM_CASEFOLD)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+    }
+
+    /**
      * What `--models sonnet:high,'anthropic/*'` and `enabledModels` narrow the session to —
      * upstream's `resolveModelScopeFromModels()`.
      *

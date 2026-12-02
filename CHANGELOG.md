@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.53] - 2026-12-02
+
+### Added
+
+- Added the `hiddenModels` setting (pig's own): model patterns left out of `/model`, Ctrl+P, `/scoped-models` and the web UI's model picker while every other model stays — `["openai/gpt-[1-5]*", "openai/o*"]` drops OpenAI's models before GPT-6 without naming every other provider, as `enabledModels` would need. A hidden model is still reachable with `--model` or `/model <name>`, and the settings schema lists the key.
+
 ## [2.0.52] - 2026-12-02
 
 ### Fixed

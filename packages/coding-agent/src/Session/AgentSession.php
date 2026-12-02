@@ -2078,6 +2078,19 @@ final class AgentSession
     }
 
     /**
+     * What a list shows and ctrl+p walks: the models on offer less pig's `hiddenModels`
+     * (`Settings::hiddenModels()`). `modelsOnOffer()` itself keeps them, so `/model <name>` and
+     * `--model` still reach a hidden one.
+     *
+     * @param list<Model> $available
+     * @return list<Model>
+     */
+    public function modelsListed(array $available): array
+    {
+        return ModelResolver::visible($this->modelsOnOffer($available), $this->settings?->hiddenModels() ?? []);
+    }
+
+    /**
      * The next model along, applied.
      *
      * Upstream's `cycleModel()`, and it is on the session for the reason its docblock on
@@ -2102,7 +2115,7 @@ final class AgentSession
             $scope["{$choice->model->provider}/{$choice->model->id}"] = $choice;
         }
 
-        $next = ModelResolver::next($this->modelsOnOffer($available), $this->model(), $backward);
+        $next = ModelResolver::next($this->modelsListed($available), $this->model(), $backward);
 
         if ($next === null) {
             return null;

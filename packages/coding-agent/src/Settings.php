@@ -633,6 +633,22 @@ final class Settings
         $this->set('enabledModels', $patterns);
     }
 
+    /**
+     * pig's own, with no upstream counterpart: models left out of every list — `/model`, ctrl+p,
+     * `/scoped-models` and the web page's picker — while every other model stays. `enabledModels`
+     * is a list of what to keep, so dropping old GPTs there meant naming every other provider;
+     * this names only what goes: `["openai/gpt-[1-5]*", "openai/o*"]`. A hidden model is still
+     * there for `--model`, `/model <name>` and a session that was using one.
+     *
+     * @return list<string>
+     */
+    public function hiddenModels(): array
+    {
+        $patterns = $this->get('hiddenModels');
+
+        return is_array($patterns) ? array_values(array_filter($patterns, static fn (mixed $p): bool => is_string($p) && trim($p) !== '')) : [];
+    }
+
     /** Upstream's `getEnableSkillCommands()`: each skill is a `/skill:name` command. On by default. */
     public function enableSkillCommands(): bool
     {

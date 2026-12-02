@@ -2420,7 +2420,8 @@ final class HttpServer
         // models that are any use and drops the rest. Read on each ask, so a scope set in the
         // terminal is the page's at its next look. A scope that matches nothing offers everything,
         // as a session started with it does.
-        $patterns = $this->auth->settings() === null ? null : \Pig\CodingAgent\Settings::load($this->cwd)->enabledModels();
+        $settings = $this->auth->settings() === null ? null : \Pig\CodingAgent\Settings::load($this->cwd);
+        $patterns = $settings?->enabledModels();
 
         if ($patterns !== null && $patterns !== []) {
             [$scope] = ModelResolver::scope($patterns, $models);
@@ -2436,6 +2437,10 @@ final class HttpServer
                 $models = array_values($models);
             }
         }
+
+        // Less `hiddenModels`, as the terminal's lists are (`AgentSession::modelsListed()`): the
+        // models nobody uses, named without naming every provider that stays.
+        $models = ModelResolver::visible($models, $settings?->hiddenModels() ?? []);
 
         return array_values(array_map(static fn ($m) => [
             'id' => $m->id,

@@ -420,6 +420,36 @@ final class ModelResolverTest extends TestCase
         }
     }
 
+    /**
+     * `hiddenModels` names only what goes: a glob against `provider/id` or the bare id, any case,
+     * and a plain name only that model — `gpt-6` is not `gpt-6.1`.
+     */
+    public function testHiddenModelsLeaveEveryOtherModelInTheList(): void
+    {
+        $models = [
+            self::model('openai', 'gpt-4.1'),
+            self::model('openai', 'gpt-5.4'),
+            self::model('openai', 'o3'),
+            self::model('openai', 'gpt-6'),
+            self::model('openai', 'gpt-6.1'),
+            self::model('opencode-go', 'gpt-5.4'),
+            self::model('anthropic', 'claude-opus-5'),
+        ];
+        $ids = static fn (array $list): array => array_map(static fn ($m): string => "{$m->provider}/{$m->id}", $list);
+
+        $this->assertSame($models, ModelResolver::visible($models, []));
+        $this->assertSame(
+            ['openai/gpt-6', 'openai/gpt-6.1', 'opencode-go/gpt-5.4', 'anthropic/claude-opus-5'],
+            $ids(ModelResolver::visible($models, ['OpenAI/GPT-[1-5]*', 'openai/o*'])),
+        );
+        $this->assertSame(
+            ['openai/gpt-4.1', 'openai/o3', 'openai/gpt-6', 'openai/gpt-6.1', 'anthropic/claude-opus-5'],
+            $ids(ModelResolver::visible($models, ['gpt-5.4'])),
+            'a bare id is every provider\'s',
+        );
+        $this->assertSame(['openai/gpt-6.1'], array_values(array_diff($ids($models), $ids(ModelResolver::visible($models, ['openai/gpt-6.1'])))));
+    }
+
     private static function model(string $provider, string $id): \Pig\Ai\Model
     {
         return new \Pig\Ai\Model($id, $id, \Pig\Ai\Api::OpenAiCompletions, $provider, 'http://127.0.0.1:1', 100_000, 8_000);
