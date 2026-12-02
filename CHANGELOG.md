@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed GPT Sol models (`gpt-*-sol*`) on the Responses APIs (`openai-responses`, `openai-codex-responses`, `azure-openai-responses`) ending turns with a plan, acknowledgement, or apology instead of calling tools: when tools are declared, the leading developer/system item on the wire now includes tool-execution guidance, without touching `SystemPrompt`, the session transcript, or other models.
+
 ## [2.0.50] - 2026-12-02
 
 ### Fixed

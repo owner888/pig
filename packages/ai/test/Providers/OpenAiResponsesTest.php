@@ -1959,6 +1959,22 @@ final class OpenAiResponsesTest extends TestCase
         $this->assertArrayNotHasKey('temperature', $this->server->receivedJson());
     }
 
+    public function testSolModelsWithToolsReceiveTheToolExecutionNoticeOnlyOnTheWire(): void
+    {
+        $tool = new Tool('read', 'Read a file', ['type' => 'object', 'properties' => ['path' => ['type' => 'string']], 'required' => ['path']]);
+        $withTools = new Context([new UserMessage('Fix it')], 'Base system prompt.', [$tool]);
+        $withoutTools = new Context([new UserMessage('Summarize this')], 'Base system prompt.');
+
+        [, $solWithTools] = $this->capture($this->model(reasoning: true, id: 'gpt-6.2-sol'), $withTools);
+        $this->assertStringStartsWith("Base system prompt.\n\nWhen the user asks to inspect, implement, fix, or modify something", $solWithTools['input'][0]['content']);
+
+        [, $solWithoutTools] = $this->capture($this->model(reasoning: true, id: 'gpt-6.2-sol'), $withoutTools);
+        $this->assertSame('Base system prompt.', $solWithoutTools['input'][0]['content']);
+
+        [, $otherModelWithTools] = $this->capture($this->model(reasoning: true, id: 'gpt-5.4'), $withTools);
+        $this->assertSame('Base system prompt.', $otherModelWithTools['input'][0]['content']);
+    }
+
     private function send(
         Context $context,
         ?Model $model = null,

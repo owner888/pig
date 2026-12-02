@@ -108,6 +108,18 @@ final class OpenAiResponsesShared
     }
 
     /**
+     * Execution guidance appended to the leading system prompt on the wire for GPT Sol models
+     * (`gpt-*-sol*`) when tools are declared. Kept out of `SystemPrompt` and `SystemMessage` so
+     * the session transcript is untouched and other models never see it.
+     */
+    private const string SOL_TOOL_EXECUTION_NOTICE = 'When the user asks to inspect, implement, fix, or modify something — or confirms a proposed plan ("start", "do it", "go ahead", "ok", "开始", "直接做", "可以", "好") — call the relevant tools in this turn and carry out the work before answering. Never end a turn with only a plan, acknowledgement, or apology while tool calls remain.';
+
+    private static function isSolModel(string $modelId): bool
+    {
+        return preg_match('/(?:^|[\/.-])gpt-[0-9.]+-sol(?:$|-)/i', $modelId) === 1;
+    }
+
+    /**
      * Upstream's `convertResponsesMessages(model, context, allowedToolCallProviders, options)`.
      *
      * `$options` is upstream's `ConvertResponsesMessagesOptions`:
@@ -280,6 +292,10 @@ final class OpenAiResponsesShared
                 }
 
                 $parts = [$isLeadingSystemMessage ? Text::getSystemMessageText($message) : Text::renderSystemMessageUpdate($message)];
+
+                if ($isLeadingSystemMessage && $parts[0] !== '' && self::isSolModel($model->id) && (($message->toolsAdded ?? []) !== [] || $transcriptTools['requestTools'] !== [])) {
+                    $parts[] = self::SOL_TOOL_EXECUTION_NOTICE;
+                }
 
                 if ($anchorsToolChanges) {
                     // A redefinition is a removal plus an addition of the same name; only true
