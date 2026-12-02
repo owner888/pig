@@ -2456,8 +2456,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.888188,
-            "output": 1.5082,
+            "input": 0.85697,
+            "output": 1.5228,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
@@ -4883,10 +4883,10 @@
             "input": 0.1,
             "output": 0.5,
             "cacheRead": 0.004,
-            "cacheWrite": 0.125
+            "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 524288,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16017,13 +16017,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.0456,
-            "output": 0.27,
-            "cacheRead": 0.035,
+            "input": 0.04532,
+            "output": 0.13596,
+            "cacheRead": 0.001442,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
