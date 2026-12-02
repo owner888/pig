@@ -12678,13 +12678,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.89,
-            "cacheRead": 0.035,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 235929,
+        "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
