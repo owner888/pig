@@ -2531,11 +2531,11 @@
         "cost": {
             "input": 0.3,
             "output": 1.2,
-            "cacheRead": 0.006,
+            "cacheRead": 0.007,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 1048576,
+        "maxTokens": 32768,
         "compat": {
             "allowEmptySignature": true
         },
@@ -9731,6 +9731,40 @@
     },
     {
         "type": "chat",
+        "id": "subquadratic/subq-savant-1.4",
+        "name": "SubQ Savant 1.4",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.1,
+            "output": 0.5,
+            "cacheRead": 0.01,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 4194304,
+        "maxTokens": 4194304,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "tencent/hy3",
         "name": "Tencent Hy3",
         "api": "anthropic-messages",
@@ -10997,6 +11031,24 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 4096
+    },
+    {
+        "type": "classifier",
+        "id": "subquadratic/subq-snap-1.2",
+        "name": "SubQ Snap 1.2",
+        "api": "typesafe-system-one",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.04,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 393216
     },
     {
         "type": "classifier",

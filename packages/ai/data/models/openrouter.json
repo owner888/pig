@@ -2189,12 +2189,12 @@
         ],
         "cost": {
             "input": 0.5,
-            "output": 2.18,
-            "cacheRead": 0.0,
+            "output": 2.15,
+            "cacheRead": 0.35,
             "cacheWrite": 0.0
         },
         "contextWindow": 163840,
-        "maxTokens": 147456,
+        "maxTokens": 32768,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -2301,13 +2301,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.12,
-            "output": 0.17,
-            "cacheRead": 0.024,
+            "input": 0.09,
+            "output": 0.18,
+            "cacheRead": 0.018,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 393216,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -2337,9 +2337,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.0456,
-            "output": 0.27,
-            "cacheRead": 0.035,
+            "input": 0.13,
+            "output": 0.23,
+            "cacheRead": 0.125,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2456,9 +2456,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.85697,
-            "output": 1.5228,
-            "cacheRead": 0.2,
+            "input": 0.60178,
+            "output": 1.5239,
+            "cacheRead": 0.22,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2492,9 +2492,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.111,
+            "input": 0.275,
             "output": 4.3,
-            "cacheRead": 0.097,
+            "cacheRead": 0.274,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2530,7 +2530,7 @@
         ],
         "cost": {
             "input": 0.051,
-            "output": 0.567,
+            "output": 0.48,
             "cacheRead": 0.018,
             "cacheWrite": 0.0
         },
@@ -2626,6 +2626,53 @@
             "input": 0.035,
             "output": 0.149,
             "cacheRead": 0.0029,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "requiresReasoningContentOnAssistantMessages": true,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "deepseek/deepseek-v4.1-flash-1017:tee",
+        "name": "DeepSeek: DeepSeek V4.1 Flash 1017 (tee)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.006,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -4260,9 +4307,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.3,
-            "cacheRead": 0.05,
+            "input": 0.0765,
+            "output": 0.255,
+            "cacheRead": 0.0425,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -5435,9 +5482,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.015,
+            "input": 0.075,
+            "output": 0.3,
+            "cacheRead": 0.0075,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6249,32 +6296,6 @@
         },
         "contextWindow": 32768,
         "maxTokens": 26214,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        }
-    },
-    {
-        "type": "chat",
-        "id": "moonshotai/kimi-k2-0905",
-        "name": "MoonshotAI: Kimi K2 0905",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.6,
-            "output": 2.5,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144,
-        "maxTokens": 98304,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12475,9 +12496,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.083,
+            "output": 0.122,
+            "cacheRead": 0.074,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -12678,9 +12699,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.12,
-            "output": 0.9,
-            "cacheRead": 0.108,
+            "input": 0.111,
+            "output": 0.833,
+            "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13927,9 +13948,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.132,
-            "output": 0.528,
-            "cacheRead": 0.033,
+            "input": 0.0825,
+            "output": 0.33,
+            "cacheRead": 0.020625,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -14045,9 +14066,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.834,
-            "output": 2.501,
-            "cacheRead": 0.042,
+            "input": 0.7506,
+            "output": 2.2509,
+            "cacheRead": 0.0378,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -14329,7 +14350,7 @@
     {
         "type": "chat",
         "id": "upstage/solar-mini-4-5",
-        "name": "Upstage: Solar Mini 4.5",
+        "name": "Upstage: Solar Mini 4.5 (Preview)",
         "api": "openai-completions",
         "provider": "openrouter",
         "baseUrl": "https://openrouter.ai/api/v1",
@@ -15383,7 +15404,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.0699,
+            "input": 0.0697,
             "output": 1.4,
             "cacheRead": 0.0689,
             "cacheWrite": 0.0
@@ -15472,6 +15493,52 @@
         },
         "contextWindow": 1048575,
         "maxTokens": 943717,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "z-ai/glm-5.3-flash:tee",
+        "name": "Z.ai: GLM 5.3 Flash (tee)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.08,
+            "output": 0.5,
+            "cacheRead": 0.012,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -15982,9 +16049,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.0999,
+            "input": 0.1235,
             "output": 4.4,
-            "cacheRead": 0.0999,
+            "cacheRead": 0.12,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16743,9 +16810,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.4,
-            "output": 2.464,
-            "cacheRead": 0.0744,
+            "input": 1.2,
+            "output": 4.0,
+            "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -18802,38 +18869,6 @@
             "cacheRead": 2.0,
             "cacheWrite": 0.0,
             "imageOutput": 30.0
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "image",
-        "id": "openai/gpt-image-1",
-        "name": "OpenAI: GPT Image 1",
-        "api": "openrouter-images",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "input": [
-            "text",
-            "image"
-        ],
-        "output": [
-            "image"
-        ],
-        "cost": {
-            "input": 10.0,
-            "output": 10.0,
-            "cacheRead": 1.25,
-            "cacheWrite": 0.0,
-            "imageOutput": 40.0
         },
         "inputLimits": {
             "images": {
