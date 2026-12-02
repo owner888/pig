@@ -129,6 +129,8 @@ $pig->registerTool(new ToolDefinition(
 
 Pass `defaultActive: false` to register a tool inactive, as `codemode` is: it stays off until `--tools`, `defaultTools` or `setActiveTools()` names it. Returning `new AgentToolResult(..., terminate: true)` from `execute` ends the agent loop after the tool batch completes (when every call in the batch returned `terminate: true`), without making another model call.
 
+While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->partial` is true.
+
 ### 2. Guard Dangerous Operations (`tool_call`)
 
 Prompt for confirmation before destructive bash commands (`rm -rf`, `git push --force`):
