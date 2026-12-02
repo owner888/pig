@@ -2034,6 +2034,7 @@ final class OpenAiResponsesTest extends TestCase
 
         [, $solWithTools] = $this->capture($this->model(reasoning: true, id: 'gpt-6.2-sol'), $withTools);
         $this->assertStringStartsWith("Base system prompt.\n\nWhen the user asks to inspect, implement, fix, or modify something", $solWithTools['input'][0]['content']);
+        $this->assertStringContainsString('fix and re-verify it in the same turn rather than stopping to report it', $solWithTools['input'][0]['content']);
 
         [, $solWithoutTools] = $this->capture($this->model(reasoning: true, id: 'gpt-6.2-sol'), $withoutTools);
         $this->assertSame('Base system prompt.', $solWithoutTools['input'][0]['content']);

@@ -112,7 +112,7 @@ final class OpenAiResponsesShared
      * (`gpt-*-sol*`) when tools are declared. Kept out of `SystemPrompt` and `SystemMessage` so
      * the session transcript is untouched and other models never see it.
      */
-    private const string SOL_TOOL_EXECUTION_NOTICE = 'When the user asks to inspect, implement, fix, or modify something — or confirms a proposed plan ("start", "do it", "go ahead", "ok", "开始", "直接做", "可以", "好") — call the relevant tools in this turn and carry out the work before answering. Never end a turn with only a plan, acknowledgement, or apology while tool calls remain.';
+    private const string SOL_TOOL_EXECUTION_NOTICE = 'When the user asks to inspect, implement, fix, or modify something — or confirms a proposed plan (such as "start", "do it", "go ahead", or "ok" in any language) — call the relevant tools in this turn and carry out the work before answering. Never end a turn with only a plan, acknowledgement, or apology while tool calls remain. When verification, testing, or debugging uncovers an unambiguous, localized bug with a clear root cause, fix and re-verify it in the same turn rather than stopping to report it — unless the user asked for read-only inspection or the fix involves a design/UX choice.';
 
     private static function isSolModel(string $modelId): bool
     {
