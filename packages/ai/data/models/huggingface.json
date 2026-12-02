@@ -1,6 +1,39 @@
 [
     {
         "type": "chat",
+        "id": "Amazon-FMR/Ergo",
+        "name": "Ergo 1.0",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 3.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "CohereLabs/command-a-plus-05-2026-bf16",
         "name": "Command A Plus",
         "api": "openai-completions",
@@ -163,8 +196,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.3,
+            "input": 0.11,
+            "output": 0.44,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1162,8 +1195,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.18,
+            "input": 0.025,
+            "output": 0.225,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1272,8 +1305,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.85697,
-            "output": 1.5228,
+            "input": 0.888188,
+            "output": 1.5082,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1488,8 +1521,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.1,
+            "input": 0.04,
+            "output": 0.05,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -1895,8 +1928,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.3,
-            "output": 1.2,
+            "input": 0.25,
+            "output": 1.1,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
@@ -2594,8 +2627,8 @@
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 524288,
-        "maxTokens": 524288,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true

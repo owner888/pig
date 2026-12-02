@@ -271,9 +271,11 @@ final class CatalogueProvidersTest extends TestCase
         $this->assertInstanceOf(OpenAiCompat::class, $model->compat);
         $this->assertSame(['max_tokens', 'zai', true], [$model->compat->maxTokensField, $model->compat->thinkingFormat, $model->compat->zaiToolStream]);
 
-        $unpriced = self::model('zai-coding-cn', 'glm-5.4');
-        $this->assertSame([0.0, 0.0, 0.0, 0.0], [$unpriced->pricing->input, $unpriced->pricing->output, $unpriced->pricing->cacheRead, $unpriced->pricing->cacheWrite]);
-        $this->assertSame([1.4, 4.4, 0.26], [self::model('zai-coding-cn', 'glm-5.3')->pricing->input, self::model('zai-coding-cn', 'glm-5.3')->pricing->output, self::model('zai-coding-cn', 'glm-5.3')->pricing->cacheRead]);
+        // GLM-5.4 had no price in the plan until models.dev gave it GLM-5.3's (December 2026).
+        foreach (['glm-5.3', 'glm-5.4'] as $id) {
+            $priced = self::model('zai-coding-cn', $id);
+            $this->assertSame([1.4, 4.4, 0.26, 0.0], [$priced->pricing->input, $priced->pricing->output, $priced->pricing->cacheRead, $priced->pricing->cacheWrite], $id);
+        }
     }
 
     public function testOpenRoutersAnthropicLatestAliasesUseMessagesWithAdaptiveThinking(): void

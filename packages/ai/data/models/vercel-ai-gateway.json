@@ -8768,9 +8768,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
+            "input": 0.125,
+            "output": 0.4,
+            "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -8781,8 +8781,8 @@
     },
     {
         "type": "chat",
-        "id": "reflection/beam-free",
-        "name": "Beam 1.0 (Free)",
+        "id": "reflection/beam-contributor",
+        "name": "Beam 1.0 Contributor",
         "api": "anthropic-messages",
         "provider": "vercel-ai-gateway",
         "baseUrl": "https://ai-gateway.vercel.sh",
@@ -10502,6 +10502,40 @@
         },
         "contextWindow": 1000000,
         "maxTokens": 131072,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "zai/glm-5.4",
+        "name": "GLM 5.4",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.4,
+            "output": 4.4,
+            "cacheRead": 0.14,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
         "compat": {
             "allowEmptySignature": true
         },
