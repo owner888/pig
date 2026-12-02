@@ -1782,9 +1782,9 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         // redrawn one, so that is the one to update.
         const card = tab?.toolCards?.get(evt.toolCallId);
         if (card?.element.isConnected) {
-          card.updateProgress(textOf(evt.partialResult?.content));
+          card.updateProgress(textOf(evt.partialResult?.content), evt.partialResult?.details?.progress);
         } else {
-          updateToolCardProgress({ toolCallId: evt.toolCallId, output: textOf(evt.partialResult?.content) });
+          updateToolCardProgress({ toolCallId: evt.toolCallId, output: textOf(evt.partialResult?.content), progress: evt.partialResult?.details?.progress });
         }
       } else if (evt.type === "tool_execution_end") {
         const card = tab?.toolCards?.get(evt.toolCallId);
@@ -1892,6 +1892,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       const card = toolCardFor(evt.toolCallId);
       if (!card) return;
 
+      ToolCard.drawProgress(card, evt.progress, evt.output);
       const body = card.querySelector(".tool-body");
       if (body && evt.output) {
         body.innerHTML = ToolCard.bodyCopyButton() + `<div class="tool-terminal">${escapeHtml(evt.output)}</div>`;

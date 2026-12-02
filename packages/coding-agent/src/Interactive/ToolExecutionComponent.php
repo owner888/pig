@@ -31,6 +31,7 @@ use Pig\Tui\Components\Spacer;
 use Pig\Tui\Components\Text;
 use Pig\Tui\Container;
 use Pig\Tui\Images\TerminalImage;
+use Pig\Tui\ProgressBar;
 use Pig\Tui\Style;
 use Throwable;
 
@@ -923,10 +924,24 @@ final class ToolExecutionComponent extends Container
         return $header . ' ' . Themes::theme()->fg('muted', $preview);
     }
 
-    /** Upstream's `createResultFallback()`: ten lines of the text, then the hint. */
+    /**
+     * Upstream's `createResultFallback()`: ten lines of the text, then the hint.
+     *
+     * pig's own: while the tool runs, an update whose `details.progress` is a fraction is a bar
+     * and the update's first line — `[███░░░░░░░] Searching…` — so a tool says how far it is
+     * without drawing it itself, and `pig web` draws the same bar from the same field.
+     */
     private function resultFallback(): string
     {
         $output = $this->output();
+        $progress = $this->details()['progress'] ?? null;
+
+        if ($this->partial && !$this->failed && (is_int($progress) || is_float($progress)) && $progress >= 0 && $progress <= 1) {
+            $label = explode("\n", $output)[0];
+
+            return Themes::theme()->fg('accent', '[' . ProgressBar::cells((float) $progress) . ']')
+                . ($label === '' ? '' : ' ' . Themes::theme()->fg('toolOutput', $label));
+        }
 
         if ($output === '') {
             return '';

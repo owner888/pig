@@ -1991,6 +1991,8 @@ final class WebModeTest extends TestCase
           ["ls", { path: "." }],
           ["web_search", { query: "pig" }],
           ["fetch_web_page", { url: "https://x" }],
+          ["web_search", { queries: ["pig", "pi"] }],
+          ["fetch_content", { urls: ["https://x", "https://y"] }],
           ["browse_web_page", { url: "https://x" }],
           ["computer", { action: "click", coordinate: [1, 2], text: "hi" }],
           ["generate_image", { prompt: "a pig" }],
@@ -2000,6 +2002,7 @@ final class WebModeTest extends TestCase
         for (const [toolName, args] of cases) {
           const c = new ToolCard({ toolCallId: "t", toolName, arguments: args });
           c.updateProgress("partial");
+          c.updateProgress("partial", 0.5);
           c.finish({ result: { content: [{ type: "text", text: "done" }], details: { exitCode: 0 } }, isError: false });
           c.finish({ result: "plain", isError: true });
         }
@@ -2014,7 +2017,7 @@ final class WebModeTest extends TestCase
             $code = 0;
             exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' ' . escapeshellarg($root) . ' 2>&1', $out, $code);
             $this->assertSame(0, $code, "components threw while rendering:\n" . implode("\n", $out));
-            $this->assertStringContainsString('rendered 18 tool cards', implode("\n", $out));
+            $this->assertStringContainsString('rendered 20 tool cards', implode("\n", $out));
         } finally {
             unlink($file);
         }
@@ -2054,6 +2057,21 @@ final class WebModeTest extends TestCase
         assert.equal(title("ls", { limit: 3 }), "ls . (limit 3)");
         assert.equal(title("weather", { city: "Singapore", days: 3 }), 'weather city="Singapore" days=3');
         assert.equal(title("bash", { command: "make", timeout: 30 }), "$ make (timeout 30s)");
+        assert.equal(title("web_search", { queries: ["a", "b"] }), 'web_search "a", "b"');
+        assert.equal(title("fetch_content", { url: "https://x" }), "fetch_content https://x");
+
+        // A running tool's `details.progress`: a bar under the header with the update's first line,
+        // gone when an update has none and when the tool ends.
+        const running = new ToolCard({ toolCallId: "t", toolName: "web_search", arguments: {} });
+        const bar = running.element.querySelector(".tool-progress");
+        running.updateProgress("Searching 1/2\nmore", 0.5);
+        assert.equal(bar.hidden, false);
+        assert.match(bar.innerHTML, /width: 50%.*>Searching 1\/2</);
+        running.updateProgress("no fraction");
+        assert.equal(bar.hidden, true);
+        running.updateProgress("again", 1);
+        running.finish({ result: { content: [{ type: "text", text: "x" }] }, isError: false });
+        assert.equal(bar.hidden, true);
 
         const notes = (toolName, details, text = "x") => {
           const c = new ToolCard({ toolCallId: "t", toolName, arguments: {} });

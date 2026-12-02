@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### New Features
+
+- A running tool's progress bar, drawn by pig in the terminal and in `pig web` alike: an `onUpdate` whose `details` has `progress` (0 to 1) shows `[███░░░░░░░]` and the update's first line under the call, and in `pig web` a bar under the card's header that a collapsed card shows too. pi-web-access draws this bar in its own `renderResult`, which `pig web` never runs, so a search there showed only the update's text; an extension now sets the field and leaves the drawing to pig.
+
+### Fixed
+
+- Fixed `pig web`'s titles for pig-web-search's tools: `web_search` names its `queries` and `fetch_content` its `url` or `urls`, where they showed `web_search ""` and the generic `key=value` line.
+
 ## [2.0.55] - 2026-12-02
 
 ### Changed

@@ -507,6 +507,23 @@ final class ToolExecutionTest extends TestCase
     }
 
 
+    /** pig's own: a running update's `details.progress` is a bar with the update's first line. */
+    public function testARunningToolsProgressIsABarWithItsFirstLine(): void
+    {
+        $tool = $this->tool('web_search', ['query' => 'pig']);
+        $tool->updateResult(new AgentToolResult([new TextContent("Searching 2/4\nmore")], ['progress' => 0.5]), false, true);
+
+        $this->assertStringContainsString('[█████░░░░░] Searching 2/4', $this->text($tool));
+        $this->assertStringNotContainsString('more', $this->text($tool));
+
+        $tool->updateResult(new AgentToolResult([new TextContent('done')], ['progress' => 1]));
+        $this->assertStringNotContainsString('█', $this->text($tool), 'the result is the result, not a full bar');
+
+        $tool = $this->tool('web_search', ['query' => 'pig']);
+        $tool->updateResult(new AgentToolResult([new TextContent('Searching')], ['progress' => 'half']), false, true);
+        $this->assertStringNotContainsString('[', $this->text($tool), 'not a fraction: the text alone');
+    }
+
     public function testBashShowsTheCommandAndTheEndOfItsOutput(): void
     {
         $tool = $this->tool('bash', ['command' => 'make test']);

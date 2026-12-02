@@ -13,6 +13,7 @@ const TOOL_CONFIGS = {
   find: { icon: "🔎", defaultOpen: false },
   ls: { icon: "📁", defaultOpen: false },
   web_search: { icon: "🌐", defaultOpen: false },
+  fetch_content: { icon: "🌐", defaultOpen: false },
   fetch_web_page: { icon: "🌐", defaultOpen: false },
   browse_web_page: { icon: "🖥️", defaultOpen: false },
   computer: { icon: "🖱️", defaultOpen: true },
@@ -41,10 +42,33 @@ function bodyCopyButton() {
   return `<button class="tool-body-copy" title="${escapeHtml(t("copy_output"))}" onclick="event.stopPropagation(); window.copyToolOutput?.(this)">📋</button>`;
 }
 
+/**
+ * A running tool's `details.progress` (0 to 1) as a bar under the header, the first line of its
+ * text beside it — the TUI's `[███░░░░░░░] label`. Under the header rather than in the body, so a
+ * collapsed card shows it too, as it shows the footer; an update without one hides it.
+ */
+function drawProgress(element, progress, text) {
+  const el = element.querySelector(".tool-progress");
+  if (!el) return;
+  if (typeof progress !== "number" || !(progress >= 0 && progress <= 1)) {
+    el.hidden = true;
+    return;
+  }
+  const label = String(text ?? "").split("\n")[0];
+  el.innerHTML = `<div class="panel-meter-bar"><div style="width: ${Math.round(progress * 100)}%"></div></div>`
+    + `<span class="tool-progress-label">${escapeHtml(label)}</span>`;
+  el.hidden = false;
+}
+
 export class ToolCard {
   /** For a body drawn outside this class (`app.js`), so it gets the same button. */
   static bodyCopyButton() {
     return bodyCopyButton();
+  }
+
+  /** For a card drawn outside this class (`app.js`, after a reconnect), so it gets the same bar. */
+  static drawProgress(element, progress, text) {
+    drawProgress(element, progress, text);
   }
 
   constructor(evt) {
@@ -101,8 +125,15 @@ export class ToolCard {
         return `find ${args.pattern || ""} in ${args.path || "."}${limit(" (limit %s)")}`;
       case "ls":
         return `ls ${args.path || "."}${limit(" (limit %s)")}`;
-      case "web_search":
-        return `web_search "${args.query || ""}"`;
+      // pig-web-search's: `queries` and `urls` as pi-web-access takes them, or the one `query`/`url`.
+      case "web_search": {
+        const queries = Array.isArray(args.queries) && args.queries.length > 0 ? args.queries : [args.query || ""];
+        return `web_search ${queries.map((q) => `"${q}"`).join(", ")}`;
+      }
+      case "fetch_content": {
+        const urls = Array.isArray(args.urls) && args.urls.length > 0 ? args.urls : [args.url || ""];
+        return `fetch_content ${urls.join(", ")}`;
+      }
       case "fetch_web_page":
       case "browse_web_page":
         return `${this.toolName} ${args.url || ""}`;
@@ -150,6 +181,7 @@ export class ToolCard {
           </span>
         </div>
       </div>
+      <div class="tool-progress" hidden></div>
       <div class="tool-nested" hidden></div>
       <div class="tool-body ${isExpanded ? 'expanded' : ''}">${bodyHtml}</div>
       <div class="tool-details-footer" hidden></div>
@@ -252,9 +284,11 @@ export class ToolCard {
     chevron.classList.toggle("expanded", isExp);
   }
 
-  updateProgress(output) {
+  /** @param {number} [progress] the update's `details.progress`, drawn as a bar when it has one */
+  updateProgress(output, progress) {
     if (output === undefined || output === null) return;
     this.rawOutput = String(output);
+    drawProgress(this.element, progress, this.rawOutput);
     const body = this.element.querySelector(".tool-body");
     if (!body) return;
 
@@ -351,6 +385,7 @@ export class ToolCard {
     }
 
     this.element.dataset.status = this.isError ? "error" : "done";
+    drawProgress(this.element, undefined);
     const body = this.element.querySelector(".tool-body");
     if (body) {
       body.innerHTML = bodyCopyButton() + this.formatResultBody();

@@ -1419,6 +1419,24 @@
     .tool-nested-args, .tool-nested-time { color: var(--color-dim); }
     .tool-nested-error { padding-left: 1.2em; color: var(--color-error); white-space: pre-wrap; }
     .tool-nested-note { color: var(--color-warning); }
+    /* A running tool's `details.progress`: the panels' meter bar, with the update's first line. */
+    .tool-progress {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding: var(--space-2) 14px;
+      border-top: 1px solid var(--color-divider);
+    }
+    .tool-progress[hidden] { display: none; }
+    .tool-progress .panel-meter-bar { flex: 0 0 120px; }
+    .tool-progress-label {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--color-text-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .tool-details-footer {
       padding: 8px 14px;
       border-top: 1px dashed var(--color-divider);

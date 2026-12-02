@@ -323,6 +323,11 @@ things about them:
 - **`renderCall` gets the arguments as they stand**, which mid-stream may be half a JSON
   object. Every field is therefore optional to the renderer, exactly as it is to the built-in
   headings.
+- **A progress bar is not the renderer's to draw.** An update whose `details['progress']` is a
+  fraction is drawn by the default result as `[███░░░░░░░] <first line>` (`Pig\Tui\ProgressBar`)
+  and by `pig web`'s card as a bar under its header (`ToolCard`'s `drawProgress()`), because
+  `pig web` never runs `renderResult`: a bar drawn there is a bar only the terminal sees. A
+  renderer that wants the bar returns null while `$options->partial` (pig-web-search does).
 
 `CustomToolAPI.ui` is ported as `ExtensionUi`, in both `$pig->ui()` and the context handed to
 `execute`. Nothing of upstream's custom-tool module is left out.
