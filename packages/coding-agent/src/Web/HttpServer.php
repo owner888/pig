@@ -13,6 +13,7 @@ use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\ModelRefresh;
 use Pig\CodingAgent\Packages\PackageError;
 use Pig\CodingAgent\Packages\PackageManager;
 use Pig\CodingAgent\Rpc\RpcClient;
@@ -875,6 +876,12 @@ final class HttpServer
             if ($this->auth->path() !== null) {
                 $this->auth->reload();
             }
+
+            // And the saved catalogs, as a terminal's pig lays them before it resolves a model: the
+            // shell starts none of the refreshes that write them — its conversations and the
+            // terminal's do — so without this the page listed the shipped catalog, every OpenCode Go
+            // or OpenRouter model the key cannot use among them. No network: just the file.
+            ModelRefresh::refresh($this->auth, Models::builtinProviders(), allowNetwork: false);
 
             $conn->sendResponse(200, $json, json_encode($this->getModelsPayload()));
 

@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed `pig web`'s model picker listing every model of the shipped catalog: the page's list now has the saved catalogs the terminal has, read from `models-store.json` on each ask, so it shows only the OpenCode Go and OpenRouter models the key can use, as `/model` in the terminal does.
+
 ## [2.0.49] - 2026-12-02
 
 ### Fixed

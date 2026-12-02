@@ -244,6 +244,45 @@ final class WebModeTest extends TestCase
         });
     }
 
+    /**
+     * The page's model list is the terminal's: the saved catalogs laid as `bin/pig` lays them, read
+     * on each ask. The shell runs none of the refreshes that write them, so it listed the shipped
+     * catalog — every OpenCode Go model, where the key's workspace has two.
+     */
+    public function testTheModelListHasTheSavedCatalogsTheTerminalHas(): void
+    {
+        $port = 28144;
+        $file = $this->home . '/auth.json';
+        file_put_contents($file, (string) json_encode(['opencode-go' => ['type' => 'api_key', 'key' => 'sk-go']]));
+        $go = array_values(array_filter(\Pig\Ai\Models::all(), static fn ($m): bool => $m->provider === 'opencode-go'));
+        $this->assertGreaterThan(2, count($go));
+        $server = $this->server($port, Auth::discover($file));
+
+        try {
+            Async::run(function () use ($server, $port, $go) {
+                $server->start();
+                $http = new HttpClient(2.0);
+                $listed = fn (): array => array_column(array_values(array_filter(
+                    json_decode($http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/models"))->body->all(), true),
+                    static fn (array $m): bool => $m['provider'] === 'opencode-go',
+                )), 'id');
+
+                $this->assertCount(count($go), $listed(), 'nothing saved yet: the shipped catalog');
+
+                // A conversation's (or the terminal's) refresh saves the key's list meanwhile.
+                file_put_contents($this->home . '/models-store.json', (string) json_encode(['opencode-go' => [
+                    'models' => [\Pig\Ai\ModelJson::encode($go[1])],
+                    'checkedAt' => 1,
+                ]]));
+                $this->assertSame([$go[1]->id], $listed());
+
+                $server->stop();
+            });
+        } finally {
+            \Pig\Ai\Models::useProviderCatalog('opencode-go', null);
+        }
+    }
+
     public function testTheKeyPanelStoresAndRemovesAKeyAndTheModelsFollow(): void
     {
         $port = 28143;
