@@ -6978,42 +6978,6 @@
     },
     {
         "type": "chat",
-        "id": "openai/gpt-4-turbo:batch",
-        "name": "OpenAI: GPT-4 Turbo (batch)",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 5.0,
-            "output": 15.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 128000,
-        "maxTokens": 4096,
-        "compat": {
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "openai/gpt-4.1",
         "name": "OpenAI: GPT-4.1",
         "api": "openai-completions",
@@ -7140,42 +7104,6 @@
         },
         "contextWindow": 1047576,
         "maxTokens": 942818,
-        "compat": {
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
-        "id": "openai/gpt-4.1-nano:batch",
-        "name": "OpenAI: GPT-4.1 Nano (batch)",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.05,
-            "output": 0.2,
-            "cacheRead": 0.0125,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1047576,
-        "maxTokens": 32768,
         "compat": {
             "supportsStrictMode": true,
             "thinkingFormat": "openrouter",
@@ -11565,45 +11493,6 @@
     },
     {
         "type": "chat",
-        "id": "openai/o4-mini:batch",
-        "name": "OpenAI: o4 Mini (batch)",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": null
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.55,
-            "output": 2.2,
-            "cacheRead": 0.1375,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 200000,
-        "maxTokens": 100000,
-        "compat": {
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "openrouter/auto",
         "name": "Auto Router",
         "api": "openai-completions",
@@ -12586,9 +12475,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.083,
-            "output": 0.122,
-            "cacheRead": 0.075,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.076,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,

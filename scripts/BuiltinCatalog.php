@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-02T08:04:10Z';
+    public const string GENERATED_AT = '2026-12-02T09:05:06Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2010,12 +2010,10 @@ final class BuiltinCatalog
         'openai/gpt-3.5-turbo-0613' => ['OpenAI: GPT-3.5 Turbo (older v0613)', Api::OpenAiCompletions, 4_095, 3_685, false, false, 1.0, 2.0, 0.0, 0.0],
         'openai/gpt-3.5-turbo-16k' => ['OpenAI: GPT-3.5 Turbo 16k', Api::OpenAiCompletions, 16_385, 4_096, false, false, 3.0, 4.0, 0.0, 0.0],
         'openai/gpt-4' => ['OpenAI: GPT-4', Api::OpenAiCompletions, 8_191, 4_096, false, false, 30.0, 60.0, 0.0, 0.0],
-        'openai/gpt-4-turbo:batch' => ['OpenAI: GPT-4 Turbo (batch)', Api::OpenAiCompletions, 128_000, 4_096, false, true, 5.0, 15.0, 0.0, 0.0],
         'openai/gpt-4.1' => ['OpenAI: GPT-4.1', Api::OpenAiCompletions, 1_047_576, 32_768, false, true, 2.0, 8.0, 0.5, 0.0],
         'openai/gpt-4.1-mini' => ['OpenAI: GPT-4.1 Mini', Api::OpenAiCompletions, 1_047_576, 32_768, false, true, 0.4, 1.6, 0.1, 0.0],
         'openai/gpt-4.1-mini:batch' => ['OpenAI: GPT-4.1 Mini (batch)', Api::OpenAiCompletions, 1_047_576, 32_768, false, true, 0.2, 0.8, 0.05, 0.0],
         'openai/gpt-4.1-nano' => ['OpenAI: GPT-4.1 Nano', Api::OpenAiCompletions, 1_047_576, 942_818, false, true, 0.1, 0.4, 0.03, 0.0],
-        'openai/gpt-4.1-nano:batch' => ['OpenAI: GPT-4.1 Nano (batch)', Api::OpenAiCompletions, 1_047_576, 32_768, false, true, 0.05, 0.2, 0.0125, 0.0],
         'openai/gpt-4.1:batch' => ['OpenAI: GPT-4.1 (batch)', Api::OpenAiCompletions, 1_047_576, 32_768, false, true, 1.0, 4.0, 0.25, 0.0],
         'openai/gpt-4o' => ['OpenAI: GPT-4o', Api::OpenAiCompletions, 128_000, 16_384, false, true, 2.5, 10.0, 1.25, 0.0],
         'openai/gpt-4o-2024-05-13' => ['OpenAI: GPT-4o (2024-05-13)', Api::OpenAiCompletions, 128_000, 4_096, false, true, 5.0, 15.0, 0.0, 0.0],
@@ -2108,7 +2106,6 @@ final class BuiltinCatalog
         'openai/o3' => ['OpenAI: o3', Api::OpenAiCompletions, 200_000, 100_000, true, true, 2.0, 8.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3-pro' => ['OpenAI: o3 Pro', Api::OpenAiCompletions, 200_000, 100_000, true, true, 20.0, 80.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openai/o3:batch' => ['OpenAI: o3 (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, true, 1.0, 4.0, 0.25, 0.0, 'thinkingLevelMap' => ['off' => null]],
-        'openai/o4-mini:batch' => ['OpenAI: o4 Mini (batch)', Api::OpenAiCompletions, 200_000, 100_000, true, true, 0.55, 2.2, 0.1375, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'openrouter/auto' => ['Auto Router', Api::OpenAiCompletions, 2_000_000, 4_096, true, true, 0.0, 0.0, 0.0, 0.0],
         'openrouter/auto-beta' => ['Auto Router (Beta)', Api::OpenAiCompletions, 2_000_000, 128_000, true, true, 0.0, 0.0, 0.0, 0.0],
         'openrouter/auto-code' => ['Auto Code', Api::OpenAiCompletions, 2_000_000, 128_000, true, true, 0.0, 0.0, 0.0, 0.0],
@@ -2138,7 +2135,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b' => ['Qwen: Qwen3.5-27B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.26, 2.6, 0.0, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.14, 1.0, 0.05, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.5, 3.6, 0.3, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.083, 0.122, 0.075, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.076, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
