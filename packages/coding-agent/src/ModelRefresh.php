@@ -15,6 +15,7 @@ use Pig\Ai\ImageModel;
 use Pig\Ai\Model;
 use Pig\Ai\ModelJson;
 use Pig\Ai\Models;
+use Pig\Ai\Providers\OpenCodeGoModels;
 use Pig\Ai\Providers\OpenRouterUserModels;
 use Pig\Ai\RemoteCatalog;
 use Pig\Async\AbortController;
@@ -39,7 +40,7 @@ use Throwable;
  * - **The built-in providers refresh too**: each one's catalog from the catalog server
  *   (`Ai\RemoteCatalog`, upstream's `withRemoteCatalog()`) is laid over its shipped models when it
  *   is newer than them, and OpenRouter's is narrowed to the models the key may use
- *   (`withPersonalizedCatalog()`).
+ *   (`withPersonalizedCatalog()`) — OpenCode Go's too, which upstream does not narrow.
  *   A provider an extension replaced is left out.
  * - **A failure is the provider's**, kept in the result's `errors` and nowhere else, so one
  *   provider that cannot be reached does not stop the next.
@@ -176,6 +177,7 @@ final class ModelRefresh
 
         $one = static fn (string $id): mixed => match ($id) {
             'openrouter' => self::openRouter($auth, $baseUrl, $allowNetwork, $signal),
+            'opencode-go' => self::openCodeGo($auth, $baseUrl, $allowNetwork, $signal),
             default => self::remoteCatalog($auth, $id, $baseUrl, $allowNetwork, $force, $signal),
         };
 
@@ -260,27 +262,87 @@ final class ModelRefresh
     }
 
     /**
-     * Upstream's `withPersonalizedCatalog(openrouter, personalizeOpenRouterCatalog)`: the saved list
-     * replaces the OpenRouter catalog, offline too ("The combined list is saved and replaces the
-     * OpenRouter catalog, including offline"); then, with a key and the network, the built-in models
-     * and a newer catalog from the catalog server, narrowed by `GET /models/user` to the chat models
-     * the key may use — asked at the base URL the catalog's rows have, so a regional endpoint
-     * `models.json` set applies its region's filtering — and saved. No refresh interval and no
-     * `ETag`. A key the endpoint rejects, or an endpoint that is not there, keeps every model.
+     * Upstream's `withPersonalizedCatalog(openrouter, personalizeOpenRouterCatalog)`: the chat
+     * models narrowed by `GET /models/user` to those the key may use, with its limits and prices —
+     * asked at the base URL the catalog's rows have, so a regional endpoint `models.json` set
+     * applies its region's filtering. The other model types are kept as they are.
      */
     private static function openRouter(Auth $auth, ?string $baseUrl, bool $allowNetwork, AbortSignal $signal): void
     {
-        $stored = self::read($auth, 'openrouter');
-        $saved = $stored === null ? [] : self::migrateOpenRouterChatImageApi(RemoteCatalog::models('openrouter', $stored['models']));
-        // An empty list — nothing saved yet, or one saved before the list held models — is the
-        // built-in catalog.
-        Models::useProviderCatalog('openrouter', $saved === [] ? null : $saved, replace: true);
+        self::personalized($auth, 'openrouter', $baseUrl, $allowNetwork, $signal, self::migrateOpenRouterChatImageApi(...), static function (string $key, array $catalog, AbortSignal $signal): ?array {
+            $chat = array_values(array_filter($catalog, static fn ($model): bool => $model instanceof Model));
+            $endpoint = null;
+
+            foreach (Models::all() as $model) {
+                if ($model->provider === 'openrouter' && $model->api === Api::OpenAiCompletions) {
+                    $endpoint = $model->baseUrl;
+
+                    break;
+                }
+            }
+
+            $allowed = OpenRouterUserModels::fetch($key, $endpoint ?? ($chat[0] ?? null)?->baseUrl, signal: $signal);
+
+            return $allowed === null
+                ? null
+                : [...OpenRouterUserModels::personalize($chat, $allowed), ...array_filter($catalog, static fn ($model): bool => !$model instanceof Model)];
+        });
+    }
+
+    /**
+     * OpenCode Go narrowed the way OpenRouter is (`OpenCodeGoModels`): every model type to those
+     * `GET /inference/go/v1/models` lists for the key, asked of the host the catalog's rows send
+     * requests to. Rows a `models.json` pointed elsewhere are left as they are.
+     */
+    private static function openCodeGo(Auth $auth, ?string $baseUrl, bool $allowNetwork, AbortSignal $signal): void
+    {
+        self::personalized($auth, 'opencode-go', $baseUrl, $allowNetwork, $signal, static fn (array $models): array => $models, static function (string $key, array $catalog, AbortSignal $signal): ?array {
+            $root = null;
+
+            foreach (Models::all() as $model) {
+                if ($model->provider === 'opencode-go') {
+                    $root = OpenCodeGoModels::root($model->baseUrl);
+
+                    break;
+                }
+            }
+
+            $allowed = $root === null ? null : OpenCodeGoModels::fetch($key, $root, signal: $signal);
+
+            return $allowed === null ? null : OpenCodeGoModels::personalize($catalog, $allowed);
+        });
+    }
+
+    /**
+     * Upstream's `withPersonalizedCatalog()`: the saved list replaces the provider's catalog, offline
+     * too ("The combined list is saved and replaces the OpenRouter catalog, including offline");
+     * then, with a key and the network, the built-in models and a newer catalog from the catalog
+     * server, passed through `$personalize` and saved. No refresh interval and no `ETag`. A
+     * `$personalize` that answers null — the key rejected, or no list to ask — keeps every model.
+     *
+     * @param \Closure(list<Model|ClassifierModel|ImageModel>): list<Model|ClassifierModel|ImageModel> $migrate a saved list read back
+     * @param \Closure(string, list<Model|ClassifierModel|ImageModel>, AbortSignal): (list<Model|ClassifierModel|ImageModel>|null) $personalize
+     */
+    private static function personalized(Auth $auth, string $provider, ?string $baseUrl, bool $allowNetwork, AbortSignal $signal, \Closure $migrate, \Closure $personalize): void
+    {
+        $stored = self::read($auth, $provider);
+
+        if (isset($stored['lastModified'])) {
+            // The catalog server's answer, saved by `remoteCatalog()` before this provider was
+            // narrowed (OpenCode Go until 2.0.49): laid over the built-in models when newer, as it was.
+            Models::useProviderCatalog($provider, self::newer($provider, $stored));
+        } else {
+            $saved = $stored === null ? [] : $migrate(RemoteCatalog::models($provider, $stored['models']));
+            // An empty list — nothing saved yet, or one saved before the list held models — is the
+            // built-in catalog.
+            Models::useProviderCatalog($provider, $saved === [] ? null : $saved, replace: true);
+        }
 
         if (!$allowNetwork || $signal->aborted()) {
             return;
         }
 
-        $key = $auth->apiKey('openrouter');
+        $key = $auth->apiKey($provider);
 
         if ($key === null || $key === '' || $key === \Pig\Ai\Stream::AMBIENT_AUTH_MARKER) {
             return;
@@ -289,7 +351,7 @@ final class ModelRefresh
         $remote = [];
 
         if ($baseUrl !== null) {
-            [$response, $body] = RemoteCatalog::request('openrouter', $baseUrl, signal: $signal);
+            [$response, $body] = RemoteCatalog::request($provider, $baseUrl, signal: $signal);
 
             if ($signal->aborted()) {
                 return;
@@ -297,40 +359,27 @@ final class ModelRefresh
 
             if ($response->status !== 404 && $response->status !== 501) {
                 if (!$response->isSuccessful()) {
-                    throw new RuntimeException("Model catalog request failed for openrouter: {$response->status}");
+                    throw new RuntimeException("Model catalog request failed for {$provider}: {$response->status}");
                 }
 
-                $catalog = RemoteCatalog::read('openrouter', $response, $body);
+                $catalog = RemoteCatalog::read($provider, $response, $body);
 
                 if (RemoteCatalog::isNewer($catalog['lastModified'], Models::builtinGeneratedAt())) {
-                    $remote = self::migrateOpenRouterChatImageApi(RemoteCatalog::models('openrouter', $catalog['models']));
+                    $remote = $migrate(RemoteCatalog::models($provider, $catalog['models']));
                 }
             }
         }
 
-        $catalog = self::merged(Models::builtinModelsOf('openrouter'), $remote);
-        $chat = array_values(array_filter($catalog, static fn ($model): bool => $model instanceof Model));
-        $endpoint = null;
-
-        foreach (Models::all() as $model) {
-            if ($model->provider === 'openrouter' && $model->api === Api::OpenAiCompletions) {
-                $endpoint = $model->baseUrl;
-
-                break;
-            }
-        }
-
-        $allowed = OpenRouterUserModels::fetch($key, $endpoint ?? ($chat[0] ?? null)?->baseUrl, signal: $signal);
+        $catalog = self::merged(Models::builtinModelsOf($provider), $remote);
+        $personal = $personalize($key, $catalog, $signal);
 
         if ($signal->aborted()) {
             return;
         }
 
-        $personal = $allowed === null
-            ? $catalog
-            : [...OpenRouterUserModels::personalize($chat, $allowed), ...array_filter($catalog, static fn ($model): bool => !$model instanceof Model)];
-        self::write($auth, 'openrouter', ['models' => array_map(ModelJson::encode(...), array_values($personal)), 'checkedAt' => self::now()]);
-        Models::useProviderCatalog('openrouter', array_values($personal), replace: true);
+        $personal = array_values($personal ?? $catalog);
+        self::write($auth, $provider, ['models' => array_map(ModelJson::encode(...), $personal), 'checkedAt' => self::now()]);
+        Models::useProviderCatalog($provider, $personal, replace: true);
     }
 
     /**

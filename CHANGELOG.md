@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed `/model` listing every OpenCode Go model whatever the subscription: with an OpenCode Go key, the catalog is narrowed to the models `GET /inference/go/v1/models` lists for that key's workspace, as an OpenRouter key's is to `/models/user`. The narrowed list is saved in `models-store.json` and stands offline; a rejected key, or rows a `models.json` points at a proxy, keep every model.
+
 ## [2.0.48] - 2026-12-02
 
 ### Added

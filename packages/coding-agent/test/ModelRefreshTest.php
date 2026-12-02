@@ -28,6 +28,9 @@ final class ModelRefreshTest extends TestCase
     /** A developer's own key would send the OpenRouter refresh to the network. */
     private string|false $openRouterKey = false;
 
+    /** And OpenCode Go's. */
+    private string|false $openCodeKey = false;
+
     #[\Override]
     protected function setUp(): void
     {
@@ -36,6 +39,8 @@ final class ModelRefreshTest extends TestCase
         putenv("PIG_CODING_AGENT_DIR={$this->home}");
         $this->openRouterKey = getenv('OPENROUTER_API_KEY');
         putenv('OPENROUTER_API_KEY');
+        $this->openCodeKey = getenv('OPENCODE_API_KEY');
+        putenv('OPENCODE_API_KEY');
     }
 
     #[\Override]
@@ -47,6 +52,10 @@ final class ModelRefreshTest extends TestCase
 
         if ($this->openRouterKey !== false) {
             putenv("OPENROUTER_API_KEY={$this->openRouterKey}");
+        }
+
+        if ($this->openCodeKey !== false) {
+            putenv("OPENCODE_API_KEY={$this->openCodeKey}");
         }
 
         exec('rm -rf ' . escapeshellarg($this->home));
@@ -247,6 +256,65 @@ final class ModelRefreshTest extends TestCase
         $stored = json_decode((string) file_get_contents("{$this->home}/models-store.json"), true)['openrouter']['models'];
         $this->assertSame(1 + $images + $classifiers, count($stored));
         $this->assertSame(['chat', $kept->id, 7777], [$stored[0]['type'], $stored[0]['id'], $stored[0]['contextWindow']]);
+    }
+
+    /**
+     * OpenCode Go lists every Go model to every key; the key's own list (`GET /inference/go/v1/models`,
+     * asked of the host the rows send requests to) narrows it, and the narrowed list is saved and
+     * stands offline.
+     */
+    public function testOpenCodeGoIsNarrowedToTheKeysModelsAndTheListStandsOffline(): void
+    {
+        $go = array_values(array_filter(Models::all(), static fn ($m): bool => $m->provider === 'opencode-go'));
+        $this->assertGreaterThan(2, count($go));
+        $kept = [$go[0]->id, $go[2]->id];
+        $server = new CannedServer();
+        $body = (string) json_encode(['object' => 'list', 'data' => array_map(static fn (string $id): array => ['id' => $id, 'object' => 'model'], [...$kept, 'not-in-the-catalog'])]);
+        $base = rtrim($server->start(["HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " . strlen($body) . "\r\n\r\n{$body}"]), '/');
+        $auth = Auth::discover("{$this->home}/auth.json");
+        $auth->setApiKey('opencode-go', 'sk-go');
+        Models::useOverlay(static fn (array $models): array => array_map(
+            static fn ($m) => $m->provider === 'opencode-go' ? new \Pig\Ai\Model(...[...get_object_vars($m), 'baseUrl' => "{$base}/inference/go/openai/v1"]) : $m,
+            $models,
+        ));
+
+        try {
+            $result = Async::run(fn () => ModelRefresh::refresh($auth, ['opencode-go']));
+
+            $this->assertSame([], $result->errors);
+            $this->assertStringContainsString('GET /inference/go/v1/models ', $server->receivedHead());
+            $this->assertStringContainsStringIgnoringCase('authorization: Bearer sk-go', $server->receivedHead());
+            $now = static fn (): array => array_values(array_map(static fn ($m): string => $m->id, array_filter(Models::all(), static fn ($m): bool => $m->provider === 'opencode-go')));
+            $this->assertSame($kept, $now());
+            $stored = json_decode((string) file_get_contents("{$this->home}/models-store.json"), true)['opencode-go'];
+            $this->assertSame($kept, array_column($stored['models'], 'id'));
+
+            Models::useProviderCatalog('opencode-go', null);
+            ModelRefresh::refresh($auth, ['opencode-go'], allowNetwork: false);
+            $this->assertSame($kept, $now(), 'the saved list, offline');
+        } finally {
+            Models::useProviderCatalog('opencode-go', null);
+        }
+    }
+
+    /** An OpenCode Go entry the catalog server's refresh saved before it was narrowed: laid over as it was. */
+    public function testAnOpenCodeGoCatalogSavedBeforeItWasNarrowedIsLaidOverAsBefore(): void
+    {
+        $go = array_values(array_filter(Models::all(), static fn ($m): bool => $m->provider === 'opencode-go'));
+        $entries = [[...ModelJson::encode($go[0]), 'name' => 'Renamed']];
+
+        try {
+            $this->store('opencode-go', ['models' => $entries, 'checkedAt' => 1, 'lastModified' => Models::builtinGeneratedAt() + 1000]);
+            ModelRefresh::refresh(Auth::discover("{$this->home}/auth.json"), ['opencode-go'], allowNetwork: false);
+            $now = array_values(array_filter(Models::all(), static fn ($m): bool => $m->provider === 'opencode-go'));
+            $this->assertSame([count($go), 'Renamed'], [count($now), $now[0]->name], 'laid over, not in place of, the built-in models');
+
+            $this->store('opencode-go', ['models' => $entries, 'checkedAt' => 1, 'lastModified' => Models::builtinGeneratedAt()]);
+            ModelRefresh::refresh(Auth::discover("{$this->home}/auth.json"), ['opencode-go'], allowNetwork: false);
+            $this->assertSame($go[0]->name, array_values(array_filter(Models::all(), static fn ($m): bool => $m->provider === 'opencode-go'))[0]->name, 'and an older one not');
+        } finally {
+            Models::useProviderCatalog('opencode-go', null);
+        }
     }
 
     public function testANewerSavedCatalogIsLaidOverTheBuiltInModelsAndAnOlderOneIsNot(): void
