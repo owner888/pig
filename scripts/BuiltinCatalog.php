@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-02T09:05:06Z';
+    public const string GENERATED_AT = '2026-12-02T09:58:31Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2135,7 +2135,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b' => ['Qwen: Qwen3.5-27B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.26, 2.6, 0.0, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.14, 1.0, 0.05, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.5, 3.6, 0.3, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.076, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.0765, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
@@ -2193,7 +2193,7 @@ final class BuiltinCatalog
         'x-ai/grok-4.7' => ['SpaceXSI: Grok 4.7', Api::OpenAiCompletions, 500_000, 450_000, true, true, 2.0, 6.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null], 'tiers' => [[200_000, 4.0, 12.0, 1.0, 0.0]]],
         'x-ai/grok-4.7:batch' => ['SpaceXSI: Grok 4.7 (batch)', Api::OpenAiCompletions, 500_000, 450_000, true, true, 1.6, 4.8, 0.4, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null], 'tiers' => [[200_000, 3.2, 9.6, 0.8, 0.0]]],
         'xiaomi/mimo-v2.6-flash' => ['Xiaomi: MiMo-V2.6-Flash', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.14, 0.28, 0.0028, 0.0],
-        'xiaomi/mimo-v2.6-flash-mopd' => ['Xiaomi: MiMo-V2.6-Flash-MOPD', Api::OpenAiCompletions, 1_048_576, 32_768, true, true, 0.5, 1.0, 0.05, 0.0],
+        'xiaomi/mimo-v2.6-flash-mopd' => ['Xiaomi: MiMo-V2.6-Flash-MOPD', Api::OpenAiCompletions, 1_048_576, 32_768, true, true, 0.25, 0.5, 0.025, 0.0],
         'xiaomi/mimo-v2.6-pro' => ['Xiaomi: MiMo-V2.6-Pro', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.435, 0.87, 0.0036, 0.0],
         'xiaomi/mimo-v2.6-pro-ultraspeed' => ['Xiaomi: MiMo-V2.6-Pro-UltraSpeed', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 4.35, 8.7, 0.036, 0.0],
         'z-ai/glm-4.5' => ['Z.ai: GLM 4.5', Api::OpenAiCompletions, 131_072, 98_304, true, false, 0.6, 2.2, 0.11, 0.0],
