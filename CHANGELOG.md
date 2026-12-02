@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.57] - 2026-12-02
+
+### Fixed
+
+- Refined the wire-only tool-execution guidance for GPT Sol models (`gpt-*-sol*`) on the OpenAI Responses API so that clear, localized bugs uncovered during verification, testing, or debugging are fixed and re-verified in the same turn instead of stopping to report them, while keeping read-only inspections and design/UX choices guarded and using language-neutral confirmation examples.
+
 ## [2.0.56] - 2026-12-02
 
 ### New Features
