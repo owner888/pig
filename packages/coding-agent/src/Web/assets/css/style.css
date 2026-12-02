@@ -1139,6 +1139,11 @@
       gap: 10px;
       margin-bottom: 8px;
     }
+    /* The files an answer linked to (`files.js`): each a link, shown as an attachment's tile or a picture. */
+    .file-cards { margin: var(--space-2) 0 0; }
+    a.file-card { display: block; color: inherit; text-decoration: none; }
+    a.file-card:hover .pending-file-tile { border-color: var(--color-primary); }
+    a.file-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: var(--radius-xl); }
     .msg-images-grid {
       display: flex;
       flex-wrap: wrap;

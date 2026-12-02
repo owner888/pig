@@ -8,6 +8,7 @@ import { t, __t, currentLocale, setLocale, applyI18n, onLocaleChanged, loadExten
 import { openThemeModal, initTheme, applyTheme, hasTheme, onThemeApplied, currentTheme } from "./theme.js";
 import { clientId, network } from "./network.js";
 import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode } from "./markdown.js";
+import { fileKindOf, fileTileHtml } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
 import { ToolCard } from "./components/ToolCard.js";
@@ -1006,6 +1007,31 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       fileInput.value = "";
     });
 
+    // A file an answer linked to (`files.js`), as its link in the text or its card under it: an
+    // image in the lightbox and a text file in the viewer an attachment opens in; anything else
+    // the link opens — a PDF in the browser's viewer, the rest downloaded.
+    document.addEventListener("click", (e) => {
+      const link = e.target.closest?.("a.file-card, a.file-link");
+      if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const { kind, path } = link.dataset;
+      if (kind === "image") {
+        e.preventDefault();
+        openImageLightbox(link.href);
+      } else if (kind === "text" || kind === "code") {
+        e.preventDefault();
+        openFileViewer({ name: path.split("/").pop(), path, kind });
+      }
+    });
+    // A card's picture that is not there (yet) — the file was moved, or the answer names it before
+    // writing it — becomes the tile any other file has, rather than a broken image.
+    document.addEventListener("error", (e) => {
+      const img = e.target;
+      const card = img?.tagName === "IMG" ? img.closest?.("a.file-card") : null;
+      if (!card) return;
+      const name = card.dataset.path.split("/").pop();
+      card.innerHTML = fileTileHtml({ name, kind: "other", glyph: fileKindOf(name).glyph, meta: "" });
+    }, true);
+
     // Clipboard file / image paste
     window.addEventListener("paste", (e) => {
       const items = e.clipboardData?.items;
@@ -1323,19 +1349,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
 
     // ---- files: kinds, tiles, staged lines --------------------------------------------------
     // Shared by the composer (the tiles before a send) and the conversation (the tiles a sent
-    // message is drawn with); the test fixtures slice this region by its two marker lines.
-    /** The glyph and colour class a tile shows for a file: common kinds by extension, the extension itself for the rest. */
-    const FILE_KINDS = [
-      ["code", "</>", ["php", "js", "mjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "hpp", "m", "mm", "sh", "rb", "dart", "lua", "css", "html", "vue", "sql"]],
-      ["pdf", "PDF", ["pdf"]],
-      ["archive", "ZIP", ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "apk", "ipa", "jar"]],
-      ["audio", "\u266a", ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"]],
-      ["video", "\u25b6", ["mp4", "mov", "mkv", "webm", "avi", "m4v"]],
-      ["sheet", "\u229e", ["xls", "xlsx", "csv", "tsv", "numbers"]],
-      ["doc", "\u00b6", ["doc", "docx", "rtf", "pages", "odt"]],
-      ["text", "TXT", ["txt", "md", "log", "json", "yaml", "yml", "xml", "toml", "ini", "conf", "env"]],
-    ];
-
+    // message is drawn with); the kinds and the tile itself are `files.js`'s. The test fixtures
+    // slice this region by its two marker lines.
     function humanSize(bytes) {
       if (!(bytes >= 1024)) return `${bytes || 0} B`;
       const units = ["KB", "MB", "GB"];
@@ -1343,16 +1358,6 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       let i = 0;
       while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
       return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
-    }
-
-    /** The card a file is shown as, before and after it is sent. */
-    function fileTileHtml(file) {
-      return `
-          <div class="pending-file-tile" data-kind="${file.kind}">
-            <span class="pending-file-name">${escapeHtml(file.name)}</span>
-            <span class="pending-file-meta">${escapeHtml(file.meta || "")}</span>
-            <span class="pending-file-glyph">${escapeHtml(file.glyph)}</span>
-          </div>`;
     }
 
     /** The lines of a message that are files the page staged (`/api/upload`), and the rest of it. */
@@ -1372,13 +1377,6 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       return { files, text: rest.join("\n").trim() };
     }
 
-    function fileKindOf(name) {
-      const ext = (name || "").split(".").pop()?.toLowerCase() || "";
-      for (const [kind, glyph, exts] of FILE_KINDS) {
-        if (exts.includes(ext)) return { kind, glyph };
-      }
-      return { kind: "other", glyph: (ext || "file").slice(0, 4).toUpperCase() };
-    }
     // ---- end files ---------------------------------------------------------------------------
 
     const SKILL_BLOCK = /^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/;

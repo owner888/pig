@@ -813,8 +813,11 @@ final class WebMessageBlocksTest extends TestCase
                 setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
             };
             const attachBtn = { disabled: false };
+            (async () => {
+            // The kinds and the tile are the shared module's (`files.js`), imported by `app.js`.
+            const { fileKindOf, fileTileHtml } = await import(require('url').pathToFileURL(require('path').join(require('path').dirname(process.argv[1]), 'files.js')).href);
             const fn = new Function(
-                'promptInput', 'attachBtn', 'pendingImages', 'pendingFiles', 'renderPendingImages', 'resizePrompt', 'randomHex', 'apiFetch', 'FileReader', 'appendErrorMessage', 't', 'active',
+                'promptInput', 'attachBtn', 'pendingImages', 'pendingFiles', 'renderPendingImages', 'resizePrompt', 'randomHex', 'apiFetch', 'FileReader', 'appendErrorMessage', 't', 'active', 'fileKindOf', 'fileTileHtml',
                 `${src.slice(filesStart, filesEnd)}\n${src.slice(start, end)}\nreturn { handleFiles, insertPathsAtCursor, splitUploadLines };`,
             );
             const { handleFiles, splitUploadLines } = fn(
@@ -830,9 +833,10 @@ final class WebMessageBlocksTest extends TestCase
                 (e) => { throw new Error(e); },
                 (k) => k,
                 null,
+                fileKindOf,
+                fileTileHtml,
             );
 
-            (async () => {
                 const fakeFile = (name, type) => ({ name, type, size: 4, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(4) }) });
                 await handleFiles([fakeFile('changelog-1.5.3.md', 'text/markdown'), fakeFile('shot.PNG', '')]);
                 const firstPrompt = promptInput.value;

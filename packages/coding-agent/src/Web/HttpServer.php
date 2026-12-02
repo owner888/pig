@@ -1155,7 +1155,12 @@ final class HttpServer
 
             $realPath = realpath($filePath);
             if ($realPath && is_file($realPath)) {
-                $conn->sendResponse(200, self::fileHeaders($realPath), file_get_contents($realPath));
+                $stat = stat($realPath);
+                $etag = sprintf('W/"%x-%x"', $stat['mtime'] ?? 0, $stat['size'] ?? 0);
+                $headers = self::fileHeaders($realPath, $etag);
+                str_contains($req['headers']['if-none-match'] ?? '', $etag)
+                    ? $conn->sendResponse(304, $headers, '')
+                    : $conn->sendResponse(200, $headers, file_get_contents($realPath));
 
                 return;
             }
@@ -2076,24 +2081,55 @@ final class HttpServer
      * `filename*` (RFC 6266 / 5987) for any name and an ASCII `filename` for clients without it.
      * `inline` keeps images showing in the page.
      *
+     * The type is what a browser needs to show a file the agent made in its own tab — a PDF in its
+     * viewer, a text file as text, a video playing — and anything else downloads. An HTML page or
+     * an SVG is the agent's (or a web page's) markup on this page's origin, where it could call the
+     * API as the signed-in user, so it opens sandboxed: shown, its scripts kept in a null origin.
+     * `nosniff` stops a browser second-guessing an octet-stream into something it runs.
+     *
+     * `no-cache`, not a day's `max-age`: the agent writes the same `chart.png` again, and the card
+     * must show the new one. The ETag, when given, lets the browser ask cheaply.
+     *
      * @return array<string, string>
      */
-    private static function fileHeaders(string $path): array
+    private static function fileHeaders(string $path, ?string $etag = null): array
     {
         $name = basename($path);
         $ascii = preg_replace('/[^\x20-\x7e]|["\\\\]/', '_', $name);
-
-        return [
-            'Content-Type' => match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
-                'png' => 'image/png',
-                'jpg', 'jpeg' => 'image/jpeg',
-                'gif' => 'image/gif',
-                'webp' => 'image/webp',
-                default => 'application/octet-stream',
-            },
+        $text = 'text/plain; charset=utf-8';
+        $type = match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
+            'png' => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+            'svg' => 'image/svg+xml',
+            'pdf' => 'application/pdf',
+            'html', 'htm' => 'text/html; charset=utf-8',
+            'mp4', 'm4v' => 'video/mp4',
+            'webm' => 'video/webm',
+            'mov' => 'video/quicktime',
+            'mp3' => 'audio/mpeg',
+            'wav' => 'audio/wav',
+            'm4a' => 'audio/mp4',
+            'ogg', 'opus' => 'audio/ogg',
+            'flac' => 'audio/flac',
+            'txt', 'md', 'log', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'csv', 'tsv', 'xml', 'diff', 'patch' => $text,
+            default => 'application/octet-stream',
+        };
+        $headers = [
+            'Content-Type' => $type,
             'Content-Disposition' => "inline; filename=\"{$ascii}\"; filename*=UTF-8''" . rawurlencode($name),
-            'Cache-Control' => 'max-age=86400',
+            'Cache-Control' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
         ];
+        if (str_starts_with($type, 'text/html') || $type === 'image/svg+xml') {
+            $headers['Content-Security-Policy'] = 'sandbox';
+        }
+        if ($etag !== null) {
+            $headers['ETag'] = $etag;
+        }
+
+        return $headers;
     }
 
     /**

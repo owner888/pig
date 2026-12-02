@@ -2238,6 +2238,113 @@ final class WebModeTest extends TestCase
         rmdir($dir);
     }
 
+    /**
+     * The types a browser shows in its own tab: a PDF in its viewer, a text file as text. An HTML
+     * page or an SVG the agent wrote opens sandboxed, so its scripts cannot call the API as the
+     * signed-in user; every file is `nosniff`. A file the agent writes again is not stale: `no-cache`,
+     * with an ETag the browser asks with.
+     */
+    public function testAFileServedForPreviewHasTheTypeItsTabShows(): void
+    {
+        $port = 28207;
+        $server = $this->server($port);
+        $http = new HttpClient();
+        $dir = sys_get_temp_dir() . '/pig-file-type-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+            file_put_contents("{$dir}/{$name}", 'x');
+        }
+
+        Async::run(function () use ($server, $http, $port, $dir): void {
+            $server->start();
+            $get = fn (string $name, array $headers = []) => $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode("{$dir}/{$name}"), $headers));
+            $seen = [];
+            foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+                $res = $get($name);
+                $seen[$name] = [$res->header('content-type'), $res->header('content-security-policy'), $res->header('x-content-type-options'), $res->header('cache-control')];
+            }
+            $this->assertSame([
+                'report.pdf' => ['application/pdf', null, 'nosniff', 'no-cache'],
+                'notes.md' => ['text/plain; charset=utf-8', null, 'nosniff', 'no-cache'],
+                'page.html' => ['text/html; charset=utf-8', 'sandbox', 'nosniff', 'no-cache'],
+                'chart.svg' => ['image/svg+xml', 'sandbox', 'nosniff', 'no-cache'],
+            ], $seen);
+
+            $etag = (string) $get('report.pdf')->header('etag');
+            $this->assertNotSame('', $etag);
+            $this->assertSame(304, $get('report.pdf', ['If-None-Match' => $etag])->status);
+            $server->stop();
+        });
+
+        foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+            unlink("{$dir}/{$name}");
+        }
+        rmdir($dir);
+    }
+
+    /**
+     * A file the agent links to in its answer — `file://` or an absolute path — is read through
+     * `/api/file`, since a page cannot follow `file://` and an absolute path was this server's own
+     * "Not Found". Each gets one card under the answer: a picture for an image, a tile otherwise.
+     * Web links, anchors and the page's own `/api/…` are left as they were.
+     */
+    public function testLocalFileLinksInAnAnswerOpenThroughTheServerAndGetCards(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not available to run the components');
+        }
+
+        $root = realpath(__DIR__ . '/../src/Web/assets/js');
+        $script = <<<'JS'
+        import assert from "node:assert/strict";
+        globalThis.window = globalThis; globalThis.localStorage = { getItem: () => "en", setItem() {} };
+        globalThis.document = { createElement: () => ({}), getElementById: () => null };
+        Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
+        const { renderMarkdown } = await import(process.argv[2] + "/markdown.js");
+        const { localFilePath } = await import(process.argv[2] + "/files.js");
+
+        assert.equal(localFilePath("file:///tmp/out/a%20b.pdf"), "/tmp/out/a b.pdf");
+        assert.equal(localFilePath("/Users/me/chart.png"), "/Users/me/chart.png");
+        assert.equal(localFilePath("/src/a.php#L12"), "/src/a.php");
+        for (const url of ["https://x.dev/a.png", "//cdn/a.png", "/api/file?path=/a", "#top", "mailto:a@b.c", "a.png"]) {
+          assert.equal(localFilePath(url), null, url);
+        }
+
+        const html = renderMarkdown([
+          "Here is [the report](file:///tmp/out/report%20Q4.pdf) and [the chart](/tmp/out/chart.png).",
+          "Again: [report](file:///tmp/out/report%20Q4.pdf), [notes](/tmp/out/a&b.md#L3), [site](https://pigagent.dev), [api](/api/x).",
+        ].join("\n\n"));
+
+        const pdf = encodeURIComponent("/tmp/out/report Q4.pdf");
+        assert.match(html, new RegExp(`<a class="file-link" href="/api/file\\?path=${pdf}"[^>]*data-kind="pdf"[^>]*>the report</a>`));
+        assert.match(html, /<a class="file-link" href="\/api\/file\?path=%2Ftmp%2Fout%2Fa%26b\.md"[^>]*data-kind="text"/, "the target is unescaped before it is encoded, its line left out");
+        assert.match(html, /<a href="https:\/\/pigagent\.dev"/);
+        assert.match(html, /<a href="\/api\/x"/);
+
+        const cards = html.slice(html.indexOf('<div class="msg-files-grid file-cards">'));
+        assert.notEqual(html.indexOf('<div class="msg-files-grid file-cards">'), -1, "the cards follow the answer");
+        assert.equal((cards.match(/class="file-card"/g) || []).length, 3, "one card a file, however often it is linked");
+        assert.match(cards, /data-kind="image"[^>]*><img class="msg-image-thumb" src="\/api\/file\?path=%2Ftmp%2Fout%2Fchart\.png"/);
+        assert.match(cards, /data-kind="pdf"[\s\S]*pending-file-name">report Q4\.pdf<[\s\S]*pending-file-meta">\/tmp\/out</);
+
+        assert.equal(renderMarkdown("[site](https://pigagent.dev)").includes("file-cards"), false, "no cards without files");
+        console.log("file links ok");
+        JS;
+
+        $file = tempnam(sys_get_temp_dir(), 'pig-fl-') . '.mjs';
+        file_put_contents($file, $script);
+        try {
+            $out = [];
+            $code = 0;
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' ' . escapeshellarg($root) . ' 2>&1', $out, $code);
+            $this->assertSame(0, $code, implode("\n", $out));
+            $this->assertStringContainsString('file links ok', implode("\n", $out));
+        } finally {
+            unlink($file);
+        }
+    }
+
     // ---- Web Push -------------------------------------------------------------------------------
 
     /**

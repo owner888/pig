@@ -45,8 +45,14 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ## Unreleased
 
+### Added
+
+- Added file cards to `pig web`: each file an answer links to — `file://…` or an absolute path — gets a card under it, as the Claude app shows a file it made, a picture for an image and the attachment's tile for anything else. An image opens in the lightbox, a text or code file in the file viewer, and anything else in a new tab.
+
 ### Fixed
 
+- Fixed links to local files in `pig web` answers: a `file://` link did nothing (a page can't follow one) and an absolute path was "Not Found"; both now open the file through `/api/file`, where a Docker or SSH account's paths are its own.
+- Fixed `/api/file` downloading PDFs, text, video and sound instead of showing them: it now sends their types, so the browser shows a PDF in its viewer and a text file as text. HTML and SVG are served sandboxed, every file is `nosniff`, and a file is revalidated (`no-cache` with an ETag) rather than cached for a day, so a chart the agent writes again shows the new one.
 - Fixed links in pig's answers not being clickable in the terminal: in a terminal that shows OSC 8 hyperlinks (iTerm2, Ghostty, kitty, WezTerm, VS Code, …) a link is now its text alone, linked to its target, as upstream renders it — so a generated file given as `[report.pdf](file:///…)` opens with Cmd+click, and with a plain click in fullscreen, where `openUrl` was waiting for links that were never drawn. Wrapping closes a link at the end of each row and opens it again on the next, and truncating closes it before the ellipsis; without hyperlinks the target still follows in parentheses.
 
 ## [2.0.47] - 2026-12-02

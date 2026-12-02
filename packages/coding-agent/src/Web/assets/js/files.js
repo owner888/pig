@@ -1,0 +1,101 @@
+import { escapeHtml } from "./utils.js";
+
+/**
+ * Files on the server's disk, as the page shows them: the tiles of an attachment, and the links and
+ * cards of a file the agent made. A file is read through `/api/file` — where the server reads it,
+ * so a Docker or SSH account's paths are its own — because a browser cannot open a `file://` link
+ * from a web page, and the page is often open on another machine.
+ */
+
+/** Kinds of file by extension: the tile's colour and the glyph drawn on it. */
+export const FILE_KINDS = [
+  ["code", "</>", ["php", "js", "mjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "hpp", "m", "mm", "sh", "rb", "dart", "lua", "css", "html", "vue", "sql"]],
+  ["pdf", "PDF", ["pdf"]],
+  ["archive", "ZIP", ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "apk", "ipa", "jar"]],
+  ["audio", "♪", ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"]],
+  ["video", "▶", ["mp4", "mov", "mkv", "webm", "avi", "m4v"]],
+  ["sheet", "⊞", ["xls", "xlsx", "csv", "tsv", "numbers"]],
+  ["doc", "¶", ["doc", "docx", "rtf", "pages", "odt"]],
+  ["text", "TXT", ["txt", "md", "log", "json", "yaml", "yml", "xml", "toml", "ini", "conf", "env"]],
+];
+
+/** The images a linked file's card shows as a picture rather than a tile. */
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
+
+export function fileKindOf(name) {
+  const ext = (name || "").split(".").pop()?.toLowerCase() || "";
+  for (const [kind, glyph, exts] of FILE_KINDS) {
+    if (exts.includes(ext)) return { kind, glyph };
+  }
+  return { kind: "other", glyph: (ext || "file").slice(0, 4).toUpperCase() };
+}
+
+/** What a linked file opens as (`app.js`): `image` in the lightbox, else its kind's tile. */
+export function linkKindOf(name) {
+  const ext = (name || "").split(".").pop()?.toLowerCase() || "";
+  return IMAGE_EXTENSIONS.includes(ext) ? "image" : fileKindOf(name).kind;
+}
+
+/** The card a file is shown as, before and after it is sent. */
+export function fileTileHtml(file) {
+  return `
+      <div class="pending-file-tile" data-kind="${file.kind}">
+        <span class="pending-file-name">${escapeHtml(file.name)}</span>
+        <span class="pending-file-meta">${escapeHtml(file.meta || "")}</span>
+        <span class="pending-file-glyph">${escapeHtml(file.glyph)}</span>
+      </div>`;
+}
+
+/**
+ * The path on the server's disk a link names — a `file://` URL, or an absolute path — or null for
+ * anything else: a web address, an anchor, and the page's own `/api/…`. `url` is as written in the
+ * Markdown, entities already decoded.
+ */
+export function localFilePath(url) {
+  const u = String(url || "").trim();
+  if (/^file:\/\//i.test(u)) {
+    try {
+      return decodeURIComponent(new URL(u).pathname) || null;
+    } catch {
+      return null;
+    }
+  }
+  // An absolute path's `#L12` (a line, as the TUI's links write it) or `?…` is not in the file's name.
+  if (u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/api/")) return u.replace(/[?#].*$/, "") || null;
+  return null;
+}
+
+/** Where the page reads a file on the server's disk. */
+export function fileUrl(path) {
+  return `/api/file?path=${encodeURIComponent(path)}`;
+}
+
+/** The last segment of a path, and the two folders above it, for a card's second line. */
+function placeOf(path) {
+  const parts = path.split("/").filter(Boolean);
+  parts.pop();
+  const dir = parts.slice(-2).join("/");
+  return parts.length > 2 ? `…/${dir}` : `/${dir}`;
+}
+
+/**
+ * The files an answer linked to, one card each under it, as the Claude app shows a file it made:
+ * a picture for an image, the attachment's tile for anything else. A card is a link to the file,
+ * which the page opens in its viewer or lightbox where it has one (`app.js`), and the browser
+ * otherwise — a PDF in its own viewer, anything else downloaded.
+ */
+export function fileCardsHtml(paths) {
+  const unique = [...new Set(paths)];
+  if (unique.length === 0) return "";
+  const cards = unique.map((path) => {
+    const name = path.split("/").pop() || path;
+    const kind = linkKindOf(name);
+    const { glyph } = fileKindOf(name);
+    const url = escapeHtml(fileUrl(path));
+    const attrs = `class="file-card" href="${url}" target="_blank" rel="noopener noreferrer" data-kind="${kind}" data-path="${escapeHtml(path)}" title="${escapeHtml(path)}"`;
+    return kind === "image"
+      ? `<a ${attrs}><img class="msg-image-thumb" src="${url}" alt="${escapeHtml(name)}" loading="lazy"></a>`
+      : `<a ${attrs}>${fileTileHtml({ name, kind, glyph, meta: placeOf(path) })}</a>`;
+  });
+  return `<div class="msg-files-grid file-cards">${cards.join("")}</div>`;
+}

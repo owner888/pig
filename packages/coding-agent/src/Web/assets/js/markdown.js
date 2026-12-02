@@ -1,5 +1,14 @@
 import { escapeHtml, copyText } from "./utils.js";
 import { t } from "./i18n.js";
+import { localFilePath, fileUrl, linkKindOf, fileCardsHtml } from "./files.js";
+
+/** The files the text being rendered links to, for its cards (`renderMarkdown()`); null outside it. */
+let linkedFiles = null;
+
+/** `escapeHtml()` undone, for a link's target taken out of escaped text. */
+function unescapeHtml(str) {
+  return str.replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
 
 /** Check if a line is a Markdown table separator (e.g. |:---|:---:|---:| or --- | ---) */
 function isTableSeparator(line) {
@@ -25,6 +34,14 @@ function renderInline(escapedStr) {
     .replace(/~~([^~]+)~~/g, "<del>$1</del>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, txt, url) => {
       const u = url.trim();
+      // A file on the server's disk — a `file://` URL or an absolute path — opens through
+      // `/api/file`: the browser cannot follow `file://` from a page, and an absolute path was a
+      // link to this page's own server, "Not Found". It also gets a card under the answer.
+      const path = localFilePath(unescapeHtml(u));
+      if (path !== null) {
+        linkedFiles?.push(path);
+        return `<a class="file-link" href="${escapeHtml(fileUrl(path))}" target="_blank" rel="noopener noreferrer" data-kind="${linkKindOf(path.split("/").pop())}" data-path="${escapeHtml(path)}">${txt}</a>`;
+      }
       // Allow only safe protocols, forbid javascript:, data:, vbscript:
       if (/^(https?:|\/|#|mailto:)/i.test(u) && !/^(javascript:|data:|vbscript:)/i.test(u)) {
         return `<a href="${u}" target="_blank" rel="noopener noreferrer">${txt}</a>`;
@@ -78,6 +95,15 @@ function parseTable(lines) {
 
 export function renderMarkdown(rawMd) {
   if (!rawMd) return "";
+  linkedFiles = [];
+  try {
+    return renderBlocks(rawMd) + fileCardsHtml(linkedFiles);
+  } finally {
+    linkedFiles = null;
+  }
+}
+
+function renderBlocks(rawMd) {
 
   // 1. Protect fenced code blocks with placeholders
   const codeBlocks = [];

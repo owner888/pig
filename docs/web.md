@@ -166,6 +166,12 @@ The **Packages** entry in the header's `⋯` menu (or `/packages` typed in the p
 
 ---
 
+### 12. Files the agent makes
+
+When pig links to a file it wrote — `[report.pdf](file:///…/report.pdf)`, or an absolute path such as `[chart](/tmp/out/chart.png)` — the link opens the file from the server: a browser can't follow `file://` from a web page, and the page is often open on another machine. Each linked file also gets a card under the answer, the way an attachment is shown: a picture for an image, a tile with the name and folder for anything else. An image opens in the lightbox and a text or code file in the file viewer; anything else opens in a new tab, where a PDF, a video or a sound plays in the browser and other files download. Cmd/Ctrl-click always opens a new tab. A Docker or SSH account's paths are its own: the file is read where its tools wrote it. An HTML page or an SVG opens sandboxed, so its scripts can't act as you on the page.
+
+---
+
 ## Several Accounts, Docker & SSH
 
 With sessions kept in a database (`"storage": "sqlite:pig.db"` or a `mysql:` DSN, see [Keep sessions in a database](/docs/latest/sessions#keep-sessions-in-a-database)), one `pig web` serves several people:
