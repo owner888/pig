@@ -14,6 +14,7 @@ use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Config;
 use Pig\CodingAgent\ModelRefresh;
+use Pig\CodingAgent\ModelResolver;
 use Pig\CodingAgent\Packages\PackageError;
 use Pig\CodingAgent\Packages\PackageManager;
 use Pig\CodingAgent\Rpc\RpcClient;
@@ -2413,6 +2414,28 @@ final class HttpServer
     private function getModelsPayload(): array
     {
         $models = $this->auth->availableModels();
+
+        // The scope, as `/model` in the terminal offers it (`AgentSession::modelsOnOffer()`):
+        // `enabledModels`, which `/scoped-models` writes — `["gpt-6*", "opencode-go/*"]` keeps the
+        // models that are any use and drops the rest. Read on each ask, so a scope set in the
+        // terminal is the page's at its next look. A scope that matches nothing offers everything,
+        // as a session started with it does.
+        $patterns = $this->auth->settings() === null ? null : \Pig\CodingAgent\Settings::load($this->cwd)->enabledModels();
+
+        if ($patterns !== null && $patterns !== []) {
+            [$scope] = ModelResolver::scope($patterns, $models);
+
+            if ($scope !== []) {
+                $models = [];
+
+                // One row a model: `sonnet:high,sonnet:low` is one model at two levels.
+                foreach ($scope as $choice) {
+                    $models["{$choice->model->provider}/{$choice->model->id}"] ??= $choice->model;
+                }
+
+                $models = array_values($models);
+            }
+        }
 
         return array_values(array_map(static fn ($m) => [
             'id' => $m->id,

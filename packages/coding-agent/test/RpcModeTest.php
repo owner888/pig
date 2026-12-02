@@ -1126,9 +1126,30 @@ final class RpcModeTest extends TestCase
         // (upstream's `getExtensions().extensions`); `testEveryLoadedExtension…` has loaded ones.
         $builtinTools = PHP_OS_FAMILY === 'Windows' ? \Pig\CodingAgent\Tools\ToolSet::ALL : ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'];
         $this->assertSame(
-            ['context' => [], 'skills' => [], 'prompts' => ['/audit', '/review'], 'extensions' => [], 'tools' => $this->session->activeTools(), 'builtinTools' => $builtinTools, 'loadedExtensions' => [], 'leftOutExtensions' => []],
+            ['context' => [], 'skills' => [], 'prompts' => ['/audit', '/review'], 'extensions' => [], 'tools' => $this->session->activeTools(), 'quietStartup' => false, 'builtinTools' => $builtinTools, 'loadedExtensions' => [], 'leftOutExtensions' => []],
             $this->data(['type' => 'get_loaded_resources']),
         );
+    }
+
+    /**
+     * The settings a page draws by, as the terminal draws by them: `hideThinkingBlock` in the
+     * state, and `quietStartup` (`true` or `header`) with the loaded resources, whose lists stay.
+     */
+    public function testThePageIsToldTheSettingsTheTerminalDrawsBy(): void
+    {
+        $this->start();
+        $this->assertFalse($this->data(['type' => 'get_state'])['hideThinkingBlock']);
+
+        foreach ([true, 'header'] as $quiet) {
+            $settings = Settings::inMemory();
+            $settings->setHideThinking(true);
+            $settings->setQuietStartup($quiet);
+            $this->start(settings: $settings, fileCommands: [new PromptTemplate('review', 'Review a file', 'Review $1', '(user)')]);
+
+            $this->assertTrue($this->data(['type' => 'get_state'])['hideThinkingBlock']);
+            $resources = $this->data(['type' => 'get_loaded_resources']);
+            $this->assertSame([true, ['/review']], [$resources['quietStartup'], $resources['prompts']], (string) json_encode($quiet));
+        }
     }
 
     /** `/system-prompt`'s command: the prompt as the next request sends it, every tool with its schema, every skill. */

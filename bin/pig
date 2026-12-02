@@ -591,15 +591,24 @@ try {
     exit(1);
 }
 
-if ($choosesASession) {
-    // Upstream's `sessionDir`: `--session-dir`, then `PIG_CODING_AGENT_SESSION_DIR`, then the
-    // setting — the project's read before trust, as upstream reads it — and with none each project
-    // has its own directory as before. A relative path is the working directory's. Set before
-    // anything looks a session up.
+// Upstream's `sessionDir`: `--session-dir`, then `PIG_CODING_AGENT_SESSION_DIR`, then the setting —
+// the project's read before trust, as upstream reads it — and with none each project has its own
+// directory as before. A relative path is the working directory's. Set before anything looks a
+// session up — the web shell's sidebar too, which listed each project's own directory while its
+// conversations, whose processes read the setting, wrote theirs to `sessionDir`. The shell hands
+// its answer to them in the environment, so `pig web --session-dir` is theirs as well.
+if ($choosesASession || $mode === 'web') {
     $sessionDir = ($options['session-dir'] ?? '') !== '' ? $options['session-dir']
         : ((string) getenv('PIG_CODING_AGENT_SESSION_DIR') !== '' ? (string) getenv('PIG_CODING_AGENT_SESSION_DIR')
         : Settings::startupSessionDir($cwd));
     SessionManager::useSessionDir($sessionDir === null ? null : Pig\CodingAgent\Tools\Paths::resolve($sessionDir, $cwd));
+
+    if ($mode === 'web' && ($options['session-dir'] ?? '') !== '') {
+        putenv('PIG_CODING_AGENT_SESSION_DIR=' . SessionManager::sessionDir());
+    }
+}
+
+if ($choosesASession) {
 
     // Upstream's `createSessionManager()`, in its order: `--no-session` is no file whatever else was
     // said; then `--fork`, `--session`, `--resume`, `--continue`, and `--session-id`. Resolved here rather

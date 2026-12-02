@@ -31,6 +31,8 @@ export class EmptyState {
    * as the page allows. The terminal's contents, drawn as a page draws a list.
    */
   resourcesHtml() {
+    // `quietStartup`: the terminal lists none of it at startup, and neither does the page.
+    if (this.resources?.quietStartup) return "";
     return loadedResourceSections(this.resources).map((section) => `
       <div class="empty-state-resource">
         <div class="resource-name">${escapeHtml(t(`empty_resources_${section.name.toLowerCase()}`))}<span class="resource-count">${section.items.length}</span></div>

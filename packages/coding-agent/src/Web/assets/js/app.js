@@ -1740,7 +1740,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           currentThinkingText += d.delta || "";
           const box = ensureAssistantBlock();
           if (!currentThinkingBox) {
-            currentThinkingBox = new ThinkingBlock();
+            currentThinkingBox = new ThinkingBlock("", { hidden: active?.state?.hideThinkingBlock === true });
             box.insertBefore(currentThinkingBox.element, box.firstChild);
           }
           if (currentThinkingBox.appendDelta) {
@@ -3610,7 +3610,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       if (provider && availableModels.length > 0 && providerSelect.value !== provider) {
         currentProvider = provider;
         providerSelect.value = provider;
-        updateModelsForProvider(provider, modelId);
+        updateModelsForProvider(provider, modelId, level);
       } else if (modelId && availableModels.length > 0 && modelSelect.value !== modelId) {
         currentModelId = modelId;
         modelSelect.value = modelId;
@@ -3661,7 +3661,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       updateModelsForProvider(currentProvider, currentModelId);
     }
 
-    function updateModelsForProvider(provider, targetModelId = null) {
+    function updateModelsForProvider(provider, targetModelId = null, targetLevel = null) {
       const filtered = availableModels.filter(m => m.provider === provider);
       modelSelect.innerHTML = "";
 
@@ -3679,7 +3679,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       }
 
       currentModelId = modelSelect.value;
-      updateThinkingLevels(currentModelId);
+      updateThinkingLevels(currentModelId, targetLevel);
     }
 
     function updateThinkingLevels(modelId, targetLevel = null) {
@@ -3747,15 +3747,17 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     });
 
     // One `set_model` to the active tab's child; its `get_state` afterwards is what the dropdowns
-    // redraw from — and the refusal, when there is one, is the response's error.
+    // redraw from — and the refusal, when there is one, is the response's error. No thinking level:
+    // the child chooses it as the terminal's `/model` does — the model's `modelThinkingLevels`
+    // entry, then `defaultThinkingLevel`, then the level already set — where the page's own guess
+    // used to override both settings on every switch.
     async function sendModelChange() {
       if (!active) return;
       userIsInteracting = true;
       const modelId = modelSelect.value;
       const provider = providerSelect.value;
-      const thinkingLevel = thinkingSelect.value;
       try {
-        await active.rpc({ type: "set_model", modelId, provider, thinkingLevel });
+        await active.rpc({ type: "set_model", modelId, provider });
         userIsInteracting = false;
         await active.refreshState();
       } catch (err) {
@@ -4250,7 +4252,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           if (Array.isArray(m.content)) {
             for (const c of m.content) {
               if (c.type === "thinking" && (c.thinking || c.text)) {
-                const tb = new ThinkingBlock(c.thinking || c.text);
+                const tb = new ThinkingBlock(c.thinking || c.text, { hidden: active?.state?.hideThinkingBlock === true });
                 tb.finish();
                 chatScroll.appendChild(tb.element);
               } else if (c.type === "tool_call" || c.type === "toolCall") {

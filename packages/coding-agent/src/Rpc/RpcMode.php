@@ -724,6 +724,9 @@ final class RpcMode
             'isPersisted' => $store?->isPersisted() ?? false,
             'contextTokens' => $this->session->contextTokens(),
             'autoRetryEnabled' => $this->settings?->retryEnabled() ?? true,
+            // `hideThinkingBlock`, which the terminal draws as one collapsed line: the page's
+            // thinking blocks start closed.
+            'hideThinkingBlock' => $this->settings?->hideThinking() ?? false,
             'isRetrying' => $this->session->isRetrying(),
             // A conversation a stopped process left mid-run, which the page offers to `continue`.
             'isStoppedMidRun' => $this->session->isStoppedMidRun(),
@@ -794,6 +797,10 @@ final class RpcMode
             // Not the built-ins, which the terminal leaves out of [Extensions] too.
             'extensions' => ExtensionDiscovery::discover($this->extensionRunner?->paths() ?? []),
             'tools' => $this->session->activeTools(),
+            // `quietStartup` (`true` or `header`), under which the terminal lists none of the above
+            // at startup — nor does the page under a new conversation. The lists stay, for the
+            // custom session dialog.
+            'quietStartup' => ($this->settings?->quietStartup() ?? false) !== false,
             'builtinTools' => array_values(array_filter(
                 \Pig\CodingAgent\Tools\ToolSet::ALL,
                 static fn (string $tool): bool => $tool !== 'powershell' || PHP_OS_FAMILY === 'Windows',

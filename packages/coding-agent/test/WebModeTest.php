@@ -283,6 +283,91 @@ final class WebModeTest extends TestCase
         }
     }
 
+    /**
+     * The page offers the scope, as `/model` in the terminal does: `enabledModels` (which
+     * `/scoped-models` writes) keeps the models someone uses — `gpt-6*`, not every GPT since 4 —
+     * read again on each ask. A scope matching nothing offers everything.
+     */
+    public function testTheModelListIsTheScopeWhenThereIsOne(): void
+    {
+        $port = 28145;
+        $file = $this->home . '/auth.json';
+        file_put_contents($file, (string) json_encode(['openai' => ['type' => 'api_key', 'key' => 'sk-test']]));
+        $server = $this->server($port, Auth::discover($file, \Pig\CodingAgent\Settings::load($this->cwd)));
+
+        Async::run(function () use ($server, $port) {
+            $server->start();
+            $http = new HttpClient(2.0);
+            $ids = fn (): array => array_column(json_decode($http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/models"))->body->all(), true), 'id');
+
+            $all = $ids();
+            $this->assertContains('gpt-4.1', $all);
+
+            file_put_contents($this->home . '/settings.json', (string) json_encode(['enabledModels' => ['openai/gpt-6*', 'openai/gpt-6.2-sol:high', 'openai/gpt-6.2-sol:low']]));
+            $scoped = $ids();
+            $this->assertNotContains('gpt-4.1', $scoped);
+            $this->assertNotSame([], $scoped);
+            $this->assertSame([], array_values(array_filter($scoped, static fn (string $id): bool => !str_starts_with($id, 'gpt-6'))));
+            $this->assertSame(count($scoped), count(array_unique($scoped)), 'one row a model, at however many levels');
+
+            file_put_contents($this->home . '/settings.json', (string) json_encode(['enabledModels' => ['nothing-like-this*']]));
+            $this->assertSame($all, $ids());
+
+            $server->stop();
+        });
+    }
+
+    /**
+     * Two settings the terminal draws by, drawn by the page too: `hideThinkingBlock` starts a
+     * thinking block closed, and `quietStartup` lists nothing under a new conversation.
+     */
+    public function testThePageDrawsByTheSettingsTheTerminalDrawsBy(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not available to run the components');
+        }
+
+        $root = realpath(__DIR__ . '/../src/Web/assets/js');
+        $script = <<<'JS'
+        import assert from "node:assert/strict";
+        const mk = () => ({
+          className: "", innerHTML: "", textContent: "", open: false, dataset: {}, style: {},
+          classList: { add() {}, remove() {}, toggle() { return false; }, contains() { return false; } },
+          querySelector() { return null; }, querySelectorAll() { return []; }, appendChild(c) { return c; }, addEventListener() {},
+        });
+        globalThis.document = { createElement: () => mk(), getElementById: () => null };
+        globalThis.window = globalThis; globalThis.localStorage = { getItem: () => "en", setItem() {} };
+        Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
+        const { ThinkingBlock } = await import(process.argv[2] + "/components/ThinkingBlock.js");
+        const { EmptyState } = await import(process.argv[2] + "/components/EmptyState.js");
+
+        assert.equal(new ThinkingBlock("").element.open, true, "open while it thinks, by default");
+        assert.equal(new ThinkingBlock("", { hidden: true }).element.open, false, "hideThinkingBlock: closed from the start");
+
+        const empty = new EmptyState(() => {});
+        const resources = { context: [], skills: ["deploy"], prompts: ["/review"], extensions: [], tools: ["read"] };
+        empty.resources = resources;
+        assert.match(empty.resourcesHtml(), /deploy/);
+        empty.resources = { ...resources, quietStartup: true };
+        assert.equal(empty.resourcesHtml(), "", "quietStartup: nothing listed");
+        console.log("settings drawn");
+        process.exit(0); // the thinking blocks' timers would keep node running
+        JS;
+
+        $file = tempnam(sys_get_temp_dir(), 'pig-sd-') . '.mjs';
+        file_put_contents($file, $script);
+        try {
+            $out = [];
+            $code = 0;
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' ' . escapeshellarg($root) . ' 2>&1', $out, $code);
+            $this->assertSame(0, $code, implode("\n", $out));
+            $this->assertStringContainsString('settings drawn', implode("\n", $out));
+        } finally {
+            unlink($file);
+        }
+    }
+
     public function testTheKeyPanelStoresAndRemovesAKeyAndTheModelsFollow(): void
     {
         $port = 28143;

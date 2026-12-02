@@ -12,7 +12,8 @@ import { renderMarkdown } from "../markdown.js";
  * - Expandable/collapsible interactive summary
  */
 export class ThinkingBlock {
-  constructor(initialText = "") {
+  /** `hidden`: the `hideThinkingBlock` setting — closed from the start, as the terminal draws it on one line. */
+  constructor(initialText = "", { hidden = false } = {}) {
     this.text = initialText || "";
     this.startTime = Date.now();
     this.endTime = null;
@@ -21,7 +22,7 @@ export class ThinkingBlock {
 
     this.element = document.createElement("details");
     this.element.className = "thinking-box";
-    this.element.open = true;
+    this.element.open = !hidden;
 
     this.element.innerHTML = `
       <summary class="thinking-summary">

@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.52] - 2026-12-02
+
+### Fixed
+
+- Fixed `pig web` ignoring settings the terminal honours:
+  - the model picker now offers the model scope when one is set (`enabledModels`, written by `/scoped-models`), as `/model` does, read on each look — `["gpt-6*", "opencode-go/*"]` hides every older GPT; a scope matching nothing still offers every model;
+  - switching models no longer sends the page's own thinking level, which overrode `modelThinkingLevels` and `defaultThinkingLevel` on every switch: the conversation picks the level as the terminal does, and the dropdown shows it;
+  - the sidebar lists the sessions in `sessionDir` (and `--session-dir`, now passed on to its conversations), where its conversations already saved them — it listed each project's own directory;
+  - `hideThinkingBlock` starts thinking blocks collapsed, and `quietStartup` leaves the loaded resources off a new conversation.
+
 ## [2.0.51] - 2026-12-02
 
 ### Fixed

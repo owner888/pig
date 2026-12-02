@@ -13,9 +13,9 @@ This reference lists user-configurable settings, their types, defaults, and purp
 | `defaultThinkingLevel` | `"off" \| "minimal" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | `"medium"` | Startup thinking level, clamped to what the model supports. |
 | `modelThinkingLevels` | object | None | Per-model startup thinking levels keyed by exact `provider/modelId`. |
 | `thinkingBudgets` | object | Built-in budgets | Token budgets for `minimal`, `low`, `medium`, and `high` thinking levels. |
-| `enabledModels` | `string[]` | All available models | Model patterns used for startup selection and model cycling. Uses the same format as `--models`. `/scoped-models` writes it. |
+| `enabledModels` | `string[]` | All available models | Model patterns used for startup selection, model cycling, and the models `/model` and the web UI's model picker offer. Uses the same format as `--models`. `/scoped-models` writes it. |
 | `fallbackModels` | `string[]` | None | pig-only. Model patterns, in `--models` format, that a turn moves on to, in order, when the current model has run out of quota. |
-| `hideThinkingBlock` | boolean | `false` | Hide thinking blocks in the transcript. |
+| `hideThinkingBlock` | boolean | `false` | Hide thinking blocks in the transcript. In the web UI they start collapsed. |
 | `notices.cacheMisses` | boolean | `false` | Show a notice when a response re-bills a significant part of the prompt cache (20,000 tokens or $0.10 and up), such as after a model switch or an idle gap; `/session` adds the total re-billed. |
 | `notices.cacheWarming` | boolean | `false` | Show the cost of cache warming requests. |
 | `notices.compactionCosts` | boolean | `false` | Show the cost of compactions and branch summaries. |
@@ -95,7 +95,7 @@ See [Compaction Reference](/docs/latest/compaction) for trigger, summarization, 
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `theme` | string | `"system"` | Built-in or custom theme name. `system` derives colors from the terminal theme. |
-| `quietStartup` | `boolean \| "header"` | `false` | `true` hides the startup header and loaded resources; `"header"` keeps the header and hides the resources. |
+| `quietStartup` | `boolean \| "header"` | `false` | `true` hides the startup header and loaded resources; `"header"` keeps the header and hides the resources. Either one also leaves the resource list off a new conversation in the web UI. |
 | `tuiMode` | `"regular" \| "fullscreen"` | `"regular"` | Interactive terminal UI mode (`tui.mode` is also read). |
 | `fullscreenExitOutput` | `"transcript" \| "resume-hint"` | `"transcript"` | Output printed when fullscreen mode exits. |
 | `fullscreenScrollbar` | `"auto" \| "always" \| "hidden"` | `"auto"` | Fullscreen transcript scrollbar behavior. |
