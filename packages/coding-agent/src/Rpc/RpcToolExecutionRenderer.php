@@ -8,10 +8,10 @@ use Closure;
 use Pig\Agent\ToolExecutionEndEvent;
 use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
-use Pig\CodingAgent\ToolCardRenderer;
+use Pig\CodingAgent\ToolExecutionRenderer;
 
 /** Remote presentation: forward the native card events to the browser (or another RPC host). */
-final readonly class RpcToolCardRenderer implements ToolCardRenderer
+final readonly class RpcToolExecutionRenderer implements ToolExecutionRenderer
 {
     /** @param Closure(array<string, mixed>): void $send */
     public function __construct(private Closure $send)

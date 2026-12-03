@@ -8,10 +8,10 @@ use Closure;
 use Pig\Agent\ToolExecutionEndEvent;
 use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
-use Pig\CodingAgent\ToolCardRenderer;
+use Pig\CodingAgent\ToolExecutionRenderer;
 
 /** Native TUI card lifecycle. All drawing remains in ToolExecutionComponent. */
-final readonly class TuiToolCardRenderer implements ToolCardRenderer
+final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
 {
     /**
      * @param Closure(string): ?ToolExecutionComponent $find

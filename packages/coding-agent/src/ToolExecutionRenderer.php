@@ -9,7 +9,7 @@ use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
 
 /** Presentation lifecycle over the existing tool events; rendering never executes a tool. */
-interface ToolCardRenderer
+interface ToolExecutionRenderer
 {
     public function start(ToolExecutionStartEvent $event): void;
 

@@ -1951,7 +1951,7 @@ final class WebModeTest extends TestCase
      * components are *run*, against a minimal DOM, over the argument shapes a real session
      * replays: `read` with and without a range, every tool the card knows, a bash card.
      */
-    public function testToolCardRendersEveryToolItKnowsWithoutThrowing(): void
+    public function testToolExecutionComponentRendersEveryToolItKnowsWithoutThrowing(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -1975,7 +1975,7 @@ final class WebModeTest extends TestCase
         Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true });
         globalThis.requestAnimationFrame = (f) => f();
 
-        const { ToolCard } = await import(process.argv[2] + "/components/ToolCard.js");
+        const { ToolExecutionComponent } = await import(process.argv[2] + "/components/ToolExecutionComponent.js");
         const { ThinkingBlock } = await import(process.argv[2] + "/components/ThinkingBlock.js");
 
         const cases = [
@@ -2001,7 +2001,7 @@ final class WebModeTest extends TestCase
           ["read", {}],
         ];
         for (const [toolName, args] of cases) {
-          const c = new ToolCard({ toolCallId: "t", toolName, arguments: args });
+          const c = new ToolExecutionComponent({ toolCallId: "t", toolName, arguments: args });
           c.updateProgress("partial");
           c.updateProgress("partial", 0.5);
           c.finish({ result: { content: [{ type: "text", text: "done" }], details: { exitCode: 0 } }, isError: false });
@@ -2025,7 +2025,7 @@ final class WebModeTest extends TestCase
     }
 
     /** The tool cards say what the TUI says, which is what upstream says: titles and warning lines. */
-    public function testToolCardTitlesAndWarningsFollowUpstream(): void
+    public function testToolExecutionComponentTitlesAndWarningsFollowUpstream(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -2047,14 +2047,14 @@ final class WebModeTest extends TestCase
         globalThis.document = { createElement: () => mk(), body: mk(), getElementById: () => mk() };
         globalThis.window = globalThis; globalThis.localStorage = { getItem: () => "en", setItem() {} };
         Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
-        const { ToolCard } = await import(process.argv[2] + "/components/ToolCard.js");
+        const { ToolExecutionComponent } = await import(process.argv[2] + "/components/ToolExecutionComponent.js");
         const fixture = JSON.parse(Buffer.from(process.argv[3], "base64").toString("utf8"));
         for (const [toolName, args, presentation, expected] of fixture.titles) {
-          assert.equal(new ToolCard({ toolCallId: "t", toolName, arguments: args, presentation }).getDisplayTitle(), expected);
+          assert.equal(new ToolExecutionComponent({ toolCallId: "t", toolName, arguments: args, presentation }).getDisplayTitle(), expected);
         }
         // A running tool's `details.progress`: a bar under the header with the update's first line,
         // gone when an update has none and when the tool ends.
-        const running = new ToolCard({ toolCallId: "t", toolName: "web_search", arguments: {} });
+        const running = new ToolExecutionComponent({ toolCallId: "t", toolName: "web_search", arguments: {} });
         const bar = running.element.querySelector(".tool-progress");
         running.updateProgress("Searching 1/2\nmore", 0.5);
         assert.equal(bar.hidden, false);
@@ -2066,12 +2066,12 @@ final class WebModeTest extends TestCase
         assert.equal(bar.hidden, true);
 
         for (const [toolName, details, presentation, expected] of fixture.notes) {
-          const c = new ToolCard({ toolCallId: "t", toolName, arguments: {} });
+          const c = new ToolExecutionComponent({ toolCallId: "t", toolName, arguments: {} });
           c.finish({ result: { content: [{ type: "text", text: "x" }], details }, isError: false, presentation });
           assert.equal(c.element.querySelector(".tool-details-footer").textContent, expected);
         }        // The calls a tool made through the session: rows under the header, live from the nested
         // events and, read back, from the result's `nestedCalls`; a codemode card lists its own.
-        const nested = new ToolCard({ toolCallId: "p", toolName: "orchestrate", arguments: {} });
+        const nested = new ToolExecutionComponent({ toolCallId: "p", toolName: "orchestrate", arguments: {} });
         nested.nestedStart({ toolCallId: "p/1", toolName: "read", args: { path: "a.php" } });
         nested.nestedStart({ toolCallId: "p/2", toolName: "bash", args: { command: "id" } });
         let rows = nested.element.querySelector(".tool-nested");
@@ -2084,7 +2084,7 @@ final class WebModeTest extends TestCase
         nested.finish({ result: { content: [{ type: "text", text: "done" }], details: {} }, isError: false });
         assert.equal(rows.hidden, false, "the rows stay after the result");
 
-        const back = new ToolCard({ toolCallId: "q", toolName: "orchestrate", arguments: {} });
+        const back = new ToolExecutionComponent({ toolCallId: "q", toolName: "orchestrate", arguments: {} });
         back.finish({ result: { content: [], details: {} }, isError: false, nestedCalls: { calls: [
           { id: "q/1", name: "read", arguments: { path: "b.php" }, status: "ok", durationMs: 3 },
           { id: "q/2", name: "write", argumentsBytes: 9000, status: "unfinished" },
@@ -2094,7 +2094,7 @@ final class WebModeTest extends TestCase
         assert.match(rows.innerHTML, /data-status="running".*write.*arguments 8\.8KB, not kept/s, "an unfinished row runs; omitted arguments say their size");
         assert.match(rows.innerHTML, /record incomplete/);
 
-        const codemode = new ToolCard({ toolCallId: "c", toolName: "codemode", arguments: { code: "1" } });
+        const codemode = new ToolExecutionComponent({ toolCallId: "c", toolName: "codemode", arguments: { code: "1" } });
         codemode.nestedStart({ toolCallId: "c/1", toolName: "read", args: { path: "a.php" } });
         codemode.finish({ result: { content: [], details: { calls: [{ name: "read", status: "ok", args: "a.php" }] } }, isError: false });
         assert.equal(codemode.element.querySelector(".tool-nested").hidden, true, "codemode lists its own calls");
@@ -2169,7 +2169,7 @@ final class WebModeTest extends TestCase
         globalThis.isSecureContext = false;
         Object.defineProperty(globalThis, "navigator", { value: {}, configurable: true });
 
-        await import(process.argv[2] + "/components/ToolCard.js");
+        await import(process.argv[2] + "/components/ToolExecutionComponent.js");
         const terminal = mk(); terminal.textContent = "==> Downloading tailscale";
         const card = { querySelector: (sel) => (sel === ".tool-terminal" ? terminal : null) };
         const btn = mk("button"); btn.closest = () => card; btn.innerText = "📋";

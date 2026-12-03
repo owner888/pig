@@ -66,8 +66,8 @@ const { escapeHtml, copyText } = await import(`${root}/utils.js`);
 // The page's own translate button and its rules (`attachTranslate()` in app.js), not a stub.
 const { t, needsTranslation, translateSettings, translateRequest } = await import(`${root}/i18n.js`);
 const { renderMarkdown } = await import(`${root}/markdown.js`);
-const { ToolCard } = await import(`${root}/components/ToolCard.js`);
-const { ToolCardRenderer } = await import(`${root}/components/ToolCardRenderer.js`);
+const { ToolExecutionComponent } = await import(`${root}/components/ToolExecutionComponent.js`);
+const { WebToolExecutionRenderer } = await import(`${root}/components/WebToolExecutionRenderer.js`);
 const { ThinkingBlock } = await import(`${root}/components/ThinkingBlock.js`);
 const { EmptyState } = await import(`${root}/components/EmptyState.js`);
 
@@ -91,15 +91,15 @@ const start = app.indexOf('function appendSummaryMessage');
 const end = app.indexOf('    // ---- boot', start);
 assert.notEqual(start, -1);
 assert.notEqual(end, -1);
-const toolCardRenderer = new ToolCardRenderer({
-  create: event => new ToolCard(event),
+const toolExecutionRenderer = new WebToolExecutionRenderer({
+  create: event => new ToolExecutionComponent(event),
   append: card => chatScroll.appendChild(card.element),
   textOf,
   progressFallback: () => assert.fail('Unexpected progress fallback'),
   finishFallback: () => assert.fail('Unexpected finish fallback'),
 });
-const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolCard', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolCardRenderer', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
-const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolCard, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolCardRenderer);
+const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolExecutionComponent', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolExecutionRenderer', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
+const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolExecutionComponent, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolExecutionRenderer);
 
 renderMessages(fixture.messages);
 const html = chatScroll.children.map((c) => c.innerHTML).join('\n');
@@ -139,7 +139,7 @@ assert.equal(chatScroll.children.length, before + 1, 'live hook message was not 
 appendHookMessage(fixture.events.find(e => e.type === 'message_end' && e.message.role === 'custom' && e.message.display === false)?.message || { display: false });
 assert.equal(chatScroll.children.length, before + 1, 'hidden hook message was appended');
 
-const edit = new ToolCard({ toolCallId: 'edit1', toolName: 'edit', arguments: { path: 'a.php', oldText: 'preview-old', newText: 'preview-new' }, presentation: fixture.previews[0] });
+const edit = new ToolExecutionComponent({ toolCallId: 'edit1', toolName: 'edit', arguments: { path: 'a.php', oldText: 'preview-old', newText: 'preview-new' }, presentation: fixture.previews[0] });
 edit.result = { content: [{ type: 'text', text: 'Edited' }], details: { diff: '-1 actual-old\n+1 actual-new' } };
 const editBody = edit.formatResultBody();
 assert.match(editBody, /actual-old/);
@@ -147,18 +147,18 @@ assert.doesNotMatch(editBody, /preview-old/);
 
 // The arguments' preview, before a result: `edits[]`, each pair drawn, and the top-level
 // `oldText`/`newText` a session saved before `edits[]` has.
-const multi = new ToolCard({ toolCallId: 'edit2', toolName: 'edit', arguments: { path: 'a.php', edits: [{ oldText: 'first-old', newText: 'first-new' }, { oldText: 'second-old', newText: 'second-new' }] }, presentation: fixture.previews[1] });
+const multi = new ToolExecutionComponent({ toolCallId: 'edit2', toolName: 'edit', arguments: { path: 'a.php', edits: [{ oldText: 'first-old', newText: 'first-new' }, { oldText: 'second-old', newText: 'second-new' }] }, presentation: fixture.previews[1] });
 assert.match(multi.element.innerHTML, /first-old[\s\S]*first-new[\s\S]*second-old[\s\S]*second-new/);
 assert.match(edit.element.innerHTML, /preview-old[\s\S]*preview-new/, 'a saved session\'s edit lost its preview');
-const stringly = new ToolCard({ toolCallId: 'edit3', toolName: 'edit', arguments: { path: 'a.php', edits: '[{"oldText":"json-old","newText":"json-new"}]' }, presentation: fixture.previews[2] });
+const stringly = new ToolExecutionComponent({ toolCallId: 'edit3', toolName: 'edit', arguments: { path: 'a.php', edits: '[{"oldText":"json-old","newText":"json-new"}]' }, presentation: fixture.previews[2] });
 assert.match(stringly.element.innerHTML, /json-old[\s\S]*json-new/);
 assert.equal(fixture.previews[3].edits, null, 'a half-written edit was drawn');
 
-const write = new ToolCard({ toolCallId: 'write1', toolName: 'write', arguments: { path: 'b.php', content: 'written contents' } });
+const write = new ToolExecutionComponent({ toolCallId: 'write1', toolName: 'write', arguments: { path: 'b.php', content: 'written contents' } });
 write.result = { content: [{ type: 'text', text: 'Wrote 16 bytes' }] };
 assert.match(write.formatResultBody(), /written contents/);
 
-const bash = new ToolCard({ toolCallId: 'bash1', toolName: 'bash', arguments: { command: 'exit 3' } });
+const bash = new ToolExecutionComponent({ toolCallId: 'bash1', toolName: 'bash', arguments: { command: 'exit 3' } });
 bash.finish({ result: { content: [{ type: 'text', text: '' }], details: { exitCode: 3, fullOutputPath: '/tmp/full.txt' } }, isError: true, presentation: fixture.bashNotes });
 assert.doesNotMatch(bash.element.querySelector('.tool-details-footer').textContent, /exit 3/, 'the output already says the exit code');
 assert.match(bash.element.querySelector('.tool-details-footer').textContent, /Full output: \/tmp\/full.txt/);
@@ -171,21 +171,21 @@ assert.equal(active.lastScrollTop, chatScroll.scrollTop, 'redrawing messages upd
 // The PHP RPC adapter and browser adapter agree on the lifecycle and original payload.
 const [startEvent, progressEvent, nestedStart, nestedEnd, finishEvent] = fixture.toolEvents;
 const liveCount = chatScroll.children.length;
-toolCardRenderer.start(active, startEvent);
+toolExecutionRenderer.start(active, startEvent);
 const live = active.toolCards.get('live1');
 assert.ok(live);
 assert.equal(chatScroll.children.length, liveCount + 1);
-toolCardRenderer.start(active, startEvent);
+toolExecutionRenderer.start(active, startEvent);
 assert.equal(active.toolCards.get('live1'), live, 'continue reuses the pending card');
 assert.equal(chatScroll.children.length, liveCount + 1);
-toolCardRenderer.update(active, progressEvent);
+toolExecutionRenderer.update(active, progressEvent);
 assert.match(live.element.querySelector('.tool-body').innerHTML, /working/);
-toolCardRenderer.start(active, nestedStart);
-toolCardRenderer.finish(active, nestedEnd);
+toolExecutionRenderer.start(active, nestedStart);
+toolExecutionRenderer.finish(active, nestedEnd);
 assert.equal(chatScroll.children.length, liveCount + 1, 'nested call stays in its parent');
 assert.match(live.element.querySelector('.tool-nested').innerHTML, /read/);
 assert.match(live.element.querySelector('.tool-nested').innerHTML, /12ms/);
-toolCardRenderer.finish(active, finishEvent);
+toolExecutionRenderer.finish(active, finishEvent);
 assert.equal(live.element.dataset.status, 'done');
 assert.match(live.element.querySelector('.tool-body').innerHTML, /hello/);
 assert.equal(active.toolCards.size, 0);

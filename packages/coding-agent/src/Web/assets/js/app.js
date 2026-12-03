@@ -11,8 +11,8 @@ import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode } from "./m
 import { fileKindOf, fileTileHtml } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
-import { ToolCard } from "./components/ToolCard.js";
-import { ToolCardRenderer } from "./components/ToolCardRenderer.js";
+import { ToolExecutionComponent } from "./components/ToolExecutionComponent.js";
+import { WebToolExecutionRenderer } from "./components/WebToolExecutionRenderer.js";
 import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
 import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
@@ -102,7 +102,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         this.userScrolledUp = false;
         this.toolCards = new Map();
         this.unsent = null;             // {text, requestId} of a prompt whose answer was lost (see sendPrompt)
-        this.bashCards = new Map();   // rpc id -> ToolCard for a `!command`
+        this.bashCards = new Map();   // rpc id -> ToolExecutionComponent for a `!command`
         this.bashRunning = false;     // a `!command` is in flight (Stop sends abort_bash)
         this._emptyState = null;
         this.hook = createHookState();  // what this child's extensions have put on screen
@@ -1345,8 +1345,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     // text in a `<skill>` block, with whatever the person typed after it below. The TUI draws
     // that as a collapsed `[skill] name` line (`SkillInvocationMessageComponent`); before this
     // the page poured the whole SKILL.md into the user bubble on every replay.
-    const toolCardRenderer = new ToolCardRenderer({
-      create: event => new ToolCard(event),
+    const toolExecutionRenderer = new WebToolExecutionRenderer({
+      create: event => new ToolExecutionComponent(event),
       append: card => chatScroll.appendChild(card.element),
       textOf,
       progressFallback: updateToolCardProgress,
@@ -1759,12 +1759,12 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           currentAssistantBlock = null;
           currentAssistantText = "";
         }
-        toolCardRenderer.start(tab, evt);
+        toolExecutionRenderer.start(tab, evt);
         if (!evt.parentToolCallId) scrollToBottomIfNeeded();
       } else if (evt.type === "tool_execution_update") {
-        toolCardRenderer.update(tab, evt);
+        toolExecutionRenderer.update(tab, evt);
       } else if (evt.type === "tool_execution_end") {
-        toolCardRenderer.finish(tab, evt);
+        toolExecutionRenderer.finish(tab, evt);
         if (!evt.parentToolCallId) {
           currentAssistantBlock = null;
           currentAssistantText = "";
@@ -1848,7 +1848,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       try {
         if (card.dataset.args) args = JSON.parse(card.dataset.args);
       } catch (e) {}
-      const replacement = new ToolCard({
+      const replacement = new ToolExecutionComponent({
         toolCallId: evt.toolCallId,
         toolName: card.dataset.tool || "tool",
         arguments: args,
@@ -1862,10 +1862,10 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       const card = toolCardFor(evt.toolCallId);
       if (!card) return;
 
-      ToolCard.drawProgress(card, evt.progress, evt.output);
+      ToolExecutionComponent.drawProgress(card, evt.progress, evt.output);
       const body = card.querySelector(".tool-body");
       if (body && evt.output) {
-        body.innerHTML = ToolCard.bodyCopyButton() + `<div class="tool-terminal">${escapeHtml(evt.output)}</div>`;
+        body.innerHTML = ToolExecutionComponent.bodyCopyButton() + `<div class="tool-terminal">${escapeHtml(evt.output)}</div>`;
         body.scrollTop = body.scrollHeight;
       }
     }
@@ -2404,7 +2404,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         chatScroll.querySelector(".empty-state-hero")?.remove();
       });
 
-      const card = new ToolCard({ toolCallId: "bang-" + Date.now(), toolName: "bash", arguments: { command }, presentation: { title: "$ " + command } });
+      const card = new ToolExecutionComponent({ toolCallId: "bang-" + Date.now(), toolName: "bash", arguments: { command }, presentation: { title: "$ " + command } });
       if (!remember) {
         const title = card.element.querySelector(".tool-header-title");
         if (title) title.textContent = "$$ " + command;
@@ -4228,7 +4228,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
                 tb.finish();
                 chatScroll.appendChild(tb.element);
               } else if (c.type === "tool_call" || c.type === "toolCall") {
-                toolCardRenderer.start(tab, { toolCallId: c.id, toolName: c.name, args: c.arguments, presentation: c.presentation }, { replay: true });
+                toolExecutionRenderer.start(tab, { toolCallId: c.id, toolName: c.name, args: c.arguments, presentation: c.presentation }, { replay: true });
               } else if (c.type === "text" && c.text) {
                 const block = document.createElement("div");
                 block.className = "msg-block msg-assistant prose";
@@ -4246,7 +4246,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
             appendErrorMessage(t("operation_aborted"));
           }
         } else if (m.role === "tool_result" || m.role === "toolResult") {
-          toolCardRenderer.finish(tab, {
+          toolExecutionRenderer.finish(tab, {
             toolCallId: m.toolCallId, toolName: m.toolName,
             result: { content: m.content || [], details: m.details },
             isError: m.isError, nestedCalls: m.nestedCalls, presentation: m.presentation,
@@ -4256,7 +4256,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         } else if (m.role === "custom") {
           appendHookMessage(m);
         } else if (m.role === "bashExecution") {
-          const card = new ToolCard({ toolCallId: `bash-${m.timestamp}`, toolName: "bash", arguments: { command: m.command }, presentation: { title: "$ " + m.command } });
+          const card = new ToolExecutionComponent({ toolCallId: `bash-${m.timestamp}`, toolName: "bash", arguments: { command: m.command }, presentation: { title: "$ " + m.command } });
           card.finish({
             result: { content: [{ type: "text", text: m.output }], details: { exitCode: m.exitCode, cancelled: m.cancelled, fullOutputPath: m.fullOutputPath } },
             presentation: m.presentation,

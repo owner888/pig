@@ -325,16 +325,16 @@ things about them:
   headings.
 - **A progress bar is not the renderer's to draw.** An update whose `details['progress']` is a
   fraction is drawn by the default result as `[███░░░░░░░] <first line>` (`Pig\Tui\ProgressBar`)
-  and by `pig web`'s card as a bar under its header (`ToolCard`'s `drawProgress()`), because
+  and by `pig web`'s card as a bar under its header (`ToolExecutionComponent`'s `drawProgress()`), because
   `pig web` never runs `renderResult`: a bar drawn there is a bar only the terminal sees. A
   renderer that wants the bar returns null while `$options->partial` (pig-web-search does).
 
-The tool-card lifecycle is shared by both modes through `ToolCardRenderer` (`start`, `update`,
+The tool-card lifecycle is shared by both modes through `ToolExecutionRenderer` (`start`, `update`,
 `finish`). The input is the existing `ToolExecution*Event` classes, not a second view model with
-copies of the arguments, result content, details, call IDs or timing. `TuiToolCardRenderer`
-connects those events to the existing `ToolExecutionComponent`; `RpcToolCardRenderer` forwards
-those same events through `RpcEvents` to the browser's `ToolCardRenderer.js`, which connects them
-to the existing `ToolCard`. Web history replay uses the same adapter. None of these adapters
+copies of the arguments, result content, details, call IDs or timing. `TuiToolExecutionRenderer`
+connects those events to the existing `ToolExecutionComponent`; `RpcToolExecutionRenderer` forwards
+those same events through `RpcEvents` to the browser's `WebToolExecutionRenderer.js`, which connects them
+to the existing `ToolExecutionComponent`. Web history replay uses the same adapter. None of these adapters
 executes a tool or defines a tool-specific layout. `ToolPresentation` shares built-in headings,
 edit argument normalization, truncation warnings and bash footer selection. The terminal styles
 its text segments; `WebToolPresentation` attaches derived presentation fields to browser-bound

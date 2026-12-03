@@ -19,7 +19,7 @@ use Pig\Ai\ToolResultMessage;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\CodingAgent\Rpc\RpcEvents;
-use Pig\CodingAgent\Rpc\RpcToolCardRenderer;
+use Pig\CodingAgent\Rpc\RpcToolExecutionRenderer;
 use Pig\CodingAgent\Web\WebToolPresentation;
 use Pig\CodingAgent\Session\CompactionEndEvent;
 use Pig\CodingAgent\Session\CompactionResult;
@@ -63,7 +63,7 @@ final class WebMessageBlocksTest extends TestCase
             new BashExecutionMessage('sleep 5', '', null, cancelled: true, timestamp: 107),
         ];
         $toolEvents = [];
-        $renderer = new RpcToolCardRenderer(static function (array $event) use (&$toolEvents): void {
+        $renderer = new RpcToolExecutionRenderer(static function (array $event) use (&$toolEvents): void {
             $toolEvents[] = $event;
         });
         $renderer->start(new ToolExecutionStartEvent('live1', 'bash', ['command' => 'echo hello']));

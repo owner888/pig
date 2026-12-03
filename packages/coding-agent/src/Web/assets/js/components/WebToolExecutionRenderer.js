@@ -1,7 +1,7 @@
 // The Web implementation of the tool-card lifecycle: the RPC tool_execution_* events
 // are the same start/update/finish contract consumed by the PHP TUI adapter.
-// ToolCard owns all drawing; this adapter only connects events to existing instances.
-export class ToolCardRenderer {
+// ToolExecutionComponent owns all drawing; this adapter only connects events to existing instances.
+export class WebToolExecutionRenderer {
   constructor({ create, append, textOf, progressFallback, finishFallback }) {
     this.create = create;
     this.append = append;

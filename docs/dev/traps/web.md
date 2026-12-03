@@ -50,9 +50,9 @@ Every so often a question asked in the Web UI produced no reply: the spinner sto
 
 **Cause**: Web had two forks. The back end's `SessionCodec` encoded only the three app messages compaction / branch / bash and skipped `CustomMessage`, so hook messages became `null` on the RPC/Web event chain; the front end's history replay had its own hand-written tool cards and summary/hook HTML, read `result.diff` instead of the real `result.details.diff`, and dropped the tool result's `details`. That is the TUI, the session file, the RPC wire and the Web each answering the same question on their own.
 
-**Rule**: Web replay consumes the full shape of `SessionCodec::encode()`; `ToolCard` is the one place that decides how a result is drawn, with no second `formatToolResultBody()` in `app.js`; compaction, branch summaries and hook messages all use the same theme-token block rather than a hard-coded purple or old wording. `compaction_end.result.summary` and the `message_end` that follows may be the same summary, so the front end deduplicates by `role:timestamp`.
+**Rule**: Web replay consumes the full shape of `SessionCodec::encode()`; `ToolExecutionComponent` is the one place that decides how a result is drawn, with no second `formatToolResultBody()` in `app.js`; compaction, branch summaries and hook messages all use the same theme-token block rather than a hard-coded purple or old wording. `compaction_end.result.summary` and the `message_end` that follows may be the same summary, so the front end deduplicates by `role:timestamp`.
 
-**Countermeasure**: `SessionCodec` encodes `CustomMessage` as `role: "custom"`; Web replay wraps a tool result as `{content, details}` for `ToolCard`, `edit` prefers `details.diff`, `write` shows what was written, `bashExecution` takes the bash card; compaction / branch / hook use `.compaction-box` + theme tokens, hook messages preview five lines and expand on click; `compaction_end` (any reason) appends `result.summary` and deduplicates against `message_end`; a bash result's full-output path is `details.fullOutputPath`. The regression test generates the JSON from real PHP messages and runs the Web renderer under Node, so the test cannot invent a wire of its own.
+**Countermeasure**: `SessionCodec` encodes `CustomMessage` as `role: "custom"`; Web replay wraps a tool result as `{content, details}` for `ToolExecutionComponent`, `edit` prefers `details.diff`, `write` shows what was written, `bashExecution` takes the bash card; compaction / branch / hook use `.compaction-box` + theme tokens, hook messages preview five lines and expand on click; `compaction_end` (any reason) appends `result.summary` and deduplicates against `message_end`; a bash result's full-output path is `details.fullOutputPath`. The regression test generates the JSON from real PHP messages and runs the Web renderer under Node, so the test cannot invent a wire of its own.
 
 ## `PtyManager::input()` / `resize()` on an exited terminal id raised an Undefined array key warning
 
@@ -358,7 +358,7 @@ sleep/wake reconnections grew the Chrome renderer to ~20 GB of RAM.
 3. `renderMessages()` and `backfill()` set `scrollTop = scrollHeight` on a shorter redrawn DOM without
    updating `tab.lastScrollTop`, so the next scroll event saw `top < this.lastScrollTop`, set
    `tab.userScrolledUp = true`, and permanently disabled `LIVE_CAP` (300 messages).
-4. `ToolCard.finish()` kept `this.result` (including inline base64 images), `this.rawOutput`,
+4. `ToolExecutionComponent.finish()` kept `this.result` (including inline base64 images), `this.rawOutput`,
    `this.args` and `dataset.args`, finished cards stayed in `tab.toolCards`, and a second leftover
    `Tab.close()` method shadowed the one that sent `detach_session`.
 
@@ -366,7 +366,7 @@ sleep/wake reconnections grew the Chrome renderer to ~20 GB of RAM.
 and a tab whose socket is not bound (`!this.bound`) leaves reconnects to `network.js`. `refreshState()`
 runs before `loadMessages()` on bind/catch-up (and inside `loadMessages()` when an active conversation
 has no `sessionFile` yet) so `images: "refs"` is always used. Every programmatic `scrollTop` change
-updates `tab.lastScrollTop`. `ToolCard.finish()` clears `result`, `rawOutput`, `args` and
+updates `tab.lastScrollTop`. `ToolExecutionComponent.finish()` clears `result`, `rawOutput`, `args` and
 `dataset.args`, and removes the finished card from `tab.toolCards`.
 
 Regression test: `WebMessageBlocksTest::testUnreachableRetriesDoNotMultiplyAndClosingATabDetachesIt`.

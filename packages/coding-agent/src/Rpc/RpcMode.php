@@ -11,7 +11,7 @@ use Pig\Agent\ThinkingLevel;
 use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
 use Pig\Agent\ToolExecutionEndEvent;
-use Pig\CodingAgent\ToolCardRenderer;
+use Pig\CodingAgent\ToolExecutionRenderer;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Models;
 use Pig\Ai\ToolResultMessage;
@@ -133,7 +133,7 @@ final class RpcMode
 
     /** The `⚡` reading for the web page's telemetry line, measured as the terminal's footer does. */
     private readonly TokenSpeed $tokenSpeed;
-    private ?ToolCardRenderer $toolCardRenderer = null;
+    private ?ToolExecutionRenderer $toolExecutionRenderer = null;
 
     /** The latest reading and the session it was taken in: another session's speed is not this one's. */
     private ?string $speed = null;
@@ -1585,7 +1585,7 @@ final class RpcMode
         }
 
         if ($event instanceof ToolExecutionStartEvent || $event instanceof ToolExecutionUpdateEvent || $event instanceof ToolExecutionEndEvent) {
-            $renderer = $this->toolCardRenderer ??= new RpcToolCardRenderer($this->send(...));
+            $renderer = $this->toolExecutionRenderer ??= new RpcToolExecutionRenderer($this->send(...));
             match (true) {
                 $event instanceof ToolExecutionStartEvent => $renderer->start($event),
                 $event instanceof ToolExecutionUpdateEvent => $renderer->update($event),

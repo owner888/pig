@@ -124,7 +124,7 @@ use Pig\CodingAgent\Session\SessionInfo;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\TreeJump;
 use Pig\CodingAgent\Settings;
-use Pig\CodingAgent\ToolCardRenderer;
+use Pig\CodingAgent\ToolExecutionRenderer;
 use Pig\CodingAgent\Theme\InteractiveThemeController;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\ThemeJson;
@@ -271,7 +271,7 @@ final class InteractiveMode
 
     /** @var array<string, ToolExecutionComponent> by tool call id */
     private array $tools = [];
-    private ?ToolCardRenderer $toolCardRenderer = null;
+    private ?ToolExecutionRenderer $toolExecutionRenderer = null;
 
     /** ctrl+o: more of everything — tool output, and the full key list. */
     private bool $expanded = false;
@@ -8424,9 +8424,9 @@ final class InteractiveMode
             $event instanceof MessageStartEvent => $this->onMessageStart($event),
             $event instanceof MessageUpdateEvent => $this->onMessageUpdate($event),
             $event instanceof MessageEndEvent => $this->onMessageEnd($event),
-            $event instanceof ToolExecutionStartEvent => $this->toolCardRenderer()->start($event),
-            $event instanceof ToolExecutionUpdateEvent => $this->toolCardRenderer()->update($event),
-            $event instanceof ToolExecutionEndEvent => $this->toolCardRenderer()->finish($event),
+            $event instanceof ToolExecutionStartEvent => $this->toolExecutionRenderer()->start($event),
+            $event instanceof ToolExecutionUpdateEvent => $this->toolExecutionRenderer()->update($event),
+            $event instanceof ToolExecutionEndEvent => $this->toolExecutionRenderer()->finish($event),
             $event instanceof AgentEndEvent => $this->onEnd(),
 
             // The session's own, from between one run and the next. See `AgentEvent`.
@@ -8874,9 +8874,9 @@ final class InteractiveMode
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('warning', $line), 1, 0));
     }
 
-    private function toolCardRenderer(): ToolCardRenderer
+    private function toolExecutionRenderer(): ToolExecutionRenderer
     {
-        return $this->toolCardRenderer ??= new TuiToolCardRenderer(
+        return $this->toolExecutionRenderer ??= new TuiToolExecutionRenderer(
             fn (string $id): ?ToolExecutionComponent => $this->tools[$id] ?? null,
             $this->addTool(...),
             function (string $id): void {

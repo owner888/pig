@@ -24,9 +24,7 @@ const TOOL_CONFIGS = {
 };
 
 /**
- * ToolCard Component
- *
- * Browser tool execution cards sharing the TUI's result data and theme semantics:
+ * Browser tool execution component, sharing the TUI's result data and theme semantics:
  * - Specific tool icons and accent left-borders
  * - Status pills (running pulse, done checkmark, error badge)
  * - Rich action summaries (file paths, bash commands, diffs)
@@ -60,7 +58,7 @@ function drawProgress(element, progress, text) {
   el.hidden = false;
 }
 
-export class ToolCard {
+export class ToolExecutionComponent {
   /** For a body drawn outside this class (`app.js`), so it gets the same button. */
   static bodyCopyButton() {
     return bodyCopyButton();
