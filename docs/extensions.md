@@ -51,6 +51,18 @@ The fetch runs in a fiber and may make network calls. Registering the same id ag
 
 ---
 
+## Reuse native tool cards (`createToolExecutionComponent`)
+
+An extension displaying a tool that actually ran in the current pig session can ask pig for the same `ToolExecutionComponent` used by the native transcript. It resolves the real registered tool definition and renderer chain, including custom `renderCall`/`renderResult`, using the current session settings. Creating the component never executes the tool.
+
+```php
+$card = $pig->createToolExecutionComponent($toolName, $actualArguments, $options->outputPad);
+$card->updateResult($actualResult, failed: $failed, partial: $partial, durationMs: $durationMs);
+$card->setExpanded($options->expanded);
+```
+
+Pass the original `AgentToolResult` (content blocks, images and renderer details), not a separately formatted approximation. `AgentSession::executeTool()` can also receive an optional `onUpdate` callback for the actual partial results. Extensions must not replay tool execution merely to display a card.
+
 ## Clean up a deleted session's external resources (`registerSessionDeletionHandler`)
 
 Register a handler for the extension's custom entry type when a saved pig session owns an external conversation or resource. After the normal session deletion is confirmed, pig passes the **target session ID** and that type's custom entries to the handler before removing the local session. A thrown error keeps the local session for retry. The handler must only act on resources whose ownership matches that exact session, be idempotent, and must not ask for a second confirmation. External cleanup can be permanent even when the local file goes to the system trash.

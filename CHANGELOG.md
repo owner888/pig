@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.59] - 2026-12-03
+
+### Added
+
+- `createToolExecutionComponent()` exposes the same native tool-card construction used by the interactive transcript, including registered custom renderers and image handling. Extension-driven tool calls can receive their real partial results through `AgentSession::executeTool()`'s update callback, rather than reformatting results.
+
+### Changed
+
+- Regenerated the official model catalogue from models.dev and provider listings, including updated model availability, limits and pricing.
+
 ## [2.0.58] - 2026-12-02
 
 ### Added

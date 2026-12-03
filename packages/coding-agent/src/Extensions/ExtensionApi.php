@@ -14,6 +14,7 @@ use Pig\Ai\Model;
 use Pig\Ai\TextContent;
 use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Interactive\MarkdownTransform;
+use Pig\CodingAgent\Interactive\ToolExecutionComponent;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExecResult;
@@ -316,6 +317,21 @@ final class ExtensionApi
     public function registerMessageRenderer(string $customType, callable $renderer): void
     {
         $this->renderers[self::customType($customType)] = Closure::fromCallable($renderer);
+    }
+
+    /** Construct the same native tool card as the interactive transcript, without executing it. */
+    public function createToolExecutionComponent(string $name, array $arguments, int $outputPad = 1): ToolExecutionComponent
+    {
+        $ctx = $this->contextNow();
+        $session = $ctx?->session ?? throw new InvalidArgumentException('Tool rendering needs a session');
+        return ToolExecutionComponent::create(
+            $name, $arguments, $session->getToolDefinition($name), $session->extensionRunner(),
+            static fn (string $problem) => $ctx->ui->notify("tool {$name}: {$problem}", 'warning'),
+            showImages: $session->settings()?->showImages() ?? true,
+            cwd: $session->cwd(), startedAt: microtime(true), outputPad: $outputPad,
+            imageWidthCells: $session->settings()?->imageWidthCells() ?? 60,
+            expandKey: (new ToolRenderResultOptions(outputPad: $outputPad))->keyText('app.tools.expand'),
+        );
     }
 
     /**

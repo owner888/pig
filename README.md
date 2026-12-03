@@ -18,6 +18,7 @@ A complete, high-performance PHP port of [pi](https://github.com/earendil-works/
   - **CLI & Automation**: Print mode (`-p`), JSON event streaming (`--mode json`), long-lived JSON-RPC socket mode (`--mode rpc`), and MCP server mode (`--mode mcp`) so another agent can call pig as a tool.
 - **Comprehensive Built-in Extensions**:
   - `pig-codemode`: Batch multi-tool execution inside an isolated PHP sandbox to minimize context window usage.
+  - Extensions can reuse native tool cards through `createToolExecutionComponent()`, including registered renderers, partial results and images, without executing the tool again.
   - `pig-mcp`: Native Model Context Protocol (MCP) client supporting stdio and streamable HTTP servers with OAuth sign-in — pig's Client ID Metadata Document where the server takes one, dynamic registration elsewhere (`oauth.clientRegistration`, `oauth.clientName` in `mcp.json`).
 - **Resilient Network & Logging**: Workerman-inspired fault isolation boundaries, auto-retry on transient SSL/socket drops, and a unified 5-tier colored logger (`Pig\Logger`).
 

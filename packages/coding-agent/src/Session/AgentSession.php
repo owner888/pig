@@ -99,6 +99,7 @@ use Pig\CodingAgent\VirtualModelRegistry;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
+use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\ModelChoice;
 use Pig\CodingAgent\ModelResolver;
 use Pig\CodingAgent\Prompt\ContextFile;
@@ -1404,6 +1405,12 @@ final class AgentSession
         return $this->loadout;
     }
 
+    /** Upstream's getToolDefinition(): the registered custom renderer definition, if any. */
+    public function getToolDefinition(string $name): ?ToolDefinition
+    {
+        return $this->loadout?->getToolDefinition($name);
+    }
+
     public function useLoadout(?ToolLoadout $loadout): void
     {
         $this->loadout = $loadout;
@@ -1628,7 +1635,7 @@ final class AgentSession
      *
      * @throws AgentError when no callable tool has that name; whatever the tool throws otherwise
      */
-    public function executeTool(string $name, array $arguments, ?\Pig\Async\AbortSignal $signal = null): AgentToolResult
+    public function executeTool(string $name, array $arguments, ?\Pig\Async\AbortSignal $signal = null, ?Closure $onUpdate = null): AgentToolResult
     {
         foreach ($this->loadout?->callable() ?? $this->agent->state->tools as $tool) {
             if ($tool->definition()->name !== $name) {
@@ -1638,7 +1645,7 @@ final class AgentSession
             $id = 'extension-' . (++$this->extensionCalls);
             $arguments = ToolArguments::validate($tool->definition(), ToolArguments::prepare($tool, new ToolCall($id, $name, $arguments)));
 
-            return $tool->execute($id, $arguments, $signal ?? $this->signal());
+            return $tool->execute($id, $arguments, $signal ?? $this->signal(), $onUpdate);
         }
 
         throw new AgentError("No callable tool called '{$name}'.");

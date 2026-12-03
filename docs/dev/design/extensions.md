@@ -925,3 +925,13 @@ running factories twice in the eventual interactive process. Session metadata is
 than opening a whole long conversation. The Web shell's loaded handlers can clean local JSONL
 sessions; a matching SQL-session handler is refused because the daemon's local credentials must
 not be used for another account's external conversation. Regression: `SessionDeletionTest`.
+
+## One native tool-card renderer
+
+The developer requires ACP clients to reuse every existing tool renderer rather than create
+approximations. `AgentSession::getToolDefinition()` is upstream's accessor. `ToolExecutionComponent::create()`
+shares the native transcript's registered definition and renderer-chain resolution with
+`ExtensionApi::createToolExecutionComponent()`. The extension passes actual arguments, content and
+details (including images and partial results); neither the factory nor the display record executes
+a tool. `AgentSession::executeTool()` forwards its optional update callback to the same wrapped
+executor. The ordinary interactive transcript uses this factory too, not a second renderer path.

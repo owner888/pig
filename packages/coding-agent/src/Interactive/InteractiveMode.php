@@ -69,7 +69,6 @@ use Pig\CodingAgent\Export\MarkdownExport;
 use Pig\Tui\Keybindings as TuiKeybindings;
 use Pig\Tui\Keys;
 use Pig\Tui\Images\TerminalImage;
-use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
@@ -9023,33 +9022,22 @@ final class InteractiveMode
         $this->chat->addChild(new CustomMessageComponent($message, $this->expanded, $this->outputPad, $this->markdownTransformers()));
     }
 
-    /** @param array<string, mixed> $arguments */
-    private function toolRenderers(string $name, ?ToolDefinition $custom = null): ?array
-    {
-        $base = $custom === null ? null : static fn (): array => array_filter([
-            'renderCall' => $custom->renderCall,
-            'renderResult' => $custom->renderResult,
-        ]);
-
-        return $this->extensionRunner?->resolveToolRenderers($name, $base);
-    }
-
     private function addTool(string $id, string $name, array $arguments): ToolExecutionComponent
     {
         // A custom tool may draw its own call and result, so the declaration is looked up
         // rather than the name being enough. Null for every built-in, which is all of them
         // unless something was loaded.
         $custom = $this->customTools?->find($name);
-        $tool = new ToolExecutionComponent(
+        $tool = ToolExecutionComponent::create(
             $name,
             $arguments,
             $custom,
+            $this->extensionRunner,
             function (string $problem) use ($name): void {
                 $this->sayWarning("tool {$name}: {$problem}");
             },
             showImages: $this->showImages,
             cwd: $this->cwd,
-            toolRenderers: $this->toolRenderers($name, $custom),
             startedAt: microtime(true),
             outputPad: $this->outputPad,
             imageWidthCells: $this->settings->imageWidthCells(),

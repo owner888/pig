@@ -10,6 +10,7 @@ use Pig\Agent\AgentTool;
 use Pig\Ai\SystemMessage;
 use Pig\Ai\Utils\Text;
 use Pig\CodingAgent\Extensions\CustomToolSet;
+use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\WrappedCustomTool;
 use Pig\CodingAgent\Extensions\ExtensionGuardedTool;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
@@ -497,6 +498,12 @@ final class ToolLoadout
     public function isRestored(string $name): bool
     {
         return isset($this->restored[$name]);
+    }
+
+    /** The registered definition, even when the tool is currently inactive. */
+    public function getToolDefinition(string $name): ?ToolDefinition
+    {
+        return $this->customTools->find($name);
     }
 
     /** The registered custom tools' names — every registered tool that is not a built-in. @return list<string> */

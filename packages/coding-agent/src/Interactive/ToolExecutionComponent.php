@@ -10,6 +10,7 @@ use Pig\Agent\AgentToolResult;
 use Pig\Ai\ImageContent;
 use Pig\Ai\TextContent;
 use Pig\Ai\Utils\Utf8;
+use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Theme\CodeHighlighter;
@@ -195,6 +196,30 @@ final class ToolExecutionComponent extends Container
         $this->addChild($this->images);
 
         $this->draw();
+    }
+
+    /** Shared native renderer construction for the transcript and extension-owned tool records. */
+    public static function create(
+        string $tool,
+        array $arguments,
+        ?ToolDefinition $custom = null,
+        ?ExtensionRunner $runner = null,
+        ?Closure $onError = null,
+        bool $showImages = true,
+        ?string $cwd = null,
+        ?float $startedAt = null,
+        int $outputPad = 1,
+        int $imageWidthCells = 60,
+        string $expandKey = 'ctrl+o',
+    ): self {
+        $base = $custom === null ? null : static fn (): array => array_filter([
+            'renderCall' => $custom->renderCall,
+            'renderResult' => $custom->renderResult,
+        ]);
+        return new self($tool, $arguments, $custom, $onError,
+            showImages: $showImages, cwd: $cwd,
+            toolRenderers: $runner?->resolveToolRenderers($tool, $base),
+            startedAt: $startedAt, outputPad: $outputPad, imageWidthCells: $imageWidthCells, expandKey: $expandKey);
     }
 
     /** @param array<string, mixed> $arguments */
