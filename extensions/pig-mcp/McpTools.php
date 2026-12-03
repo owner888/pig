@@ -63,9 +63,10 @@ final class McpTools
      * `CallToolResult` as its output schema, so a codemode script receives the whole result.
      *
      * @param array<string, mixed> $tool as the server listed it
+     * @param Closure(): ServerConnection $getConnection resolves the current server at execution time
      * @param array<string, mixed>|null $namespace
      */
-    public static function define(string $server, array $tool, string $name, ServerConnection $connection, ?Closure $readableResources = null, string $exposure = 'direct', ?array $namespace = null): ToolDefinition
+    public static function define(string $server, array $tool, string $name, Closure $getConnection, ?Closure $readableResources = null, string $exposure = 'direct', ?array $namespace = null): ToolDefinition
     {
         $toolName = (string) $tool['name'];
         $title = $tool['title'] ?? ($tool['annotations']['title'] ?? null);
@@ -77,7 +78,8 @@ final class McpTools
             label: "{$server}/{$toolName}",
             description: $description !== '' ? $description : (is_string($title) ? $title : "MCP tool {$toolName} from server {$server}"),
             parameters: $parameters,
-            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($server, $toolName, $connection, $readableResources, $parameters): AgentToolResult {
+            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($server, $toolName, $getConnection, $readableResources, $parameters): AgentToolResult {
+                $connection = $getConnection();
                 // The arguments were decoded into PHP arrays, where `{}` and `[]` are one value;
                 // the server's schema says which each empty one was (`JsonSchema::objects()`).
                 $result = $connection->callTool($toolName, JsonSchema::objects($parameters, $params), [

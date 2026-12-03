@@ -327,6 +327,12 @@ pig writes `firstKeptEntryId` and `tokensBefore` exactly as the handler returns 
 To generate a summary with your own model, convert messages to text with `Compaction::serializeConversation()`:
 
 ```php
+use Pig\Ai\AssistantMessage;
+use Pig\Ai\Context;
+use Pig\Ai\SimpleStreamOptions;
+use Pig\Ai\StopReason;
+use Pig\Ai\TextContent;
+use Pig\Ai\UserMessage;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Session\Compaction;
 
@@ -343,11 +349,27 @@ $pig->on('session_before_compact', function (SessionBeforeCompactEvent $event, E
     // [Assistant tool calls]: read(path="..."); bash(command="...")
     // [Tool result]: output text
 
-    // Ask the session's model (or pass another Model) for the summary
-    $summary = $ctx->complete("Summarize this coding session:\n\n{$conversationText}", maxTokens: 4000);
+    if ($ctx->model === null) {
+        return null;
+    }
 
-    if ($summary === null) {
+    $stream = $ctx->modelRegistry->streamSimple(
+        $ctx->model,
+        new Context([new UserMessage("Summarize this coding session:\n\n{$conversationText}")]),
+        new SimpleStreamOptions(maxTokens: 4000, signal: $event->signal),
+    );
+    foreach ($stream as $eventPart) {
+        // Drain the stream to its final message.
+    }
+    $result = $stream->result()->await();
+    if (!$result instanceof AssistantMessage || in_array($result->stopReason, [StopReason::Error, StopReason::Aborted], true)) {
         return null; // fall back to pig's own summary
+    }
+    $summary = '';
+    foreach ($result->content as $block) {
+        if ($block instanceof TextContent) {
+            $summary .= $block->text;
+        }
     }
 
     return new SessionBeforeCompactResult(compaction: new CompactionResult(

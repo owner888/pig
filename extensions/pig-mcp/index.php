@@ -96,7 +96,6 @@ return static function (ExtensionApi $pig): void {
     $generation = 0;
     /** The session's sign-ins: session shutdown aborts them, and a fresh one replaces it. */
     $signIns = new \Pig\Async\AbortController();
-    $cwd = $pig->cwd();
     $credentials = new McpOauth(McpOauth::defaultPath(Config::home()));
     $log = new McpServerLog(Config::home() . '/mcp.log');
     $openUrl = static function (string $url): void {
@@ -114,6 +113,8 @@ return static function (ExtensionApi $pig): void {
     $toolOwners = [];
     /** @var array<string, list<string>> server => the pig tool names it currently offers */
     $serverTools = [];
+    /** @var array<string, Closure(string): \Pig\CodingAgent\Extensions\ToolDefinition> last definitions, also for hiding withdrawn tools */
+    $definitions = [];
     /** @var 'direct'|'codemode'|'deferred'|'hidden'|null the exposure the resource tools were last registered with */
     $resourceToolsExposure = null;
     /** Whether the user was told that non-direct tools cannot be reached — upstream's `warnedUnreachable`. */
@@ -272,10 +273,13 @@ return static function (ExtensionApi $pig): void {
      * Register a server's tools, replacing what it offered before — upstream's `registerTools()`:
      * each with its configured exposure (`McpTools::toToolExposure()`), so a `codemode` or
      * `deferred` one is registered but not declared, callable from scripts and found by
-     * `tool_search`. Tools the server dropped are taken away.
+     * `tool_search`. Tools the server dropped are registered again as hidden, as in pi.
      */
-    $registerTools = static function (ServerConnection $connection) use ($pig, &$toolOwners, &$serverTools, &$syncResourceTools, $resourcesReadable): void {
+    $registerTools = static function (ServerConnection $connection) use ($pig, &$connections, &$toolOwners, &$serverTools, &$definitions, &$syncResourceTools, $resourcesReadable): void {
         $server = $connection->name();
+        if (($connections[$server] ?? null) !== $connection) {
+            return; // a replaced connection cannot register tools for the new one
+        }
         // Upstream's namespace: `mcp__<server>` with `-` as `_`, the server's own name an alias —
         // `describe_namespace("docs")` finds `mcp__docs`.
         $namespace = ['name' => \Pig\CodingAgent\McpServers::namespace($server), 'aliases' => [$server], 'description' => $connection->instructions];
@@ -298,24 +302,35 @@ return static function (ExtensionApi $pig): void {
             });
             $toolOwners[$name] = $owner;
             $current[] = $name;
-            $pig->registerTool(McpTools::define($server, $tool, $name, $connection, static fn (): bool => $resourcesReadable($server), $exposure, $namespace));
+            // A prepared call can outlive the connection that listed it. Resolve the current
+            // one, and refuse disabled or withdrawn tools, as upstream's getClient does.
+            $getConnection = static function () use (&$connections, $server, $toolName): ServerConnection {
+                $current = $connections[$server] ?? null;
+                if ($current === null || !$current->entry->isEnabled()) {
+                    throw new \RuntimeException("MCP server \"{$server}\" is disabled.");
+                }
+                if (McpConfig::here(McpConfig::toolExposure($current->entry->config, $toolName)) === 'hidden'
+                    || ($current->state === 'connected' && !in_array($toolName, array_column($current->tools, 'name'), true))) {
+                    throw new \RuntimeException("MCP tool \"{$server}/{$toolName}\" is no longer available.");
+                }
+
+                return $current;
+            };
+            $definitions[$name] = static fn (string $exposure) => McpTools::define($server, $tool, $name, $getConnection, static fn (): bool => $resourcesReadable($server), $exposure, $namespace);
+            $pig->registerTool($definitions[$name]($exposure));
         }
 
-        $gone = array_values(array_diff($serverTools[$server] ?? [], $current));
-
-        if ($gone !== []) {
-            $pig->removeTools(static fn ($tool): bool => in_array($tool->name, $gone, true));
+        foreach (array_diff($serverTools[$server] ?? [], $current) as $name) {
+            $pig->registerTool($definitions[$name]('hidden'));
         }
 
         $serverTools[$server] = $current;
         $syncResourceTools();
     };
 
-    $hideTools = static function (string $server) use ($pig, &$serverTools, &$syncResourceTools): void {
-        $names = $serverTools[$server] ?? [];
-
-        if ($names !== []) {
-            $pig->removeTools(static fn ($tool): bool => in_array($tool->name, $names, true));
+    $hideTools = static function (string $server) use ($pig, &$serverTools, &$definitions, &$syncResourceTools): void {
+        foreach ($serverTools[$server] ?? [] as $name) {
+            $pig->registerTool($definitions[$name]('hidden'));
         }
 
         $serverTools[$server] = [];
@@ -394,10 +409,10 @@ return static function (ExtensionApi $pig): void {
         };
     };
 
-    $createConnection = static function (ServerEntry $entry) use (&$connections, $cwd, $registerTools, $emitChange, $credentials, $log): ServerConnection {
+    $createConnection = static function (ServerEntry $entry) use (&$connections, &$sessionCtx, $registerTools, $emitChange, $credentials, $log): ServerConnection {
         $connection = new ServerConnection(
             $entry,
-            $cwd,
+            $sessionCtx->cwd,
             Version::current(),
             onTools: $registerTools,
             onChange: static fn () => $emitChange(),
@@ -545,13 +560,12 @@ return static function (ExtensionApi $pig): void {
         &$autoEnableCodemode,
         &$sessionCtx,
         $ensureDiscoveryActive,
-        $cwd,
         $createConnection,
         $registeredServers,
         $reportProblems,
     ): void {
-        $trusted = ProjectTrust::hasResources($cwd) ? (ProjectTrust::decision($cwd) ?? false) : true;
-        $loaded = McpConfig::load(Config::home(), $cwd, $trusted);
+        $trusted = ProjectTrust::hasResources($ctx->cwd) ? (ProjectTrust::decision($ctx->cwd) ?? false) : true;
+        $loaded = McpConfig::load(Config::home(), $ctx->cwd, $trusted);
         $configuredEntries = $loaded->servers;
         $registered = $registeredServers();
         $overridden = $registered['overridden'];
@@ -588,6 +602,9 @@ return static function (ExtensionApi $pig): void {
 
         // In the background, so the first frame is drawn before anything connects.
         $pending = Async::spawn(static function () use ($enabled, $createConnection, &$generation, $current, $ctx, $reportProblems, $ready): void {
+            if ($current !== $generation) {
+                return;
+            }
             $started = array_map($createConnection, $enabled);
             $waits = [];
 
@@ -731,6 +748,7 @@ return static function (ExtensionApi $pig): void {
         &$overridden,
         &$registeredConfigs,
         &$generation,
+        &$sessionCtx,
         $registeredServers,
         $createConnection,
         $hideTools,
@@ -738,6 +756,9 @@ return static function (ExtensionApi $pig): void {
         $reportProblems,
         $ensureDiscoveryActive,
     ): void {
+        if ($sessionCtx === null) {
+            return; // session_start reads registrations made before it
+        }
         $registered = $registeredServers();
         $overridden = $registered['overridden'];
         $next = $registered['configs'];

@@ -5,13 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Extensions;
 
 use Closure;
-use Pig\Ai\AssistantMessage;
-use Pig\Ai\Context;
 use Pig\Ai\Model;
-use Pig\Ai\SimpleStreamOptions;
-use Pig\Ai\Stream;
-use Pig\Ai\TextContent;
-use Pig\Ai\UserMessage;
 use Pig\Agent\AgentToolResult;
 use Pig\Agent\ThinkingLevel;
 use Pig\Async\AbortSignal;
@@ -40,7 +34,6 @@ use Pig\CodingAgent\ToolExecutionRenderer;
 final readonly class ExtensionContext
 {
     public readonly ExtensionUi $ui;
-    public readonly ExtensionState $state;
 
     /**
      * Upstream's `ctx.modelRegistry`: the catalogue and the run's credentials — `find()`,
@@ -57,7 +50,6 @@ final readonly class ExtensionContext
      * @param AbortSignal|null     $signal            the turn in progress's, null between
      *        turns — what a handler's own waiting should park on, so escape cuts it short
      *        rather than the person waiting it out. `$pig->exec()` uses it without being told
-     * @param ExtensionState|null       $state             shared state container for handlers
      * @param Closure(bool): ?ToolExecutionRenderer|null $toolExecutionRenderer creates a display scope
      */
     public function __construct(
@@ -70,13 +62,10 @@ final readonly class ExtensionContext
         ?ExtensionUi $ui = null,
         public bool $hasUi = false,
         public ?AbortSignal $signal = null,
-        ?ExtensionState $state = null,
-        private ?Closure $getApiKey = null,
         public ?AgentSession $session = null,
         private ?Closure $toolExecutionRenderer = null,
     ) {
         $this->ui = $ui ?? new NoUi();
-        $this->state = $state ?? new ExtensionState();
         $this->modelRegistry = new ModelRegistry($session?->auth);
     }
 
@@ -84,76 +73,6 @@ final readonly class ExtensionContext
     public function toolExecutionRenderer(bool $persist = false): ?ToolExecutionRenderer
     {
         return $this->toolExecutionRenderer?->__invoke($persist);
-    }
-
-    public function set(string $key, mixed $value): void
-    {
-        $this->state->set($key, $value);
-    }
-
-    public function get(string $key, mixed $default = null): mixed
-    {
-        return $this->state->get($key, $default);
-    }
-
-    public function has(string $key): bool
-    {
-        return $this->state->has($key);
-    }
-
-    public function sessionName(): ?string
-    {
-        return $this->store?->sessionName();
-    }
-
-    public function setSessionName(string $name): void
-    {
-        $this->store?->setSessionName($name);
-    }
-
-    public function apiKey(?Model $model = null): ?string
-    {
-        $target = $model ?? $this->model;
-        if ($target === null) {
-            return null;
-        }
-
-        return $this->getApiKey !== null ? ($this->getApiKey)($target) : null;
-    }
-
-    /**
-     * Run a one-off completion using the session's model and credentials.
-     * Useful for background tasks like auto-summarizing session titles.
-     */
-    public function complete(string $prompt, ?Model $model = null, int $maxTokens = 1000): ?string
-    {
-        $target = $model ?? $this->model;
-        if ($target === null) {
-            return null;
-        }
-
-        $key = $this->apiKey($target);
-        $options = new SimpleStreamOptions(maxTokens: $maxTokens, apiKey: $key);
-        $context = new Context([new UserMessage($prompt)]);
-
-        $stream = Stream::simple($target, $context, $options);
-        foreach ($stream as $event) {
-            // iterate to complete
-        }
-
-        $res = $stream->result()->await();
-        if ($res instanceof AssistantMessage) {
-            $text = '';
-            foreach ($res->content as $c) {
-                if ($c instanceof TextContent) {
-                    $text .= $c->text;
-                }
-            }
-
-            return $text;
-        }
-
-        return null;
     }
 
     public function isIdle(): bool

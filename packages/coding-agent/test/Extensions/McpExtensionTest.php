@@ -476,7 +476,7 @@ final class McpExtensionTest extends TestCase
         Loop::get()->tick();
     }
 
-    public function testAServerAnExtensionRegistersIsConnectedAndTakenAwayWhenItUnregisters(): void
+    public function testAServerAnExtensionRegistersIsConnectedAndHiddenWhenItUnregisters(): void
     {
         // `mcp.json` names `fixture`, so the registered `fixture` is overridden and only `reg` connects.
         file_put_contents($this->home . '/mcp.json', json_encode(['mcpServers' => [
@@ -492,6 +492,7 @@ final class McpExtensionTest extends TestCase
             \$pig->registerMcpServer('fixture', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']);
             \$pig->registerCommand('unreg', static fn () => \$pig->unregisterMcpServer('reg'));
             \$pig->registerCommand('rereg', static fn () => \$pig->registerMcpServer('late', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']));
+            \$pig->registerCommand('restore', static fn () => \$pig->registerMcpServer('reg', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']));
         };
         PHP);
 
@@ -525,13 +526,21 @@ final class McpExtensionTest extends TestCase
         $this->assertStringContainsString('reg: connected, 1 tools (direct)', $status);
         $this->assertStringContainsString('"fixture" registered by ' . $registrar . ' is overridden by "fixture" in', $status);
 
-        // Unregistered mid-session: `mcp_servers_change` closes it and its tool goes.
+        // Unregistered mid-session: the connection closes and its definition is hidden.
+        $prepared = $set->find('mcp__reg__echo');
         $unreg = $reg->api->commands()['unreg'];
         Async::run(function () use ($unreg): void {
             ($unreg->handler)('', new \Pig\CodingAgent\Extensions\ExtensionContext('.'));
         });
         $this->turn();
-        $this->assertSame(['mcp__fixture__echo'], $set->names());
+        $this->assertSame('hidden', $set->find('mcp__reg__echo')?->exposure);
+        $this->assertSame('direct', $set->find('mcp__fixture__echo')?->exposure);
+        try {
+            Async::run(static fn () => ($prepared->execute)('1', ['text' => 'stale'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+            $this->fail('a prepared call cannot reach a withdrawn server');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('is disabled', $error->getMessage());
+        }
 
         // Registered mid-session: connected right away.
         $rereg = $reg->api->commands()['rereg'];
@@ -541,11 +550,48 @@ final class McpExtensionTest extends TestCase
         $this->until(static fn (): bool => in_array('mcp__late__echo', $set->names(), true));
         $names = $set->names();
         sort($names);
-        $this->assertSame(['mcp__fixture__echo', 'mcp__late__echo'], $names);
+        $this->assertSame(['mcp__fixture__echo', 'mcp__late__echo', 'mcp__reg__echo'], $names);
+        $this->assertSame('hidden', $set->find('mcp__reg__echo')?->exposure);
+
+        $restore = $reg->api->commands()['restore'];
+        Async::run(static fn () => ($restore->handler)('', new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
+        $this->until(static fn (): bool => $set->find('mcp__reg__echo')?->exposure === 'direct');
+        $result = Async::run(static fn () => ($prepared->execute)('2', ['text' => 'restored'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+        $this->assertSame('echo: restored', $result->content[0]->text, 'prepared calls resolve the replacement connection');
 
         Async::run(fn () => $extensionRunner->emit(new SessionShutdownEvent()));
         Loop::get()->tick();
         $this->assertTrue(Loop::get()->isIdle(), 'nothing left running after shutdown');
+    }
+
+    public function testAWithdrawnToolIsHiddenOnListChanged(): void
+    {
+        file_put_contents($this->home . '/mcp.json', json_encode(['mcpServers' => [
+            'fixture' => ['command' => PHP_BINARY, 'args' => [self::fixtureServer(), '--drop-tool'], 'exposure' => 'direct'],
+        ]]));
+        [$set, $runner, , $session] = $this->start();
+        $name = 'mcp__fixture__echo';
+        $prepared = $set->find($name);
+        $this->assertSame('direct', $prepared?->exposure);
+        $this->assertContains($name, $session->activeTools());
+
+        try {
+            $result = Async::run(static fn () => $session->executeTool($name, ['text' => 'last']));
+            $this->assertSame('echo: last', $result->content[0]->text);
+            $this->until(static fn (): bool => $set->find($name)?->exposure === 'hidden');
+            $this->assertNotContains($name, $session->activeTools());
+            $session->setActiveTools(['read', $name]);
+            $this->assertNotContains($name, $session->activeTools());
+
+            try {
+                Async::run(static fn () => ($prepared->execute)('old', [], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+                $this->fail('a prepared call cannot reach a withdrawn tool');
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('is no longer available', $error->getMessage());
+            }
+        } finally {
+            Async::run(fn () => $runner->emit(new SessionShutdownEvent()));
+        }
     }
 
     public function testAScriptReachesTheServersItNamesOrEveryOneWhenItSearches(): void
@@ -845,7 +891,8 @@ final class McpExtensionTest extends TestCase
         $this->until(fn (): bool => str_contains($this->screenOf($tui), 'State: disabled'));
 
         $this->assertSame(['read'], $session->activeTools(), 'its tool is gone from the agent');
-        $this->assertNotContains('mcp__fixture__echo', $set->names());
+        $this->assertSame('hidden', $set->find('mcp__fixture__echo')?->exposure);
+        $this->assertSame('hidden', array_column($session->allTools(), 'exposure', 'name')['mcp__fixture__echo']);
         $this->assertFalse(json_decode((string) file_get_contents($this->home . '/mcp.json'), true)['mcpServers']['fixture']['enabled'], 'and the file says so');
         $screen = $this->screenOf($tui);
         $this->assertStringContainsString('State: disabled', $screen);

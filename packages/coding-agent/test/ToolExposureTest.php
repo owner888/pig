@@ -201,6 +201,26 @@ final class ToolExposureTest extends TestCase
         $this->assertSame(['mcp_docs_fetch', 'plain'], $session->activeTools());
     }
 
+    public function testAnExplicitlyHiddenDefinitionCannotBeRevivedByExposureOverrides(): void
+    {
+        [$session, $loadout, $api] = $this->session([self::tool('mcp_echo')]);
+        $loadout->useToolExposure(['mcp_echo' => 'direct']);
+        $this->assertContains('mcp_echo', $session->activeTools());
+
+        $api->registerTool(self::tool('mcp_echo', 'hidden'));
+        $this->assertSame('hidden', $loadout->exposure('mcp_echo'));
+        $session->setActiveTools(['read', 'mcp_echo']);
+        $this->assertSame(['read'], $session->activeTools());
+        $this->assertSame(['read'], self::names($loadout->callable()));
+
+        $loadout->useToolExposure(['mcp_*' => 'deferred']);
+        $this->assertSame('hidden', $loadout->exposure('mcp_echo'));
+        $this->assertSame(['read'], self::names($loadout->callable()));
+        $api->registerTool(self::tool('mcp_echo'));
+        $this->assertSame('deferred', $loadout->exposure('mcp_echo'));
+        $this->assertSame(['read', 'mcp_echo'], self::names($loadout->callable()));
+    }
+
     public function testAToolWhoseExposureBecomesDirectIsActivatedLikeANewOne(): void
     {
         [$session, , $api] = $this->session([self::tool('mcp_echo', 'hidden'), self::tool('kept')]);

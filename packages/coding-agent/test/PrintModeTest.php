@@ -29,7 +29,6 @@ use Pig\Ai\TranscriptContext;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\ToolDefinition;
-use Pig\CodingAgent\Extensions\CustomToolSessionEvent;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ExtensionApi;
@@ -132,6 +131,7 @@ final class PrintModeTest extends TestCase
         ?Settings $settings = null,
         array $fileCommands = [],
         ?SessionManager $resume = null,
+        ?\Pig\CodingAgent\Auth $auth = null,
     ): int {
         $this->out = fopen('php://temp', 'w+') ?: throw new RuntimeException('no temp stream');
         $this->err = fopen('php://temp', 'w+') ?: throw new RuntimeException('no temp stream');
@@ -156,6 +156,7 @@ final class PrintModeTest extends TestCase
             $settings,
             $extensionRunner,
             $fileCommands,
+            auth: $auth,
         );
 
         // As `--continue` does it (`CodingAgent::session()`).
@@ -520,26 +521,22 @@ final class PrintModeTest extends TestCase
         $this->assertSame(['start', 'shutdown'], $seen);
     }
 
-    /**
-     * The key a hook asks for is the session's — `$ctx->apiKey()` is what a background
-     * completion (a title, a summary) runs on, and here it goes through `PrintMode`'s own
-     * `getApiKey: fn (Model $m)`. That closure named `Model` without the import, so the first
-     * hook to ask got a `TypeError` instead of a key, reported as the hook's own fault. The
-     * terminal had the import and the two modes with no screen did not.
-     */
+    /** The model registry resolves the session's provider auth in print mode too. */
     public function testAHookGetsTheSessionsKeyHereToo(): void
     {
         $key = 'not asked';
         $extensionRunner = $this->extensionRunner([
             'session_start' => static function (mixed $event, mixed $ctx) use (&$key): mixed {
-                $key = $ctx->apiKey($ctx->model);
+                $key = $ctx->modelRegistry->getProviderAuth($ctx->model->provider)?->auth->apiKey;
 
                 return null;
             },
         ]);
 
+        $auth = \Pig\CodingAgent\Auth::inMemory();
+        $auth->setRuntimeApiKey('anthropic', 'k');
         $this->answers = ['ok'];
-        $this->execute(['ask'], extensionRunner: $extensionRunner);
+        $this->execute(['ask'], extensionRunner: $extensionRunner, auth: $auth);
 
         $this->assertSame('k', $key);
         $this->assertSame('', $this->complained());
@@ -591,31 +588,6 @@ final class PrintModeTest extends TestCase
         $this->assertStringContainsString('bad hook', $this->complained());
     }
 
-    public function testACustomToolIsToldTheSessionStartedAndABrokenOneComplains(): void
-    {
-        $told = [];
-        $tool = new ToolDefinition(
-            name: 'noop',
-            label: 'Noop',
-            description: 'Does nothing.',
-            parameters: ['type' => 'object', 'properties' => [], 'required' => []],
-            execute: static fn (): mixed => null,
-            onSession: static function (CustomToolSessionEvent $event) use (&$told): void {
-                $told[] = $event->reason;
-
-                if ($event->reason === 'start') {
-                    throw new RuntimeException('cannot start');
-                }
-            },
-        );
-
-        $this->answers = ['ok'];
-        $this->execute(['ask'], customTools: new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]));
-
-        $this->assertSame(['start', 'shutdown'], $told);
-        $this->assertStringContainsString('cannot start', $this->complained());
-    }
-
     public function testACustomToolGetsTheRealSessionHereToo(): void
     {
         $seen = null;
@@ -624,19 +596,22 @@ final class PrintModeTest extends TestCase
             label: 'Noop',
             description: 'Does nothing.',
             parameters: ['type' => 'object', 'properties' => [], 'required' => []],
-            execute: static fn (): mixed => null,
-            onSession: static function (CustomToolSessionEvent $event, ExtensionContext $context) use (&$seen): void {
-                if ($event->reason === 'start') {
-                    $seen = $context;
-                }
+            execute: static function (string $id, array $params, ?\Closure $onUpdate, ExtensionContext $context) use (&$seen): \Pig\Agent\AgentToolResult {
+                $seen = $context;
+
+                return new \Pig\Agent\AgentToolResult([]);
             },
         );
+        $set = new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]);
+        $runner = $this->extensionRunner([
+            'session_start' => static fn () => $set->agentTools()[0]->execute('probe', []),
+        ]);
 
         $this->answers = ['ok'];
         $this->execute(
             ['ask'],
-            extensionRunner: $this->extensionRunner([]),
-            customTools: new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]),
+            extensionRunner: $runner,
+            customTools: $set,
             store: true,
         );
 

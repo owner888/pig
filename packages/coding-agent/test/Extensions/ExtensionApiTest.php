@@ -51,7 +51,6 @@ final class ExtensionApiTest extends TestCase
         Loop::reset();
         ProviderRegistry::forget();
         ExtensionApi::forgetFlags();
-        ExtensionApi::forgetHttpRoutes();
         McpServerRegistry::reset();
         $this->server = new CannedServer();
     }
@@ -61,7 +60,6 @@ final class ExtensionApiTest extends TestCase
     {
         ProviderRegistry::forget();
         ExtensionApi::forgetFlags();
-        ExtensionApi::forgetHttpRoutes();
         ExtensionApi::useSettings(null);
         Models::forgetRegistered();
     }
@@ -300,7 +298,6 @@ final class ExtensionApiTest extends TestCase
         $api = new ExtensionApi('/work', 'probe.php', 'probe');
 
         $this->assertNull($api->getSettings());
-        $this->assertNull($api->getModel(), 'no session yet');
         $this->assertFalse($api->setModel(Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet')), 'nothing to switch');
 
         $settings = Settings::inMemory(['theme' => 'light']);
@@ -309,13 +306,18 @@ final class ExtensionApiTest extends TestCase
 
         $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
         $session = $this->session($runner);
-        $api->withContext(static fn () => $runner->context());
+        $runner->wire($session, null);
 
-        $this->assertSame('claude-sonnet-4-6', $api->getModel()?->id);
+        $this->assertSame('claude-sonnet-4-6', $runner->context()->model?->id);
         $this->assertSame(ThinkingLevel::Off, $api->getThinkingLevel());
 
         $api->setThinkingLevel(ThinkingLevel::High);
         $this->assertSame(ThinkingLevel::High, $session->thinkingLevel());
+
+        $this->assertNull($api->getSessionName());
+        $api->setSessionName('Extension title');
+        $this->assertSame('Extension title', $api->getSessionName());
+        $this->assertSame('Extension title', $session->getSessionName());
 
         $session->dispose();
     }

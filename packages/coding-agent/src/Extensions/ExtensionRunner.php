@@ -97,8 +97,6 @@ final class ExtensionRunner
 
     private ?Closure $getSignal = null;
 
-    private ?Closure $getApiKey = null;
-
     private ?\Pig\CodingAgent\Session\AgentSession $session = null;
 
     private ?ExtensionUi $ui = null;
@@ -108,8 +106,6 @@ final class ExtensionRunner
 
     /** @var array<string, true> servers already reported as connected by nobody */
     private array $reportedMcpServers = [];
-
-    private readonly ExtensionState $state;
 
     /** Set by `invalidate()`. */
     private bool $invalidated = false;
@@ -121,7 +117,6 @@ final class ExtensionRunner
         private ?SessionManager $store = null,
     ) {
         $this->extensions = $extensions;
-        $this->state = new ExtensionState();
 
         // Upstream 18e99051: a `events()` handler that throws is an extension error like any other —
         // until this runner is invalidated, so one still running when its session is replaced does
@@ -172,7 +167,7 @@ final class ExtensionRunner
      * @param Closure(string, mixed): void|null     $note `$pig->appendEntry()`
      */
     /**
-     * `initialize()` over a session: the closures every mode hands over are the same twelve,
+     * `initialize()` over a session: the closures every mode hands over are the same,
      * and only the UI differs — a terminal's, the RPC host's, or `NoUi` when nobody is there.
      * Written once here after the fifth copy; what each mode still does for itself is
      * `onError()`, since where a broken hook is reported is the thing that differs.
@@ -195,7 +190,6 @@ final class ExtensionRunner
             note: static function (string $customType, mixed $data) use ($session): void {
                 $session->appendHookEntry($customType, $data);
             },
-            getApiKey: static fn (Model $m) => $session->keyFor($m),
             setSessionName: static fn (string $name) => $session->setSessionName($name),
             getSessionName: static fn () => $session->getSessionName(),
         );
@@ -210,7 +204,6 @@ final class ExtensionRunner
         ?ExtensionUi $ui = null,
         ?Closure $send = null,
         ?Closure $note = null,
-        ?Closure $getApiKey = null,
         ?Closure $setSessionName = null,
         ?Closure $getSessionName = null,
     ): void {
@@ -219,7 +212,6 @@ final class ExtensionRunner
         $this->abort = $abort;
         $this->hasPendingMessages = $hasPendingMessages;
         $this->getSignal = $signal;
-        $this->getApiKey = $getApiKey;
 
         // Servers registered from now on reach the extension that connects them right away; the
         // ones registered during loading are read with `getMcpServers()` on `session_start`.
@@ -578,9 +570,7 @@ final class ExtensionRunner
             // was somebody there and then heard nothing back.
             $this->ui !== null && !$this->ui instanceof NoUi,
             $this->getSignal === null ? null : ($this->getSignal)(),
-            $this->state,
-            $this->getApiKey,
-            $session,
+            session: $session,
             toolExecutionRenderer: $renderer === null || $session === null ? null : static fn (bool $persist): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer(
                 $renderer(), $active,
                 $persist ? static function (CustomMessage $message) use ($session): void {

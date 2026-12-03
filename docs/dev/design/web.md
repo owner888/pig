@@ -176,9 +176,9 @@ plain HTTP (`POST /api/panels/<id>`) there is nobody to ask: `$ui` is `NoUi`. A 
 `render` asked again with its `section`, for what needs a network call (the quota). `commands` open
 the panel from the prompt (`/accounts`) and join the `/` list.
 
-`/api/panels` (`Web\WebPanels`) answers from the same fiber as `registerHttpRoute()`: the list, a
-panel or section (`GET /api/panels/<id>?locale=&section=`), an action (`POST` `{action, args,
-locale}`). Panels live in the shell process, like routes, and `/reload` forgets them
+`/api/panels` (`Web\WebPanels`) answers from a fiber: the list, a panel or section
+(`GET /api/panels/<id>?locale=&section=`), an action (`POST` `{action, args, locale}`). Panels
+live in the shell process, and `/reload` forgets them
 (`forgetWebPanels()`). The Antigravity accounts panel is the first (`src/AccountsPanel.php`
 in the `owner888/pig-antigravity` package, its strings with it); the page has no accounts code,
 buttons or strings left. Regression tests: `WebPanelsTest` (the panel's blocks, kept as a fixture,

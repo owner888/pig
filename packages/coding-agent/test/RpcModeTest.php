@@ -29,7 +29,6 @@ use Pig\Ai\TranscriptContext;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\ToolDefinition;
-use Pig\CodingAgent\Extensions\CustomToolSessionEvent;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ExtensionApi;
@@ -197,6 +196,7 @@ final class RpcModeTest extends TestCase
             $extensionRunner,
             $fileCommands,
             $modelScope,
+            auth: $auth,
         );
 
         if ($resume !== null && $saved !== null) {
@@ -1993,12 +1993,14 @@ final class RpcModeTest extends TestCase
     {
         $key = 'not asked';
         $extensionRunner = $this->extensionRunner(['session_start' => static function (mixed $event, mixed $ctx) use (&$key): mixed {
-            $key = $ctx->apiKey($ctx->model);
+            $key = $ctx->modelRegistry->getProviderAuth($ctx->model->provider)?->auth->apiKey;
 
             return null;
         }]);
 
-        $this->start(extensionRunner: $extensionRunner);
+        $auth = \Pig\CodingAgent\Auth::inMemory();
+        $auth->setRuntimeApiKey('anthropic', 'k');
+        $this->start(extensionRunner: $extensionRunner, auth: $auth);
         $this->settle();
 
         $this->assertSame('k', $key);
@@ -2224,43 +2226,30 @@ final class RpcModeTest extends TestCase
 
     // ---- custom tools ------------------------------------------------------------------
 
-    public function testACustomToolIsToldTheSessionStartedAndCanReachTheWireUi(): void
+    public function testACustomToolGetsTheSessionContextOverRpc(): void
     {
-        $told = [];
+        $seen = null;
         $tool = new ToolDefinition(
             name: 'noop',
             label: 'Noop',
             description: 'Does nothing.',
             parameters: ['type' => 'object', 'properties' => [], 'required' => []],
-            execute: static fn (): mixed => null,
-            onSession: static function (CustomToolSessionEvent $event) use (&$told): void {
-                $told[] = $event->reason;
+            execute: static function (string $id, array $params, ?\Closure $onUpdate, \Pig\CodingAgent\Extensions\ExtensionContext $context) use (&$seen): \Pig\Agent\AgentToolResult {
+                $seen = $context;
+
+                return new \Pig\Agent\AgentToolResult([]);
             },
         );
+        $set = new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]);
+        $runner = $this->extensionRunner([
+            'session_start' => static fn () => $set->agentTools()[0]->execute('probe', []),
+        ]);
+        $this->start(extensionRunner: $runner, customTools: $set);
 
-        $this->start(customTools: new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]));
-
-        $this->assertSame(['start'], $told);
-    }
-
-    public function testABrokenCustomToolIsReportedOnTheWire(): void
-    {
-        $tool = new ToolDefinition(
-            name: 'noop',
-            label: 'Noop',
-            description: 'Does nothing.',
-            parameters: ['type' => 'object', 'properties' => [], 'required' => []],
-            execute: static fn (): mixed => null,
-            onSession: static function (): void {
-                throw new RuntimeException('cannot start');
-            },
-        );
-
-        $this->start(customTools: new CustomToolSet([new RegisteredTool('t/index.php', 't', $tool)]));
-        $errors = $this->of('tool_error');
-
-        $this->assertSame('t/index.php', $errors[0]['path']);
-        $this->assertStringContainsString('cannot start', $errors[0]['error']);
+        $this->assertNotNull($seen);
+        $this->assertSame($this->cwd, $seen->cwd);
+        $this->assertNotNull($seen->model);
+        $this->assertTrue($seen->hasUi);
     }
 
     public function testSessionInfoChangedEventIsEmittedOverRpc(): void

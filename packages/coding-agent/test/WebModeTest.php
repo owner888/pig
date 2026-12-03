@@ -826,57 +826,23 @@ final class WebModeTest extends TestCase
         });
     }
 
-    public function testAnExtensionsHttpRouteIsAnsweredFromAFiber(): void
+    public function testUnknownApiRoutesAreNotServed(): void
     {
-        // `ExtensionApi::registerHttpRoute()`: what the Antigravity accounts panel goes through
-        // now, instead of endpoints written into `HttpServer`. A route that is not registered is
-        // a 404; one that is runs in a fiber (it may make a network call) and its answer is the
-        // body; one that throws is a 500 with the message rather than a dead connection.
         $port = 28100;
         $server = $this->server($port);
 
-        $api = new ExtensionApi($this->cwd, 'probe.php', 'probe');
-        $api->registerHttpRoute('/api/probe', static function (string $path, array $req): ?array {
-            return match ($path) {
-                '/api/probe' => ['status' => 200, 'body' => ['ok' => true, 'method' => $req['method']]],
-                '/api/probe/slow' => (static function (): array {
-                    \Pig\Async\Async::delay(0.02);
-
-                    return ['status' => 200, 'body' => ['ok' => true, 'slow' => true]];
-                })(),
-                '/api/probe/boom' => throw new \RuntimeException('boom'),
-                default => null,
-            };
-        });
-
-        try {
-            Async::run(function () use ($server, $port): void {
-                $server->start();
+        Async::run(function () use ($server, $port): void {
+            $server->start();
+            try {
                 $http = new HttpClient();
-
-                $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/probe"));
-                $this->assertSame(200, $res->status);
-                $this->assertSame(['ok' => true, 'method' => 'GET'], json_decode($res->body->all(), true));
-
-                $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/probe/slow"));
-                $this->assertSame(200, $res->status);
-                $this->assertTrue(json_decode($res->body->all(), true)['slow']);
-
-                $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/probe/boom"));
-                $this->assertSame(500, $res->status);
-                $this->assertStringContainsString('boom', json_decode($res->body->all(), true)['error']);
-
-                $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/probe/nothing"));
-                $this->assertSame(404, $res->status);
-
-                $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/accounts/usage"));
-                $this->assertSame(404, $res->status, 'with no extension loaded there is no such endpoint');
-
+                foreach (['/api/probe', '/api/accounts/usage'] as $path) {
+                    $res = $http->send(new Request('GET', "http://127.0.0.1:{$port}{$path}"));
+                    $this->assertSame(404, $res->status, $path);
+                }
+            } finally {
                 $server->stop();
-            });
-        } finally {
-            ExtensionApi::forgetHttpRoutes();
-        }
+            }
+        });
     }
 
     public function testAnExtensionsPanelIsServedFromAFiberInThePagesLanguage(): void
@@ -1387,7 +1353,7 @@ final class WebModeTest extends TestCase
         }
     }
 
-    public function testTheServersExtensionsPanelsAndEndpointsAreTheAdmins(): void
+    public function testTheServersExtensionPanelsAreTheAdmins(): void
     {
         if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
             self::markTestSkipped('needs pdo_sqlite');
@@ -1399,7 +1365,6 @@ final class WebModeTest extends TestCase
         $login->accounts()->add('ada', 'correct horse', true);
         $login->accounts()->add('bob', 'battery staple', false, 'host');
         $api = new ExtensionApi($this->cwd, 'probe.php', 'probe');
-        $api->registerHttpRoute('/api/probe', static fn (string $path, array $req): array => ['status' => 200, 'body' => ['ok' => true]]);
         $api->registerWebPanel('probe.panel', 'Probe', static fn (array $context): array => [], static fn (string $action): ?string => 'done');
 
         try {
@@ -1417,7 +1382,7 @@ final class WebModeTest extends TestCase
                 $adas = $as('ada', 'correct horse');
                 $bobs = $as('bob', 'battery staple');
 
-                foreach (['/api/probe', '/api/panels', '/api/panels/probe.panel'] as $path) {
+                foreach (['/api/panels', '/api/panels/probe.panel'] as $path) {
                     $this->assertSame(200, $http->send(new Request('GET', $url . $path, $adas))->status, "ada {$path}");
                     $this->assertSame(403, $http->send(new Request('GET', $url . $path, $bobs))->status, "bob {$path}");
                 }
@@ -1431,7 +1396,6 @@ final class WebModeTest extends TestCase
                 $server->stop();
             });
         } finally {
-            ExtensionApi::forgetHttpRoutes();
             ExtensionApi::forgetWebPanels();
         }
     }

@@ -104,9 +104,6 @@ final class McpMode
         $this->extensionRunner?->emit(new SessionStartEvent());
         $this->session->discoverResources('startup');
 
-        foreach ($this->customTools?->notify('start') ?? [] as $problem) {
-            fwrite(STDERR, "tool {$problem->path}: {$problem->error}\n");
-        }
     }
 
     /** Suspends while a turn in flight is aborted; call from inside a fiber. */
@@ -115,7 +112,6 @@ final class McpMode
         $this->server?->stop();
         $this->server = null;
         $this->extensionRunner?->emit(new SessionShutdownEvent());
-        $this->customTools?->notify('shutdown');
         $this->session->dispose();
     }
 }

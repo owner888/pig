@@ -614,3 +614,15 @@ as `store()` already refused one: an argument fails the call at the script's lin
 fails the script. Nothing the script hands the bridge may vanish on the way.
 
 **Test**: `CodemodeTest::testANanReturnedOrPassedToAToolIsAScriptErrorThatSaysSo`.
+
+## A withdrawn MCP tool must stay unreachable
+
+Upstream withdraws tools by registering the same name with `hidden` exposure, not by deleting
+it. pig's `toolExposure` settings used to take precedence over every definition; that would revive
+a withdrawn tool even after a server disappeared. `ToolLoadout::exposure()` now preserves an
+explicit `hidden` before considering overrides. The MCP definition resolves the current connection
+at execution time, so a prepared call cannot reach a disabled server or a tool no longer offered.
+
+Tests: `ToolExposureTest::testAnExplicitlyHiddenDefinitionCannotBeRevivedByExposureOverrides`,
+`McpExtensionTest::testAWithdrawnToolIsHiddenOnListChanged` and
+`testAServerAnExtensionRegistersIsConnectedAndHiddenWhenItUnregisters`.

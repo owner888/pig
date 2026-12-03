@@ -139,8 +139,7 @@ prompt is accepted, so it holds across a restart; a refused one is not kept and 
   by every `ExtensionUi` (the terminal counts it down).
 - **Errors**: every failure is a `success: false` response rather than a disconnection; a line that
   is not JSON is `Failed to parse command: …`; a trailing CR is stripped. A broken extension is
-  `extension_error {extensionPath, event, error}`; a custom tool that failed to start is pig's
-  `tool_error`.
+  `extension_error {extensionPath, event, error}`, including failures in session lifecycle handlers.
 
 **Standard input goes on the same loop as the model's socket**, through `Loop::onReadable()`.
 `RpcUi` is `ExtensionUi` over the wire: a hook calling `confirm()` parks its fiber on a `Deferred` exactly

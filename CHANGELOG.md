@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** Removed pig-only extension convenience APIs `getModel()`, `isToolPending()`, `ExtensionContext::set()/get()/has()/complete()` and `ExtensionState`. Read the current model from `$ctx->model`, manage state in extension closures, and use `$ctx->modelRegistry` for independent model calls, as in pi.
+- **Breaking:** Removed `registerHttpRoute()` and its HTTP dispatch registry. Extensions use `registerWebPanel()` for Web UI; panel rendering and admin-only access are unchanged.
+- **Breaking:** Removed `removeTools()`, `cwd()` and `path()` from the extension API. MCP withdraws tools by re-registering them as `hidden`, as in pi; they cannot be revived by `toolExposure` overrides, and prepared calls resolve the current connection. Read the current directory from `$ctx->cwd` and an extension's own file location from PHP's `__FILE__` / `__DIR__`.
+- **Breaking:** Removed `ToolDefinition.onSession`, the parallel tool session-lifecycle dispatcher and its RPC `tool_error` event. Register the standard session events with `ExtensionApi::on()`; failures report `extension_error` like every other extension.
+- **Breaking:** Removed `ExtensionContext::sessionName()`, `setSessionName()` and `apiKey()`. Use `ExtensionApi::getSessionName()` / `setSessionName()` and `ctx.modelRegistry.getProviderAuth()`; the example notification handler and the independent notification and video packages have migrated to these standard interfaces.
+
 ## [2.0.64] - 2026-12-03
 
 ### Added

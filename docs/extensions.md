@@ -165,6 +165,8 @@ A copy of a built-in extension's folder (for example `~/.pig/agent/extensions/pi
 
 ## Core Capabilities
 
+Read the current model from `$ctx->model`, the working directory from `$ctx->cwd`, and use `$ctx->modelRegistry->streamSimple()` for independent model calls. The model registry resolves provider auth through `getProviderAuth()` when an extension needs it. Read and write the session name through `$pig->getSessionName()` and `$pig->setSessionName()`. Keep extension state in the factory's captured variables or objects, as in pi. For Web UI, register a panel with `registerWebPanel()`; arbitrary extension HTTP routes are no longer supported.
+
 ### 1. Register Tools with the Model (`registerTool`)
 
 ```php
@@ -191,6 +193,10 @@ $pig->registerTool(new ToolDefinition(
     }
 ));
 ```
+
+Tools share their extension's session lifecycle. Register `session_start`, `session_shutdown` and `session_tree` handlers with `$pig->on()` as needed; keep state in variables or objects shared with `execute`. The separate `ToolDefinition.onSession` callback is no longer supported.
+
+To withdraw a registered tool, register the same name again with `exposure: 'hidden'`, as pi does. The tool remains registered but cannot be activated or called, even by a `toolExposure` override. Register it again with its original exposure when it returns.
 
 Pass `defaultActive: false` to register a tool inactive, as `codemode` is: it stays off until `--tools`, `defaultTools` or `setActiveTools()` names it. Returning `new AgentToolResult(..., terminate: true)` from `execute` ends the agent loop after the tool batch completes (when every call in the batch returned `terminate: true`), without making another model call.
 

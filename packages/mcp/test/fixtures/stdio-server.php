@@ -22,11 +22,13 @@ declare(strict_types=1);
  *                 and an MCP App resource that listings leave out
  *   --raw-arguments  `echo` also takes an object `filter` and an array `tags`, and answers the
  *                 `arguments` JSON as it arrived, so `{}` and `[]` can be told apart
+ *   --drop-tool    withdraw `echo` after its first call and send tools/list_changed
  */
 
 $options = array_slice($argv, 1);
 $flag = static fn (string $name): bool => in_array($name, $options, true);
 $exitOn = null;
+$dropped = false;
 
 foreach ($options as $at => $option) {
     if ($option === '--exit-on') {
@@ -96,7 +98,7 @@ while (($line = fgets(STDIN)) !== false) {
             'serverInfo' => ['name' => 'fixture', 'version' => '1.0'],
         ],
         'ping' => new stdClass(),
-        'tools/list' => ['tools' => [['name' => 'echo', 'inputSchema' => ['type' => 'object', 'properties' => [
+        'tools/list' => ['tools' => $dropped ? [] : [['name' => 'echo', 'inputSchema' => ['type' => 'object', 'properties' => [
             'text' => ['type' => 'string'],
             ...($flag('--raw-arguments') ? ['filter' => ['type' => 'object'], 'tags' => ['type' => 'array']] : []),
         ]]], ...($flag('--colliding') ? [['name' => 'read-file', 'inputSchema' => ['type' => 'object']], ['name' => 'read_file', 'inputSchema' => ['type' => 'object']]] : [])]],
@@ -129,6 +131,10 @@ while (($line = fgets(STDIN)) !== false) {
     }
 
     $reply(['jsonrpc' => '2.0', 'id' => $id, 'result' => $result]);
+    if ($method === 'tools/call' && $flag('--drop-tool') && !$dropped) {
+        $dropped = true;
+        $reply(['jsonrpc' => '2.0', 'method' => 'notifications/tools/list_changed']);
+    }
 }
 
 if ($flag('--ignore-stdin-close')) {

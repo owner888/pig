@@ -209,9 +209,6 @@ final class PrintMode
         $this->extensionRunner?->emit(new SessionStartEvent());
         $this->session->discoverResources('startup');
 
-        foreach ($this->customTools?->notify('start') ?? [] as $problem) {
-            $this->complain("tool {$problem->path}: {$problem->error}");
-        }
     }
 
     /**
@@ -235,7 +232,6 @@ final class PrintMode
         $this->stopping = true;
         $this->settleTheTurn();
         $this->extensionRunner?->emit(new SessionShutdownEvent());
-        $this->customTools?->notify('shutdown');
         $this->session->dispose();
     }
 

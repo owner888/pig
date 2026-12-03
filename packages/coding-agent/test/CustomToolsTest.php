@@ -118,7 +118,7 @@ final class CustomToolsTest extends TestCase
 
     // ---- the factory, as an extension's -----------------------------------------------
 
-    public function testTheFactoryGetsTheWorkingDirectoryAndCanRunThings(): void
+    public function testTheToolGetsTheWorkingDirectoryAndItsFactoryCanRunThings(): void
     {
         mkdir($this->home . '/extensions', 0o777, true);
         file_put_contents($this->home . '/extensions/probe.php', <<<'PHP'
@@ -137,7 +137,7 @@ final class CustomToolsTest extends TestCase
                     description: 'Reports what the factory saw.',
                     parameters: ['type' => 'object', 'properties' => []],
                     execute: fn ($id, $params, $onUpdate, $ctx) => new AgentToolResult(
-                        [new TextContent($pig->cwd() . '|' . trim($run->stdout))],
+                        [new TextContent($ctx->cwd . '|' . trim($run->stdout))],
                     ),
                 ));
             };
@@ -147,7 +147,7 @@ final class CustomToolsTest extends TestCase
 
         $this->assertSame([], $problems);
 
-        $result = ($loaded[0]->api->tools()[0]->execute)('1', [], null, new ExtensionContext('.'), null);
+        $result = ($loaded[0]->api->tools()[0]->execute)('1', [], null, new ExtensionContext($this->project), null);
 
         $this->assertSame($this->project . '|ready', $result->content[0]->text);
     }
@@ -271,56 +271,6 @@ final class CustomToolsTest extends TestCase
         $this->assertSame('wc ran', $set->agentTools()[0]->execute('1', [])->content[0]->text);
     }
 
-    // ---- the session callbacks ---------------------------------------------------------
-
-    public function testEveryToolHearsAboutTheSession(): void
-    {
-        $seen = [];
-        $set = new CustomToolSet([
-            new RegisteredTool('a.php', 'a.php', $this->tool('a', function ($event) use (&$seen): void {
-                $seen[] = ['a', $event->reason, $event->previousSessionFile];
-            })),
-            new RegisteredTool('b.php', 'b.php', $this->tool('b', function ($event) use (&$seen): void {
-                $seen[] = ['b', $event->reason, $event->previousSessionFile];
-            })),
-        ]);
-
-        $this->assertSame([], $set->notify('switch', '/old/session.jsonl'));
-        $this->assertSame([
-            ['a', 'switch', '/old/session.jsonl'],
-            ['b', 'switch', '/old/session.jsonl'],
-        ], $seen);
-    }
-
-    public function testAToolWithNoCallbackIsSkippedRatherThanFailing(): void
-    {
-        $set = new CustomToolSet([new RegisteredTool('a.php', 'a.php', $this->tool('wc'))]);
-
-        $this->assertSame([], $set->notify('start'));
-    }
-
-    /** One tool failing to clean up is not a reason for `/new` to fail. */
-    public function testACallbackThatThrowsIsReportedAndTheRestStillRun(): void
-    {
-        $reached = false;
-        $set = new CustomToolSet([
-            new RegisteredTool('bad.php', 'bad.php', $this->tool('a', static function (): void {
-                throw new RuntimeException('could not save');
-            })),
-            new RegisteredTool('good.php', 'good.php', $this->tool('b', function () use (&$reached): void {
-                $reached = true;
-            })),
-        ]);
-
-        $problems = $set->notify('shutdown');
-
-        $this->assertTrue($reached);
-        $this->assertCount(1, $problems);
-        $this->assertSame('bad.php', $problems[0]->path);
-        $this->assertStringContainsString('onSession(shutdown)', $problems[0]->error);
-        $this->assertStringContainsString('could not save', $problems[0]->error);
-    }
-
     public function testTheSetKnowsWhatItHasAndWhereItCameFrom(): void
     {
         $set = new CustomToolSet([
@@ -386,7 +336,7 @@ final class CustomToolsTest extends TestCase
 
     // ---- scaffolding -------------------------------------------------------------------
 
-    private function tool(string $name, ?\Closure $onSession = null): ToolDefinition
+    private function tool(string $name): ToolDefinition
     {
         return new ToolDefinition(
             name: $name,
@@ -394,7 +344,6 @@ final class CustomToolsTest extends TestCase
             description: 'Counts things.',
             parameters: ['type' => 'object', 'properties' => []],
             execute: static fn () => new AgentToolResult([new TextContent("{$name} ran")]),
-            onSession: $onSession,
         );
     }
 

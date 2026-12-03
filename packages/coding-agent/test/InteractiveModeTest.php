@@ -4617,7 +4617,7 @@ final class InteractiveModeTest extends TestCase
     /**
      * The model calling a tool somebody wrote, drawn and answered like any other.
      *
-     * Every custom-tool test above drives `/tools`, the banner or `onSession`; none had the model
+     * Every custom-tool test above drives `/tools` or the banner; none had the model
      * *call* one — and `addTool()`'s `toolRenderers($name, $custom)` is only reached with a
      * non-null `$custom`. Its signature named `ToolDefinition` without the import, so the one real
      * call site was a `TypeError` in a listener: the turn ended with nothing drawn and nothing
@@ -4667,48 +4667,28 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('done', $screen);
     }
 
-    public function testAToolIsToldTheSessionStartedAndThenSwitched(): void
+    public function testAnExtensionThatRegistersAToolTracksSessionLifecycleThroughEvents(): void
     {
         $seen = [];
-        $this->start(customTools: $this->tools('wc', function ($event) use (&$seen): void {
-            $seen[] = $event->reason;
-        }));
+        $api = new ExtensionApi($this->cwd, 'wc/index.php');
+        $set = $this->tools('wc');
+        $api->registerTool($set->find('wc'));
+        $api->on('session_start', static function ($event) use (&$seen): void {
+            $seen[] = ['start', $event->reason];
+        });
+        $api->on('session_shutdown', static function ($event) use (&$seen): void {
+            $seen[] = ['shutdown', $event->reason];
+        });
+        $this->start(customTools: $set, extensionRunner: $this->runner($api, 'wc/index.php'));
 
         $this->type('/new');
         $this->type(self::ENTER);
-
-        $this->assertSame(['start', 'switch'], $seen);
-    }
-
-    public function testAToolIsToldOnTheWayOut(): void
-    {
-        $seen = [];
-        $this->start(customTools: $this->tools('wc', function ($event) use (&$seen): void {
-            $seen[] = $event->reason;
-        }));
-
         $this->mode->stop();
 
-        $this->assertSame(['start', 'shutdown'], $seen);
+        $this->assertSame([['start', 'startup'], ['shutdown', 'new'], ['start', 'new'], ['shutdown', 'quit']], $seen);
     }
 
-    public function testACallbackThatFailsIsAWarningRatherThanAStartupCrash(): void
-    {
-        // Only on start: the tear-down stops the mode, and a tool that also failed on the
-        // way out would print to the test run's stderr for no extra assurance.
-        $this->start(customTools: $this->tools('wc', static function ($event): void {
-            if ($event->reason === 'start') {
-                throw new RuntimeException('could not read its cache');
-            }
-        }));
-
-        $this->assertStringContainsString(
-            'Warning: tool wc/index.php: onSession(start)',
-            $this->screen(),
-        );
-    }
-
-    private function tools(string $name, ?Closure $onSession = null): CustomToolSet
+    private function tools(string $name): CustomToolSet
     {
         $path = "{$name}/index.php";
         $tool = new ToolDefinition(
@@ -4717,7 +4697,6 @@ final class InteractiveModeTest extends TestCase
             description: 'Counts the lines in a file.',
             parameters: ['type' => 'object', 'properties' => []],
             execute: static fn () => new \Pig\Agent\AgentToolResult([new TextContent('ran')]),
-            onSession: $onSession,
         );
 
         return new CustomToolSet([new RegisteredTool($path, $path, $tool)]);
@@ -6282,11 +6261,11 @@ final class InteractiveModeTest extends TestCase
     {
         // Upstream's `shutdown()`: `stop()`, then `runtimeHost.dispose()`.
         $terminalStartedAtShutdown = null;
-        $this->start(customTools: $this->tools('wc', function ($event) use (&$terminalStartedAtShutdown): void {
-            if ($event->reason === 'shutdown') {
-                $terminalStartedAtShutdown = $this->terminal->started;
-            }
-        }));
+        $api = new ExtensionApi($this->cwd, 'probe.php');
+        $api->on('session_shutdown', function () use (&$terminalStartedAtShutdown): void {
+            $terminalStartedAtShutdown = $this->terminal->started;
+        });
+        $this->start(extensionRunner: $this->runner($api, 'probe.php'));
 
         $this->mode->stop();
 

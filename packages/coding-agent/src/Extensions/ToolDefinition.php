@@ -67,9 +67,6 @@ final readonly class ToolDefinition
     /**
      * @param array<string, mixed> $parameters JSON Schema for the arguments object
      * @param Closure(string, array<string, mixed>, ?Closure, \Pig\CodingAgent\Extensions\ExtensionContext, ?\Pig\Async\AbortSignal): \Pig\Agent\AgentToolResult $execute
-     * @param Closure(CustomToolSessionEvent, \Pig\CodingAgent\Extensions\ExtensionContext): void|null $onSession
-     *        called on `/new`, `/resume`, `/tree` and on the way out — for rebuilding
-     *        state from the conversation, or letting go of something that was held
      * @param Closure(array<string, mixed>, \Pig\CodingAgent\Theme\Theme, ToolRenderResultOptions): \Pig\Tui\Component|null $renderCall
      *        the heading line, in place of the tool's name — given the arguments, which are
      *        still arriving and may be half a JSON object
@@ -107,7 +104,7 @@ final readonly class ToolDefinition
      *        `EXPOSURES`. Only a `direct` or `model-only` tool is activated by registering it; the
      *        others are activated by naming them (`--tools`, `defaultTools`, `setActiveTools()`) or,
      *        `codemode` and `deferred` ones, by `tool_search`. The `toolExposure` setting overrides it
-     *        (`ToolLoadout::exposure()`)
+     *        except for an explicitly `hidden` definition (`ToolLoadout::exposure()`).
      * @param array{name: string, description?: ?string, instructions?: ?string}|null $namespace upstream's
      *        `ToolDefinition.namespace`, "group the tool belongs to, for example its MCP server" —
      *        what `tool_search` reads beside the tool's own description
@@ -122,7 +119,6 @@ final readonly class ToolDefinition
         public string $description,
         public array $parameters,
         public Closure $execute,
-        public ?Closure $onSession = null,
         public ?Closure $renderCall = null,
         public ?Closure $renderResult = null,
         public ?string $promptSnippet = null,

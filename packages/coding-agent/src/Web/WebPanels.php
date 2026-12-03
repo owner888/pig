@@ -12,8 +12,7 @@ use Throwable;
 
 /**
  * `/api/panels`: the extensions' panels (`ExtensionApi::registerWebPanel()`) as the page asks for
- * them. Answers in the shape of an extension's HTTP route, and from the same fiber, because a
- * panel's `render` may make a network call.
+ * them. The HTTP server answers from a fiber because a panel's `render` may make a network call.
  *
  * - `GET /api/panels?locale=` — `{panels: [{id, title, icon, commands}]}`, for the sidebar
  * - `GET /api/panels/<id>?locale=&section=` — `{ok, blocks}`, the panel or one of its lazy sections

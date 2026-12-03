@@ -442,22 +442,34 @@ final class ExtensionFileLoadingTest extends TestCase
         rmdir($this->project . '/.pig/hooks');
     }
 
-    public function testHookContextStateContainerPassesDataAcrossCalls(): void
+    public function testExtensionFactoryCanShareStateBetweenHandlers(): void
     {
-        $runner = new ExtensionRunner([], '.');
-        $ctx1 = $runner->context();
+        $this->write($this->home . '/extensions', 'counter.php', <<<'PHP'
+            <?php
+            return function ($pig): void {
+                $count = 0;
+                $pig->on('agent_start', static function () use (&$count): void {
+                    $count++;
+                });
+                $pig->on('agent_settled', static function () use ($pig, &$count): void {
+                    $pig->appendEntry('counter', $count);
+                });
+            };
+            PHP);
 
-        $this->assertFalse($ctx1->has('service'));
-        $this->assertNull($ctx1->get('service'));
+        [$loaded, $errors] = ExtensionLoader::load($this->project, home: $this->home);
+        $this->assertSame([], $errors);
+        $runner = new ExtensionRunner($loaded, $this->project);
+        $notes = [];
+        $runner->initialize(getModel: static fn () => null, note: static function (string $type, mixed $data) use (&$notes): void {
+            $notes[] = [$type, $data];
+        });
 
-        $ctx1->set('service', 'video_worker');
+        $runner->emit(new \Pig\CodingAgent\Extensions\Events\AgentStartEvent());
+        $runner->emit(new \Pig\CodingAgent\Extensions\Events\AgentSettledEvent(aborted: false));
+        $runner->emit(new \Pig\CodingAgent\Extensions\Events\AgentStartEvent());
+        $runner->emit(new \Pig\CodingAgent\Extensions\Events\AgentSettledEvent(aborted: false));
 
-        $this->assertTrue($ctx1->has('service'));
-        $this->assertSame('video_worker', $ctx1->get('service'));
-
-        // Next context built from the same runner shares the state instance
-        $ctx2 = $runner->context();
-        $this->assertTrue($ctx2->has('service'));
-        $this->assertSame('video_worker', $ctx2->get('service'));
+        $this->assertSame([['counter', 1], ['counter', 2]], $notes);
     }
 }

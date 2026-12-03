@@ -24,7 +24,7 @@ return static function (ExtensionApi $pig): void {
         $startedAt ??= microtime(true);
     });
 
-    $pig->on('agent_settled', static function (AgentSettledEvent $event, ExtensionContext $ctx) use (&$startedAt): void {
+    $pig->on('agent_settled', static function (AgentSettledEvent $event, ExtensionContext $ctx) use ($pig, &$startedAt): void {
         $seconds = $startedAt !== null ? (int) round(microtime(true) - $startedAt) : null;
         $startedAt = null;
 
@@ -33,7 +33,7 @@ return static function (ExtensionApi $pig): void {
         }
 
         $project = basename($ctx->cwd) ?: 'pig';
-        $name = trim((string) $ctx->sessionName());
+        $name = trim((string) $pig->getSessionName());
         $title = $name !== '' ? "{$name} · {$project}" : "pig · {$project}";
 
         $body = match (true) {

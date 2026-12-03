@@ -19,6 +19,12 @@ final class WebPanelsTest extends TestCase
     private array $actions = [];
 
     #[\Override]
+    protected function setUp(): void
+    {
+        ExtensionApi::forgetWebPanels();
+    }
+
+    #[\Override]
     protected function tearDown(): void
     {
         ExtensionApi::forgetWebPanels();

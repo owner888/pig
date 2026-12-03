@@ -169,7 +169,7 @@ final class RpcMode
 
     /**
      * Upstream's RPC signal handlers (#11752): SIGTERM or SIGHUP shuts down as the end of input
-     * does — `session_shutdown`, the custom tools told, the session disposed — and exits 143 or
+     * does — `session_shutdown`, the session disposed — and exits 143 or
      * 129. They stay registered until exit, and a shutdown once started is not cut short by a
      * single signal: process managers close stdin and send SIGTERM together, so one is not a
      * request to skip cleanup (a pending MCP token refresh lost there revoked the grant). A second
@@ -232,7 +232,6 @@ final class RpcMode
 
         $this->extensionRunner?->emit(new SessionStartEvent());
         $this->session->discoverResources('startup');
-        $this->report($this->customTools?->notify('start') ?? []);
     }
 
     /**
@@ -276,8 +275,6 @@ final class RpcMode
      */
     private function rebind(\Pig\CodingAgent\StartedSession $started, ?string $previous): void
     {
-        $this->report($this->customTools?->notify('shutdown') ?? []);
-
         $this->session = $started->session;
         $this->cwd = $started->session->cwd();
         $this->extensionRunner = $started->extensionRunner;
@@ -291,7 +288,6 @@ final class RpcMode
 
         $this->extensionRunner->emit(new SessionStartEvent('resume', $previous));
         $this->session->discoverResources('startup');
-        $this->report($this->customTools->notify('switch', $previous));
     }
 
     /**
@@ -329,7 +325,6 @@ final class RpcMode
 
         $this->settleTheTurn();
         $this->extensionRunner?->emit(new SessionShutdownEvent());
-        $this->report($this->customTools?->notify('shutdown') ?? []);
         $this->session->dispose();
     }
 
@@ -1380,8 +1375,6 @@ final class RpcMode
             label: isset($command['label']) ? (string) $command['label'] : null,
         );
 
-        $this->report($this->customTools?->notify('tree') ?? []);
-
         $store = $this->session->store();
         $summaryId = $jump->summary === null ? null : $store?->entryOf($jump->summary);
         $summaryEntry = $summaryId === null ? null : SessionEntries::encode($jump->summary, $summaryId, $store?->entry($summaryId)['parent'] ?? null);
@@ -1400,8 +1393,7 @@ final class RpcMode
      *
      * The hook, the abort and the emptied queue are `AgentSession::startNew()`'s, not this
      * file's: they were missing here and present in the terminal, and one of the two having
-     * them is how they went missing. What is left is this mode's own share — telling the
-     * custom tools.
+     * them is how they went missing.
      *
      * @param array<string, mixed> $command
      * @return array{cancelled: bool}
@@ -1414,8 +1406,6 @@ final class RpcMode
         if (!$switch->switched) {
             return ['cancelled' => true];
         }
-
-        $this->report($this->customTools?->notify('switch', $switch->previous) ?? []);
 
         return ['cancelled' => false];
     }
@@ -1436,7 +1426,6 @@ final class RpcMode
         }
 
         $this->warnModelFallback();
-        $this->report($this->customTools?->notify('fork', $fork->previous) ?? []);
 
         return ['text' => $fork->editorText ?? '', 'cancelled' => false];
     }
@@ -1457,7 +1446,6 @@ final class RpcMode
         }
 
         $this->warnModelFallback();
-        $this->report($this->customTools?->notify('fork', $fork->previous) ?? []);
 
         return ['cancelled' => false];
     }
@@ -1499,7 +1487,6 @@ final class RpcMode
         }
 
         $this->warnModelFallback();
-        $this->report($this->customTools?->notify('switch', $switch->previous) ?? []);
 
         // `{cancelled}`, upstream's whole answer: the file, the model it restored and the rest are
         // `get_state`'s to say, and saying them twice is two places to disagree.
@@ -1697,14 +1684,6 @@ final class RpcMode
             fwrite($this->out, $line . "\n");
         } finally {
             restore_error_handler();
-        }
-    }
-
-    /** @param list<\Pig\CodingAgent\Extensions\ToolProblem> $problems */
-    private function report(array $problems): void
-    {
-        foreach ($problems as $problem) {
-            $this->send(['type' => 'tool_error', 'path' => $problem->path, 'error' => $problem->error]);
         }
     }
 

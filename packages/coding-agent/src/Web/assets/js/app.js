@@ -314,7 +314,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           return;
         }
         if (evt.type === "extension_ui_request") { this.render(() => onHookUiRequest(evt)); return; }
-        if (evt.type === "extension_error" || evt.type === "tool_error") {
+        if (evt.type === "extension_error") {
           this.render(() => appendErrorMessage((evt.extensionPath ? evt.extensionPath + ": " : "") + evt.error));
           return;
         }

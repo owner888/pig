@@ -6,24 +6,10 @@ namespace Pig\CodingAgent\Extensions;
 
 use Closure;
 use Pig\Agent\AgentTool;
-use Throwable;
 
 /**
- * The custom tools this session has, and the one thing they need that a tool cannot do
- * for itself: being told the session moved.
- *
- * Upstream's `CustomToolsLoadResult` plays this part — the loaded tools plus a way to
- * hand them what only exists once a mode is running. There that is the UI context; here it
- * is that, the session context, and the lifecycle events.
- *
- * `notify()` is called from the **modes** rather than from the session, because all four
- * moments a tool hears about — startup, `/new` and `/resume`, `/tree`, quitting — are things
- * somebody asked for, and the mode is what knows. Routing them through the hook runner was
- * the other option and was worse: `/hooks` would then list tool files as hooks. All four fire
- * in the terminal and over RPC; `PrintMode` fires `start` and `shutdown`, which is all of
- * them that exist there, since it has no `/tree` and no way to switch sessions. (This said
- * "the interactive mode" for a while, which was a claim about the rest of the repository that
- * two other modes had already made false.)
+ * The custom tools this session has, with the execution context wired once a mode is running.
+ * Extensions receive session lifecycle events through ExtensionApi::on(), just as in pi.
  */
 final class CustomToolSet
 {
@@ -71,7 +57,7 @@ final class CustomToolSet
     }
 
     /**
-     * Say how to build the session context a tool's `execute` and `onSession` are given.
+     * Say how to build the session context a tool's `execute` is given.
      *
      * Separate from the constructor because the tools are loaded before there is a
      * session to describe — and a closure rather than a value, so a tool that asks which
@@ -206,39 +192,6 @@ final class CustomToolSet
     public function agentTools(): array
     {
         return WrappedCustomTool::wrap($this->tools, $this->contextFn());
-    }
-
-    /**
-     * Tell every tool that holds state what just happened.
-     *
-     * Returns what went wrong rather than throwing: one tool failing to clean up is not a
-     * reason for `/new` to fail, and the caller is the one with somewhere to say it.
-     *
-     * @param 'start'|'switch'|'tree'|'shutdown' $reason
-     * @return list<ToolProblem>
-     */
-    public function notify(string $reason, ?string $previousSessionFile = null): array
-    {
-        $event = new CustomToolSessionEvent($reason, $previousSessionFile);
-        $context = ($this->contextFn())();
-        $problems = [];
-
-        foreach ($this->tools as $one) {
-            if ($one->tool->onSession === null) {
-                continue;
-            }
-
-            try {
-                ($one->tool->onSession)($event, $context);
-            } catch (Throwable $error) {
-                $problems[] = new ToolProblem(
-                    $one->path,
-                    "onSession({$reason}): " . $error::class . ': ' . $error->getMessage(),
-                );
-            }
-        }
-
-        return $problems;
     }
 
     /** @return Closure(): ExtensionContext */

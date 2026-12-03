@@ -164,12 +164,6 @@ final class ExtensionApi
     /** The settings this run was started with; null until `CodingAgent::session()` wires it. */
     private static ?Settings $settings = null;
 
-    /**
-     * @var array<string, Closure(string, array{method: string, body: string, query: array<string, string>}): array{status: int, body: mixed}|null>
-     *      HTTP routes the extensions registered, by path prefix — see `registerHttpRoute()`
-     */
-    private static array $httpRoutes = [];
-
     /** @var array<string, WebPanel> the web UI's extension panels, by id — see `registerWebPanel()` */
     private static array $webPanels = [];
 
@@ -375,19 +369,6 @@ final class ExtensionApi
      * @param Closure(): ExtensionContext $context
      * @internal called by `ExtensionRunner::initialize()`
      */
-    /** The working directory the extension was loaded for. */
-    public function cwd(): string
-    {
-        return $this->cwd;
-    }
-
-    /** The file this extension was loaded from, which is what a registration is owned by. */
-    public function path(): string
-    {
-        return $this->path;
-    }
-
-    /** @internal */
     public function withContext(Closure $context): void
     {
         $this->context = $context;
@@ -406,7 +387,7 @@ final class ExtensionApi
             return ($this->getSessionName)();
         }
 
-        return $this->context === null ? null : ($this->context)()->sessionName();
+        return $this->contextNow()?->store?->sessionName();
     }
 
     /** Set or update the session display name. */
@@ -418,9 +399,7 @@ final class ExtensionApi
             return;
         }
 
-        if ($this->context !== null) {
-            ($this->context)()->setSessionName($name);
-        }
+        $this->contextNow()?->store?->setSessionName($name);
     }
 
     /**
@@ -563,7 +542,10 @@ final class ExtensionApi
         $this->externalAgents[$choice->id] = $choice;
     }
 
-    /** @return array<string, ExternalAgentChoice> */
+    /**
+     * @return array<string, ExternalAgentChoice>
+     * @internal
+     */
     public function externalAgents(): array
     {
         return $this->externalAgents;
@@ -606,15 +588,6 @@ final class ExtensionApi
     }
 
     /**
-     * Whether the session restored $name from its transcript and is waiting for it to be
-     * registered — see `AgentSession::isToolPending()`. False with no session.
-     */
-    public function isToolPending(string $name): bool
-    {
-        return $this->session()?->isToolPending($name) ?? false;
-    }
-
-    /**
      * Register a tool that the model can call.
      */
     public function registerTool(ToolDefinition $tool): void
@@ -624,22 +597,6 @@ final class ExtensionApi
         $this->tools = array_values(array_filter($this->tools, static fn (ToolDefinition $t): bool => $t->name !== $tool->name));
         $this->tools[] = $tool;
         $this->notifyToolsChanged();
-    }
-
-    /**
-     * Take tools away again — the ones `$which` says yes to. An MCP server that dropped a tool,
-     * or was disabled, has nothing to offer under that name any more.
-     *
-     * @param Closure(ToolDefinition): bool $which
-     */
-    public function removeTools(Closure $which): void
-    {
-        $before = count($this->tools);
-        $this->tools = array_values(array_filter($this->tools, static fn (ToolDefinition $t): bool => !$which($t)));
-
-        if (count($this->tools) !== $before) {
-            $this->notifyToolsChanged();
-        }
     }
 
     /**
@@ -745,7 +702,7 @@ final class ExtensionApi
             $definition->provider,
             $definition->id,
             $definition->name,
-            fn (ModelRouteRequest $request): mixed => $route($request, $this->contextNow() ?? new ExtensionContext($this->cwd())),
+            fn (ModelRouteRequest $request): mixed => $route($request, $this->contextNow() ?? new ExtensionContext($this->cwd)),
             $definition->thinkingLevels,
             $definition->contextWindow,
             $definition->maxTokens,
@@ -777,13 +734,13 @@ final class ExtensionApi
         $validated = McpServers::validate($name, $config);
 
         if (is_string($validated)) {
-            throw new \InvalidArgumentException("Invalid MCP server registered by extension \"{$this->path()}\": {$validated}");
+            throw new \InvalidArgumentException("Invalid MCP server registered by extension \"{$this->path}\": {$validated}");
         }
 
         $registry = McpServerRegistry::current();
         $owner = $registry->get($name)?->extensionPath;
 
-        if ($owner !== null && $owner !== $this->path()) {
+        if ($owner !== null && $owner !== $this->path) {
             throw new \InvalidArgumentException("MCP server \"{$name}\" is already registered by extension \"{$owner}\"");
         }
 
@@ -793,13 +750,13 @@ final class ExtensionApi
             }
         }
 
-        $registry->register(new RegisteredMcpServer($name, $validated, $this->path()));
+        $registry->register(new RegisteredMcpServer($name, $validated, $this->path));
     }
 
     /** Closes the connection and makes the server's tools unreachable. Another extension's server is left alone. */
     public function unregisterMcpServer(string $name): void
     {
-        McpServerRegistry::current()->unregister($name, $this->path());
+        McpServerRegistry::current()->unregister($name, $this->path);
     }
 
     /** @return list<RegisteredMcpServer> every server any extension registered, in registration order */
@@ -884,56 +841,6 @@ final class ExtensionApi
     }
 
     // ---- the web UI --------------------------------------------------------------------
-
-    /**
-     * Answer HTTP requests under a path prefix in `pig web`.
-     *
-     * pig's own, with no upstream counterpart: pi-web is a separate package that imports nothing
-     * from an extension. Here the web shell loads the extensions as the terminal does, and an
-     * extension with something to show a browser — the Antigravity accounts panel — registers
-     * the endpoints its page calls rather than having them written into `HttpServer`. The handler
-     * gets the path and the request and answers a status and a JSON-encodable body; null means
-     * "not mine", so a prefix can be shared. A throw is a 500 with the message, which is the
-     * same fault isolation every other handler in the server has.
-     *
-     * @param Closure(string, array{method: string, body: string, query: array<string, string>}): (array{status: int, body: mixed}|null) $handler
-     */
-    public function registerHttpRoute(string $prefix, Closure $handler): void
-    {
-        $prefix = '/' . trim($prefix, '/');
-
-        if ($prefix === '/') {
-            throw new \InvalidArgumentException('An HTTP route needs a prefix under the root.');
-        }
-
-        self::$httpRoutes[$prefix] = $handler;
-    }
-
-    /**
-     * The handler for a path, by longest matching prefix, or null.
-     *
-     * @return Closure(string, array{method: string, body: string, query: array<string, string>}): (array{status: int, body: mixed}|null)|null
-     */
-    public static function httpRouteFor(string $path): ?Closure
-    {
-        $best = null;
-        $length = 0;
-
-        foreach (self::$httpRoutes as $prefix => $handler) {
-            if (($path === $prefix || str_starts_with($path, $prefix . '/')) && strlen($prefix) > $length) {
-                $best = $handler;
-                $length = strlen($prefix);
-            }
-        }
-
-        return $best;
-    }
-
-    /** For tests and `/reload`. */
-    public static function forgetHttpRoutes(): void
-    {
-        self::$httpRoutes = [];
-    }
 
     /**
      * Put a panel in `pig web`: an entry in the sidebar's Extensions group that opens a window the
@@ -1068,12 +975,16 @@ final class ExtensionApi
         self::$sessionDeletionHandlers[$type] = $handler;
     }
 
-    /** @return array<string, Closure> */
+    /**
+     * @return array<string, Closure>
+     * @internal
+     */
     public static function sessionDeletionHandlers(): array
     {
         return self::$sessionDeletionHandlers;
     }
 
+    /** @internal */
     public static function forgetSessionDeletionHandlers(): void
     {
         self::$sessionDeletionHandlers = [];
@@ -1138,11 +1049,6 @@ final class ExtensionApi
         }
 
         return true;
-    }
-
-    public function getModel(): ?Model
-    {
-        return $this->session()?->model();
     }
 
     public function getThinkingLevel(): ?ThinkingLevel

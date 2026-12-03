@@ -137,8 +137,9 @@ surface asks for: decided by its first caller.
   because which flags exist is only known then), `getSettings()`, `setModel()`,
   `getThinkingLevel()`/`setThinkingLevel()`, `sendUserMessage()`, `setLabel()`, `getCommands()`, and
   `registerHttpRoute()` — pig's own, with no upstream counterpart because pi-web imports nothing
-  from an extension; it is how the accounts panel's endpoints left `HttpServer` (the panel itself is
-  now a `registerWebPanel()` — see "An extension's panel in the page"). `registerProvider()` also takes
+  from an extension; it was how the accounts panel's endpoints left `HttpServer`. That route API has
+  now been removed: the panel uses `registerWebPanel()` (see "An extension's panel in the page").
+  `registerProvider()` also takes
   upstream's legacy `(name, config)` form (`Extensions\ProviderConfig`, `ConfiguredApiKeyAuth`): no
   `models` keeps the provider's models at the new `baseUrl` / `headers`, `models` replaces them (chat,
   `image` and `classifier` types) until `unregisterProvider()`, `apiKey` is a `ConfigValue`, and
@@ -239,8 +240,8 @@ dialog on and a second mode will have a different one.
 `Extensions\ToolDefinition` is a tool an extension registers — upstream's `ToolDefinition`
 and its `registerTool()`, under upstream's name since the `CustomTools\` namespace folded into
 `Extensions\` (`CustomTool` → `ToolDefinition`, `LoadedCustomTool` → `RegisteredTool`,
-`RenderOptions` → `ToolRenderResultOptions`; `CustomToolSet`, `WrappedCustomTool`, `ToolProblem`
-and `CustomToolSessionEvent` moved with their names, being pig's own). There is no tool file any
+`RenderOptions` → `ToolRenderResultOptions`; `CustomToolSet` and `WrappedCustomTool` moved
+with their names, being pig's own). There is no tool file any
 more: tool files were merged into extensions, as hooks were and as upstream merged both. An
 extension `registerTool()`s one or more of these from its factory:
 
@@ -295,11 +296,10 @@ Five things worth keeping straight:
 - **The session context is a closure, not a value.** `/model` replaces the model mid-session,
   and a tool that asked which one is answering must not be told about the one that was
   replaced.
-- **`onSession` is fired from the interactive mode, not from the session.** All five moments
-  a tool hears about — startup, `/new` and `/resume`, `/fork` and `/clone`, `/tree`, quitting — are
-  things someone did in the UI, and the UI is the only place with somewhere to report a callback
-  that failed. Upstream's `branch` reason is `fork` here, the word its session events use for the
-  same thing now.
+- **Tools share their extension's session lifecycle.** Register `session_start`,
+  `session_shutdown`, or `session_tree` handlers with `ExtensionApi::on()` and share state with
+  the tool through the factory's closures. The old `onSession` callback and its duplicate
+  per-mode dispatch have been removed. Failures use the ordinary extension error path.
 
 A tool still in `~/.pig/agent/tools/<name>/index.php` or `<cwd>/.pig/tools`, or named under the
 `customTools` setting, stops the startup the way a hook file does (`ExtensionLoader::legacyFiles()`):
@@ -403,8 +403,9 @@ for what the config file means. Two things are pig's own and both are consequenc
   `/tree` and resume. Until this, pig kept deferred tools unregistered in a static
   `DeferredTools` list and codemode-only ones in a static `Registry`; both are gone. pig's own
   addition is the `toolExposure` setting (`Settings::toolExposure()`, `ToolLoadout::useToolExposure()`),
-  which overrides any tool's exposure by name or pattern, as the developer asked, so the schemas
-  of rarely used tools stay out of every request.
+  which overrides a tool's exposure by name or pattern, as the developer asked, so the schemas
+  of rarely used tools stay out of every request. A definition registered as `hidden` cannot be
+  made reachable by those overrides.
 - **`ToolSearch` is upstream's `tool-search/tool.js`**, arithmetic for arithmetic — tokenizer, stemmer, Okapi BM25 — and the one
   thing worth knowing about it is that **`GitHub` tokenizes to `git hub`** there too (every
   lower-to-upper boundary splits), so a server named `github` is found by its name and not by the
@@ -419,8 +420,9 @@ for what the config file means. Two things are pig's own and both are consequenc
   is the mutation's one kill.
 - **A tool that arrives after startup needed a door the loader did not have.** `ExtensionLoader`
   copied `$api->tools()` once; an MCP server's tools exist only once it has connected, in a fiber,
-  later. So `ExtensionApi::registerTool()` notifies after load and `removeTools()` is beside it,
-  `CustomToolSet::adopt()` follows one extension's list, and `onChange()` is what re-sets the
+  later. `ExtensionApi::registerTool()` notifies after load as upstream does; an unavailable tool
+  is re-registered as `hidden` instead of being removed. `CustomToolSet::adopt()` follows one
+  extension's list, and `onChange()` is what re-sets the
   agent's tools — in `CodingAgent::session()` and in `InteractiveMode::reload()`, the two places
   that build the set, with the built-ins and `ExtensionGuardedTool::wrap()` exactly as at startup. That last
   clause is what makes the permission gate reach an MCP tool, and it was watched doing so.
@@ -936,6 +938,15 @@ label plus two, between a minimum and a maximum (32 and 32 when none is given, t
 column), with an optional `truncatePrimary` hook. The pickers use upstream's bounds: 12–32 for the
 theme, thinking, settings submenus and slash commands, 12–46 for the per-model thinking picker's
 models, 36–56 for `/llama`.
+
+## Keep the extension surface upstream-shaped
+
+The developer asked to remove pig-only convenience methods where upstream already offers the
+capability. The current model is `$ctx->model`; extension state lives in captured variables or
+objects, not in a runner-wide `ExtensionState`; independent model calls and provider auth use
+`ctx.modelRegistry`. Session names use `ExtensionApi::getSessionName()` / `setSessionName()`.
+Pending tool registration remains a session implementation detail. Web extensions use the
+structured panel API, not arbitrary server routes. These removals have no compatibility aliases.
 
 ## External resources owned by a deleted session
 

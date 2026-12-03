@@ -72,7 +72,6 @@ use Pig\Tui\Images\TerminalImage;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
-use Pig\CodingAgent\Extensions\ToolProblem;
 use Pig\CodingAgent\Extensions\ExtensionDiscovery;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\CodingAgent\McpServerRegistry;
@@ -756,7 +755,6 @@ final class InteractiveMode
             $this->tui->requestRender();
         });
         $this->usageStatus->start();
-        $this->sayToolProblems($this->customTools?->notify('start') ?? []);
         $this->listenForSuspendSignal($this->renderer);
         $this->tui->start();
         $this->programStatus->report();
@@ -1049,18 +1047,13 @@ final class InteractiveMode
         Loop::get()->stop();
     }
 
-    /** `session_shutdown`, the tools told, and the session disposed — upstream's `runtimeHost.dispose()`. */
+    /** `session_shutdown` and the session disposed — upstream's `runtimeHost.dispose()`. */
     private function releaseSession(): void
     {
         // After the screen on a quit, before the session is let go of, so a hook that wants to
         // write something down still has a session to read. Nothing is drawn any more, so a hook
         // that complains here complains to stderr through whatever it uses itself.
         $this->extensionRunner?->emit(new SessionShutdownEvent('quit'));
-
-        // A tool that fails while letting go is reported to stderr: there is no screen.
-        foreach ($this->customTools?->notify('shutdown') ?? [] as $problem) {
-            fwrite(STDERR, "tool {$problem->toText()}\n");
-        }
 
         $this->session->dispose();
     }
@@ -4266,8 +4259,6 @@ final class InteractiveMode
             return;
         }
 
-        $previous = $switch->previous;
-
         $this->chat->clear();
         $this->pending->clear();
         $this->status->clear();
@@ -4279,9 +4270,6 @@ final class InteractiveMode
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('accent', '✓ New session started'), 1, 1));
         $this->tui->requestRender();
 
-        // The `session_start` hook (reason `new`) fired inside `startNew()`, where every mode gets it. What
-        // is left here is the custom tools, which this mode holds and the session does not.
-        $this->sayToolProblems($this->customTools?->notify('switch', $previous) ?? []);
     }
 
     /** @return Closure(): string the stats taken now, as upstream's `/session` snapshots them */
@@ -4720,10 +4708,9 @@ final class InteractiveMode
         // reload complained that `copy.php` and `pig-antigravity` were not readable files under
         // the project directory. A label for a banner is not a path.
         // What the previous load put into the process-wide registries goes first, or an
-        // extension that was removed keeps its provider, its routes and its flags; the ones
+        // extension that was removed keeps its provider, its panels and its flags; the ones
         // still there register again a line later.
         ProviderRegistry::forget();
-        ExtensionApi::forgetHttpRoutes();
         $this->usageStatus?->stop();
         ExtensionApi::forgetUsageSources();
         ExtensionApi::forgetSessionDeletionHandlers();
@@ -5937,7 +5924,6 @@ final class InteractiveMode
             $this->editor->setText($jump->editorText);
         }
 
-        $this->sayToolProblems($this->customTools?->notify('tree') ?? []);
     }
 
     /**
@@ -6044,7 +6030,6 @@ final class InteractiveMode
         // `editor.setText(result.selectedText ?? "")`, which also clears it for a clone.
         $this->editor->setText($fork->editorText ?? '');
 
-        $this->sayToolProblems($this->customTools?->notify('fork', $fork->previous) ?? []);
     }
 
     /**
@@ -7287,7 +7272,7 @@ final class InteractiveMode
         $previous = $switch->previous;
 
         if ($switch->replacement !== null) {
-            $this->rebind($switch->replacement, $previous);
+            $this->rebind($switch->replacement);
         }
 
         $this->chat->clear();
@@ -7314,9 +7299,7 @@ final class InteractiveMode
 
         $this->sayIfStoppedMidRun();
 
-        if ($switch->replacement === null) {
-            $this->sayToolProblems($this->customTools?->notify('switch', $previous) ?? []);
-        } else {
+        if ($switch->replacement !== null) {
             $this->startRebound($switch->replacement, $previous);
         }
 
@@ -7391,10 +7374,8 @@ final class InteractiveMode
      * the file left) as upstream's `bindExtensions()` tells them — in `startRebound()`, after the
      * caller has drawn the conversation.
      */
-    private function rebind(\Pig\CodingAgent\StartedSession $started, ?string $previous): void
+    private function rebind(\Pig\CodingAgent\StartedSession $started): void
     {
-        $this->sayToolProblems($this->customTools?->notify('shutdown') ?? []);
-
         $this->session = $started->session;
         $this->cwd = $started->session->cwd();
         $this->settings = $started->session->settings() ?? $this->settings;
@@ -7433,7 +7414,6 @@ final class InteractiveMode
 
         $this->extensionRunner->emit(new SessionStartEvent('resume', $previous));
         $this->takeExtensionResources($this->session->discoverResources('startup'));
-        $this->sayToolProblems($this->customTools->notify('switch', $previous));
         $this->paintBorder();
     }
 
@@ -9313,22 +9293,6 @@ final class InteractiveMode
     private function sayExtensionError(ExtensionError $error): void
     {
         $this->sayWarning('extension ' . $error->toText());
-    }
-
-    /**
-     * Custom tools that failed on a session event, in the transcript.
-     *
-     * Collected and shown rather than listened for: a tool's session callbacks are called
-     * from here, one call at a time, so there is nothing to subscribe to and nowhere else
-     * the complaint could come from.
-     *
-     * @param list<ToolProblem> $problems
-     */
-    private function sayToolProblems(array $problems): void
-    {
-        foreach ($problems as $problem) {
-            $this->sayWarning('tool ' . $problem->toText());
-        }
     }
 
     /** Not an error, but not what was asked for either — upstream's `showWarning()`. */

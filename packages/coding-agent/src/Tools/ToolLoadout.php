@@ -176,12 +176,18 @@ final class ToolLoadout
     /**
      * Upstream's `_getToolExposure()` — the definition's `exposure`, `direct` for a built-in or a
      * tool that gives none — under pig's `toolExposure` setting: the key naming the tool, else the
-     * first `*` pattern that matches it, as the MCP `toolExposure` reads.
+     * first `*` pattern that matches it. An extension's explicit `hidden` is a withdrawal, not
+     * a preference: no override may make a withdrawn tool callable again.
      *
      * @return 'direct'|'model-only'|'codemode'|'deferred'|'hidden'
      */
     public function exposure(string $name): string
     {
+        $defined = $this->customTools->find($name)?->exposure ?? 'direct';
+        if ($defined === 'hidden') {
+            return 'hidden';
+        }
+
         if (isset($this->exposureOverrides[$name])) {
             return $this->exposureOverrides[$name];
         }
@@ -192,7 +198,7 @@ final class ToolLoadout
             }
         }
 
-        return $this->customTools->find($name)?->exposure ?? 'direct';
+        return $defined;
     }
 
     /** Upstream's `_isDeclarable()`: "whether activating the tool declares it to the model". */

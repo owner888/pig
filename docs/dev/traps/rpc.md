@@ -78,9 +78,9 @@ to disagree, because nothing about `writeTo()` and `agent->reset()` says that a 
 first. `AgentSession::startNew()` and `AgentSession::switchTo()` now hold the whole recipe (the
 cancellable hook, the abort, the emptied queue, the new or opened file, `restore()` +
 `restoreSettings()`, the `session_shutdown` and `session_start` emits), the way `goTo()` already held its own guards inside.
-Both modes call them and keep only what is theirs: the screen, and `customTools->notify('switch', …)`
-— `AgentSession` has no custom tools, and upstream's equivalent call from inside is the one piece not
-followed. `InteractiveMode::mayLeave()` is gone with them; a hook refusal comes back as
+Both modes call them and keep only what is theirs: the screen and the protocol response.
+The former `customTools->notify('switch', …)` has been removed; tools share the ordinary extension
+lifecycle events. `InteractiveMode::mayLeave()` is gone with them; a hook refusal comes back as
 `SessionSwitch(switched: false)` — a returned answer, like `TreeJump`, because a hook saying no is not
 a failure, while a path that is not a session still throws.
 

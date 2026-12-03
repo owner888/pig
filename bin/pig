@@ -1293,7 +1293,6 @@ $createRuntime = static function (string $runtimeCwd, SessionManager $opened, ?C
     \Pig\CodingAgent\Extensions\ExtensionApi::useSettings($runtimeSettings);
 
     \Pig\Ai\Extension\ProviderRegistry::forget();
-    \Pig\CodingAgent\Extensions\ExtensionApi::forgetHttpRoutes();
     \Pig\CodingAgent\Extensions\ExtensionApi::forgetSessionDeletionHandlers();
     \Pig\CodingAgent\Extensions\ExtensionApi::forgetFlags();
     \Pig\CodingAgent\McpServerRegistry::reset();
