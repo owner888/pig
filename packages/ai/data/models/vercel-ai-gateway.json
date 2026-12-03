@@ -8735,8 +8735,8 @@
     },
     {
         "type": "chat",
-        "id": "recursive/flint-v1.0",
-        "name": "Flint",
+        "id": "recursive/flint-v1.1",
+        "name": "Flint v1.1",
         "api": "anthropic-messages",
         "provider": "vercel-ai-gateway",
         "baseUrl": "https://ai-gateway.vercel.sh",
