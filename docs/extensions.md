@@ -51,6 +51,18 @@ The fetch runs in a fiber and may make network calls. Registering the same id ag
 
 ---
 
+## Add an external Agent to `/model` (`registerExternalAgent`)
+
+An external Agent such as an ACP client is not a model Provider. Register an `ExternalAgentChoice` to add its action to the terminal `/model` picker and its command completion without inventing a `Model`. The selection callback receives the session context and an optional explicit model ID; `/model <agent-id>` selects the Agent and `/model <agent-id>/<model-id>` passes the latter. Once its local state is active, `/model` is delegated to that Agent and the existing footer model line displays its returned label and optional context text. The state callback must be cheap and must not perform I/O; null means inactive. The extension owns input routing and session policy. Native pig model registrations and global defaults are unchanged.
+
+```php
+$pig->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+    'example-agent', 'Example Agent', 'Official external Agent',
+    fn ($ctx, $model) => chooseAgentModel($ctx, $model),
+    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...']
+));
+```
+
 ## Reuse native tool cards (`createToolExecutionComponent`)
 
 An extension displaying a tool that actually ran in the current pig session can ask pig for the same `ToolExecutionComponent` used by the native transcript. It resolves the real registered tool definition and renderer chain, including custom `renderCall`/`renderResult`, using the current session settings. Creating the component never executes the tool.

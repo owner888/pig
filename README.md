@@ -175,6 +175,7 @@ pig
   - `pig --model sonnet`, `pig --model google/gemini-3.8-flash`, or `pig --provider openai --model gpt-5.5`
   - `pig --model sonnet:high` (sets model and thinking level simultaneously)
   - Press `Ctrl+L` to open the in-session model picker; press `Ctrl+P` / `Shift+Ctrl+P` to cycle models on the fly.
+  - Installed extensions can offer external Agent choices in terminal `/model` without registering a fake model Provider; the active Agent uses the existing footer model line.
   - `pig --list-models [query]`: View available models with context limits and pricing.
 - **Interactive Shortcuts & Mid-Turn Controls**:
   - **Hold `⌘` (Command) for ~0.85s**: Pops up an interactive **Blink Shell / iPadOS style** shortcuts cheat sheet (HUD) in the center of the screen, automatically dismissing when released (supported in both TUI and Web UI).

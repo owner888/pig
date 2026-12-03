@@ -79,6 +79,7 @@ use Pig\CodingAgent\McpServerRegistry;
 use Pig\CodingAgent\Version;
 use Pig\CodingAgent\VirtualModelRegistry;
 use Pig\CodingAgent\Extensions\ExtensionApi;
+use Pig\CodingAgent\Extensions\ExternalAgentChoice;
 use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Extensions\LoadedExtension;
@@ -2271,6 +2272,10 @@ final class InteractiveMode
 
     private function cycleModel(bool $backward = false): void
     {
+        if ($this->extensionRunner?->activeExternalAgent() !== null) {
+            $this->showModels();
+            return;
+        }
         try {
             $choice = $this->session->cycleModel($this->modelsWithAKey(), $backward);
         } catch (Throwable $error) {
@@ -4424,6 +4429,16 @@ final class InteractiveMode
     {
         $wanted = mb_strtolower(trim($typed));
         $items = [];
+        $active = $this->extensionRunner?->activeExternalAgent();
+        $agents = $active === null ? ($this->extensionRunner?->externalAgents() ?? []) : [$active['choice']->id => $active['choice']];
+        foreach ($agents as $choice) {
+            if ($wanted === '' || str_contains(mb_strtolower($choice->id . ' ' . $choice->label), $wanted)) {
+                $items[] = new AutocompleteItem($choice->id, $choice->label, 'Agent');
+            }
+        }
+        if ($active !== null) {
+            return $items;
+        }
 
         foreach ($this->modelsListed() as $model) {
             if ($wanted !== '' && !str_contains(mb_strtolower("{$model->provider}/{$model->id}"), $wanted)) {
@@ -4811,6 +4826,20 @@ final class InteractiveMode
             return;
         }
 
+        $external = $this->extensionRunner?->activeExternalAgent();
+        if ($external !== null) {
+            $this->chooseExternalAgent($external['choice'], $pattern);
+            return;
+        }
+        $agents = $this->extensionRunner?->externalAgents() ?? [];
+        if ($pattern !== '') {
+            foreach ($agents as $choice) {
+                if (strcasecmp($pattern, $choice->id) === 0 || str_starts_with(strtolower($pattern), $choice->id . '/')) {
+                    $this->chooseExternalAgent($choice, $pattern);
+                    return;
+                }
+            }
+        }
         // Upstream's `modelRuntime.refresh()` on opening `/model`: `models.json` read again, so an
         // endpoint added to it is there without a restart.
         $custom = \Pig\CodingAgent\CustomModels::discover();
@@ -4833,7 +4862,7 @@ final class InteractiveMode
         // one step milder.
         $models = $this->modelsListed();
 
-        if ($models === []) {
+        if ($models === [] && $agents === []) {
             $this->sayError('No model has a key here. /login, or set a provider key in the environment.');
 
             return;
@@ -4843,7 +4872,7 @@ final class InteractiveMode
         // (`ModelSelectorComponent.refreshModels()`), saying so on a line under the list: the
         // cached models first, the refreshed ones when the refresh comes back.
         $status = ['message' => 'Refreshing model catalogs…', 'kind' => 'muted'];
-        $picker = $this->modelPicker($models);
+        $picker = $this->modelPicker($models, agents: $agents);
         // The list sits in a slot of its own, so the refreshed one can take its place.
         $slot = new Container();
         $slot->addChild($picker);
@@ -4867,7 +4896,7 @@ final class InteractiveMode
 
         $this->refreshModelCatalogs(
             fn (): bool => in_array($slot, $this->overlay->children(), true),
-            function (?ModelsRefreshResult $result, bool $timedOut, ?Throwable $error) use (&$status, &$picker, $slot, $statusLine): void {
+            function (?ModelsRefreshResult $result, bool $timedOut, ?Throwable $error) use (&$status, &$picker, $slot, $statusLine, $agents): void {
                 if ($error !== null || $result === null) {
                     $status = ['message' => $timedOut ? 'Model refresh timed out; showing cached models.' : 'Could not refresh model catalogs: ' . $error?->getMessage(), 'kind' => 'error'];
                 } elseif ($result->aborted && $timedOut) {
@@ -4884,8 +4913,8 @@ final class InteractiveMode
                 // with what was typed and the model under the cursor kept.
                 $models = $this->modelsListed();
 
-                if ($models !== []) {
-                    $picker = $this->modelPicker($models, $picker);
+                if ($models !== [] || $agents !== []) {
+                    $picker = $this->modelPicker($models, $picker, $agents);
                     $slot->clear();
                     $slot->addChild($picker);
                     $this->tui->setFocus($picker);
@@ -4895,6 +4924,27 @@ final class InteractiveMode
                 $this->tui->requestRender();
             },
         );
+    }
+
+    private function chooseExternalAgent(ExternalAgentChoice $choice, string $pattern = ''): void
+    {
+        $ctx = $this->extensionRunner?->context();
+        if ($ctx === null) {
+            return;
+        }
+        $value = $pattern === '' || strcasecmp($pattern, $choice->id) === 0 ? null : $pattern;
+        if ($value !== null && str_starts_with(strtolower($value), $choice->id . '/')) {
+            $value = substr($value, strlen($choice->id) + 1);
+        }
+        Async::spawn(function () use ($choice, $ctx, $value): void {
+            try {
+                ($choice->select)($ctx, $value);
+            } catch (Throwable $error) {
+                $this->sayError($error->getMessage());
+            }
+            $this->footer->invalidate();
+            $this->tui->requestRender();
+        });
     }
 
     /**
@@ -4931,11 +4981,14 @@ final class InteractiveMode
      *
      * @param list<Model> $models
      */
-    private function modelPicker(array $models, ?SelectList $previous = null): SelectList
+    private function modelPicker(array $models, ?SelectList $previous = null, array $agents = []): SelectList
     {
         $current = $this->session->model();
         $models = $this->sortForPicker($models, $current);
         $items = [];
+        foreach ($agents as $choice) {
+            $items[] = new SelectItem('agent:' . $choice->id, $choice->label, $choice->description, $choice->id . ' ' . $choice->label);
+        }
 
         foreach ($models as $index => $model) {
             $items[] = new SelectItem(
@@ -4954,12 +5007,20 @@ final class InteractiveMode
         }
 
         $picker = new SelectList($items, 8, Themes::getSelectListTheme());
-        $picker->setSelectHandler(function (SelectItem $item) use ($models): void {
+        $picker->setSelectHandler(function (SelectItem $item) use ($models, $agents): void {
             $this->closePicker();
+            if (str_starts_with($item->value, 'agent:')) {
+                $this->chooseExternalAgent($agents[substr($item->value, 6)]);
+                return;
+            }
             $this->useModel($models[(int) $item->value], persistAsDefault: false);
         });
-        $picker->setSaveDefaultHandler(function (SelectItem $item) use ($models): void {
+        $picker->setSaveDefaultHandler(function (SelectItem $item) use ($models, $agents): void {
             $this->closePicker();
+            if (str_starts_with($item->value, 'agent:')) {
+                $this->chooseExternalAgent($agents[substr($item->value, 6)]);
+                return;
+            }
             $this->useModel($models[(int) $item->value], persistAsDefault: true);
         });
         $picker->setCancelHandler($this->closePicker(...));

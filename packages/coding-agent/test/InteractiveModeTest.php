@@ -2918,6 +2918,45 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('Pick a model', $this->screen());
     }
 
+    public function testExternalAgentIsAModelPickerActionAndUsesTheExistingFooterLine(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'fixture-agent.php');
+        $active = false;
+        $selected = [];
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'fixture-agent', 'Fixture Agent', 'Official external agent',
+            static function ($ctx, ?string $value) use (&$active, &$selected): void {
+                $active = true;
+                $selected[] = $value;
+            },
+            static function () use (&$active): ?array {
+                return $active ? ['label' => 'Fixture external model', 'context' => 'External context'] : null;
+            },
+        ));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', $api->name, $api)], $this->cwd));
+        $native = $this->session->model();
+        $this->type('/model');
+        $this->type("\r");
+        $this->assertStringContainsString('Pick a model', $this->screen());
+        $this->assertStringContainsString('Fixture Agent', $this->screen());
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame([null], $selected);
+        $this->assertSame($native, $this->session->model()); // no fake Model or Provider registration
+        $this->assertStringContainsString('Fixture external model', $this->screen());
+        $this->assertStringContainsString('External context', $this->screen());
+        $this->type('/model fixture-agent/pinned');
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame([null, 'pinned'], $selected);
+        $this->assertSame($native, $this->session->model());
+        $active = false;
+        $this->type('/model fixture-agent');
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame([null, 'pinned', null], $selected);
+    }
+
     public function testAMovedBindingMovesTheKeyTheHelpAndFreesTheOldOne(): void
     {
         $this->start(keybindings: new \Pig\CodingAgent\Keybindings(['app.model.select' => ['ctrl+e']]));

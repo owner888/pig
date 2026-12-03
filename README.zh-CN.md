@@ -157,6 +157,7 @@ pig
   - `pig --model sonnet`、`pig --model google/gemini-3.8-flash`，或 `pig --provider openai --model gpt-5.5`
   - `pig --model sonnet:high`（同时设置模型与思考强度）
   - 按 `Ctrl+L` 呼出模型选择菜单；按 `Ctrl+P` / `Shift+Ctrl+P` 快捷切换上一/下一模型。
+  - 已安装扩展可在终端 `/model` 中提供外部 Agent 选项，不伪造模型 Provider；激活的 Agent 使用原有底栏模型行。
   - `pig --list-models [query]`：查看当前已配置密钥的所有可用模型、上下文上限与定价。
 - **生成期间实时交互与输入快捷键**：
   - **长按 `⌘`（Command）键 ~0.85s**：如同 **Blink Shell / iPadOS** 般在屏幕中央弹出快捷键速查面板（HUD），松开即自动消失，支持 TUI 终端与 Web 界面。

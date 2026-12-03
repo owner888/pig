@@ -349,6 +349,37 @@ final class ExtensionRunner
         return $chain(0);
     }
 
+    /** @return array<string, ExternalAgentChoice> */
+    public function externalAgents(): array
+    {
+        $choices = [];
+        foreach ($this->extensions as $extension) {
+            foreach ($extension->api->externalAgents() as $id => $choice) {
+                $choices[$id] ??= $choice;
+            }
+        }
+        return $choices;
+    }
+
+    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string}}|null */
+    public function activeExternalAgent(): ?array
+    {
+        $ctx = null;
+        foreach ($this->extensions as $extension) {
+            foreach ($extension->api->externalAgents() as $choice) {
+                try {
+                    $state = ($choice->state)($ctx ??= $this->context());
+                    if (is_array($state) && is_string($state['label'] ?? null) && $state['label'] !== '') {
+                        return ['choice' => $choice, 'state' => $state];
+                    }
+                } catch (Throwable $error) {
+                    $this->fail($extension, 'external_agent_state', $error);
+                }
+            }
+        }
+        return null;
+    }
+
     /** Where every hook that loaded came from. @return list<string> */
     public function paths(): array
     {

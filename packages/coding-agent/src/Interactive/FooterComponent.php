@@ -14,6 +14,7 @@ use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Settings;
 use Pig\CodingAgent\Theme\Themes;
+use Pig\CodingAgent\Tools\Shell;
 use Pig\Tui\Ansi;
 use Pig\Tui\Component;
 use Pig\Tui\Env;
@@ -314,6 +315,12 @@ final class FooterComponent implements Component
 
     private function status(int $width): string
     {
+        $external = $this->session->extensionRunner()?->activeExternalAgent();
+        if ($external !== null) {
+            $state = $external['state'];
+            $context = is_string($state['context'] ?? null) ? Shell::sanitize($state['context']) : '';
+            return $this->justify(Width::truncate($context, $width), Shell::sanitize($state['label']), $width);
+        }
         $usage = self::usage($this->session, $this->settings, $this->auth);
         $parts = $usage['parts'];
         $parts[] = match ($usage['level']) {

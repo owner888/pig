@@ -935,3 +935,11 @@ shares the native transcript's registered definition and renderer-chain resoluti
 details (including images and partial results); neither the factory nor the display record executes
 a tool. `AgentSession::executeTool()` forwards its optional update callback to the same wrapped
 executor. The ordinary interactive transcript uses this factory too, not a second renderer path.
+
+## External Agents in the model picker
+
+The developer wants ACP Agent selection in `/model` without a fake inference Provider or a third
+footer line. `registerExternalAgent()` adds an action row, distinct from `Model`; selection opens
+that Agent's own model selection. An active Agent's local state delegates `/model` to it and
+replaces only the native footer model/context display. No model catalogue, default model, or
+provider registry entry is changed. State callbacks must not perform I/O on redraw.

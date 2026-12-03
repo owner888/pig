@@ -117,6 +117,9 @@ final class ExtensionApi
     /** @var array<string, RegisteredCommand> */
     private array $commands = [];
 
+    /** @var array<string, ExternalAgentChoice> */
+    private array $externalAgents = [];
+
     /** @var array<string, Closure> one renderer per custom message type */
     private array $renderers = [];
 
@@ -552,6 +555,18 @@ final class ExtensionApi
     public function commands(): array
     {
         return $this->commands;
+    }
+
+    /** Add an Agent action to /model without inventing a model or registering an API provider. */
+    public function registerExternalAgent(ExternalAgentChoice $choice): void
+    {
+        $this->externalAgents[$choice->id] = $choice;
+    }
+
+    /** @return array<string, ExternalAgentChoice> */
+    public function externalAgents(): array
+    {
+        return $this->externalAgents;
     }
 
     /** The channel every extension of this load shares. Upstream's `pi.events`. */

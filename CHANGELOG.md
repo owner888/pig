@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.60] - 2026-12-03
+
+### Added
+
+- `registerExternalAgent()` adds a session-local Agent action to terminal `/model` and its existing footer model line, without registering a fabricated model Provider or changing native model defaults.
+
+### Changed
+
+- Regenerated the official model catalogue from models.dev and provider listings, including updated limits and pricing.
+
 ## [2.0.59] - 2026-12-03
 
 ### Added
