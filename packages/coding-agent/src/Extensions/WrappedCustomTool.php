@@ -26,7 +26,7 @@ use Pig\Async\AbortSignal;
  */
 final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
 {
-    /** @param Closure(): ExtensionContext $context */
+    /** @param Closure(string, ?AbortSignal): ExtensionContext $context */
     public function __construct(
         private ToolDefinition $tool,
         private Closure $context,
@@ -35,7 +35,7 @@ final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
 
     /**
      * @param list<RegisteredTool>  $loaded
-     * @param Closure(): ExtensionContext  $context
+     * @param Closure(string, ?AbortSignal): ExtensionContext $context
      * @return list<AgentTool>
      */
     public static function wrap(array $loaded, Closure $context): array
@@ -89,6 +89,6 @@ final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
         // Argument order is upstream's, not `AgentTool`'s: onUpdate and the context come
         // before the signal there, and a custom tool is written against the documented
         // shape rather than against pig's interface.
-        return ($this->tool->execute)($toolCallId, $arguments, $onUpdate, ($this->context)(), $signal);
+        return ($this->tool->execute)($toolCallId, $arguments, $onUpdate, ($this->context)($toolCallId, $signal), $signal);
     }
 }

@@ -327,7 +327,7 @@ final class ExtensionApiTest extends TestCase
         $api = new ExtensionApi('/work', 'probe.php', 'probe');
         $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
         $session = $this->session($runner);
-        $api->withContext(static fn () => $runner->context());
+        $runner->wire($session, null);
 
         Async::run(static function () use ($api): void {
             $api->sendUserMessage('from the extension');

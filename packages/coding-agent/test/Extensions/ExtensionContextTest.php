@@ -505,6 +505,32 @@ PHP);
         $this->assertThrows(\Pig\Agent\AgentError::class, static function () use ($session): void {
             $session->executeTool('does_not_exist', []);
         });
+
+        // An ordinary event receives no writable session or nested execution entry point.
+        $this->assertArrayNotHasKey('session', get_object_vars($runner->context()));
+        $this->assertFalse(method_exists($runner->context(), 'executeTool'));
+
+        // The wrapper supplies the tool-only context for this call, with outcome-based errors.
+        $probe = new \Pig\CodingAgent\Extensions\WrappedCustomTool(new ToolDefinition(
+            'probe', 'Probe', 'Tests nested calls.', ['type' => 'object'],
+            function (string $id, array $params, ?\Closure $update, \Pig\CodingAgent\Extensions\ExtensionToolContext $ctx): AgentToolResult {
+                $this->assertSame(['my_calc'], array_map(static fn ($tool) => $tool->definition()->name, $ctx->tools));
+                $this->assertArrayNotHasKey('session', get_object_vars($ctx));
+                $outcome = $ctx->executeTool('my_calc', ['n' => 41]);
+                $this->assertSame('parent/1', $outcome->toolCall->id);
+                $this->assertFalse($outcome->isError);
+                $this->assertSame('42', $outcome->result->content[0]->text);
+                foreach ([['my_calc', ['n' => 'bad']], ['my_calc', ['n' => 10, 'forbidden' => true]], ['missing', []]] as [$name, $arguments]) {
+                    $this->assertTrue($ctx->executeTool($name, $arguments)->isError);
+                }
+
+                return new AgentToolResult([]);
+            },
+        ), $runner->toolContext(...));
+        $probe->execute('parent', []);
+        $record = $session->takeNestedCalls('parent');
+        $this->assertNotNull($record);
+        $this->assertNotNull($record['calls']);
     }
 
     // ---- Shutdown & Mode & ProjectTrust ---------------------------------------------

@@ -138,6 +138,9 @@ final class ExtensionApi
     /** @var Closure(): ExtensionContext|null */
     private ?Closure $context = null;
 
+    /** @var Closure(): ?\Pig\CodingAgent\Session\AgentSession|null core-only session access */
+    private ?Closure $getSession = null;
+
     /** @var list<ToolDefinition> */
     private array $tools = [];
 
@@ -320,7 +323,7 @@ final class ExtensionApi
     public function createToolExecutionComponent(string $name, array $arguments, int $outputPad = 1): ToolExecutionComponent
     {
         $ctx = $this->contextNow();
-        $session = $ctx?->session ?? throw new InvalidArgumentException('Tool rendering needs a session');
+        $session = $this->session() ?? throw new InvalidArgumentException('Tool rendering needs a session');
         return ToolExecutionComponent::create(
             $name, $arguments, $session->getToolDefinition($name), $session->extensionRunner(),
             static fn (string $problem) => $ctx->ui->notify("tool {$name}: {$problem}", 'warning'),
@@ -369,9 +372,10 @@ final class ExtensionApi
      * @param Closure(): ExtensionContext $context
      * @internal called by `ExtensionRunner::initialize()`
      */
-    public function withContext(Closure $context): void
+    public function withContext(Closure $context, Closure $getSession): void
     {
         $this->context = $context;
+        $this->getSession = $getSession;
     }
 
     /** The context as it stands now, or null before a mode has wired one. */
@@ -994,7 +998,9 @@ final class ExtensionApi
 
     public function getSettings(): ?Settings
     {
-        return self::$settings;
+        $session = $this->session();
+
+        return $session === null ? self::$settings : $session->settings();
     }
 
     /**
@@ -1096,7 +1102,7 @@ final class ExtensionApi
 
     private function session(): ?\Pig\CodingAgent\Session\AgentSession
     {
-        return $this->contextNow()?->session;
+        return $this->getSession?->__invoke();
     }
 
     /**

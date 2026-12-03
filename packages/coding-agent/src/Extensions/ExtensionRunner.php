@@ -247,7 +247,7 @@ final class ExtensionRunner
             // The context rather than the signal itself: it is built fresh per emit, so what
             // `$pig->exec()` reads off it is the signal for the turn running *now* rather than
             // whichever one existed when the hooks were wired.
-            $extension->api->withContext($this->context(...));
+            $extension->api->withContext($this->context(...), fn () => $this->session);
         }
     }
 
@@ -554,34 +554,46 @@ final class ExtensionRunner
     /** The session as a handler sees it, built fresh each time so nothing is stale. */
     public function context(): ExtensionContext
     {
+        return new ExtensionContext(...$this->contextArguments());
+    }
+
+    /** @internal tool execution receives the context for this call, not an event context. */
+    public function toolContext(string $toolCallId, ?AbortSignal $signal = null): ExtensionToolContext
+    {
+        return new ExtensionToolContext($toolCallId, $signal, $this->contextArguments());
+    }
+
+    /** @return array<string, mixed> */
+    private function contextArguments(): array
+    {
         $session = $this->session;
         $sessionId = $session?->sessionId();
         $renderer = $this->toolExecutionRenderer;
         $active = fn (): bool => !$this->invalidated && $this->session === $session && $session?->sessionId() === $sessionId;
 
-        return new ExtensionContext(
-            $this->cwd,
-            $this->store,
-            $this->getModel === null ? null : ($this->getModel)(),
-            $this->isIdle,
-            $this->abort,
-            $this->hasPendingMessages,
-            $this->ui,
+        return [
+            'cwd' => $this->cwd,
+            'store' => $this->store,
+            'model' => $this->getModel === null ? null : ($this->getModel)(),
+            'isIdle' => $this->isIdle,
+            'abort' => $this->abort,
+            'hasPendingMessages' => $this->hasPendingMessages,
+            'ui' => $this->ui,
             // `NoUi` is not a UI. It answers every question without asking anybody, which is
             // exactly what a hook checking `hasUi` is trying to find out before it asks —
             // `$this->ui !== null` said yes to it, so a hook in `--mode text` was told there
             // was somebody there and then heard nothing back.
-            $this->ui !== null && !$this->ui instanceof NoUi,
-            $this->getSignal === null ? null : ($this->getSignal)(),
-            session: $session,
-            toolExecutionRenderer: $renderer === null || $session === null ? null : static fn (bool $persist): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer(
+            'hasUi' => $this->ui !== null && !$this->ui instanceof NoUi,
+            'signal' => $this->getSignal === null ? null : ($this->getSignal)(),
+            'session' => $session,
+            'toolExecutionRenderer' => $renderer === null || $session === null ? null : static fn (bool $persist): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer(
                 $renderer(), $active,
                 $persist ? static function (CustomMessage $message) use ($session): void {
                     $session->sendHookMessage($message, false);
                     $session->store()?->persist();
                 } : null,
             ) : null,
-        );
+        ];
     }
 
     /**

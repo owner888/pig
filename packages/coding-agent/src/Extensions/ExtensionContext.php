@@ -6,7 +6,6 @@ namespace Pig\CodingAgent\Extensions;
 
 use Closure;
 use Pig\Ai\Model;
-use Pig\Agent\AgentToolResult;
 use Pig\Agent\ThinkingLevel;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
@@ -32,7 +31,7 @@ use Pig\CodingAgent\ToolExecutionRenderer;
  * answers are `NoUi`'s, and a hook that wants to behave differently rather than take them
  * can check first.
  */
-final readonly class ExtensionContext
+readonly class ExtensionContext
 {
     public readonly ExtensionUi $ui;
     public readonly ?ReadonlySessionManager $sessionManager;
@@ -64,7 +63,7 @@ final readonly class ExtensionContext
         ?ExtensionUi $ui = null,
         public bool $hasUi = false,
         public ?AbortSignal $signal = null,
-        public ?AgentSession $session = null,
+        protected ?AgentSession $session = null,
         private ?Closure $toolExecutionRenderer = null,
     ) {
         $this->ui = $ui ?? new NoUi();
@@ -194,15 +193,4 @@ final readonly class ExtensionContext
         $this->session?->requestShutdown();
     }
 
-    /**
-     * Run one of the model's tools, through the same gate the model's calls go through.
-     *
-     * @param array<string, mixed> $arguments
-     */
-    public function executeTool(string $name, array $arguments = []): AgentToolResult
-    {
-        $session = $this->session ?? throw new \LogicException('executeTool() needs a session — call it from a handler.');
-
-        return $session->executeTool($name, $arguments, $this->signal);
-    }
 }

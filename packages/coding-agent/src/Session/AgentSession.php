@@ -13,6 +13,7 @@ use Pig\Agent\AgentLoop;
 use Pig\Agent\AgentLoopTurnUpdate;
 use Pig\Agent\AgentStartEvent;
 use Pig\Agent\AgentState;
+use Pig\Agent\AgentToolCallOutcome;
 use Pig\Agent\AgentToolResult;
 use Pig\Agent\MessageEndEvent;
 use Pig\Agent\MessageStartEvent;
@@ -1614,10 +1615,16 @@ final class AgentSession
         }
     }
 
+    /** @return list<AgentTool> tools callable from an extension tool context */
+    public function callableTools(): array
+    {
+        return $this->loadout?->callable() ?? $this->agent->state->tools;
+    }
+
     private int $extensionCalls = 0;
 
     /**
-     * Run one of the model's tools on an extension's behalf. Upstream's `ctx.executeTool()`.
+     * Run one of the model's tools directly for a host. Tool contexts use the nested pipeline below.
      *
      * Through the same wrapped tool the model would get — so the arguments are checked against
      * the schema with the message the model would read, and a `tool_call` hook (the permission
@@ -1625,9 +1632,8 @@ final class AgentSession
      * active tool, for the same reason: a tool an extension switched off is off.
      *
      * Upstream records such a call on its caller's result as `nestedCalls` with a
-     * `<parent>/<n>` id; a call from a command or an event handler has no parent to hang it on,
-     * so this one is not recorded (`executeNestedTool()` is the recorded path), and the id says
-     * who made it.
+     * `<parent>/<n>` id; a direct host call has no parent to hang it on, so this one is not
+     * recorded (`executeNestedTool()` is the recorded path), and the id says who made it.
      *
      * @param array<string, mixed> $arguments
      * Upstream's `ctx.executeTool()` reaches the callable tools (`ToolLoadout::callable()`): the
@@ -1637,7 +1643,7 @@ final class AgentSession
      */
     public function executeTool(string $name, array $arguments, ?\Pig\Async\AbortSignal $signal = null, ?Closure $onUpdate = null): AgentToolResult
     {
-        foreach ($this->loadout?->callable() ?? $this->agent->state->tools as $tool) {
+        foreach ($this->callableTools() as $tool) {
             if ($tool->definition()->name !== $name) {
                 continue;
             }
@@ -1683,7 +1689,7 @@ final class AgentSession
      * from 1 — upstream's `NestedToolCallRunner` shape. A call below a nested call counts from
      * 1 again under its own id.
      */
-    public function nestedToolCallId(string $parentToolCallId): string
+    private function nestedToolCallId(string $parentToolCallId): string
     {
         $this->nestedCalls[$parentToolCallId] = ($this->nestedCalls[$parentToolCallId] ?? 0) + 1;
 
@@ -1699,8 +1705,7 @@ final class AgentSession
      * hooked tool so a `tool_call` guard sees the call, and `tool_execution_start`, `_update`
      * and `_end` go to the hooks and the session's listeners with `parentToolCallId` set, so
      * the RPC port and a watching hook see the sub-call where the TUI, which draws one row per
-     * model-issued call, leaves it out. The id is `nestedToolCallId()`'s, handed in so the
-     * caller can show the call as running before this returns.
+     * model-issued call, leaves it out. The result carries the actual id of the nested call.
      *
      * Never throws for a failing tool: the failure comes back as an error result, the way the
      * loop hands one to the model. The call is recorded on the parent's `NestedCallRecorder`, and
@@ -1709,21 +1714,20 @@ final class AgentSession
      *
      * @param array<string, mixed>                $arguments
      * @param ?Closure(AgentToolResult): void     $onUpdate
-     * @return array{0: AgentToolResult, 1: bool} the result and whether it is an error
      */
     public function executeNestedTool(
-        \Pig\Agent\AgentTool $tool,
-        string $toolCallId,
         string $parentToolCallId,
+        string $name,
         array $arguments,
         ?AbortSignal $signal = null,
         ?Closure $onUpdate = null,
-    ): array {
-        $name = $tool->definition()->name;
+    ): AgentToolCallOutcome {
+        $toolCallId = $this->nestedToolCallId($parentToolCallId);
+        $toolCall = new ToolCall($toolCallId, $name, $arguments);
         // The parent's recorder, or a new one for a parent seen for the first time; the nested call
         // is filed under its own id too while it runs, for the calls it makes itself.
         $recorder = $this->nestedRecorders[$parentToolCallId] ??= new NestedCallRecorder();
-        $record = $recorder->start(new ToolCall($toolCallId, $name, $arguments));
+        $record = $recorder->start($toolCall);
         $this->nestedRecorders[$toolCallId] = $recorder;
         $this->onAgentEvent(new ToolExecutionStartEvent($toolCallId, $name, $arguments, $parentToolCallId));
         $isError = false;
@@ -1731,7 +1735,17 @@ final class AgentSession
         $durationMs = null;
 
         try {
-            $arguments = ToolArguments::validate($tool->definition(), ToolArguments::prepare($tool, new ToolCall($toolCallId, $name, $arguments)));
+            $tool = null;
+            foreach ($this->callableTools() as $candidate) {
+                if ($candidate->definition()->name === $name) {
+                    $tool = $candidate;
+                    break;
+                }
+            }
+            if ($tool === null) {
+                throw new AgentError("No callable tool called '{$name}'.");
+            }
+            $arguments = ToolArguments::validate($tool->definition(), ToolArguments::prepare($tool, $toolCall));
             $startedAt = hrtime(true);
             $progress = function (AgentToolResult $partial) use ($toolCallId, $name, $arguments, $parentToolCallId, $onUpdate): void {
                 if ($onUpdate !== null) {
@@ -1770,7 +1784,7 @@ final class AgentSession
         }
         $this->onAgentEvent(new ToolExecutionEndEvent($toolCallId, $name, $result, $isError, $durationMs, $parentToolCallId));
 
-        return [$result, $isError];
+        return new AgentToolCallOutcome($toolCall, $result, $isError, $durationMs);
     }
 
     // ---- state -------------------------------------------------------------------

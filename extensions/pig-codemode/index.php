@@ -18,7 +18,6 @@ use Pig\Ai\ImageModel;
 use Pig\Ai\ImagesContext;
 use Pig\Ai\ImagesOptions;
 use Pig\Ai\Model;
-use Pig\Ai\Models;
 use Pig\Ai\ModelType;
 use Pig\Ai\StopReason;
 use Pig\Ai\TextContent;
@@ -34,7 +33,7 @@ use Pig\Codemode\SourceError;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExtensionApi;
-use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Extensions\ExtensionToolContext;
 use Pig\CodingAgent\Session\CustomEntry;
 use Pig\CodingAgent\Theme\CodeHighlighter;
 use Pig\CodingAgent\Theme\Theme;
@@ -91,21 +90,14 @@ return static function (ExtensionApi $pig): void {
 
     /**
      * The loadout's callable tools, codemode itself left out — upstream's `getCodemodeCallableTools()`
-     * — with their exposure and namespace. Before `prepareLoadout` has been asked (codemode not
-     * active yet), the session's loadout answers; with neither, there is nothing to call.
+     * — with their exposure and namespace. `prepareLoadout` supplies the presentation view;
+     * execution uses the tool context's callable tools, as upstream does.
      *
-     * @return array<string, array{definition: \Pig\Ai\Tool, tool: AgentTool, exposure: string, namespace: ?array<string, mixed>}>
+     * @return array<string, array{definition: \Pig\Ai\Tool, exposure: string, namespace: ?array<string, mixed>}>
      */
-    $agentTools = static function (?ExtensionContext $ctx) use (&$view): array {
-        $loadout = $ctx?->session?->loadout();
-        $tools = $view?->callable ?? $loadout?->callable() ?? [];
-        $namespaces = [];
-
-        if ($view === null) {
-            foreach ($ctx?->session?->allTools() ?? [] as $tool) {
-                $namespaces[$tool['name']] = $tool['namespace'] ?? null;
-            }
-        }
+    $agentTools = static function (?ExtensionToolContext $ctx) use ($pig, &$view): array {
+        $tools = $ctx?->tools ?? $view?->callable ?? [];
+        $info = $ctx === null ? [] : array_column($pig->getAllTools(), null, 'name');
 
         $out = [];
 
@@ -118,9 +110,8 @@ return static function (ExtensionApi $pig): void {
 
             $out[$definition->name] = [
                 'definition' => $definition,
-                'tool' => $tool,
-                'exposure' => $view?->exposure($definition->name) ?? $loadout?->exposure($definition->name) ?? 'direct',
-                'namespace' => $view !== null ? $view->namespace($definition->name) : ($namespaces[$definition->name] ?? null),
+                'exposure' => $info[$definition->name]['exposure'] ?? $view?->exposure($definition->name) ?? 'direct',
+                'namespace' => $ctx === null ? $view?->namespace($definition->name) : ($info[$definition->name]['namespace'] ?? null),
             ];
         }
 
@@ -130,12 +121,12 @@ return static function (ExtensionApi $pig): void {
     $declarationOf = static fn (\Pig\Ai\Tool $definition): array => ['name' => $definition->name, 'description' => $definition->description, 'inputSchema' => $definition->parameters, ...($definition->outputSchema !== null ? ['outputSchema' => $definition->outputSchema] : [])];
 
     /** Every callable tool as a declaration, for `ALL_TOOLS` and the samples. */
-    $declarations = static function (?ExtensionContext $ctx) use ($agentTools, $declarationOf): array {
+    $declarations = static function (?ExtensionToolContext $ctx) use ($agentTools, $declarationOf): array {
         return array_values(array_map(static fn (array $one): array => $declarationOf($one['definition']), $agentTools($ctx)));
     };
 
     /** @return array<string, array<string, mixed>> tool name => its namespace, for the ones with one */
-    $namespaces = static function (?ExtensionContext $ctx = null) use ($agentTools): array {
+    $namespaces = static function (?ExtensionToolContext $ctx = null) use ($agentTools): array {
         return array_filter(array_map(static fn (array $one): ?array => $one['namespace'], $agentTools($ctx)), static fn (?array $namespace): bool => $namespace !== null);
     };
 
@@ -146,7 +137,7 @@ return static function (ExtensionApi $pig): void {
      * exposure, not by the active set, keeps the codemode description unchanged when
      * `tool_search` loads a tool." A `deferred` tool is listed by its namespace only.
      */
-    $describe = static function (string $mode, ?ExtensionContext $ctx = null) use ($agentTools, $declarationOf, &$settings): string {
+    $describe = static function (string $mode, ?ExtensionToolContext $ctx = null) use ($agentTools, $declarationOf, &$settings): string {
         $listed = [];
         $namespaces = [];
         $deferred = [];
@@ -290,7 +281,7 @@ return static function (ExtensionApi $pig): void {
     // in a replacement character.
     $truncate = static fn (string $text, int $max): string => strlen($text) > $max ? mb_strcut($text, 0, $max - 3, 'UTF-8') . '...' : $text;
 
-    $execute = static function (string $toolCallId, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use (
+    $execute = static function (string $toolCallId, array $params, ?Closure $onUpdate, ExtensionToolContext $ctx, ?AbortSignal $signal) use (
         $agentTools,
         $declarations,
         $namespaces,
@@ -372,17 +363,10 @@ return static function (ExtensionApi $pig): void {
             return $text;
         };
 
-        // A nested call's own id is `<codemode call id>/<n>`, upstream's `NestedToolCallRunner`
-        // shape; the session counts them when there is one, so the id the hooks and the events
-        // see is the session's.
-        $nestedCount = 0;
-        $nestedId = static function () use ($ctx, $toolCallId, &$nestedCount): string {
-            $session = $ctx->session;
-
-            return $session === null ? "{$toolCallId}/" . (++$nestedCount) : $session->nestedToolCallId($toolCallId);
-        };
-        $record = static function (string $name, array $args) use (&$calls, $publish, $truncate, $argsPreviewChars, $nestedId): int {
-            $calls[] = ['id' => $nestedId(), 'name' => $name, 'args' => $truncate((string) json_encode($args, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $argsPreviewChars), 'status' => 'running'];
+        // The nested runner assigns the id. While a call is running, upstream shows a
+        // placeholder, then replaces it with the actual id from the outcome.
+        $record = static function (string $name, array $args) use (&$calls, $publish, $truncate, $argsPreviewChars, $toolCallId): int {
+            $calls[] = ['id' => "{$toolCallId}/?", 'name' => $name, 'args' => $truncate((string) json_encode($args, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $argsPreviewChars), 'status' => 'running'];
             $publish();
 
             return count($calls) - 1;
@@ -400,26 +384,15 @@ return static function (ExtensionApi $pig): void {
         // The agent's tools: through the session's nested-call pipeline — the arguments checked
         // against the schema, the hooked tool so a `tool_call` guard sees the call, and
         // `tool_execution_*` events with `parentToolCallId` for the hooks, the RPC port and the
-        // TUI. Without a session (a bare `execute` in a test) the hooked tool is called as it is.
+        // TUI. Only the tool context owns nested execution.
         foreach ($agentTools($ctx) as $name => $one) {
-            $sandboxTools[] = ['name' => $name, 'description' => $samples[$name], 'execute' => static function (array $args, AbortSignal $callSignal) use ($name, $one, $ctx, $toolCallId, &$calls, $record, $publish, $scriptValue, $truncate, $errorPreviewChars, $textOf, &$modelUsage): mixed {
+            $sandboxTools[] = ['name' => $name, 'description' => $samples[$name], 'execute' => static function (array $args, AbortSignal $callSignal) use ($name, $ctx, &$calls, $record, $publish, $scriptValue, $truncate, $errorPreviewChars, $textOf): mixed {
                 $index = $record($name, $args);
                 $at = microtime(true);
-                $isError = false;
-                $session = $ctx->session;
-
-                if ($session !== null) {
-                    [$result, $isError] = $session->executeNestedTool($one['tool'], $calls[$index]['id'], $toolCallId, $args, $callSignal);
-                } else {
-                    try {
-                        $result = $one['tool']->execute($calls[$index]['id'], $args, $callSignal, null);
-                    } catch (\Throwable $error) {
-                        $isError = true;
-                        $result = $error instanceof AgentError
-                            ? new AgentToolResult([new TextContent($error->getMessage())], $error->details, $error->usage, $error->structuredContent)
-                            : new AgentToolResult([new TextContent($error->getMessage())]);
-                    }
-                }
+                $outcome = $ctx->executeTool($name, $args, $callSignal);
+                $calls[$index]['id'] = $outcome->toolCall->id;
+                $result = $outcome->result;
+                $isError = $outcome->isError;
 
                 // What the nested tool spent is not this result's: the session's recorder sums it
                 // onto the codemode call's result *message*, as upstream's does, so a script's
@@ -506,11 +479,7 @@ return static function (ExtensionApi $pig): void {
 
             return $info;
         };
-        $auth = $ctx->session?->auth ?? $pig->auth();
-        $modelsOfType = static fn (ModelType $type, ?string $provider): array => array_values(array_filter(
-            Models::allOfType($type),
-            static fn (Model|ImageModel|ClassifierModel $m): bool => $provider === null || $m->provider === $provider,
-        ));
+        $registry = $ctx->modelRegistry;
 
         $classifierShape = '{ state: { ... }, questions: { <id>: { type: "choice", instructions, criteria: { <label>: <meaning> } } | { type: "score", instructions, criteria: [<lowest level>, ..., <highest level>] } | { type: "bool", instructions, criteria: { true: <meaning>, false: <meaning> } } }, images?: [{ type: "image", data: <base64>, mimeType }] }';
         // A script's classifier context, checked so a mistake fails with the expected shape
@@ -692,7 +661,7 @@ return static function (ExtensionApi $pig): void {
          * a nested call row that shows only the model, never a prompt or image data.
          */
         $runModelCall = function (string $name, ModelType $type, array $args, Closure $checkContext, Closure $run) use (
-            $isRecord, $describeValue, $withArticle, $modelTypes, $toolCallId, &$calls, $publish, $truncate, $errorPreviewChars, $limit, &$modelUsage, &$modelCallCount
+            $isRecord, $describeValue, $withArticle, $modelTypes, $registry, $toolCallId, &$calls, $publish, $truncate, $errorPreviewChars, $limit, &$modelUsage, &$modelCallCount
         ): array {
             [$model, $context] = [$args[0] ?? null, $args[1] ?? null];
             $listHint = "List the {$type->value} models you can use with \$models->getAvailableOfType(\"{$type->value}\").";
@@ -704,13 +673,13 @@ return static function (ExtensionApi $pig): void {
             }
 
             $ref = "{$model['provider']}/{$model['id']}";
-            $resolved = Models::findOfType($type, $model['provider'], $model['id']);
+            $resolved = $registry->findOfType($type, $model['provider'], $model['id']);
 
             if ($resolved === null) {
                 $actual = null;
 
                 foreach ($modelTypes as $other) {
-                    if ($other !== $type->value && Models::findOfType(ModelType::from($other), $model['provider'], $model['id']) !== null) {
+                    if ($other !== $type->value && $registry->findOfType(ModelType::from($other), $model['provider'], $model['id']) !== null) {
                         $actual = $other;
                         break;
                     }
@@ -856,19 +825,16 @@ return static function (ExtensionApi $pig): void {
                     'tools' => $names,
                 ];
             },
-            'models.getModelsOfType' => static fn (array $args): array => array_map($modelInfo, $modelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
-            'models.getAvailableOfType' => static fn (array $args): array => array_map($modelInfo, array_values(array_filter(
-                $modelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null)),
-                static fn (Model|ImageModel|ClassifierModel $m): bool => $auth?->canUseModel($m) ?? false,
-            ))),
-            'models.getModelOfType' => static function (array $args) use ($toModelType, $modelInfo, $describeValue): ?array {
+            'models.getModelsOfType' => static fn (array $args): array => array_map($modelInfo, $registry->getModelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
+            'models.getAvailableOfType' => static fn (array $args): array => array_map($modelInfo, $registry->getAvailableOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
+            'models.getModelOfType' => static function (array $args) use ($registry, $toModelType, $modelInfo, $describeValue): ?array {
                 [$type, $provider, $id] = [$args[0] ?? null, $args[1] ?? null, $args[2] ?? null];
 
                 if (!is_string($provider) || !is_string($id)) {
                     throw new RuntimeException('$models->getModelOfType($type, $provider, $id) expects three strings, got (' . implode(', ', array_map($describeValue, $args)) . '). The provider and the id are separate arguments, for example $models->getModelOfType("classifier", "typesafe", "jev-latest").');
                 }
 
-                $model = Models::findOfType($toModelType($type), $provider, $id);
+                $model = $registry->findOfType($toModelType($type), $provider, $id);
 
                 return $model === null ? null : $modelInfo($model);
             },
@@ -877,7 +843,7 @@ return static function (ExtensionApi $pig): void {
                 ModelType::Classifier,
                 $args,
                 $checkClassifierContext,
-                static fn (ClassifierModel $model, ClassifierContext $context): ClassifierResult => Models::classify($model, $context, new ClassifierOptions(signal: $callSignal, apiKey: $auth?->apiKey($model->provider))),
+                static fn (ClassifierModel $model, ClassifierContext $context): ClassifierResult => $registry->classify($model, $context, new ClassifierOptions(signal: $callSignal)),
             ),
             'models.generateImages' => static fn (array $args, AbortSignal $callSignal): array => $runModelCall(
                 '$models->generateImages',
@@ -885,9 +851,9 @@ return static function (ExtensionApi $pig): void {
                 $args,
                 // The context first, then the options, as upstream checks them.
                 static fn (mixed $context): array => [$checkImagesContext($context), $checkImagesOptions($args[2] ?? null)],
-                static function (ImageModel $model, array $checked) use (&$generatedImages, $callSignal, $auth): AssistantImages {
+                static function (ImageModel $model, array $checked) use (&$generatedImages, $callSignal, $registry): AssistantImages {
                     [$context, $options] = $checked;
-                    $result = Models::generateImages($model, $context, new ImagesOptions(...[...$options, 'signal' => $callSignal, 'apiKey' => $auth?->apiKey($model->provider)]));
+                    $result = $registry->generateImages($model, $context, new ImagesOptions(...[...$options, 'signal' => $callSignal]));
                     $generatedImages += count(array_filter($result->output, static fn ($block): bool => $block instanceof ImageContent));
 
                     return $result;
@@ -1349,11 +1315,8 @@ return static function (ExtensionApi $pig): void {
     // tool again has the loadout applied again, so `prepareLoadout` answers with them. Codemode
     // does not activate itself; the MCP extension activates it when MCP tools are only reachable
     // from scripts, as upstream's does.
-    $pig->on('session_start', static function ($event, ExtensionContext $ctx) use ($pig, $tool, &$settings): void {
-        $settings = $ctx->session?->settings();
-
-        if ($ctx->session !== null) {
-            $pig->registerTool($tool);
-        }
+    $pig->on('session_start', static function () use ($pig, $tool, &$settings): void {
+        $settings = $pig->getSettings();
+        $pig->registerTool($tool);
     });
 };

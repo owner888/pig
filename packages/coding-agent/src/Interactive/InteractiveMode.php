@@ -84,7 +84,7 @@ use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Extensions\LoadedExtension;
 use Pig\CodingAgent\Extensions\Events\SessionShutdownEvent;
 use Pig\CodingAgent\Extensions\Events\SessionStartEvent;
-use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Extensions\ExtensionToolContext;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\RegisteredCommand;
 use Pig\CodingAgent\Prompt\ContextFile;
@@ -637,7 +637,7 @@ final class InteractiveMode
 
         $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...));
 
-        $customTools?->withContext(fn () => $extensionRunner?->context() ?? new ExtensionContext($cwd, ui: $this->ui, hasUi: true));
+        $customTools?->withContext(fn (string $id, ?AbortSignal $signal) => $extensionRunner?->toolContext($id, $signal) ?? new ExtensionToolContext($id, $signal, ['cwd' => $cwd, 'ui' => $this->ui, 'hasUi' => true]));
 
         // Last, because reporting a hook's complaints needs the transcript to report
         // them into, and a name taken twice is a complaint made while reading the hooks.
@@ -4766,7 +4766,7 @@ final class InteractiveMode
             $customTools->keep($filter);
         }
 
-        $customTools->withContext(fn () => $extensionRunner->context());
+        $customTools->withContext($extensionRunner->toolContext(...));
 
         // 7. Update agent tools & system prompt — through the session's loadout, the one place
         // that builds them, so an extension's narrowed active set survives too.

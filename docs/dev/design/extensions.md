@@ -274,9 +274,9 @@ Upstream's `ToolDefinition` is an object literal with five fields and three opti
 the PHP equivalent of an object literal is a value object built from closures, and the
 developer chose that over an interface to implement. `WrappedCustomTool` turns one into an
 `AgentTool` — upstream's `wrapper.ts` — and the one thing it adds is the session: `execute`
-is given the same `ExtensionContext` a handler gets, which is the reason to write a custom tool
-rather than a built-in one. It can read the conversation, see which model is answering, and
-stop the run.
+is given upstream's `ExtensionToolContext`, an `ExtensionContext` with the callable tools and
+nested execution scoped to that call. Event handlers get the base context. Neither exposes the
+`AgentSession`; tools read session metadata and execute nested calls through the standard surface.
 
 Five things worth keeping straight:
 
@@ -731,7 +731,8 @@ returns `{ isError: true, details }` where pig throws, and the renderer needs th
 
 **And `ExtensionRunner::setSession()` had no caller.** `$ctx->session` was null in every handler in
 production, which is how long a documented `ExtensionContext` field can stay wired at one end: until the
-first extension that needs it. `AgentSession` attaches itself now.
+first extension that needs it. `AgentSession` attaches itself now. The public session property has
+since been removed; the runner binds the internal session to the context and API.
 
 Regression tests: `CodemodeTest` (24 — source, identifiers, declarations, the sandbox's isolation,
 `parallel()` timing and ordering, error kinds, store, images, globals) and `CodemodeExtensionTest`
@@ -949,7 +950,11 @@ Extensions read history through upstream's `ReadonlySessionManager` surface on
 `$ctx->sessionManager`; PHP uses a facade rather than a type-level `Pick<>`. A session without a
 store has a null manager. The facade preserves pig's `SessionEntry` objects and delegates branch
 and projection logic to the real manager. It has no writer methods, and extensions persist their
-state through `appendEntry()`. Pending tool registration remains a session implementation detail. Web extensions use the
+state through `appendEntry()`. Tool executions receive `ExtensionToolContext` and call other tools
+by name through its `executeTool()`; the session assigns the nested id, validates arguments, runs
+hooks and returns `AgentToolCallOutcome`, including errors. Codemode uses this context and
+`ModelRegistry` rather than the public session object. Pending tool registration remains a
+session implementation detail. Web extensions use the
 structured panel API, not arbitrary server routes. These removals have no compatibility aliases.
 
 ## External resources owned by a deleted session

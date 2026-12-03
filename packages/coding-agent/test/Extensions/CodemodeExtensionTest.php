@@ -228,7 +228,7 @@ final class CodemodeExtensionTest extends TestCase
         $this->assertStringNotContainsString('$tools->mcp__fixture__echo(', (string) self::declared($started, 'codemode'));
 
         // A script calls it and the result is the whole CallToolResult, which the script filters.
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => '$r = $tools->mcp__fixture__echo(["text" => "hi"]); return strtoupper($r["content"][0]["text"]);'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => '$r = $tools->mcp__fixture__echo(["text" => "hi"]); return strtoupper($r["content"][0]["text"]);'], null, $started->extensionRunner->toolContext('1'), null));
         $this->assertMatchesRegularExpression("/^Script completed\nWall time [\d.]+ seconds\nOutput:\n$/", $result->content[0]->text);
         $this->assertSame('ECHO: HI', $result->content[1]->text);
         $this->assertSame('mcp__fixture__echo', $result->details['calls'][0]['name']);
@@ -281,7 +281,7 @@ final class CodemodeExtensionTest extends TestCase
 
         // The agent's own tools are callable from a script even though they are not listed.
         file_put_contents($this->cwd . '/note.txt', "hello from a file\n");
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return trim($tools->read(["path" => "note.txt"]));'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return trim($tools->read(["path" => "note.txt"]));'], null, $started->extensionRunner->toolContext('1'), null));
         $this->assertSame('hello from a file', $result->content[count($result->content) - 1]->text);
         $this->stop($started);
     }
@@ -346,7 +346,7 @@ PHP);
         $codemode = $started->customTools->find('codemode');
 
         file_put_contents($this->cwd . '/note.txt', "a note\n");
-        $result = Async::run(static fn () => ($codemode->execute)('call-7', ['code' => 'return parallel_settled([fn () => $tools->bash(["command" => "id"]), fn () => "fine", fn () => $tools->read(["path" => "note.txt"])]);'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('call-7', ['code' => 'return parallel_settled([fn () => $tools->bash(["command" => "id"]), fn () => "fine", fn () => $tools->read(["path" => "note.txt"])]);'], null, $started->extensionRunner->toolContext('call-7'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertFalse($value[0]['ok']);
@@ -372,7 +372,7 @@ PHP);
         $started = $this->start();
         $codemode = $started->customTools->find('codemode');
 
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return parallel_settled([fn () => $tools->read(["path" => str_repeat("搜索记录", 30)])]);'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return parallel_settled([fn () => $tools->read(["path" => str_repeat("搜索记录", 30)])]);'], null, $started->extensionRunner->toolContext('1'), null));
 
         $args = $result->details['calls'][0]['args'];
         $this->assertStringStartsWith('{"path":"搜索记录', $args, 'as upstream\'s JSON.stringify writes it, not as \\u escapes');
@@ -394,7 +394,7 @@ PHP);
         $codemode = $started->customTools->find('codemode');
 
         file_put_contents($this->cwd . '/myphp.json', "{\"name\": \"app\"}\n");
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => '$r = $tools->read(["path" => "myphp.json"]); return [gettype($r), $r];'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => '$r = $tools->read(["path" => "myphp.json"]); return [gettype($r), $r];'], null, $started->extensionRunner->toolContext('1'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertSame('string', $value[0]);
@@ -434,7 +434,7 @@ PHP);
             }
         });
 
-        $result = Async::run(static fn () => ($codemode->execute)('call-9', ['code' => 'return parallel_settled([fn () => $tools->spend(["amount" => "lots"]), fn () => $tools->spend(["amount" => 3])]);'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('call-9', ['code' => 'return parallel_settled([fn () => $tools->spend(["amount" => "lots"]), fn () => $tools->spend(["amount" => 3])]);'], null, $started->extensionRunner->toolContext('call-9'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertFalse($value[0]['ok']);
@@ -474,7 +474,7 @@ PHP);
         $started = $this->start();
         $codemode = $started->customTools->find('codemode');
 
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'text("first"); echo "printed one\n"; text("second"); echo "printed two"; return "returned";'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'text("first"); echo "printed one\n"; text("second"); echo "printed two"; return "returned";'], null, $started->extensionRunner->toolContext('1'), null));
 
         // Upstream's `formatOutput()` then `joinAdjacentText()`: one text block, each item headed.
         $this->assertCount(2, $result->content, 'the header and one joined text block');
@@ -484,7 +484,7 @@ PHP);
         );
 
         // One item gets no header, and a script that only returns reads as it did before.
-        $alone = Async::run(static fn () => ($codemode->execute)('2', ['code' => 'return "just this";'], null, $started->extensionRunner->context(), null));
+        $alone = Async::run(static fn () => ($codemode->execute)('2', ['code' => 'return "just this";'], null, $started->extensionRunner->toolContext('2'), null));
         $this->assertSame('just this', $alone->content[1]->text);
         $this->stop($started);
     }
@@ -522,7 +522,7 @@ PHP);
         // The hidden tools are still callable: the extension kept the list the loadout handed it.
         file_put_contents($this->cwd . '/note.txt', "hidden but reachable\n");
         $codemode = $started->customTools->find('codemode');
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return trim($tools->read(["path" => "note.txt"]));'], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => 'return trim($tools->read(["path" => "note.txt"]));'], null, $started->extensionRunner->toolContext('1'), null));
         $this->assertSame('hidden but reachable', $result->content[count($result->content) - 1]->text);
         $this->stop($started);
     }
@@ -571,7 +571,7 @@ PHP);
                 array_column(search_tools('search', ['namespace' => 'dev_radius']), 'name'),
                 array_column(search_tools('search', ['namespace' => 'mcp__other']), 'name'),
             ];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertSame(['name' => 'mcp__dev-radius', 'description' => 'the radius server', 'instructions' => 'be gentle', 'tools' => ['mcp__dev_radius__search', 'mcp__dev_radius__fetch']], $value[0]);
@@ -618,7 +618,7 @@ PHP);
                 'images' => [['type' => 'image', 'data' => base64_encode('png'), 'mimeType' => 'image/png']],
             ]);
             return ['id' => $chat['id'], 'keys' => array_key_exists('headers', $chat), 'cost' => isset($chat['cost']['input']), 'classifiers' => count($classifiers) > 0, 'available' => $models->getAvailableOfType('chat', 'anthropic') !== [], 'tries' => $tries, 'blind' => [$blind['stopReason'], $blind['errorMessage']]];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertSame('claude-sonnet-4-6', $value['id']);
@@ -691,7 +691,7 @@ PHP));
             $r = $models->generateImages($available[0], ['input' => [['type' => 'text', 'text' => 'a cat']]], ['aspectRatio' => ' 16:9 ', 'size' => '2K']);
             foreach ($r['output'] as $block) { if ($block['type'] === 'image') { image($block); } }
             return ['ids' => array_column($available, 'id'), 'stop' => $r['stopReason'], 'types' => array_column($r['output'], 'type')];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertSame(['painter'], $value['ids']);
@@ -765,7 +765,7 @@ PHP));
 
         $signedOut = $this->start(extensions: [$extension]);
         $codemode = $signedOut->customTools->find('codemode');
-        $content = Async::run(static fn () => ($codemode->execute)('1', $code, null, $signedOut->extensionRunner->context(), null))->content;
+        $content = Async::run(static fn () => ($codemode->execute)('1', $code, null, $signedOut->extensionRunner->toolContext('1'), null))->content;
         $this->assertSame([], json_decode($content[count($content) - 1]->text, true), 'not before signing in: ' . $content[count($content) - 1]->text);
         $this->stop($signedOut);
         \Pig\Ai\Extension\ProviderRegistry::forget();
@@ -774,7 +774,7 @@ PHP));
         $auth->setApiKey('zz-pictures', 'a-key');
         $signedIn = $this->start(auth: $auth, extensions: [$extension]);
         $codemode = $signedIn->customTools->find('codemode');
-        $content = Async::run(static fn () => ($codemode->execute)('1', $code, null, $signedIn->extensionRunner->context(), null))->content;
+        $content = Async::run(static fn () => ($codemode->execute)('1', $code, null, $signedIn->extensionRunner->toolContext('1'), null))->content;
         $value = json_decode($content[count($content) - 1]->text, true);
         $this->assertSame(['zz-draw', 'zz-draw-pro'], $value);
         $this->stop($signedIn);
@@ -798,7 +798,7 @@ PHP));
             $r = $tools->read(['path' => 'dot.png']);
             image($r['images'][0]);
             return ['keys' => array_keys($r), 'mime' => $r['images'][0]['mimeType'], 'type' => $r['images'][0]['type']];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $images = array_values(array_filter($result->content, static fn ($b): bool => $b instanceof \Pig\Ai\ImageContent));
         $this->assertCount(1, $images, 'the picture the script showed is on the result');
@@ -835,7 +835,7 @@ PHP));
             $r = $tools->read(['path' => 'dot.png']);
             text(['printed' => $r]);
             return ['returned' => $r];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $images = array_values(array_filter($result->content, static fn ($b): bool => $b instanceof \Pig\Ai\ImageContent));
         $this->assertCount(1, $images, 'the same picture twice is one image');
@@ -940,7 +940,7 @@ PHP));
             $ok = $tools->bash(['command' => 'printf "%s" "$PIG_SESSION_ID"']);
             $bad = $tools->bash(['command' => 'echo nope; exit 2']);
             return ['ok' => $ok['output'], 'okExit' => $ok['exit_code'], 'bad' => $bad['output'], 'badExit' => $bad['exit_code'], 'keys' => array_keys($bad)];
-            PHP], null, $started->extensionRunner->context(), null));
+            PHP], null, $started->extensionRunner->toolContext('1'), null));
 
         $value = json_decode($result->content[count($result->content) - 1]->text, true);
         $this->assertSame($started->session->store()?->id, $value['ok']);
@@ -958,7 +958,7 @@ PHP));
         $codemode = $started->customTools->find('codemode');
 
         try {
-            Async::run(static fn () => ($codemode->execute)('1', ['code' => '$x = $tools->read(["path" => "nope.txt"]); return $x;'], null, $started->extensionRunner->context(), null));
+            Async::run(static fn () => ($codemode->execute)('1', ['code' => '$x = $tools->read(["path" => "nope.txt"]); return $x;'], null, $started->extensionRunner->toolContext('1'), null));
             $this->fail('the script failed');
         } catch (\Pig\Agent\AgentError $error) {
             $this->assertStringContainsString("Script failed", $error->getMessage());
@@ -968,7 +968,7 @@ PHP));
         }
 
         try {
-            Async::run(static fn () => ($codemode->execute)('1', ['code' => '   '], null, $started->extensionRunner->context(), null));
+            Async::run(static fn () => ($codemode->execute)('1', ['code' => '   '], null, $started->extensionRunner->toolContext('1'), null));
             $this->fail('refused');
         } catch (\Pig\Agent\AgentError $error) {
             $this->assertStringContainsString('Expected PHP source text', $error->getMessage());
@@ -982,10 +982,8 @@ PHP));
         file_put_contents($this->home . '/settings.json', json_encode(['defaultTools' => ['+codemode']]));
         $started = $this->start();
         $codemode = $started->customTools->find('codemode');
-        $ctx = $started->extensionRunner->context();
-
-        Async::run(static fn () => ($codemode->execute)('1', ['code' => 'store("count", 41); return null;'], null, $ctx, null));
-        $result = Async::run(static fn () => ($codemode->execute)('2', ['code' => 'return load("count") + 1;'], null, $ctx, null));
+        Async::run(static fn () => ($codemode->execute)('1', ['code' => 'store("count", 41); return null;'], null, $started->extensionRunner->toolContext('1'), null));
+        $result = Async::run(static fn () => ($codemode->execute)('2', ['code' => 'return load("count") + 1;'], null, $started->extensionRunner->toolContext('2'), null));
 
         $this->assertSame('42', $result->content[count($result->content) - 1]->text);
         $entries = $started->store->customEntries('codemode-store');
@@ -1000,7 +998,7 @@ PHP));
         $started = $this->start();
         $codemode = $started->customTools->find('codemode');
 
-        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => "// @options: {\"max_output_tokens\": 100}\nforeach (range(1, 300) as \$i) { text(\"line {\$i}\"); } return null;"], null, $started->extensionRunner->context(), null));
+        $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => "// @options: {\"max_output_tokens\": 100}\nforeach (range(1, 300) as \$i) { text(\"line {\$i}\"); } return null;"], null, $started->extensionRunner->toolContext('1'), null));
 
         $text = $result->content[1]->text;
         $this->assertStringStartsWith('Warning: truncated output (original token count:', $text);

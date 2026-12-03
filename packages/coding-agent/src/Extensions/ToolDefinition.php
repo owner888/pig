@@ -43,8 +43,7 @@ use Pig\Agent\ToolReplay;
  * ```
  *
  * `execute` is given the same four things `AgentTool::execute()` is, plus the session as
- * a `ExtensionContext` — which is the reason a custom tool is worth having over a built-in
- * one: it can read the conversation, see which model is answering, and stop the run.
+ * an `ExtensionToolContext` — the event context plus the callable tools and nested execution.
  *
  * `renderCall` and `renderResult` are optional, and they are what makes a custom tool look
  * native rather than bolted on: without them the transcript shows the tool's name and its
@@ -66,7 +65,7 @@ final readonly class ToolDefinition
 
     /**
      * @param array<string, mixed> $parameters JSON Schema for the arguments object
-     * @param Closure(string, array<string, mixed>, ?Closure, \Pig\CodingAgent\Extensions\ExtensionContext, ?\Pig\Async\AbortSignal): \Pig\Agent\AgentToolResult $execute
+     * @param Closure(string, array<string, mixed>, ?Closure, \Pig\CodingAgent\Extensions\ExtensionToolContext, ?\Pig\Async\AbortSignal): \Pig\Agent\AgentToolResult $execute
      * @param Closure(array<string, mixed>, \Pig\CodingAgent\Theme\Theme, ToolRenderResultOptions): \Pig\Tui\Component|null $renderCall
      *        the heading line, in place of the tool's name — given the arguments, which are
      *        still arriving and may be half a JSON object

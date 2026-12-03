@@ -63,7 +63,7 @@ final class CustomToolSet
      * session to describe — and a closure rather than a value, so a tool that asks which
      * model is answering is told the current one rather than the one at startup.
      *
-     * @param Closure(): ExtensionContext $context
+     * @param Closure(string, ?\Pig\Async\AbortSignal): ExtensionContext $context
      */
     public function withContext(Closure $context): void
     {
@@ -194,7 +194,7 @@ final class CustomToolSet
         return WrappedCustomTool::wrap($this->tools, $this->contextFn());
     }
 
-    /** @return Closure(): ExtensionContext */
+    /** @return Closure(string, ?\Pig\Async\AbortSignal): ExtensionContext */
     private function contextFn(): Closure
     {
         // A context with nothing wired up rather than null: a tool reading
@@ -207,6 +207,8 @@ final class CustomToolSet
         // something legitimately early, which is why it went unnoticed — the three modes all
         // wire it now, and `PrintModeTest::testACustomToolGetsTheRealSessionHereToo` is what
         // keeps the third one honest.
-        return $this->context ?? static fn (): ExtensionContext => new ExtensionContext('.');
+        return fn (string $id, ?\Pig\Async\AbortSignal $signal): ExtensionContext => $this->context === null
+            ? new ExtensionToolContext($id, $signal, ['cwd' => '.'])
+            : ($this->context)($id, $signal);
     }
 }

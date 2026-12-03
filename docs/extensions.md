@@ -194,6 +194,8 @@ $pig->registerTool(new ToolDefinition(
 ));
 ```
 
+Tool `execute` receives an `ExtensionToolContext`, which adds `$ctx->tools` (the callable tools) and `$ctx->executeTool($name, $arguments)` to the ordinary event context. The latter returns an `AgentToolCallOutcome` with `toolCall`, `result`, `isError` and `durationMs`; tool failures are outcomes, not exceptions. Nested calls go through the usual validation and hooks. Optional `signal` and `onUpdate` parameters are available. Ordinary event handlers do not have nested execution, and neither context exposes the mutable `AgentSession`.
+
 Tools share their extension's session lifecycle. Register `session_start`, `session_shutdown` and `session_tree` handlers with `$pig->on()` as needed; keep state in variables or objects shared with `execute`. The separate `ToolDefinition.onSession` callback is no longer supported.
 
 To withdraw a registered tool, register the same name again with `exposure: 'hidden'`, as pi does. The tool remains registered but cannot be activated or called, even by a `toolExposure` override. Register it again with its original exposure when it returns.

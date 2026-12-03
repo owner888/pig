@@ -133,7 +133,7 @@ return static function (ExtensionApi $pig): void {
      * another extension's tool of the same name without it is never activated."
      */
     $ensureDiscoveryActive = static function () use ($pig, &$entries, &$autoEnableCodemode, &$warnedUnreachable, &$sessionCtx): void {
-        if ($sessionCtx?->session === null) {
+        if ($sessionCtx === null) {
             return;
         }
 

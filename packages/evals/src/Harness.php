@@ -496,7 +496,7 @@ final class Harness
 
             $extensionRunner = new ExtensionRunner($inlineExtensions, $workspace, $store);
             $customTools = $buildCustomToolSet($inlineExtensions);
-            $customTools->withContext(static fn () => $extensionRunner->context());
+            $customTools->withContext($extensionRunner->toolContext(...));
 
             $agent = CodingAgent::create(
                 $model,
@@ -587,7 +587,7 @@ final class Harness
                 $extensionRunner->wire($session, null);
 
                 $newCustomTools = $buildCustomToolSet($currentExtensions);
-                $newCustomTools->withContext(static fn () => $extensionRunner->context());
+                $newCustomTools->withContext($extensionRunner->toolContext(...));
                 $loadout->reloaded($newCustomTools, [], $currentResources['skills']);
                 $newCustomTools->onChange(static fn () => $loadout->refresh());
                 $extensionRunner->emit(new SessionStartEvent('reload'));

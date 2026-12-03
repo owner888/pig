@@ -59,7 +59,14 @@ use Pig\CodingAgent\Tools\SpawnContext;
 
 $bashTool = new BashTool(
     $cwd,
-    sessionEnvironment: fn (): ?SessionEnvironment => $ctx->session !== null ? SessionEnvironment::of($ctx->session) : null,
+    sessionEnvironment: fn (): SessionEnvironment => new SessionEnvironment(
+        sessionId: $ctx->sessionManager?->getSessionId(),
+        sessionFile: $ctx->sessionManager?->getSessionFile(),
+        provider: $ctx->model?->provider,
+        model: $ctx->model?->id,
+        reasoningLevel: $ctx->thinkingLevel()?->value,
+        tempDirectory: $ctx->isIncognito() ? $ctx->artifactsDirectory() : null,
+    ),
     spawnHook: fn (SpawnContext $spawn): SpawnContext => $spawn->withEnv([...$spawn->env, 'CI' => '1']),
 );
 ```

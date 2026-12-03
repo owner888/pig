@@ -25,7 +25,7 @@ use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Export\HtmlExport;
 use Pig\CodingAgent\Extensions\Events\SessionShutdownEvent;
 use Pig\CodingAgent\Extensions\Events\SessionStartEvent;
-use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Extensions\ExtensionToolContext;
 use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Interactive\FooterComponent;
@@ -264,7 +264,7 @@ final class RpcMode
         });
 
         $this->customTools?->withContext(
-            fn () => $this->extensionRunner?->context() ?? new ExtensionContext($this->cwd, ui: $this->ui, hasUi: true),
+            fn (string $id, ?\Pig\Async\AbortSignal $signal) => $this->extensionRunner?->toolContext($id, $signal) ?? new ExtensionToolContext($id, $signal, ['cwd' => $this->cwd, 'ui' => $this->ui, 'hasUi' => true]),
         );
     }
 

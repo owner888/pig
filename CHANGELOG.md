@@ -53,6 +53,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Breaking:** Removed `ToolDefinition.onSession`, the parallel tool session-lifecycle dispatcher and its RPC `tool_error` event. Register the standard session events with `ExtensionApi::on()`; failures report `extension_error` like every other extension.
 - **Breaking:** Removed `ExtensionContext::sessionName()`, `setSessionName()` and `apiKey()`. Use `ExtensionApi::getSessionName()` / `setSessionName()` and `ctx.modelRegistry.getProviderAuth()`; the example notification handler and the independent notification and video packages have migrated to these standard interfaces.
 - **Breaking:** Replaced `$ctx->store` with `$ctx->sessionManager`, upstream's read-only session facade. Codemode and the web-search package restore extension state from `getBranch()`; extensions write through `appendEntry()` rather than mutating the session manager.
+- **Breaking:** Removed public `$ctx->session` and moved nested tool execution to upstream's `ExtensionToolContext`. Its `tools` and `executeTool()` expose callable tools and return `AgentToolCallOutcome` through the normal validation and hook pipeline. Codemode uses this context, `getSettings()` and `ModelRegistry` without reaching into `AgentSession`.
 
 ## [2.0.64] - 2026-12-03
 
