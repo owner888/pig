@@ -284,13 +284,22 @@ final class ProviderConfigTest extends TestCase
             }],
         ]);
 
-        $model = Models::findOfType(ModelType::Image, 'openrouter', 'openai/gpt-image-1');
+        // Whichever image row the catalogue carries: the generator drops and renames them, and a
+        // test pinned to one id fails when models.dev moves on.
+        $builtIn = array_values(array_filter(
+            Models::allOfType(ModelType::Image),
+            static fn (ImageModel $image): bool => $image->provider === 'openrouter',
+        ));
+        $this->assertNotSame([], $builtIn, 'the catalogue has an OpenRouter image model');
+        $id = $builtIn[0]->id;
+
+        $model = Models::findOfType(ModelType::Image, 'openrouter', $id);
         $this->assertSame(ImageApi::Extension, $model?->api, 'the built-in rows stay, on the extension');
         Models::generateImages($model ?? throw new \LogicException(), new ImagesContext([new TextContent('x')]), new ImagesOptions(apiKey: 'k'));
-        $this->assertSame(['openai/gpt-image-1'], $seen);
+        $this->assertSame([$id], $seen);
 
         $api->unregisterProvider('openrouter');
-        $this->assertSame(ImageApi::OpenRouterImages, Models::findOfType(ModelType::Image, 'openrouter', 'openai/gpt-image-1')?->api);
+        $this->assertSame(ImageApi::OpenRouterImages, Models::findOfType(ModelType::Image, 'openrouter', $id)?->api);
     }
 
     /** "Legacy `ProviderConfig.refreshModels` returns mixed-operation model definitions. pig replaces that registration's live models." */
