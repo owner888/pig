@@ -43,6 +43,20 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.62] - 2026-12-03
+
+### Added
+
+- External tool renderers support `persist: true` for display-only completed calls, replaying native terminal and Web cards without duplicating live cards or entering model context. Empty-content custom messages can explicitly project native Web user/assistant display content.
+
+### Changed
+
+- Regenerated the official model catalogue from models.dev and provider listings, including updated pricing.
+
+### Fixed
+
+- Web prompts handled by an extension may run longer than a normal model preflight; wait for their response and clear the running state on `handled`. Tool cards use recorded execution durations rather than the replay's drawing time when available.
+
 ## [2.0.61] - 2026-12-03
 
 ### Added

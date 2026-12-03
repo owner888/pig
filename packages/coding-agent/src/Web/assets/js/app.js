@@ -2313,8 +2313,14 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         // id, and a child that already took it answers `duplicate` rather than asking twice.
         requestId = tab.unsent?.text === text ? tab.unsent.requestId : randomHex();
         tab.unsent = null;
-        const { disposition } = await tab.rpc({ type: "prompt", message: text, images, streamingBehavior: followUp ? "followUp" : "steer", requestId });
+        // An input hook can own the entire external turn before answering `handled`.
+        const { disposition } = await tab.rpc({ type: "prompt", message: text, images, streamingBehavior: followUp ? "followUp" : "steer", requestId }, 0);
         if (disposition === "started") tab.echoes++;
+        if (disposition === "handled") {
+          if (!wasRunning) tab.render(() => setRunningState(false));
+          tab.refreshState();
+          refreshSidebar();
+        }
         if (disposition === "duplicate") {
           optimisticBlock?.remove();
           tab.refreshState();
@@ -4184,8 +4190,26 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       scrollToBottomIfNeeded();
     }
 
-    function appendHookMessage(message) {
+    function appendHookMessage(message, { replay = false } = {}) {
       if (message.display === false) return;
+      if (message.customType === "pig-tool-execution") {
+        const { start, end } = message.details || {};
+        if (!start || !end || start.toolCallId !== end.toolCallId) return;
+        const card = replay ? null : toolCardFor(start.toolCallId);
+        if (!card) {
+          toolExecutionRenderer.start(T(), start, { replay: true });
+          toolExecutionRenderer.finish(T(), end, { replay: true });
+        } else if (card.dataset.status !== "done" && card.dataset.status !== "error") {
+          toolExecutionRenderer.finish(T(), end);
+        }
+        return;
+      }
+      // An explicitly display-only user/assistant message from an extension; never model context.
+      const shown = message.details?.displayMessage;
+      if (Array.isArray(message.content) && message.content.length === 0 && ["user", "assistant"].includes(shown?.role) && Array.isArray(shown.content)) {
+        if (replay || !shown.replayOnly) drawMessages([{ role: shown.role, content: shown.content.filter(c => c && ["text", "thinking", "image"].includes(c.type)) }]);
+        return;
+      }
       const text = textOf(message.content);
       // Upstream's `CustomMessageComponent`: the type as a bold label, the whole text, not folded.
       const block = document.createElement("div");
@@ -4249,12 +4273,12 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           toolExecutionRenderer.finish(tab, {
             toolCallId: m.toolCallId, toolName: m.toolName,
             result: { content: m.content || [], details: m.details },
-            isError: m.isError, nestedCalls: m.nestedCalls, presentation: m.presentation,
+            isError: m.isError, nestedCalls: m.nestedCalls, presentation: m.presentation, durationMs: m.durationMs,
           }, { replay: true });
         } else if (m.role === "compactionSummary" || m.role === "branchSummary") {
           appendSummaryMessage(m);
         } else if (m.role === "custom") {
-          appendHookMessage(m);
+          appendHookMessage(m, { replay: true });
         } else if (m.role === "bashExecution") {
           const card = new ToolExecutionComponent({ toolCallId: `bash-${m.timestamp}`, toolName: "bash", arguments: { command: m.command }, presentation: { title: "$ " + m.command } });
           card.finish({

@@ -8,15 +8,22 @@ use Closure;
 use Pig\Agent\ToolExecutionEndEvent;
 use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
+use Pig\CodingAgent\Session\ToolExecutionRecord;
 use Pig\CodingAgent\ToolExecutionRenderer;
 
 /** An extension's display-only calls have their own IDs and cannot outlive their session. */
-final readonly class ExtensionToolExecutionRenderer implements ToolExecutionRenderer
+final class ExtensionToolExecutionRenderer implements ToolExecutionRenderer
 {
-    private string $prefix;
+    private readonly string $prefix;
 
-    /** @param Closure(): bool $active */
-    public function __construct(private ToolExecutionRenderer $renderer, private Closure $active)
+    /** @var array<string, ToolExecutionStartEvent> */
+    private array $starts = [];
+
+    /**
+     * @param Closure(): bool $active
+     * @param Closure(\Pig\CodingAgent\Session\CustomMessage): void|null $record
+     */
+    public function __construct(private readonly ToolExecutionRenderer $renderer, private readonly Closure $active, private readonly ?Closure $record = null)
     {
         $this->prefix = 'extension-display-' . bin2hex(random_bytes(8)) . ':';
     }
@@ -25,7 +32,11 @@ final readonly class ExtensionToolExecutionRenderer implements ToolExecutionRend
     public function start(ToolExecutionStartEvent $event): void
     {
         if (($this->active)()) {
-            $this->renderer->start(new ToolExecutionStartEvent($this->prefix . $event->toolCallId, $event->toolName, $event->arguments, $this->parent($event->parentToolCallId)));
+            $start = new ToolExecutionStartEvent($this->prefix . $event->toolCallId, $event->toolName, $event->arguments, $this->parent($event->parentToolCallId));
+            if ($this->record !== null && $event->parentToolCallId === null) {
+                $this->starts[$event->toolCallId] = $start;
+            }
+            $this->renderer->start($start);
         }
     }
 
@@ -41,7 +52,13 @@ final readonly class ExtensionToolExecutionRenderer implements ToolExecutionRend
     public function finish(ToolExecutionEndEvent $event): void
     {
         if (($this->active)()) {
-            $this->renderer->finish(new ToolExecutionEndEvent($this->prefix . $event->toolCallId, $event->toolName, $event->result, $event->isError, $event->durationMs, $this->parent($event->parentToolCallId)));
+            $end = new ToolExecutionEndEvent($this->prefix . $event->toolCallId, $event->toolName, $event->result, $event->isError, $event->durationMs, $this->parent($event->parentToolCallId));
+            $this->renderer->finish($end);
+            $start = $this->starts[$event->toolCallId] ?? null;
+            unset($this->starts[$event->toolCallId]);
+            if ($this->record !== null && $start !== null) {
+                ($this->record)(ToolExecutionRecord::message($start, $end));
+            }
         }
     }
 

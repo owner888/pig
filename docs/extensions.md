@@ -75,7 +75,7 @@ $card->setExpanded($options->expanded);
 
 Pass the original `AgentToolResult` (content blocks, images and renderer details), not a separately formatted approximation. `AgentSession::executeTool()` can also receive an optional `onUpdate` callback for the actual partial results. Extensions must not replay tool execution merely to display a card.
 
-## Display live tool execution (`$ctx->toolExecutionRenderer()`)
+## Display external tool execution (`$ctx->toolExecutionRenderer()`)
 
 From an extension handler or command, obtain a `ToolExecutionRenderer` for an external operation. The terminal and RPC/Web use their existing native card renderer; the method returns null in non-interactive modes. Keep the returned renderer for the whole operation so its call IDs and nested parent IDs remain in the same scope.
 
@@ -84,14 +84,16 @@ use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
 use Pig\Agent\ToolExecutionEndEvent;
 
-$renderer = $ctx->toolExecutionRenderer();
+$renderer = $ctx->toolExecutionRenderer(persist: true); // false (default): live only
 $renderer?->start(new ToolExecutionStartEvent($callId, $toolName, $arguments));
 // Forward real progress and completion from the operation that owns the tool call.
 $renderer?->update(new ToolExecutionUpdateEvent($callId, $toolName, $arguments, $partialResult));
 $renderer?->finish(new ToolExecutionEndEvent($callId, $toolName, $result, $isError, $durationMs));
 ```
 
-This is **live presentation only**: it neither runs a tool nor emits tool authorization hooks, starts a model turn, or saves transcript history. Finish each started call, also on failure or cancellation. The renderer scopes IDs away from native pig calls and ignores events after its session has been replaced or its extension has been unloaded. Do not forward execution events that pig already renders. Extensions remain responsible for recording display history separately; `createToolExecutionComponent()` remains available for custom terminal message layouts. No setting is required.
+This is **presentation only**: it neither runs a tool nor emits tool authorization hooks or starts a model turn. Finish each started call, also on failure or cancellation. The renderer scopes IDs away from native pig calls and ignores events after its session has been replaced or its extension has been unloaded. Do not forward execution events that pig already renders. By default cards are live only. With `persist: true`, completed root calls are kept as empty-content display-only custom messages; terminal and Web reuse native cards on replay without drawing another live copy. Include nested summaries in the actual parent result details. `createToolExecutionComponent()` remains available for custom terminal layouts. No setting is required.
+
+An empty-content custom message may explicitly request native Web message display through `details['displayMessage'] = ['role' => 'assistant', 'content' => [...]]` (or role `user`), with text, thinking or image blocks. `replayOnly: true` skips that projection during live delivery, for example when the browser has already echoed the user's prompt. The projection is never model content; terminal custom-message renderers remain unchanged.
 
 ## Clean up a deleted session's external resources (`registerSessionDeletionHandler`)
 

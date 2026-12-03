@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Web;
 
 use Pig\CodingAgent\ToolPresentation;
+use Pig\CodingAgent\Session\ToolExecutionRecord;
 
 /** Decorate only browser copies of RPC data; session files and child RPC stay unchanged. */
 final class WebToolPresentation
@@ -51,6 +52,11 @@ final class WebToolPresentation
                     $event['presentation'] = self::result($event['toolName'], $event['result']['details'] ?? null, $event['result']['content'] ?? []);
                 }
                 break;
+            case 'message_end':
+                if (($event['message']['role'] ?? null) === 'custom') {
+                    $event['message'] = self::message($event['message'], $cwd);
+                }
+                break;
             case 'response':
                 if (($event['command'] ?? null) === 'get_messages' && is_array($event['data']['messages'] ?? null)) {
                     $event['data']['messages'] = array_map(static fn (array $message): array => self::message($message, $cwd), $event['data']['messages']);
@@ -78,6 +84,14 @@ final class WebToolPresentation
                 break;
             case 'bashExecution':
                 $message['presentation'] = self::result('bash', $message);
+                break;
+            case 'custom':
+                if (($message['customType'] ?? null) === ToolExecutionRecord::TYPE
+                    && ($message['details']['start']['type'] ?? null) === 'tool_execution_start'
+                    && ($message['details']['end']['type'] ?? null) === 'tool_execution_end') {
+                    $message['details']['start'] = self::event($message['details']['start'], $cwd);
+                    $message['details']['end'] = self::event($message['details']['end'], $cwd);
+                }
                 break;
         }
         return $message;

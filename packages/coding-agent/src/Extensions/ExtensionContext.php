@@ -58,7 +58,7 @@ final readonly class ExtensionContext
      *        turns — what a handler's own waiting should park on, so escape cuts it short
      *        rather than the person waiting it out. `$pig->exec()` uses it without being told
      * @param ExtensionState|null       $state             shared state container for handlers
-     * @param Closure(): ?ToolExecutionRenderer|null $toolExecutionRenderer creates a live display scope
+     * @param Closure(bool): ?ToolExecutionRenderer|null $toolExecutionRenderer creates a display scope
      */
     public function __construct(
         public string $cwd,
@@ -80,10 +80,10 @@ final readonly class ExtensionContext
         $this->modelRegistry = new ModelRegistry($session?->auth);
     }
 
-    /** A new display-only scope for one operation; null when no interactive host is attached. */
-    public function toolExecutionRenderer(): ?ToolExecutionRenderer
+    /** A new display-only scope; optionally retain completed root calls for history replay. */
+    public function toolExecutionRenderer(bool $persist = false): ?ToolExecutionRenderer
     {
-        return $this->toolExecutionRenderer?->__invoke();
+        return $this->toolExecutionRenderer?->__invoke($persist);
     }
 
     public function set(string $key, mixed $value): void

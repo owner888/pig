@@ -98,8 +98,8 @@ const toolExecutionRenderer = new WebToolExecutionRenderer({
   progressFallback: () => assert.fail('Unexpected progress fallback'),
   finishFallback: () => assert.fail('Unexpected finish fallback'),
 });
-const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolExecutionComponent', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolExecutionRenderer', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
-const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolExecutionComponent, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolExecutionRenderer);
+const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolExecutionComponent', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolExecutionRenderer', 'toolCardFor', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
+const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolExecutionComponent, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolExecutionRenderer, id => chatScroll.children.find(c => c.id === 'tool-' + id));
 
 renderMessages(fixture.messages);
 const html = chatScroll.children.map((c) => c.innerHTML).join('\n');
@@ -189,6 +189,20 @@ toolExecutionRenderer.finish(active, finishEvent);
 assert.equal(live.element.dataset.status, 'done');
 assert.match(live.element.querySelector('.tool-body').innerHTML, /hello/);
 assert.equal(active.toolCards.size, 0);
+const finishedCount = chatScroll.children.length;
+appendHookMessage(fixture.durableMessage);
+assert.equal(chatScroll.children.length, finishedCount, 'the saved record does not duplicate its completed live card');
+appendHookMessage(fixture.displayPrompt);
+assert.equal(chatScroll.children.length, finishedCount, 'the optimistic user bubble is not repeated');
+appendHookMessage(fixture.displayReply);
+assert.match(chatScroll.children.at(-1).innerHTML, /external answer/);
+chatScroll.children = []; // The fixture's innerHTML setter does not clear its fake DOM.
+renderMessages([fixture.displayPrompt, fixture.durableMessage, fixture.displayReply]);
+assert.equal(chatScroll.children.filter(c => c.id === 'tool-live1').length, 1, 'history replays exactly one native tool card');
+assert.match(chatScroll.children.find(c => c.id === 'tool-live1').querySelector('.tool-body').innerHTML, /hello/);
+assert.match(chatScroll.children.find(c => c.id === 'tool-live1').querySelector('.tool-header-status').innerHTML, /1\.5s/);
+assert.ok(chatScroll.children.some(c => c.children.some(ch => /external question/.test(ch.innerHTML))));
+assert.match(chatScroll.children.at(-1).innerHTML, /external answer/);
 
 // A name with underscores is a name: `_` emphasises only at a word's edge, and nothing inside a
 // code span is markup.

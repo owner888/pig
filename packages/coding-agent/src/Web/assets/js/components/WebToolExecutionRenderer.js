@@ -54,7 +54,7 @@ export class WebToolExecutionRenderer {
       this.append(card);
     }
     if (card && (replay || card.element.isConnected)) {
-      card.finish({ result: event.result, isError: event.isError, nestedCalls: event.nestedCalls, presentation: event.presentation });
+      card.finish({ result: event.result, isError: event.isError, nestedCalls: event.nestedCalls, presentation: event.presentation, durationMs: event.durationMs });
     } else {
       this.finishFallback(event);
     }

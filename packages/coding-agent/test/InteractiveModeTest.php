@@ -3697,6 +3697,26 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('second finished result', $this->screen());
     }
 
+    public function testDurableExternalToolIsDrawnOnceAndReplaysWithoutModelContext(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'display.php');
+        $runner = $this->runner($api);
+        $this->start(extensionRunner: $runner, store: true);
+        $renderer = $runner->context()->toolExecutionRenderer(persist: true);
+        $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('one', 'display_probe', ['value' => 'durable argument']));
+        $renderer->finish(new \Pig\Agent\ToolExecutionEndEvent('one', 'display_probe', new \Pig\Agent\AgentToolResult([new TextContent('durable result')]), false));
+        $this->settle();
+        $this->assertSame(1, substr_count($this->screen(), 'durable result'));
+        $this->assertSame([], \Pig\CodingAgent\CodingAgent::toLlm($this->session->messages()));
+        $this->assertCount(1, $this->session->messages());
+        $path = $this->session->store()->path;
+        $this->assertFileExists($path);
+        $this->mode->stop();
+        $this->start(resume: $path);
+        $this->assertSame(1, substr_count($this->screen(), 'durable result'));
+        $this->assertStringContainsString('durable argument', $this->screen());
+    }
+
     public function testACommandThatFailsIsAWarningRatherThanTheEndOfTheSession(): void
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');

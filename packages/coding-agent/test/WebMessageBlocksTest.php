@@ -28,6 +28,7 @@ use Pig\CodingAgent\Session\BranchSummaryEntry;
 use Pig\CodingAgent\Session\CompactionEntry;
 use Pig\CodingAgent\Session\CustomMessage;
 use Pig\CodingAgent\Session\SessionCodec;
+use Pig\CodingAgent\Session\ToolExecutionRecord;
 
 /** Run the actual browser renderers with the messages PHP actually sends, not invented JSON. */
 final class WebMessageBlocksTest extends TestCase
@@ -70,7 +71,7 @@ final class WebMessageBlocksTest extends TestCase
         $renderer->update(new ToolExecutionUpdateEvent('live1', 'bash', ['command' => 'echo hello'], new AgentToolResult([new TextContent('working')], ['progress' => 0.5])));
         $renderer->start(new ToolExecutionStartEvent('live1/1', 'read', ['path' => 'a.php'], 'live1'));
         $renderer->finish(new ToolExecutionEndEvent('live1/1', 'read', new AgentToolResult([new TextContent('file excerpt')]), false, 12, 'live1'));
-        $renderer->finish(new ToolExecutionEndEvent('live1', 'bash', new AgentToolResult([new TextContent('hello')], ['exitCode' => 0]), false, 20));
+        $renderer->finish(new ToolExecutionEndEvent('live1', 'bash', new AgentToolResult([new TextContent('hello')], ['exitCode' => 0]), false, 1500));
         $history = WebToolPresentation::event(['type' => 'response', 'command' => 'get_messages', 'data' => ['messages' => array_map(SessionCodec::encode(...), $messages)]], '/project');
         $fixture = [
             'toolEvents' => array_map(static fn (array $event): array => WebToolPresentation::event($event, '/project'), $toolEvents),
@@ -82,6 +83,12 @@ final class WebMessageBlocksTest extends TestCase
                 ['path' => 'a.php', 'edits' => [['oldText' => 'half']]],
             ]),
             'bashNotes' => WebToolPresentation::result('bash', ['exitCode' => 3, 'fullOutputPath' => '/tmp/full.txt']),
+            'durableMessage' => WebToolPresentation::message(SessionCodec::encode(ToolExecutionRecord::message(
+                new ToolExecutionStartEvent('live1', 'bash', ['command' => 'echo hello']),
+                new ToolExecutionEndEvent('live1', 'bash', new AgentToolResult([new TextContent('hello')], ['exitCode' => 0]), false, 1500),
+            )), '/project'),
+            'displayPrompt' => SessionCodec::encode(new CustomMessage('external-prompt', [], details: ['displayMessage' => ['role' => 'user', 'content' => [['type' => 'text', 'text' => 'external question']], 'replayOnly' => true]])),
+            'displayReply' => SessionCodec::encode(new CustomMessage('external-reply', [], details: ['displayMessage' => ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => 'external answer']]]])),
             'events' => [
                 RpcEvents::encode(new MessageEndEvent($hook)),
                 RpcEvents::encode(new MessageEndEvent($hidden)),

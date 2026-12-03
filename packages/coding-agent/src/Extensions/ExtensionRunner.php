@@ -550,7 +550,13 @@ final class ExtensionRunner
             $this->state,
             $this->getApiKey,
             $session,
-            toolExecutionRenderer: $renderer === null || $session === null ? null : static fn (): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer($renderer(), $active) : null,
+            toolExecutionRenderer: $renderer === null || $session === null ? null : static fn (bool $persist): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer(
+                $renderer(), $active,
+                $persist ? static function (CustomMessage $message) use ($session): void {
+                    $session->sendHookMessage($message, false);
+                    $session->store()?->persist();
+                } : null,
+            ) : null,
         );
     }
 

@@ -123,6 +123,7 @@ use Pig\CodingAgent\Session\SessionCwd;
 use Pig\CodingAgent\Session\SessionInfo;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\TreeJump;
+use Pig\CodingAgent\Session\ToolExecutionRecord;
 use Pig\CodingAgent\Settings;
 use Pig\CodingAgent\ToolExecutionRenderer;
 use Pig\CodingAgent\Theme\InteractiveThemeController;
@@ -8647,8 +8648,10 @@ final class InteractiveMode
     private function onMessageEnd(MessageEndEvent $event): void
     {
         if ($event->message instanceof CustomMessage) {
-            $this->showHookMessage($event->message);
-
+            // A durable external call has already been drawn by the live renderer.
+            if ($event->message->customType !== ToolExecutionRecord::TYPE) {
+                $this->showHookMessage($event->message);
+            }
             return;
         }
 
@@ -9041,6 +9044,10 @@ final class InteractiveMode
     private function showHookMessage(CustomMessage $message): void
     {
         if (!$message->display) {
+            return;
+        }
+
+        if ($message->customType === ToolExecutionRecord::TYPE && ToolExecutionRecord::replay($message, $this->extensionToolExecutionRenderer())) {
             return;
         }
 

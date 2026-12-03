@@ -350,8 +350,12 @@ call and parent IDs and becomes inert when its context's session changes or its 
 invalidated. TUI adapters request redraw themselves and standalone scopes own their own pending
 cards, so native turn completion neither hides their progress nor forgets a running external call.
 Presentation events bypass `AgentSession::onAgentEvent()` and its hooks entirely;
-no tool is run and no model message or history entry is appended. Extensions that save a complete
-custom transcript remain responsible for its replay, rather than drawing a second live copy.
+no tool is run and no model message is appended. By default it is transient. `persist: true`
+records each completed root call as a `ToolExecutionRecord` empty-content custom message; its
+start/end payloads are the existing RPC events. TUI replay and Web replay use their native adapters,
+and live delivery skips a record whose card is already drawn. An explicit `displayMessage`
+projection on an empty-content custom message lets Web draw user/assistant text or thinking without
+inventing a model message. `replayOnly` is for the user prompt already echoed by the browser.
 
 `CustomToolAPI.ui` is ported as `ExtensionUi`, in both `$pig->ui()` and the context handed to
 `execute`. Nothing of upstream's custom-tool module is left out.

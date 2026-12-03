@@ -342,14 +342,14 @@ export class ToolExecutionComponent {
     el.hidden = false;
   }
 
-  finish({ result, isError, nestedCalls, presentation }) {
+  finish({ result, isError, nestedCalls, presentation, durationMs }) {
     this.isFinished = true;
     this.isError = !!isError;
     this.result = result;
     if (nestedCalls) this.#nestedFromRecord(nestedCalls);
     this.#renderNested();
 
-    const elapsed = ((Date.now() - this.startTime) / 1000).toFixed(1);
+    const elapsed = ((typeof durationMs === "number" ? durationMs : Date.now() - this.startTime) / 1000).toFixed(1);
 
     const statusEl = this.element.querySelector(".tool-header-status");
     if (statusEl) {
