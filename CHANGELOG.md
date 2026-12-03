@@ -43,6 +43,18 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.63] - 2026-12-03
+
+### Added
+
+- `setWidget()` accepts `placement: 'transcript'`: the widget is drawn as the transcript's last entry and scrolls with the conversation, for a live view an extension streams while an external turn runs. `'above'` remains the default.
+
+- `ExternalAgentChoice` accepts an optional `models` catalogue, and `/model` lists those models as ordinary rows (`/model <agent>/<model>`) instead of one row that opens a second dialog. `get_available_models` reports them under `agents` with the agent id as `provider`, `set_model` routes such a pair to the agent, `get_state.externalAgent` names the active one and its model, and the Web model dropdowns list both kinds in one place. The catalogue must be cheap and do no I/O.
+
+### Changed
+
+- Regenerated the official model catalogue from models.dev and provider listings, including new OpenCode Go models and updated prices.
+
 ## [2.0.62] - 2026-12-03
 
 ### Added

@@ -376,6 +376,9 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         // A child someone else started — another browser, a scheduled run — draws in whatever
         // theme it was given; this page's is the one it should draw in now.
         this.tellTheme(currentTheme);
+        // Models first: a conversation on an external Agent lists that Agent's own models in the
+        // same dropdowns, and `refreshState()` then selects the one it is on.
+        await loadModels();
         // State first, so a conversation started in this tab has its `sessionFile` (and the pool
         // has remembered it from `get_state`) before `loadMessages()` asks for images by `refs`.
         await this.refreshState();
@@ -3584,6 +3587,16 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       telemetryStats.title = telemetryStats.textContent;
 
       if (userIsInteracting) return;
+      // An external Agent is not a Model: its own state names the id and the model it is on.
+      const agent = s.externalAgent;
+      if (agent && agent.id && availableModels.some(m => m.provider === agent.id)) {
+        if (providerSelect.value !== agent.id) {
+          currentProvider = agent.id;
+          providerSelect.value = agent.id;
+        }
+        updateModelsForProvider(agent.id, agent.model || null, s.thinkingLevel);
+        return;
+      }
       const provider = model.provider, modelId = model.id, level = s.thinkingLevel;
       if (provider && availableModels.length > 0 && providerSelect.value !== provider) {
         currentProvider = provider;
@@ -3604,6 +3617,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     async function loadModels() {
       try {
         availableModels = await fetchJson("/api/models", t("what_model_list"));
+        await mergeAgentModels();
         populateProviders(availableModels);
         // No model has a key, so nothing in the page can answer: ask for one, once per page — or,
         // where the keys are an admin's and this is not one, say who to ask.
@@ -3617,6 +3631,25 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           }
         }
       } catch (err) { pigUnreachable(t("what_model_list"), err); }
+    }
+
+    /**
+     * An external Agent's own models, asked of the child because only it loaded that extension.
+     * They are ordinary entries: the Agent's id is the `provider`, so both dropdowns and
+     * `set_model` need no second kind of request.
+     */
+    async function mergeAgentModels() {
+      if (!active?.bound) return;
+      try {
+        const data = await active.rpc({ type: "get_available_models" });
+        for (const m of data?.agents || []) {
+          if (!m?.provider || !m?.id) continue;
+          if (availableModels.some(x => x.provider === m.provider && x.id === m.id)) continue;
+          availableModels.push({ provider: m.provider, id: m.id, name: m.name || m.id, label: m.label || m.provider, agent: true, reasoning: false, thinkingLevels: ["off"] });
+        }
+      } catch (err) {
+        // A host without the extension, or one that refuses: the native models are still there.
+      }
     }
 
     function populateProviders(models) {
@@ -3664,6 +3697,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       // By provider *and* id: the same id is often offered by several providers (raccoonx's and
       // Google's gemini-3.8-flash), and the first match drew another model's levels.
       const model = availableModels.find(m => m.provider === providerSelect.value && m.id === modelId);
+      // An external Agent owns its effort selection; this page does not send it a pig level.
+      thinkingSelect.disabled = !!model?.agent;
       const levels = model?.thinkingLevels || ["off", "low", "medium", "high"];
       const canReason = model ? (model.reasoning && levels.some(l => l !== "off")) : true;
 

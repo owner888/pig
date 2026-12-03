@@ -485,6 +485,9 @@ final class RpcMode
             'cycle_model' => $this->cycleModel($command),
             'get_available_models' => [
                 'models' => array_map(self::model(...), $this->auth?->availableModels() ?? Models::all()),
+                // An external Agent is not a Provider: its own models are listed here, with the
+                // agent's id as their `provider`, so a host draws both kinds in one list.
+                'agents' => $this->externalAgentModels(),
             ],
 
             'set_thinking_level' => $this->setThinking($command),
@@ -694,6 +697,42 @@ final class RpcMode
     // ---- state ---------------------------------------------------------------------------
 
     /**
+     * The external Agent this conversation is on, for a host drawing the model bar: its id, the
+     * label its own state answers, and the model it last reported.
+     *
+     * @return array<string, mixed>
+     */
+    private function externalAgentState(): array
+    {
+        $active = $this->extensionRunner?->activeExternalAgent();
+
+        if ($active === null) {
+            return [];
+        }
+
+        return ['externalAgent' => [
+            'id' => $active['choice']->id,
+            'label' => $active['state']['label'],
+            'context' => $active['state']['context'] ?? null,
+            'model' => $active['state']['model'] ?? null,
+        ]];
+    }
+
+    /** @return list<array{provider: string, id: string, name: string, label: string}> */
+    private function externalAgentModels(): array
+    {
+        $out = [];
+
+        foreach ($this->extensionRunner?->externalAgents() ?? [] as $choice) {
+            foreach ($this->extensionRunner->modelsOf($choice) as $model) {
+                $out[] = ['provider' => $choice->id, 'id' => $model->id, 'name' => $model->label, 'label' => $choice->label, 'agent' => true];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Upstream's `RpcSessionState`, and after it the fields pig's web tab draws.
      *
      * `model` and `sessionName` are left out when there is none, as `JSON.stringify` drops
@@ -710,6 +749,7 @@ final class RpcMode
 
         return [
             ...($model === null ? [] : ['model' => self::model($model)]),
+            ...($this->externalAgentState() ?? []),
             'thinkingLevel' => $this->session->thinkingLevel()->value,
             'isStreaming' => $this->session->isStreaming(),
             'isCompacting' => $this->session->isCompacting(),
@@ -891,6 +931,16 @@ final class RpcMode
         // request, and a host sending it got "Model not found" for a model that exists.
         if ($provider === null && str_contains($id, '/')) {
             [$provider, $id] = explode('/', $id, 2);
+        }
+
+        // An external Agent's model is chosen through the Agent, never resolved as a Model.
+        $agent = $provider === null ? null : ($this->extensionRunner?->externalAgents()[$provider] ?? null);
+
+        if ($agent !== null) {
+            $ctx = $this->extensionRunner?->context() ?? throw new \RuntimeException('No session context for the external Agent');
+            ($agent->select)($ctx, $id);
+
+            return ['provider' => $agent->id, 'id' => $id, 'name' => $id];
         }
 
         // **The provider used to be ignored here** — the same bug `HttpServer::resolveModel()`

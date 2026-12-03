@@ -55,11 +55,14 @@ The fetch runs in a fiber and may make network calls. Registering the same id ag
 
 An external Agent such as an ACP client is not a model Provider. Register an `ExternalAgentChoice` to add its action to the terminal `/model` picker and its command completion without inventing a `Model`. The selection callback receives the session context and an optional explicit model ID; `/model <agent-id>` selects the Agent and `/model <agent-id>/<model-id>` passes the latter. Once its local state is active, `/model` is delegated to that Agent and the existing footer model line displays its returned label and optional context text. The state callback must be cheap and must not perform I/O; null means inactive. The extension owns input routing and session policy. Native pig model registrations and global defaults are unchanged.
 
+An Agent that publishes a catalogue adds its models as ordinary picker rows: pass a `models` closure returning `ExternalAgentModel`s, and `/model` lists one row per model (`/model <agent-id>/<model-id>`) instead of a single row that opens a second dialog. The same closure is served over RPC — `get_available_models.agents`, with the Agent's id as each entry's `provider` — so a Web host draws both kinds in one list, and `set_model {provider, modelId}` reaches the Agent. It must be cheap and do no I/O: warm it before the picker opens. An empty answer keeps the single row. When the Agent's state also returns `model`, a host can mark the row it is on.
+
 ```php
 $pig->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
     'example-agent', 'Example Agent', 'Official external Agent',
     fn ($ctx, $model) => chooseAgentModel($ctx, $model),
-    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...']
+    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...', 'model' => 'model-id']
+    fn () => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('model-id', 'Model label')],
 ));
 ```
 
@@ -92,6 +95,8 @@ $renderer?->finish(new ToolExecutionEndEvent($callId, $toolName, $result, $isErr
 ```
 
 This is **presentation only**: it neither runs a tool nor emits tool authorization hooks or starts a model turn. Finish each started call, also on failure or cancellation. The renderer scopes IDs away from native pig calls and ignores events after its session has been replaced or its extension has been unloaded. Do not forward execution events that pig already renders. By default cards are live only. With `persist: true`, completed root calls are kept as empty-content display-only custom messages; terminal and Web reuse native cards on replay without drawing another live copy. Include nested summaries in the actual parent result details. `createToolExecutionComponent()` remains available for custom terminal layouts. No setting is required.
+
+A live view an extension updates while an external turn runs can be drawn in the transcript rather than in a fixed panel: `$ctx->ui->setWidget('key', $factory, ['placement' => 'transcript'])`. It stays the transcript's last entry, so the conversation scrolls above it, and `setWidget('key', null)` removes it — the same place another model's streaming answer appears. `'above'` (the default) and `'below'` remain the fixed slots around the prompt.
 
 An empty-content custom message may explicitly request native Web message display through `details['displayMessage'] = ['role' => 'assistant', 'content' => [...]]` (or role `user`), with text, thinking or image blocks. `replayOnly: true` skips that projection during live delivery, for example when the browser has already echoed the user's prompt. The projection is never model content; terminal custom-message renderers remain unchanged.
 

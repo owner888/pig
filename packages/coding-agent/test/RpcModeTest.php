@@ -1278,6 +1278,32 @@ final class RpcModeTest extends TestCase
         $this->assertIsArray($models[0]['cost']);
     }
 
+    public function testAnExternalAgentModelIsListedAndSetThroughTheSameRpcPair(): void
+    {
+        $chosen = [];
+        $api = new ExtensionApi('.', 'fixture-agent.php');
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'agy', 'agy', 'Official external agent',
+            static function ($ctx, ?string $value) use (&$chosen): void {
+                self::assertInstanceOf(\Pig\CodingAgent\Extensions\ExtensionContext::class, $ctx);
+                $chosen[] = $value;
+            },
+            static fn (): ?array => ['label' => '(agy) fast', 'model' => 'fast'],
+            static fn (): array => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('fast', 'Fast Model')],
+        ));
+        $this->start(extensionRunner: $this->extensionRunner([], [$api]));
+
+        $agents = $this->data(['type' => 'get_available_models'])['agents'];
+        $this->assertSame([['provider' => 'agy', 'id' => 'fast', 'name' => 'Fast Model', 'label' => 'agy', 'agent' => true]], array_map(static fn (array $a): array => array_intersect_key($a, array_flip(['provider', 'id', 'name', 'label', 'agent'])), $agents));
+
+        // The same command a native model uses; the child routes it to the Agent, not to a Model.
+        $answer = $this->data(['type' => 'set_model', 'provider' => 'agy', 'modelId' => 'fast']);
+        $this->assertSame(['provider' => 'agy', 'id' => 'fast', 'name' => 'fast'], $answer);
+        $this->assertSame(['fast'], $chosen);
+        $state = $this->data(['type' => 'get_state']);
+        $this->assertSame(['id' => 'agy', 'label' => '(agy) fast', 'context' => null, 'model' => 'fast'], $state['externalAgent']);
+    }
+
     public function testSetModelTakesAWholeIdAndAnswersWithTheModel(): void
     {
         $this->start();
@@ -2263,7 +2289,7 @@ final class RpcModeTest extends TestCase
     // ---- the fixtures ------------------------------------------------------------------
 
     /** @param array<string, callable> $handlers */
-    private function extensionRunner(array $handlers): ExtensionRunner
+    private function extensionRunner(array $handlers, array $extra = []): ExtensionRunner
     {
         $api = new ExtensionApi('.', 'test.php');
 
@@ -2271,6 +2297,11 @@ final class RpcModeTest extends TestCase
             $api->on($event, $handler);
         }
 
-        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensions = [new LoadedExtension('test.php', 'test.php', $api->name, $api)];
+        foreach ($extra as $position => $other) {
+            $extensions[] = new LoadedExtension('extra-' . $position . '.php', 'extra-' . $position . '.php', $other->name, $other);
+        }
+
+        return new ExtensionRunner($extensions, $this->cwd);
     }
 }

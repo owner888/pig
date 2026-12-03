@@ -102,6 +102,9 @@ final class TerminalUi implements ExtensionUi
     /** @var array<string, array{content: array|Closure|null, placement: string}> */
     private array $widgets = [];
 
+    /** A widget drawn as the transcript's last entry — it scrolls with the conversation. */
+    private Container $widgetsTranscript;
+
     public function __construct(
         private readonly TUI $tui,
         private readonly Container $chat,
@@ -132,6 +135,7 @@ final class TerminalUi implements ExtensionUi
         /** @var (Closure(): ?Closure)|null the factory the mode has in use */
         private readonly ?Closure $getEditorComponent = null,
     ) {
+        $this->widgetsTranscript = new Container();
     }
 
     private function prompt(): CustomEditor
@@ -526,8 +530,15 @@ final class TerminalUi implements ExtensionUi
         $this->widgetsAbove?->clear();
         $this->widgetsBelow?->clear();
 
+        $this->widgetsTranscript->clear();
+
         foreach ($this->widgets as $widget) {
-            $target = ($widget['placement'] === 'below') ? $this->widgetsBelow : $this->widgetsAbove;
+            $target = match ($widget['placement']) {
+                'below' => $this->widgetsBelow,
+                'transcript' => $this->widgetsTranscript,
+                default => $this->widgetsAbove,
+            };
+
             if ($target === null) {
                 continue;
             }
@@ -541,6 +552,14 @@ final class TerminalUi implements ExtensionUi
                     $target->addChild($comp);
                 }
             }
+        }
+
+        // The transcript's own widget is its last entry, so everything said meanwhile scrolls
+        // above it — `removeChild()` first, because entries are appended after it.
+        $this->chat->removeChild($this->widgetsTranscript);
+
+        if ($this->widgetsTranscript->children() !== []) {
+            $this->chat->addChild($this->widgetsTranscript);
         }
     }
 

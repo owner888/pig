@@ -782,6 +782,16 @@ PHP);
         $ui->setWidget('footer_widget', ['Bottom Info'], ['placement' => 'below']);
         $this->assertCount(1, $widgetsBelow->children());
 
+        // A transcript widget is the chat's last entry, so new entries scroll above it.
+        $ui->setWidget('stream_widget', ['Streaming answer'], ['placement' => 'transcript']);
+        $this->assertStringContainsString('Streaming answer', implode("\n", $chat->children()[array_key_last($chat->children())]->render(80)));
+        $chat->addChild(new \Pig\Tui\Components\Text('later entry', 0, 0));
+        $ui->setWidget('stream_widget', ['Streaming answer, part two'], ['placement' => 'transcript']);
+        $last = $chat->children()[array_key_last($chat->children())]->render(80);
+        $this->assertStringContainsString('part two', implode("\n", $last), 'the live entry is the transcript tail');
+        $ui->setWidget('stream_widget', null);
+        $this->assertStringContainsString('later entry', implode("\n", $chat->children()[array_key_last($chat->children())]->render(80)));
+
         // Remove widget
         $ui->setWidget('status_widget', null);
         $this->assertCount(0, $widgetsAbove->children());

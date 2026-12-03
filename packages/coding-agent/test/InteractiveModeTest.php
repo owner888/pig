@@ -2957,6 +2957,44 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame([null, 'pinned', null], $selected);
     }
 
+    public function testAnExternalAgentListsItsModelsInTheSamePickerAndChoosesByLabel(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'fixture-agent.php');
+        $active = false;
+        $selected = [];
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'agy', 'agy', 'Official external agent',
+            static function ($ctx, ?string $value) use (&$active, &$selected): void {
+                $active = true;
+                $selected[] = $value;
+            },
+            static function () use (&$active): ?array {
+                return $active ? ['label' => '(agy) fast', 'model' => 'fast'] : null;
+            },
+            static fn (): array => [
+                new \Pig\CodingAgent\Extensions\ExternalAgentModel('fast', 'Fast Model'),
+                new \Pig\CodingAgent\Extensions\ExternalAgentModel('deep', 'Deep Model', 'fixture'),
+            ],
+        ));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', $api->name, $api)], $this->cwd));
+
+        // One row per model, in the same picker as the native models — no second dialog.
+        $this->type('/model');
+        $this->type("\r");
+        $this->assertStringContainsString('fast', $this->screen());
+        $this->assertStringContainsString('agy · Fast Model', $this->screen());
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame(['fast'], $selected);
+
+        // And by the same name a completion offers: `agy/<model>`.
+        $this->type('/model agy/deep');
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame(['fast', 'deep'], $selected);
+        $this->assertSame($this->session->model(), $this->session->model()); // no native Model was replaced
+    }
+
     public function testAMovedBindingMovesTheKeyTheHelpAndFreesTheOldOne(): void
     {
         $this->start(keybindings: new \Pig\CodingAgent\Keybindings(['app.model.select' => ['ctrl+e']]));

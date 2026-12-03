@@ -4435,8 +4435,22 @@ final class InteractiveMode
         $active = $this->extensionRunner?->activeExternalAgent();
         $agents = $active === null ? ($this->extensionRunner?->externalAgents() ?? []) : [$active['choice']->id => $active['choice']];
         foreach ($agents as $choice) {
-            if ($wanted === '' || str_contains(mb_strtolower($choice->id . ' ' . $choice->label), $wanted)) {
-                $items[] = new AutocompleteItem($choice->id, $choice->label, 'Agent');
+            $offered = $this->extensionRunner?->modelsOf($choice) ?? [];
+
+            if ($offered === []) {
+                if ($wanted === '' || str_contains(mb_strtolower($choice->id . ' ' . $choice->label), $wanted)) {
+                    $items[] = new AutocompleteItem($choice->id, $choice->label, 'Agent');
+                }
+
+                continue;
+            }
+
+            foreach ($offered as $model) {
+                $name = $choice->id . '/' . $model->id;
+
+                if ($wanted === '' || str_contains(mb_strtolower($name . ' ' . $model->label), $wanted)) {
+                    $items[] = new AutocompleteItem($name, $model->label, 'Agent');
+                }
             }
         }
         if ($active !== null) {
@@ -4990,7 +5004,24 @@ final class InteractiveMode
         $models = $this->sortForPicker($models, $current);
         $items = [];
         foreach ($agents as $choice) {
-            $items[] = new SelectItem('agent:' . $choice->id, $choice->label, $choice->description, $choice->id . ' ' . $choice->label);
+            $offered = $this->extensionRunner?->modelsOf($choice) ?? [];
+
+            if ($offered === []) {
+                $items[] = new SelectItem('agent:' . $choice->id, $choice->label, $choice->description, $choice->id . ' ' . $choice->label);
+
+                continue;
+            }
+
+            // An Agent that publishes its own catalogue is listed like any other model: one
+            // row each, chosen directly, rather than one row that opens a second dialog.
+            foreach ($offered as $model) {
+                $items[] = new SelectItem(
+                    'agent:' . $choice->id . '/' . $model->id,
+                    $model->id,
+                    $choice->label . ' · ' . $model->label . ($model->description === '' ? '' : ' · ' . $model->description),
+                    $choice->id . '/' . $model->id . ' ' . $model->label . ' ' . $choice->label,
+                );
+            }
         }
 
         foreach ($models as $index => $model) {
@@ -5012,16 +5043,14 @@ final class InteractiveMode
         $picker = new SelectList($items, 8, Themes::getSelectListTheme());
         $picker->setSelectHandler(function (SelectItem $item) use ($models, $agents): void {
             $this->closePicker();
-            if (str_starts_with($item->value, 'agent:')) {
-                $this->chooseExternalAgent($agents[substr($item->value, 6)]);
+            if ($this->pickAgentItem($item->value, $agents)) {
                 return;
             }
             $this->useModel($models[(int) $item->value], persistAsDefault: false);
         });
         $picker->setSaveDefaultHandler(function (SelectItem $item) use ($models, $agents): void {
             $this->closePicker();
-            if (str_starts_with($item->value, 'agent:')) {
-                $this->chooseExternalAgent($agents[substr($item->value, 6)]);
+            if ($this->pickAgentItem($item->value, $agents)) {
                 return;
             }
             $this->useModel($models[(int) $item->value], persistAsDefault: true);
@@ -5047,6 +5076,24 @@ final class InteractiveMode
         }
 
         return $picker;
+    }
+
+    /** `agent:<id>` or `agent:<id>/<model>`: chooses it and answers whether it was one. */
+    private function pickAgentItem(string $value, array $agents): bool
+    {
+        if (!str_starts_with($value, 'agent:')) {
+            return false;
+        }
+
+        [$id, $model] = array_pad(explode('/', substr($value, 6), 2), 2, null);
+
+        if (!isset($agents[$id])) {
+            return true;
+        }
+
+        $this->chooseExternalAgent($agents[$id], $model === null ? '' : $agents[$id]->id . '/' . $model);
+
+        return true;
     }
 
     /**

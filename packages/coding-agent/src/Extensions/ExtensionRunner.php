@@ -366,7 +366,38 @@ final class ExtensionRunner
         return $choices;
     }
 
-    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string}}|null */
+    /**
+     * An Agent's own catalogue, once: the terminal picker and the RPC list ask the same question.
+     *
+     * A catalogue that throws is reported like any other extension failure and answers nothing,
+     * rather than breaking the picker it was being read for.
+     *
+     * @return list<ExternalAgentModel>
+     */
+    public function modelsOf(ExternalAgentChoice $choice): array
+    {
+        if ($choice->models === null) {
+            return [];
+        }
+
+        try {
+            $models = ($choice->models)();
+        } catch (Throwable $error) {
+            foreach ($this->extensions as $extension) {
+                if (($extension->api->externalAgents()[$choice->id] ?? null) === $choice) {
+                    $this->fail($extension, 'external_agent_models', $error);
+
+                    break;
+                }
+            }
+
+            return [];
+        }
+
+        return array_values(array_filter($models, static fn (mixed $model): bool => $model instanceof ExternalAgentModel));
+    }
+
+    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string,model?:?string}}|null */
     public function activeExternalAgent(): ?array
     {
         $ctx = null;
