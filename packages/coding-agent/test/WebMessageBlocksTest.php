@@ -20,6 +20,7 @@ use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\CodingAgent\Rpc\RpcEvents;
 use Pig\CodingAgent\Rpc\RpcToolCardRenderer;
+use Pig\CodingAgent\Web\WebToolPresentation;
 use Pig\CodingAgent\Session\CompactionEndEvent;
 use Pig\CodingAgent\Session\CompactionResult;
 use Pig\CodingAgent\Session\BashExecutionMessage;
@@ -70,9 +71,17 @@ final class WebMessageBlocksTest extends TestCase
         $renderer->start(new ToolExecutionStartEvent('live1/1', 'read', ['path' => 'a.php'], 'live1'));
         $renderer->finish(new ToolExecutionEndEvent('live1/1', 'read', new AgentToolResult([new TextContent('file excerpt')]), false, 12, 'live1'));
         $renderer->finish(new ToolExecutionEndEvent('live1', 'bash', new AgentToolResult([new TextContent('hello')], ['exitCode' => 0]), false, 20));
+        $history = WebToolPresentation::event(['type' => 'response', 'command' => 'get_messages', 'data' => ['messages' => array_map(SessionCodec::encode(...), $messages)]], '/project');
         $fixture = [
-            'toolEvents' => $toolEvents,
-            'messages' => array_map(SessionCodec::encode(...), $messages),
+            'toolEvents' => array_map(static fn (array $event): array => WebToolPresentation::event($event, '/project'), $toolEvents),
+            'messages' => $history['data']['messages'],
+            'previews' => array_map(static fn (array $args): array => WebToolPresentation::call('edit', $args, '/project'), [
+                ['path' => 'a.php', 'oldText' => 'preview-old', 'newText' => 'preview-new'],
+                ['path' => 'a.php', 'edits' => [['oldText' => 'first-old', 'newText' => 'first-new'], ['oldText' => 'second-old', 'newText' => 'second-new']]],
+                ['path' => 'a.php', 'edits' => '[{"oldText":"json-old","newText":"json-new"}]'],
+                ['path' => 'a.php', 'edits' => [['oldText' => 'half']]],
+            ]),
+            'bashNotes' => WebToolPresentation::result('bash', ['exitCode' => 3, 'fullOutputPath' => '/tmp/full.txt']),
             'events' => [
                 RpcEvents::encode(new MessageEndEvent($hook)),
                 RpcEvents::encode(new MessageEndEvent($hidden)),
@@ -87,6 +96,27 @@ final class WebMessageBlocksTest extends TestCase
             . ' ' . escapeshellarg(base64_encode(json_encode($fixture, JSON_THROW_ON_ERROR))) . ' 2>&1', $out, $code);
         $this->assertSame(0, $code, implode("\n", $out));
         $this->assertStringContainsString('Web message blocks: passed', implode("\n", $out));
+    }
+
+    public function testPresentationKeepsTheWireDataAndNormalizesTheSameCallInHistory(): void
+    {
+        $args = ['path' => 'file.php', 'edits' => [['oldText' => 'one', 'newText' => 'two']]];
+        $start = RpcEvents::encode(new ToolExecutionStartEvent('one', 'edit', $args));
+        $live = WebToolPresentation::event($start, '/project');
+        $history = WebToolPresentation::message(['role' => 'assistant', 'content' => [['type' => 'toolCall', 'id' => 'one', 'name' => 'edit', 'arguments' => $args]]], '/project');
+        $this->assertSame(['title' => 'edit file.php', 'edits' => true], $live['presentation']);
+        $this->assertSame($live['presentation'], $history['content'][0]['presentation']);
+        unset($live['presentation']);
+        $this->assertSame($start, $live);
+
+        $details = ['fullOutputPath' => '/tmp/output.txt', 'truncation' => ['truncated' => true, 'truncatedBy' => 'lines', 'outputLines' => 1, 'totalLines' => 2]];
+        $end = RpcEvents::encode(new ToolExecutionEndEvent('two', 'bash', new AgentToolResult([new TextContent("hello\n\n[Full output: /tmp/output.txt]")], $details), false));
+        $live = WebToolPresentation::event($end, '/project');
+        $this->assertSame("\n\n[Full output: /tmp/output.txt]", $live['presentation']['outputSuffix']);
+        $history = WebToolPresentation::message(['role' => 'toolResult', 'toolName' => 'bash', 'content' => $end['result']['content'], 'details' => $details], '/project');
+        $this->assertSame($live['presentation'], $history['presentation']);
+        unset($live['presentation']);
+        $this->assertSame($end, $live);
     }
 
     public function testADrawnPartIsCutBetweenCallsWhenThePromptIsFarBack(): void

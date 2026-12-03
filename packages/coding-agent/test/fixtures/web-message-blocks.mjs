@@ -66,7 +66,7 @@ const { escapeHtml, copyText } = await import(`${root}/utils.js`);
 // The page's own translate button and its rules (`attachTranslate()` in app.js), not a stub.
 const { t, needsTranslation, translateSettings, translateRequest } = await import(`${root}/i18n.js`);
 const { renderMarkdown } = await import(`${root}/markdown.js`);
-const { ToolCard, editPairs } = await import(`${root}/components/ToolCard.js`);
+const { ToolCard } = await import(`${root}/components/ToolCard.js`);
 const { ToolCardRenderer } = await import(`${root}/components/ToolCardRenderer.js`);
 const { ThinkingBlock } = await import(`${root}/components/ThinkingBlock.js`);
 const { EmptyState } = await import(`${root}/components/EmptyState.js`);
@@ -139,7 +139,7 @@ assert.equal(chatScroll.children.length, before + 1, 'live hook message was not 
 appendHookMessage(fixture.events.find(e => e.type === 'message_end' && e.message.role === 'custom' && e.message.display === false)?.message || { display: false });
 assert.equal(chatScroll.children.length, before + 1, 'hidden hook message was appended');
 
-const edit = new ToolCard({ toolCallId: 'edit1', toolName: 'edit', arguments: { path: 'a.php', oldText: 'preview-old', newText: 'preview-new' } });
+const edit = new ToolCard({ toolCallId: 'edit1', toolName: 'edit', arguments: { path: 'a.php', oldText: 'preview-old', newText: 'preview-new' }, presentation: fixture.previews[0] });
 edit.result = { content: [{ type: 'text', text: 'Edited' }], details: { diff: '-1 actual-old\n+1 actual-new' } };
 const editBody = edit.formatResultBody();
 assert.match(editBody, /actual-old/);
@@ -147,19 +147,19 @@ assert.doesNotMatch(editBody, /preview-old/);
 
 // The arguments' preview, before a result: `edits[]`, each pair drawn, and the top-level
 // `oldText`/`newText` a session saved before `edits[]` has.
-const multi = new ToolCard({ toolCallId: 'edit2', toolName: 'edit', arguments: { path: 'a.php', edits: [{ oldText: 'first-old', newText: 'first-new' }, { oldText: 'second-old', newText: 'second-new' }] } });
+const multi = new ToolCard({ toolCallId: 'edit2', toolName: 'edit', arguments: { path: 'a.php', edits: [{ oldText: 'first-old', newText: 'first-new' }, { oldText: 'second-old', newText: 'second-new' }] }, presentation: fixture.previews[1] });
 assert.match(multi.element.innerHTML, /first-old[\s\S]*first-new[\s\S]*second-old[\s\S]*second-new/);
 assert.match(edit.element.innerHTML, /preview-old[\s\S]*preview-new/, 'a saved session\'s edit lost its preview');
-const stringly = new ToolCard({ toolCallId: 'edit3', toolName: 'edit', arguments: { path: 'a.php', edits: '[{"oldText":"json-old","newText":"json-new"}]' } });
+const stringly = new ToolCard({ toolCallId: 'edit3', toolName: 'edit', arguments: { path: 'a.php', edits: '[{"oldText":"json-old","newText":"json-new"}]' }, presentation: fixture.previews[2] });
 assert.match(stringly.element.innerHTML, /json-old[\s\S]*json-new/);
-assert.equal(editPairs({ path: 'a.php', edits: [{ oldText: 'half' }] }), null, 'a half-written edit was drawn');
+assert.equal(fixture.previews[3].edits, null, 'a half-written edit was drawn');
 
 const write = new ToolCard({ toolCallId: 'write1', toolName: 'write', arguments: { path: 'b.php', content: 'written contents' } });
 write.result = { content: [{ type: 'text', text: 'Wrote 16 bytes' }] };
 assert.match(write.formatResultBody(), /written contents/);
 
 const bash = new ToolCard({ toolCallId: 'bash1', toolName: 'bash', arguments: { command: 'exit 3' } });
-bash.finish({ result: { content: [{ type: 'text', text: '' }], details: { exitCode: 3, fullOutputPath: '/tmp/full.txt' } }, isError: true });
+bash.finish({ result: { content: [{ type: 'text', text: '' }], details: { exitCode: 3, fullOutputPath: '/tmp/full.txt' } }, isError: true, presentation: fixture.bashNotes });
 assert.doesNotMatch(bash.element.querySelector('.tool-details-footer').textContent, /exit 3/, 'the output already says the exit code');
 assert.match(bash.element.querySelector('.tool-details-footer').textContent, /Full output: \/tmp\/full.txt/);
 assert.equal(bash.result, null, 'finished tool card released its raw result payload');

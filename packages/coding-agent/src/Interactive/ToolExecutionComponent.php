@@ -17,11 +17,8 @@ use Pig\CodingAgent\Theme\CodeHighlighter;
 use Pig\CodingAgent\Theme\Highlight;
 use Pig\CodingAgent\Theme\Themes;
 use Pig\CodingAgent\Tools\EditDiff;
-use Pig\CodingAgent\Tools\EditTool;
-use Pig\CodingAgent\Tools\Paths;
+use Pig\CodingAgent\ToolPresentation;
 use Pig\CodingAgent\Tools\Shell;
-use Pig\CodingAgent\Tools\Truncate;
-use Pig\CodingAgent\Tools\Truncation;
 use Pig\Tui\Ansi;
 use Pig\Tui\Component;
 use Pig\Tui\Components\Box;
@@ -255,7 +252,7 @@ final class ToolExecutionComponent extends Container
         }
 
         $path = $this->arguments['path'] ?? null;
-        $edits = self::edits($this->arguments);
+        $edits = ToolPresentation::edits($this->arguments);
 
         // Either may still be missing: a turn can end on a call whose arguments never
         // finished arriving, and then there is nothing to preview.
@@ -279,32 +276,6 @@ final class ToolExecutionComponent extends Container
         }
 
         $this->draw();
-    }
-
-    /**
-     * An edit call's replacements, in whichever shape its arguments came: `edits[]`, the same
-     * loosened as the tool loosens it (a JSON string, one object), or the top-level
-     * `oldText`/`newText` of a session saved before `edits[]` — upstream's
-     * `getRenderablePreviewInput()`, which reads both. Null when they are not (yet) whole.
-     *
-     * @param array<string, mixed> $arguments
-     * @return list<array{oldText: string, newText: string}>|null
-     */
-    private static function edits(array $arguments): ?array
-    {
-        $edits = EditTool::prepare($arguments)['edits'] ?? null;
-
-        if (!is_array($edits) || $edits === [] || !array_is_list($edits)) {
-            return null;
-        }
-
-        foreach ($edits as $edit) {
-            if (!is_string($edit['oldText'] ?? null) || !is_string($edit['newText'] ?? null)) {
-                return null;
-            }
-        }
-
-        return array_map(static fn (array $edit): array => ['oldText' => $edit['oldText'], 'newText' => $edit['newText']], $edits);
     }
 
     /** @param int|null $durationMs the execution time of a final result — the end event's, or the saved message's */
@@ -580,28 +551,10 @@ final class ToolExecutionComponent extends Container
 
     private function drawBash(): void
     {
-        $command = (string) ($this->arguments['command'] ?? '');
-        $shown = $command === '' ? Themes::theme()->fg('toolOutput', '...') : $command;
-        $timeout = $this->arguments['timeout'] ?? null;
-        $timeoutSuffix = is_numeric($timeout) && $timeout > 0 ? Themes::theme()->fg('muted', " (timeout {$timeout}s)") : '';
-
-        $this->box->addChild(new Text(Themes::theme()->fg('toolTitle', Style::bold('$ ' . $shown)) . $timeoutSuffix, 0, 0));
-
+        $this->box->addChild(new Text($this->displayHeading(), 0, 0));
         $output = trim($this->output());
-        $details = $this->details();
-        $truncation = self::truncation($details['truncation'] ?? null);
-        $fullOutputPath = is_string($details['fullOutputPath'] ?? null) ? $details['fullOutputPath'] : null;
-        $fullOutputError = is_string($details['fullOutputError'] ?? null) ? $details['fullOutputError'] : null;
-        // The model's footer names the file or why it could not be saved (upstream 8209929f).
-        $footerMarker = $fullOutputPath ?? $fullOutputError;
-
-        // Upstream's: the tool's own `[… Full output: …]` footer goes, since the warning below says it.
-        if (!$this->partial && ($truncation['truncated'] ?? false) && $footerMarker !== null && str_ends_with($output, ']')) {
-            $footer = strrpos($output, "\n\n[");
-
-            if ($footer !== false && str_contains(substr($output, $footer), $footerMarker)) {
-                $output = rtrim(substr($output, 0, $footer));
-            }
+        if (!$this->partial) {
+            $output = ToolPresentation::bashOutput($output, $this->details());
         }
 
         if ($output !== '') {
@@ -615,33 +568,14 @@ final class ToolExecutionComponent extends Container
             $this->box->addChild($this->bash);
         }
 
-        $this->drawBashStatus($truncation, $fullOutputPath, $fullOutputError);
+        $this->drawBashStatus();
     }
 
-    /**
-     * Upstream's warning and timer lines under the output, each with a blank line above it:
-     * `[Full output: <path>. Truncated: showing X of Y lines]`, then `Took 0.4s`.
-     *
-     * @param array<string, mixed>|null $truncation
-     */
-    private function drawBashStatus(?array $truncation, ?string $fullOutputPath, ?string $fullOutputError = null): void
+    private function drawBashStatus(): void
     {
-        $warnings = [];
-
-        if ($fullOutputPath !== null) {
-            $warnings[] = "Full output: {$fullOutputPath}";
-        } elseif ($fullOutputError !== null) {
-            $warnings[] = "Could not save the full output: {$fullOutputError}";
-        }
-
-        if ($truncation['truncated'] ?? false) {
-            $warnings[] = ($truncation['truncatedBy'] ?? null) === 'lines'
-                ? "Truncated: showing {$truncation['outputLines']} of {$truncation['totalLines']} lines"
-                : "Truncated: {$truncation['outputLines']} lines shown (" . Truncate::size((int) ($truncation['maxBytes'] ?? Truncate::MAX_BYTES)) . ' limit)';
-        }
-
-        if ($warnings !== []) {
-            $this->box->addChild(new Text("\n" . Themes::theme()->fg('warning', '[' . implode('. ', $warnings) . ']'), 0, 0));
+        $warning = ToolPresentation::warningText('bash', $this->details());
+        if ($warning !== '') {
+            $this->box->addChild(new Text("\n" . Themes::theme()->fg('warning', $warning), 0, 0));
         }
 
         $timer = $this->timerText();
@@ -678,23 +612,15 @@ final class ToolExecutionComponent extends Container
             'read' => $this->read(),
             'write' => $this->write(),
             'edit' => $this->edit(),
-            'ls' => $this->listing('ls', $this->path('.'), self::LIST_LINES),
-            'find' => $this->find(),
-            'grep' => $this->grep(),
+            'ls', 'find', 'grep' => $this->withOutput($this->displayHeading(), $this->tool === 'grep' ? self::MATCH_LINES : self::LIST_LINES),
             default => $this->generic(),
         };
     }
 
-    /** Upstream's `COMPACT_RESOURCE_FILE_NAMES`: read as a one-line label until expanded. */
-    private const array COMPACT_RESOURCE_FILES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
-
     private function read(): string
     {
         $raw = $this->rawPath();
-        $range = self::readRange($this->arguments['offset'] ?? null, $this->arguments['limit'] ?? null);
-        $rangeText = $range === '' ? '' : Themes::theme()->fg('warning', $range);
-        $compact = $this->expanded ? null : $this->compactRead($raw, $rangeText);
-        $text = $compact ?? $this->heading('read') . ' ' . $this->target($this->path()) . $rangeText;
+        $text = $this->displayHeading();
 
         // Collapsed, a read is its heading alone, as upstream's: the file is a ctrl+o away.
         if ($this->result === null || (!$this->expanded && !$this->failed)) {
@@ -716,86 +642,17 @@ final class ToolExecutionComponent extends Container
             $text .= $this->moreLines("{$remaining} more lines");
         }
 
-        $truncation = self::truncation($this->details()['truncation'] ?? null);
-
-        if ($truncation['truncated'] ?? false) {
-            $text .= "\n" . Themes::theme()->fg('warning', match (true) {
-                (bool) ($truncation['firstLineExceedsLimit'] ?? false) => '[First line exceeds ' . Truncate::size((int) ($truncation['maxBytes'] ?? Truncate::MAX_BYTES)) . ' limit]',
-                ($truncation['truncatedBy'] ?? null) === 'lines' => "[Truncated: showing {$truncation['outputLines']} of {$truncation['totalLines']} lines (" . ($truncation['maxLines'] ?? Truncate::MAX_LINES) . ' line limit)]',
-                default => "[Truncated: {$truncation['outputLines']} lines shown (" . Truncate::size((int) ($truncation['maxBytes'] ?? Truncate::MAX_BYTES)) . ' limit)]',
-            });
+        $warning = ToolPresentation::warningText('read', $this->details());
+        if ($warning !== '') {
+            $text .= "\n" . Themes::theme()->fg('warning', $warning);
         }
 
         return $text;
     }
 
-    /**
-     * Upstream's `formatCompactReadCall()`: a skill, one of pig's own docs, or an AGENTS/CLAUDE
-     * file, as one line with the expand key — null for any other file.
-     */
-    private function compactRead(string $raw, string $rangeText): ?string
-    {
-        if ($raw === '') {
-            return null;
-        }
-
-        $absolute = Paths::resolve($raw, $this->cwd ?? (getcwd() ?: '.'));
-        $file = basename($absolute);
-        $hint = Themes::theme()->fg('dim', " ({$this->expandKey} to expand)");
-
-        if ($file === 'SKILL.md') {
-            $label = basename(dirname($absolute)) ?: $file;
-
-            return Themes::theme()->fg('customMessageLabel', "\x1b[1m[skill]\x1b[22m ")
-                . Themes::theme()->fg('customMessageText', $label) . $rangeText . $hint;
-        }
-
-        // Upstream's `getPiDocsClassification()`: the package's README, docs/ and examples/.
-        $root = (string) realpath(dirname(__DIR__, 4));
-        $relative = $root !== '' && str_starts_with($absolute, $root . '/') ? substr($absolute, strlen($root) + 1) : null;
-
-        if ($relative !== null && ($relative === 'README.md' || str_starts_with($relative, 'docs/') || str_starts_with($relative, 'examples/'))) {
-            return Themes::theme()->fg('toolTitle', Style::bold('read docs')) . ' ' . Themes::theme()->fg('accent', $relative) . $rangeText . $hint;
-        }
-
-        if (in_array($file, self::COMPACT_RESOURCE_FILES, true)) {
-            $label = $this->cwd === null ? $absolute : Paths::relative($absolute, $this->cwd);
-
-            return Themes::theme()->fg('toolTitle', Style::bold('read resource')) . ' ' . Themes::theme()->fg('accent', $label) . $rangeText . $hint;
-        }
-
-        return null;
-    }
-
-    /** Upstream's `formatReadLineRange()`: `:start`, `:start-end`, or nothing. */
-    private static function readRange(mixed $offset, mixed $limit): string
-    {
-        if ($offset === null && $limit === null) {
-            return '';
-        }
-
-        $start = $offset === null ? 1 : (is_numeric($offset) ? (int) $offset : null);
-
-        if ($start === null) {
-            return '';
-        }
-
-        if ($limit === null) {
-            return ":{$start}";
-        }
-
-        if (!is_numeric($limit)) {
-            return '';
-        }
-
-        $end = $start + (int) $limit - 1;
-
-        return ":{$start}" . ($end !== 0 ? "-{$end}" : '');
-    }
-
     private function write(): string
     {
-        $text = $this->heading('write') . ' ' . $this->target($this->path());
+        $text = $this->displayHeading();
         $content = $this->arguments['content'] ?? '';
 
         if (!is_string($content)) {
@@ -841,7 +698,7 @@ final class ToolExecutionComponent extends Container
     private function edit(): string
     {
         $details = $this->details();
-        $text = $this->heading('edit') . ' ' . $this->target($this->path());
+        $text = $this->displayHeading();
 
         if ($this->failed) {
             $said = $this->output();
@@ -862,49 +719,6 @@ final class ToolExecutionComponent extends Container
         return $diff === '' ? $text : $text . "\n\n" . DiffView::render($diff);
     }
 
-    private function find(): string
-    {
-        $heading = $this->heading('find') . ' ' . Themes::theme()->fg('accent', (string) ($this->arguments['pattern'] ?? ''))
-            . Themes::theme()->fg('toolOutput', ' in ' . $this->path('.'))
-            . $this->limit(' (limit %s)');
-        $details = $this->details();
-        $warnings = array_values(array_filter([
-            ($details['resultLimitReached'] ?? null) ? "{$details['resultLimitReached']} results limit" : null,
-            $this->sizeLimitWarning($details),
-        ]));
-
-        return $this->withOutput($heading, self::LIST_LINES, $warnings);
-    }
-
-    private function grep(): string
-    {
-        $glob = $this->arguments['glob'] ?? null;
-        $heading = $this->heading('grep') . ' ' . Themes::theme()->fg('accent', '/' . (string) ($this->arguments['pattern'] ?? '') . '/')
-            . Themes::theme()->fg('toolOutput', ' in ' . $this->path('.'))
-            . (is_string($glob) && $glob !== '' ? Themes::theme()->fg('toolOutput', " ({$glob})") : '')
-            . $this->limit(' limit %s');
-        $details = $this->details();
-        $warnings = array_values(array_filter([
-            ($details['matchLimitReached'] ?? null) ? "{$details['matchLimitReached']} matches limit" : null,
-            $this->sizeLimitWarning($details),
-            ($details['linesTruncated'] ?? null) ? 'some lines truncated' : null,
-        ]));
-
-        return $this->withOutput($heading, self::MATCH_LINES, $warnings);
-    }
-
-    private function listing(string $name, string $path, int $lines): string
-    {
-        $heading = $this->heading($name) . ' ' . $this->target($path) . $this->limit(' (limit %s)');
-        $details = $this->details();
-        $warnings = array_values(array_filter([
-            ($details['entryLimitReached'] ?? null) ? "{$details['entryLimitReached']} entries limit" : null,
-            $this->sizeLimitWarning($details),
-        ]));
-
-        return $this->withOutput($heading, $lines, $warnings);
-    }
-
     /** Upstream's two fallbacks for a tool with no display of its own: the call, then the result straight under it. */
     private function generic(): string
     {
@@ -920,7 +734,7 @@ final class ToolExecutionComponent extends Container
      */
     private function callWithArgs(): string
     {
-        $header = $this->heading($this->tool);
+        $header = $this->drawHeading(ToolPresentation::genericHeading($this->tool, $this->arguments, $this->expanded));
 
         if ($this->arguments === []) {
             return $header;
@@ -939,14 +753,7 @@ final class ToolExecutionComponent extends Container
             return $header . "\n" . Themes::theme()->fg('muted', implode("\n", $lines));
         }
 
-        $pairs = implode(' ', array_map(
-            static fn (string|int $key, mixed $value): string => "{$key}=" . $json($value),
-            array_keys($this->arguments),
-            $this->arguments,
-        ));
-        $preview = mb_strlen($pairs) > 100 ? mb_substr($pairs, 0, 97) . '...' : $pairs;
-
-        return $header . ' ' . Themes::theme()->fg('muted', $preview);
+        return $header;
     }
 
     /**
@@ -982,34 +789,25 @@ final class ToolExecutionComponent extends Container
 
     // ---- the pieces they share --------------------------------------------------------
 
-    private function heading(string $name): string
+    private function displayHeading(): string
     {
-        return Themes::theme()->fg('toolTitle', Style::bold($name));
+        $parts = ToolPresentation::heading($this->tool, $this->arguments, $this->cwd, $this->expanded);
+        $text = $this->drawHeading($parts);
+        if ($this->tool === 'read' && $parts[0][0] !== 'read') {
+            $text .= Themes::theme()->fg('dim', " ({$this->expandKey} to expand)");
+        }
+        return $text;
     }
 
-    /** A path, or a placeholder while the model is still writing one. */
-    private function target(string $path): string
+    private function drawHeading(array $parts): string
     {
-        return $path === ''
-            ? Themes::theme()->fg('toolOutput', '...')
-            : Themes::theme()->fg('accent', $path);
+        return implode('', array_map(static fn (array $part): string => $part[0] === '' ? '' : Themes::theme()->fg(
+            $part[1],
+            in_array($part[1], ['toolTitle', 'customMessageLabel'], true) ? Style::bold($part[0]) : $part[0],
+        ), $parts));
     }
 
-    /** The `limit` argument as upstream writes it for this tool, or nothing. */
-    private function limit(string $format): string
-    {
-        $limit = $this->arguments['limit'] ?? null;
-
-        return $limit === null ? '' : Themes::theme()->fg('toolOutput', sprintf($format, (string) $limit));
-    }
-
-    /**
-     * Upstream's ls / find / grep result: the text trimmed, the first $lines of it, the hint, and
-     * `[Truncated: …]` for what the tool says it left out.
-     *
-     * @param list<string> $warnings
-     */
-    private function withOutput(string $heading, int $lines, array $warnings): string
+    private function withOutput(string $heading, int $lines): string
     {
         if ($this->result === null) {
             return $heading;
@@ -1029,21 +827,12 @@ final class ToolExecutionComponent extends Container
             }
         }
 
-        if ($warnings !== []) {
-            $text .= ($output === '' ? "\n\n" : "\n") . Themes::theme()->fg('warning', '[Truncated: ' . implode(', ', $warnings) . ']');
+        $warning = ToolPresentation::warningText($this->tool, $this->details());
+        if ($warning !== '') {
+            $text .= ($output === '' ? "\n\n" : "\n") . Themes::theme()->fg('warning', $warning);
         }
 
         return $text;
-    }
-
-    /** `50KB limit` when the tool cut its output by size, as upstream's warnings say it. */
-    private function sizeLimitWarning(array $details): ?string
-    {
-        $truncation = self::truncation($details['truncation'] ?? null);
-
-        return ($truncation['truncated'] ?? false)
-            ? Truncate::size((int) ($truncation['maxBytes'] ?? Truncate::MAX_BYTES)) . ' limit'
-            : null;
     }
 
     /** Upstream's `... (N more lines, ctrl+o to expand)`, on a line of its own. */
@@ -1064,21 +853,6 @@ final class ToolExecutionComponent extends Container
         $details = $this->result?->details;
 
         return is_array($details) ? $details : [];
-    }
-
-    /**
-     * A `Truncation` as an array: the object while the session is live, its JSON once it was read
-     * back from the file.
-     *
-     * @return array<string, mixed>|null
-     */
-    private static function truncation(mixed $truncation): ?array
-    {
-        return match (true) {
-            $truncation instanceof Truncation => get_object_vars($truncation),
-            is_array($truncation) => $truncation,
-            default => null,
-        };
     }
 
     /**
@@ -1199,26 +973,9 @@ final class ToolExecutionComponent extends Container
     }
 
 
-    /** The path argument as the model wrote it — `file_path` too, as upstream reads it. */
     private function rawPath(): string
     {
-        $path = $this->arguments['file_path'] ?? $this->arguments['path'] ?? '';
-
-        return is_string($path) ? $path : '';
-    }
-
-    /** The path argument, shortened to `~` where it is under home. */
-    private function path(string $fallback = ''): string
-    {
-        $path = $this->rawPath() ?: $fallback;
-
-        if ($path === '') {
-            return '';
-        }
-
-        $home = Paths::expand('~');
-
-        return $home !== '~' && str_starts_with($path, $home) ? '~' . substr($path, strlen($home)) : $path;
+        return ToolPresentation::rawPath($this->arguments);
     }
 
     private static function tabs(string $text): string

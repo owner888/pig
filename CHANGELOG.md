@@ -47,7 +47,8 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
-- Share the tool-card start, update and finish lifecycle between terminal and Web/RPC adapters using the existing tool events, and reuse the Web adapter for history replay. Existing tool renderers and RPC payloads are unchanged.
+- Share the tool-card start, update and finish lifecycle between terminal and Web/RPC adapters using the existing tool events, and reuse the Web adapter for history replay. Existing native components and child RPC payloads are preserved.
+- Share built-in tool headings, edit preview normalization, output truncation warnings and bash footer selection between terminal and Web. Browser presentation fields are derived at the Web boundary, including history replay, without changing session files or the child RPC protocol.
 
 ## [2.0.60] - 2026-12-03
 

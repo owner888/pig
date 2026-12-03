@@ -75,6 +75,7 @@ export class ToolCard {
     this.toolCallId = evt.toolCallId;
     this.toolName = evt.toolName || "";
     this.args = evt.arguments || {};
+    this.presentation = evt.presentation || {};
     this.rawOutput = "";
     this.result = null;
     this.isError = false;
@@ -93,38 +94,14 @@ export class ToolCard {
     this.element.className = "tool-card";
     this.element.dataset.tool = this.toolName;
     this.element.dataset.args = JSON.stringify(this.args);
+    this.element.dataset.presentation = JSON.stringify(this.presentation);
 
     this.renderInitial();
   }
 
-  /** The path argument as the model wrote it — `file_path` too, as upstream reads it. */
-  rawPath() {
-    const path = this.args.file_path ?? this.args.path;
-    return typeof path === "string" ? path : "";
-  }
-
   getDisplayTitle() {
     const args = this.args;
-    const limit = (format) => (args.limit === undefined || args.limit === null ? "" : format.replace("%s", String(args.limit)));
     switch (this.toolName) {
-      case "bash": {
-        const cmd = args.command || "";
-        const timeout = Number(args.timeout) > 0 ? ` (timeout ${args.timeout}s)` : "";
-        return `$ ${cmd}${timeout}`;
-      }
-      case "read":
-        return compactRead(this.rawPath()) ?? `read ${this.rawPath()}${readRange(args.offset, args.limit)}`;
-      case "edit":
-        return `edit ${this.rawPath()}`;
-      case "write":
-        return `write ${this.rawPath()}`;
-      // Upstream's titles: grep writes ` limit N`, find and ls ` (limit N)`.
-      case "grep":
-        return `grep /${args.pattern || ""}/ in ${args.path || "."}${args.glob ? ` (${args.glob})` : ""}${limit(" limit %s")}`;
-      case "find":
-        return `find ${args.pattern || ""} in ${args.path || "."}${limit(" (limit %s)")}`;
-      case "ls":
-        return `ls ${args.path || "."}${limit(" (limit %s)")}`;
       // pig-web-search's: `queries` and `urls` as pi-web-access takes them, or the one `query`/`url`.
       case "web_search": {
         const queries = Array.isArray(args.queries) && args.queries.length > 0 ? args.queries : [args.query || ""];
@@ -145,7 +122,7 @@ export class ToolCard {
       case "codemode":
         return "codemode";
       default:
-        return callWithArgs(this.toolName, args);
+        return this.presentation.title ?? this.toolName;
     }
   }
 
@@ -154,7 +131,7 @@ export class ToolCard {
     const isExpanded = this.config.defaultOpen;
 
     let bodyHtml = "";
-    const edits = this.toolName === "edit" ? editPairs(this.args) : null;
+    const edits = this.editPreview();
     if (edits) {
       bodyHtml = edits.map((edit) => renderDiff(edit.oldText, edit.newText)).join("");
     } else if (this.toolName === "codemode" && typeof this.args.code === "string") {
@@ -367,7 +344,7 @@ export class ToolCard {
     el.hidden = false;
   }
 
-  finish({ result, isError, nestedCalls }) {
+  finish({ result, isError, nestedCalls, presentation }) {
     this.isFinished = true;
     this.isError = !!isError;
     this.result = result;
@@ -388,7 +365,7 @@ export class ToolCard {
     drawProgress(this.element, undefined);
     const body = this.element.querySelector(".tool-body");
     if (body) {
-      body.innerHTML = bodyCopyButton() + this.formatResultBody();
+      body.innerHTML = bodyCopyButton() + this.formatResultBody(presentation);
       if (this.isError) {
         body.classList.add("expanded");
         this.element.querySelector(".tool-header-chevron")?.classList.add("expanded");
@@ -396,57 +373,30 @@ export class ToolCard {
     }
     // Status and truncation must remain visible even when the output is collapsed.
     const footer = this.element.querySelector(".tool-details-footer");
-    footer.textContent = this.#resultNotes().join("\n");
+    footer.textContent = this.#resultNotes(presentation);
     footer.hidden = footer.textContent === "";
     this.result = null;
     this.rawOutput = "";
     this.args = {};
     delete this.element.dataset.args;
+    this.presentation = {};
+    delete this.element.dataset.presentation;
   }
 
-  /**
-   * Upstream's warning lines, which stay visible with the card collapsed: what the tool left
-   * out, from its details. The exit code and a cancel are not repeated — the output says them.
-   */
-  #resultNotes() {
-    const det = this.result?.details;
-    if (!det || typeof det !== "object") return [];
-    const tr = det.truncation && typeof det.truncation === "object" ? det.truncation : null;
-    const cut = !!tr?.truncated;
-    const size = formatSize(Number(tr?.maxBytes) || 50 * 1024);
-    switch (this.toolName) {
-      case "bash": {
-        const parts = [];
-        if (det.fullOutputPath) parts.push(t("full_output", { path: det.fullOutputPath }));
-        if (cut) parts.push(tr.truncatedBy === "lines"
-          ? t("truncated_showing", { shown: tr.outputLines, total: tr.totalLines })
-          : t("truncated_shown", { shown: tr.outputLines, size }));
-        return parts.length ? [`[${parts.join(". ")}]`] : [];
-      }
-      case "read":
-        if (!cut) return [];
-        if (tr.firstLineExceedsLimit) return [`[${t("first_line_exceeds", { size })}]`];
-        return [`[${tr.truncatedBy === "lines"
-          ? t("truncated_read_lines", { shown: tr.outputLines, total: tr.totalLines, max: tr.maxLines || 2000 })
-          : t("truncated_shown", { shown: tr.outputLines, size })}]`];
-      case "ls":
-      case "find":
-      case "grep": {
-        const what = [
-          det.entryLimitReached ? t("limit_entries", { count: det.entryLimitReached }) : null,
-          det.resultLimitReached ? t("limit_results", { count: det.resultLimitReached }) : null,
-          det.matchLimitReached ? t("limit_matches", { count: det.matchLimitReached }) : null,
-          cut ? t("limit_size", { size }) : null,
-          det.linesTruncated ? t("limit_long_lines") : null,
-        ].filter(Boolean);
-        return what.length ? [`[${t("truncated_limits", { what: what.join(", ") })}]`] : [];
-      }
-      default:
-        return det.notice ? [det.notice] : [];
-    }
+  #resultNotes(presentation) {
+    const warnings = presentation?.warnings || [];
+    if (warnings.length === 0) return presentation?.notice || "";
+    const parts = warnings.map(([key, params]) => t(key, params));
+    return warnings[0][0].startsWith("limit_")
+      ? `[${t("truncated_limits", { what: parts.join(", ") })}]`
+      : `[${parts.join(". ")}]`;
   }
 
-  formatResultBody() {
+  editPreview() {
+    return this.presentation.edits === true ? this.args.edits : this.presentation.edits;
+  }
+
+  formatResultBody(presentation) {
     const result = this.result;
     if (result === undefined || result === null) {
       return "";
@@ -482,13 +432,8 @@ export class ToolCard {
       textOutput = JSON.stringify(result, null, 2);
     }
 
-    // Upstream's: the tool's own `[… Full output: …]` footer goes, since the warning says it.
-    const det = result?.details;
-    if (this.toolName === "bash" && det?.fullOutputPath && det?.truncation?.truncated) {
-      const footer = textOutput.lastIndexOf("\n\n[");
-      if (footer !== -1 && textOutput.trimEnd().endsWith("]") && textOutput.slice(footer).includes(det.fullOutputPath)) {
-        textOutput = textOutput.slice(0, footer).trimEnd();
-      }
+    if (presentation?.outputSuffix && textOutput.endsWith(presentation.outputSuffix)) {
+      textOutput = textOutput.slice(0, -presentation.outputSuffix.length);
     }
 
     this.rawOutput = textOutput;
@@ -502,7 +447,7 @@ export class ToolCard {
       this.rawOutput = textOutput;
       return codemodeResult(this.args.code, result, this.isError) + imagesHtml;
     }
-    const edits = !this.isError && this.toolName === "edit" ? editPairs(this.args) : null;
+    const edits = !this.isError ? this.editPreview() : null;
     if (edits) {
       return edits.map((edit) => renderDiff(edit.oldText, edit.newText)).join("") + imagesHtml;
     }
@@ -555,63 +500,6 @@ if (typeof window !== "undefined") {
   };
 }
 
-/** Upstream's `COMPACT_RESOURCE_FILE_NAMES`. */
-const COMPACT_RESOURCE_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
-
-/** Upstream's `formatCompactReadCall()`: a skill or an AGENTS/CLAUDE file as one label, or null. */
-/**
- * An edit call's `{oldText, newText}` pairs, in whichever shape its arguments came — `edits[]`,
- * `edits` as a JSON string or as one object, or the top-level `oldText`/`newText` of a session
- * saved before `edits[]` — as `EditTool::prepare()` reads them. Null when they are not (yet) whole.
- */
-export function editPairs(args) {
-  const isPair = (value) => value !== null && typeof value === "object" && !Array.isArray(value)
-    && typeof value.oldText === "string" && typeof value.newText === "string";
-  let edits = args?.edits;
-  if (typeof edits === "string") {
-    try {
-      edits = JSON.parse(edits);
-    } catch {
-      // Not JSON: the tool leaves it for its schema to refuse, so there are no edits to draw.
-      edits = undefined;
-    }
-  }
-  edits = isPair(edits) ? [edits] : Array.isArray(edits) ? [...edits] : [];
-  if (typeof args?.oldText === "string" && typeof args?.newText === "string") {
-    edits.push({ oldText: args.oldText, newText: args.newText });
-  }
-  return edits.length > 0 && edits.every(isPair) ? edits : null;
-}
-
-function compactRead(path) {
-  if (!path) return null;
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  const file = parts.at(-1) || "";
-  if (file === "SKILL.md") return `[skill] ${parts.at(-2) || file}`;
-  if (COMPACT_RESOURCE_FILES.includes(file)) return `read resource ${path}`;
-  return null;
-}
-
-/** Upstream's `formatReadLineRange()`: `:start`, `:start-end`, or nothing. */
-function readRange(offset, limit) {
-  if (offset === undefined && limit === undefined) return "";
-  const start = offset === undefined ? 1 : Number(offset);
-  if (!Number.isFinite(start)) return "";
-  if (limit === undefined) return `:${start}`;
-  if (!Number.isFinite(Number(limit))) return "";
-  const end = start + Number(limit) - 1;
-  return `:${start}${end !== 0 ? `-${end}` : ""}`;
-}
-
-/** Upstream's `formatToolCallWithArgs()`, collapsed: `name key=value …`, cut to 100 characters. */
-function callWithArgs(name, args) {
-  const entries = Object.entries(args || {});
-  if (entries.length === 0) return name;
-  const pairs = entries.map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(" ");
-  return `${name} ${pairs.length > 100 ? `${pairs.slice(0, 97)}...` : pairs}`;
-}
-
-/** `Truncate::size()`. */
 function formatSize(bytes) {
   if (bytes < 1024) return `${bytes}B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;

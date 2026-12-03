@@ -25,6 +25,7 @@ use Pig\CodingAgent\Web\Push\PushStore;
 use Pig\CodingAgent\Web\Push\WebPush;
 use Pig\CodingAgent\Web\WebLogin;
 use Pig\CodingAgent\Web\WebMode;
+use Pig\CodingAgent\Web\WebToolPresentation;
 
 /**
  * The web shell against the fake rpc agent: the page and the lists over HTTP, and the bind /
@@ -2047,19 +2048,10 @@ final class WebModeTest extends TestCase
         globalThis.window = globalThis; globalThis.localStorage = { getItem: () => "en", setItem() {} };
         Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
         const { ToolCard } = await import(process.argv[2] + "/components/ToolCard.js");
-        const title = (toolName, args) => new ToolCard({ toolCallId: "t", toolName, arguments: args }).getDisplayTitle();
-
-        assert.equal(title("read", { path: "/x/skills/deploy/SKILL.md" }), "[skill] deploy");
-        assert.equal(title("read", { path: "AGENTS.md" }), "read resource AGENTS.md");
-        assert.equal(title("read", { path: "a.php", offset: 5, limit: 25 }), "read a.php:5-29");
-        assert.equal(title("grep", { pattern: "todo", limit: 5 }), "grep /todo/ in . limit 5");
-        assert.equal(title("find", { pattern: "*.php", limit: 9 }), "find *.php in . (limit 9)");
-        assert.equal(title("ls", { limit: 3 }), "ls . (limit 3)");
-        assert.equal(title("weather", { city: "Singapore", days: 3 }), 'weather city="Singapore" days=3');
-        assert.equal(title("bash", { command: "make", timeout: 30 }), "$ make (timeout 30s)");
-        assert.equal(title("web_search", { queries: ["a", "b"] }), 'web_search "a", "b"');
-        assert.equal(title("fetch_content", { url: "https://x" }), "fetch_content https://x");
-
+        const fixture = JSON.parse(Buffer.from(process.argv[3], "base64").toString("utf8"));
+        for (const [toolName, args, presentation, expected] of fixture.titles) {
+          assert.equal(new ToolCard({ toolCallId: "t", toolName, arguments: args, presentation }).getDisplayTitle(), expected);
+        }
         // A running tool's `details.progress`: a bar under the header with the update's first line,
         // gone when an update has none and when the tool ends.
         const running = new ToolCard({ toolCallId: "t", toolName: "web_search", arguments: {} });
@@ -2073,19 +2065,11 @@ final class WebModeTest extends TestCase
         running.finish({ result: { content: [{ type: "text", text: "x" }] }, isError: false });
         assert.equal(bar.hidden, true);
 
-        const notes = (toolName, details, text = "x") => {
+        for (const [toolName, details, presentation, expected] of fixture.notes) {
           const c = new ToolCard({ toolCallId: "t", toolName, arguments: {} });
-          c.finish({ result: { content: [{ type: "text", text }], details }, isError: false });
-          return c.element.querySelector(".tool-details-footer").textContent;
-        };
-        assert.equal(notes("bash", { exitCode: 2 }), "", "the output already says the exit code");
-        assert.equal(
-          notes("bash", { fullOutputPath: "/tmp/o.log", truncation: { truncated: true, truncatedBy: "lines", outputLines: 2000, totalLines: 9000 } }),
-          "[Full output: /tmp/o.log. Truncated: showing 2000 of 9000 lines]",
-        );
-        assert.equal(notes("grep", { matchLimitReached: 5, linesTruncated: true }), "[Truncated: 5 matches limit, some lines truncated]");
-        assert.equal(notes("ls", { entryLimitReached: 200 }), "[Truncated: 200 entries limit]");
-        // The calls a tool made through the session: rows under the header, live from the nested
+          c.finish({ result: { content: [{ type: "text", text: "x" }], details }, isError: false, presentation });
+          assert.equal(c.element.querySelector(".tool-details-footer").textContent, expected);
+        }        // The calls a tool made through the session: rows under the header, live from the nested
         // events and, read back, from the result's `nestedCalls`; a codemode card lists its own.
         const nested = new ToolCard({ toolCallId: "p", toolName: "orchestrate", arguments: {} });
         nested.nestedStart({ toolCallId: "p/1", toolName: "read", args: { path: "a.php" } });
@@ -2118,12 +2102,34 @@ final class WebModeTest extends TestCase
         console.log("titles ok");
         JS;
 
+        $titles = [
+            ['read', ['path' => '/x/skills/deploy/SKILL.md'], '[skill] deploy'],
+            ['read', ['path' => 'AGENTS.md'], 'read resource AGENTS.md'],
+            ['read', ['path' => 'a.php', 'offset' => 5, 'limit' => 25], 'read a.php:5-29'],
+            ['grep', ['pattern' => 'todo', 'limit' => 5], 'grep /todo/ in . limit 5'],
+            ['find', ['pattern' => '*.php', 'limit' => 9], 'find *.php in . (limit 9)'],
+            ['ls', ['limit' => 3], 'ls . (limit 3)'],
+            ['weather', ['city' => 'Singapore', 'days' => 3], 'weather city="Singapore" days=3'],
+            ['bash', ['command' => 'make', 'timeout' => 30], '$ make (timeout 30s)'],
+            ['web_search', ['queries' => ['a', 'b']], 'web_search "a", "b"'],
+            ['fetch_content', ['url' => 'https://x'], 'fetch_content https://x'],
+        ];
+        $notes = [
+            ['bash', ['exitCode' => 2], ''],
+            ['bash', ['fullOutputPath' => '/tmp/o.log', 'truncation' => ['truncated' => true, 'truncatedBy' => 'lines', 'outputLines' => 2000, 'totalLines' => 9000]], '[Full output: /tmp/o.log. Truncated: showing 2000 of 9000 lines]'],
+            ['grep', ['matchLimitReached' => 5, 'linesTruncated' => true], '[Truncated: 5 matches limit, some lines truncated]'],
+            ['ls', ['entryLimitReached' => 200], '[Truncated: 200 entries limit]'],
+        ];
+        $fixture = base64_encode(json_encode([
+            'titles' => array_map(static fn (array $case): array => [$case[0], $case[1], WebToolPresentation::call($case[0], $case[1], '/project'), $case[2]], $titles),
+            'notes' => array_map(static fn (array $case): array => [$case[0], $case[1], WebToolPresentation::result($case[0], $case[1]), $case[2]], $notes),
+        ], JSON_THROW_ON_ERROR));
         $file = tempnam(sys_get_temp_dir(), 'pig-tt-') . '.mjs';
         file_put_contents($file, $script);
         try {
             $out = [];
             $code = 0;
-            exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' ' . escapeshellarg($root) . ' 2>&1', $out, $code);
+            exec(escapeshellarg($node) . ' ' . escapeshellarg($file) . ' ' . escapeshellarg($root) . ' ' . escapeshellarg($fixture) . ' 2>&1', $out, $code);
             $this->assertSame(0, $code, implode("\n", $out));
             $this->assertStringContainsString('titles ok', implode("\n", $out));
         } finally {

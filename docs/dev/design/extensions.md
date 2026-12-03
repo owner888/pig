@@ -335,8 +335,14 @@ copies of the arguments, result content, details, call IDs or timing. `TuiToolCa
 connects those events to the existing `ToolExecutionComponent`; `RpcToolCardRenderer` forwards
 those same events through `RpcEvents` to the browser's `ToolCardRenderer.js`, which connects them
 to the existing `ToolCard`. Web history replay uses the same adapter. None of these adapters
-executes a tool or defines a tool-specific layout. Custom PHP component render callbacks remain
-TUI-specific; sharing the lifecycle does not make a PHP closure executable in the browser.
+executes a tool or defines a tool-specific layout. `ToolPresentation` shares built-in headings,
+edit argument normalization, truncation warnings and bash footer selection. The terminal styles
+its text segments; `WebToolPresentation` attaches derived presentation fields to browser-bound
+RPC events and history responses, not to the child RPC protocol or session file. Warnings retain
+translation keys and values so the browser uses its current locale. Canonical edit inputs are
+referenced rather than copied. Terminal layout, highlighting, image rendering and expansion stay
+in their native components. Custom PHP render callbacks remain TUI-specific; sharing presentation
+rules does not make a PHP closure executable in the browser.
 
 `CustomToolAPI.ui` is ported as `ExtensionUi`, in both `$pig->ui()` and the context handed to
 `execute`. Nothing of upstream's custom-tool module is left out.

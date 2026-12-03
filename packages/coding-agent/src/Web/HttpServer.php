@@ -2050,6 +2050,7 @@ final class HttpServer
             return;
         }
 
+        $browserEvent = WebToolPresentation::event($browserEvent, $managed->cwd);
         $base = ($browserEvent['type'] ?? null) === 'session_ended' ? $browserEvent : ['type' => 'rpc_event', 'event' => $browserEvent];
         $type = $browserEvent['type'] ?? null;
         $toolCallId = is_string($browserEvent['toolCallId'] ?? null) ? $browserEvent['toolCallId'] : null;

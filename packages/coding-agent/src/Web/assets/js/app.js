@@ -1852,8 +1852,9 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         toolCallId: evt.toolCallId,
         toolName: card.dataset.tool || "tool",
         arguments: args,
+        presentation: card.dataset.presentation ? JSON.parse(card.dataset.presentation) : {},
       });
-      replacement.finish({ result: evt.result, isError: evt.isError });
+      replacement.finish(evt);
       card.replaceWith(replacement.element);
     }
 
@@ -2403,7 +2404,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         chatScroll.querySelector(".empty-state-hero")?.remove();
       });
 
-      const card = new ToolCard({ toolCallId: "bang-" + Date.now(), toolName: "bash", arguments: { command } });
+      const card = new ToolCard({ toolCallId: "bang-" + Date.now(), toolName: "bash", arguments: { command }, presentation: { title: "$ " + command } });
       if (!remember) {
         const title = card.element.querySelector(".tool-header-title");
         if (title) title.textContent = "$$ " + command;
@@ -2428,6 +2429,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         if (data?.fullOutputPath) details.fullOutputPath = data.fullOutputPath;
         card.finish({
           result: { content: [{ type: "text", text: data?.output ?? "" }], details },
+          presentation: data?.presentation,
           isError: !!data?.cancelled || (typeof data?.exitCode === "number" && data.exitCode !== 0),
         });
       } catch (err) {
@@ -4226,7 +4228,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
                 tb.finish();
                 chatScroll.appendChild(tb.element);
               } else if (c.type === "tool_call" || c.type === "toolCall") {
-                toolCardRenderer.start(tab, { toolCallId: c.id, toolName: c.name, args: c.arguments }, { replay: true });
+                toolCardRenderer.start(tab, { toolCallId: c.id, toolName: c.name, args: c.arguments, presentation: c.presentation }, { replay: true });
               } else if (c.type === "text" && c.text) {
                 const block = document.createElement("div");
                 block.className = "msg-block msg-assistant prose";
@@ -4247,16 +4249,17 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           toolCardRenderer.finish(tab, {
             toolCallId: m.toolCallId, toolName: m.toolName,
             result: { content: m.content || [], details: m.details },
-            isError: m.isError, nestedCalls: m.nestedCalls,
+            isError: m.isError, nestedCalls: m.nestedCalls, presentation: m.presentation,
           }, { replay: true });
         } else if (m.role === "compactionSummary" || m.role === "branchSummary") {
           appendSummaryMessage(m);
         } else if (m.role === "custom") {
           appendHookMessage(m);
         } else if (m.role === "bashExecution") {
-          const card = new ToolCard({ toolCallId: `bash-${m.timestamp}`, toolName: "bash", arguments: { command: m.command } });
+          const card = new ToolCard({ toolCallId: `bash-${m.timestamp}`, toolName: "bash", arguments: { command: m.command }, presentation: { title: "$ " + m.command } });
           card.finish({
             result: { content: [{ type: "text", text: m.output }], details: { exitCode: m.exitCode, cancelled: m.cancelled, fullOutputPath: m.fullOutputPath } },
+            presentation: m.presentation,
             isError: !!m.cancelled || (typeof m.exitCode === "number" && m.exitCode !== 0),
           });
           chatScroll.appendChild(card.element);
