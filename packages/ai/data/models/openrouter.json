@@ -2337,9 +2337,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.13,
-            "output": 0.23,
-            "cacheRead": 0.125,
+            "input": 0.0456,
+            "output": 0.27,
+            "cacheRead": 0.035,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2492,9 +2492,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.2741,
+            "input": 0.2863,
             "output": 4.4,
-            "cacheRead": 0.27,
+            "cacheRead": 0.29,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -12542,9 +12542,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.084,
-            "output": 0.123,
-            "cacheRead": 0.075,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.0765,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -16060,9 +16060,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.2741,
+            "input": 0.2863,
             "output": 4.4,
-            "cacheRead": 0.27,
+            "cacheRead": 0.29,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16101,7 +16101,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 384000,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -16896,13 +16896,13 @@
             "image"
         ],
         "cost": {
-            "input": 1.2,
-            "output": 4.0,
-            "cacheRead": 0.1,
+            "input": 0.7,
+            "output": 2.2,
+            "cacheRead": 0.13,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
