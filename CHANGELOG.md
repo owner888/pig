@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Changed
+
+- Share the tool-card start, update and finish lifecycle between terminal and Web/RPC adapters using the existing tool events, and reuse the Web adapter for history replay. Existing tool renderers and RPC payloads are unchanged.
+
 ## [2.0.60] - 2026-12-03
 
 ### Added

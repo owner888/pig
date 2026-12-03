@@ -124,6 +124,7 @@ use Pig\CodingAgent\Session\SessionInfo;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\TreeJump;
 use Pig\CodingAgent\Settings;
+use Pig\CodingAgent\ToolCardRenderer;
 use Pig\CodingAgent\Theme\InteractiveThemeController;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\ThemeJson;
@@ -270,6 +271,7 @@ final class InteractiveMode
 
     /** @var array<string, ToolExecutionComponent> by tool call id */
     private array $tools = [];
+    private ?ToolCardRenderer $toolCardRenderer = null;
 
     /** ctrl+o: more of everything — tool output, and the full key list. */
     private bool $expanded = false;
@@ -8422,9 +8424,9 @@ final class InteractiveMode
             $event instanceof MessageStartEvent => $this->onMessageStart($event),
             $event instanceof MessageUpdateEvent => $this->onMessageUpdate($event),
             $event instanceof MessageEndEvent => $this->onMessageEnd($event),
-            $event instanceof ToolExecutionStartEvent => $this->onToolStart($event),
-            $event instanceof ToolExecutionUpdateEvent => $this->onToolUpdate($event),
-            $event instanceof ToolExecutionEndEvent => $this->onToolEnd($event),
+            $event instanceof ToolExecutionStartEvent => $this->toolCardRenderer()->start($event),
+            $event instanceof ToolExecutionUpdateEvent => $this->toolCardRenderer()->update($event),
+            $event instanceof ToolExecutionEndEvent => $this->toolCardRenderer()->finish($event),
             $event instanceof AgentEndEvent => $this->onEnd(),
 
             // The session's own, from between one run and the next. See `AgentEvent`.
@@ -8872,33 +8874,15 @@ final class InteractiveMode
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('warning', $line), 1, 0));
     }
 
-    private function onToolStart(ToolExecutionStartEvent $event): void
+    private function toolCardRenderer(): ToolCardRenderer
     {
-        // Nested calls (from codemode scripts) are shown inside their parent's row.
-        if ($event->parentToolCallId !== null) {
-            return;
-        }
-
-        if (!isset($this->tools[$event->toolCallId])) {
-            $this->addTool($event->toolCallId, $event->toolName, $event->arguments);
-        }
-    }
-
-    private function onToolUpdate(ToolExecutionUpdateEvent $event): void
-    {
-        ($this->tools[$event->toolCallId] ?? null)?->updateResult($event->partialResult, false, true);
-    }
-
-    private function onToolEnd(ToolExecutionEndEvent $event): void
-    {
-        $tool = $this->tools[$event->toolCallId] ?? null;
-
-        if ($tool === null) {
-            return;
-        }
-
-        $tool->updateResult($event->result, $event->isError, durationMs: $event->durationMs);
-        unset($this->tools[$event->toolCallId]);
+        return $this->toolCardRenderer ??= new TuiToolCardRenderer(
+            fn (string $id): ?ToolExecutionComponent => $this->tools[$id] ?? null,
+            $this->addTool(...),
+            function (string $id): void {
+                unset($this->tools[$id]);
+            },
+        );
     }
 
     private function onEnd(): void

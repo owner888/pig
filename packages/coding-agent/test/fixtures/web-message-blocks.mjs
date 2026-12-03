@@ -33,7 +33,7 @@ class Element {
       contains: (name) => this.className.split(/\s+/).includes(name),
     };
   }
-  appendChild(child) { this.children.push(child); child.parentNode = this; this.scrollHeight = this.children.length * 100; return child; }
+  appendChild(child) { this.children.push(child); child.parentNode = this; child.isConnected = true; this.scrollHeight = this.children.length * 100; return child; }
   insertBefore(child) { this.children.unshift(child); child.parentNode = this; return child; }
   addEventListener() {}
   removeEventListener() {}
@@ -67,6 +67,7 @@ const { escapeHtml, copyText } = await import(`${root}/utils.js`);
 const { t, needsTranslation, translateSettings, translateRequest } = await import(`${root}/i18n.js`);
 const { renderMarkdown } = await import(`${root}/markdown.js`);
 const { ToolCard, editPairs } = await import(`${root}/components/ToolCard.js`);
+const { ToolCardRenderer } = await import(`${root}/components/ToolCardRenderer.js`);
 const { ThinkingBlock } = await import(`${root}/components/ThinkingBlock.js`);
 const { EmptyState } = await import(`${root}/components/EmptyState.js`);
 
@@ -90,8 +91,15 @@ const start = app.indexOf('function appendSummaryMessage');
 const end = app.indexOf('    // ---- boot', start);
 assert.notEqual(start, -1);
 assert.notEqual(end, -1);
-const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolCard', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
-const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolCard, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest);
+const toolCardRenderer = new ToolCardRenderer({
+  create: event => new ToolCard(event),
+  append: card => chatScroll.appendChild(card.element),
+  textOf,
+  progressFallback: () => assert.fail('Unexpected progress fallback'),
+  finishFallback: () => assert.fail('Unexpected finish fallback'),
+});
+const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolCard', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolCardRenderer', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
+const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolCard, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolCardRenderer);
 
 renderMessages(fixture.messages);
 const html = chatScroll.children.map((c) => c.innerHTML).join('\n');
@@ -159,6 +167,28 @@ assert.equal(bash.rawOutput, '', 'finished tool card released its raw output cop
 assert.equal(bash.element.dataset.args, undefined, 'finished tool card released its serialized arguments');
 assert.equal(active.toolCards.size, 0, 'completed tool cards are not retained in the tab map');
 assert.equal(active.lastScrollTop, chatScroll.scrollTop, 'redrawing messages updates lastScrollTop so a shorter page is not read as scrolling up');
+
+// The PHP RPC adapter and browser adapter agree on the lifecycle and original payload.
+const [startEvent, progressEvent, nestedStart, nestedEnd, finishEvent] = fixture.toolEvents;
+const liveCount = chatScroll.children.length;
+toolCardRenderer.start(active, startEvent);
+const live = active.toolCards.get('live1');
+assert.ok(live);
+assert.equal(chatScroll.children.length, liveCount + 1);
+toolCardRenderer.start(active, startEvent);
+assert.equal(active.toolCards.get('live1'), live, 'continue reuses the pending card');
+assert.equal(chatScroll.children.length, liveCount + 1);
+toolCardRenderer.update(active, progressEvent);
+assert.match(live.element.querySelector('.tool-body').innerHTML, /working/);
+toolCardRenderer.start(active, nestedStart);
+toolCardRenderer.finish(active, nestedEnd);
+assert.equal(chatScroll.children.length, liveCount + 1, 'nested call stays in its parent');
+assert.match(live.element.querySelector('.tool-nested').innerHTML, /read/);
+assert.match(live.element.querySelector('.tool-nested').innerHTML, /12ms/);
+toolCardRenderer.finish(active, finishEvent);
+assert.equal(live.element.dataset.status, 'done');
+assert.match(live.element.querySelector('.tool-body').innerHTML, /hello/);
+assert.equal(active.toolCards.size, 0);
 
 // A name with underscores is a name: `_` emphasises only at a word's edge, and nothing inside a
 // code span is markup.

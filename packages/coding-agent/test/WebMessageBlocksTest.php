@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test;
 
 use PHPUnit\Framework\TestCase;
+use Pig\Agent\AgentToolResult;
 use Pig\Agent\MessageEndEvent;
+use Pig\Agent\ToolExecutionStartEvent;
+use Pig\Agent\ToolExecutionUpdateEvent;
+use Pig\Agent\ToolExecutionEndEvent;
 use Pig\Ai\Api;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\StopReason;
@@ -15,6 +19,7 @@ use Pig\Ai\ToolResultMessage;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\CodingAgent\Rpc\RpcEvents;
+use Pig\CodingAgent\Rpc\RpcToolCardRenderer;
 use Pig\CodingAgent\Session\CompactionEndEvent;
 use Pig\CodingAgent\Session\CompactionResult;
 use Pig\CodingAgent\Session\BashExecutionMessage;
@@ -56,7 +61,17 @@ final class WebMessageBlocksTest extends TestCase
             new BashExecutionMessage('seq 2500', 'tail', 0, truncated: true, fullOutputPath: '/tmp/pig-output.txt', timestamp: 106),
             new BashExecutionMessage('sleep 5', '', null, cancelled: true, timestamp: 107),
         ];
+        $toolEvents = [];
+        $renderer = new RpcToolCardRenderer(static function (array $event) use (&$toolEvents): void {
+            $toolEvents[] = $event;
+        });
+        $renderer->start(new ToolExecutionStartEvent('live1', 'bash', ['command' => 'echo hello']));
+        $renderer->update(new ToolExecutionUpdateEvent('live1', 'bash', ['command' => 'echo hello'], new AgentToolResult([new TextContent('working')], ['progress' => 0.5])));
+        $renderer->start(new ToolExecutionStartEvent('live1/1', 'read', ['path' => 'a.php'], 'live1'));
+        $renderer->finish(new ToolExecutionEndEvent('live1/1', 'read', new AgentToolResult([new TextContent('file excerpt')]), false, 12, 'live1'));
+        $renderer->finish(new ToolExecutionEndEvent('live1', 'bash', new AgentToolResult([new TextContent('hello')], ['exitCode' => 0]), false, 20));
         $fixture = [
+            'toolEvents' => $toolEvents,
             'messages' => array_map(SessionCodec::encode(...), $messages),
             'events' => [
                 RpcEvents::encode(new MessageEndEvent($hook)),

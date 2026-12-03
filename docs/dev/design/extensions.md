@@ -329,6 +329,15 @@ things about them:
   `pig web` never runs `renderResult`: a bar drawn there is a bar only the terminal sees. A
   renderer that wants the bar returns null while `$options->partial` (pig-web-search does).
 
+The tool-card lifecycle is shared by both modes through `ToolCardRenderer` (`start`, `update`,
+`finish`). The input is the existing `ToolExecution*Event` classes, not a second view model with
+copies of the arguments, result content, details, call IDs or timing. `TuiToolCardRenderer`
+connects those events to the existing `ToolExecutionComponent`; `RpcToolCardRenderer` forwards
+those same events through `RpcEvents` to the browser's `ToolCardRenderer.js`, which connects them
+to the existing `ToolCard`. Web history replay uses the same adapter. None of these adapters
+executes a tool or defines a tool-specific layout. Custom PHP component render callbacks remain
+TUI-specific; sharing the lifecycle does not make a PHP closure executable in the browser.
+
 `CustomToolAPI.ui` is ported as `ExtensionUi`, in both `$pig->ui()` and the context handed to
 `execute`. Nothing of upstream's custom-tool module is left out.
 

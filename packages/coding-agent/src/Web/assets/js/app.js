@@ -12,6 +12,7 @@ import { fileKindOf, fileTileHtml } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
 import { ToolCard } from "./components/ToolCard.js";
+import { ToolCardRenderer } from "./components/ToolCardRenderer.js";
 import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
 import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
@@ -1344,15 +1345,13 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     // text in a `<skill>` block, with whatever the person typed after it below. The TUI draws
     // that as a collapsed `[skill] name` line (`SkillInvocationMessageComponent`); before this
     // the page poured the whole SKILL.md into the user bubble on every replay.
-    /**
-     * The card a nested call's row goes in: its parent's, or — for a call below a nested call,
-     * whose parent is a `<root>/<n>` id with no card — the model-issued call's at the root.
-     */
-    function parentCard(tab, parentToolCallId) {
-      const cards = tab?.toolCards;
-      if (!cards) return null;
-      return cards.get(parentToolCallId) ?? cards.get(String(parentToolCallId).split("/")[0]) ?? null;
-    }
+    const toolCardRenderer = new ToolCardRenderer({
+      create: event => new ToolCard(event),
+      append: card => chatScroll.appendChild(card.element),
+      textOf,
+      progressFallback: updateToolCardProgress,
+      finishFallback: updateToolCard,
+    });
 
     // ---- files: kinds, tiles, staged lines --------------------------------------------------
     // Shared by the composer (the tiles before a send) and the conversation (the tiles a sent
@@ -1754,48 +1753,22 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           currentAssistantText += d.delta || "";
           drawStreamingText();
         }
-      } else if (evt.type === "tool_execution_start" && evt.parentToolCallId) {
-        // A call a tool made through the session (a codemode script's): a row in its parent's
-        // card, as upstream shows them inside the parent's row, not a card of its own.
-        parentCard(tab, evt.parentToolCallId)?.nestedStart(evt);
-      } else if (evt.type === "tool_execution_update" && evt.parentToolCallId) {
-        // Its progress is its parent's business.
-      } else if (evt.type === "tool_execution_end" && evt.parentToolCallId) {
-        parentCard(tab, evt.parentToolCallId)?.nestedEnd(evt);
       } else if (evt.type === "tool_execution_start") {
-        if (currentThinkingBox?.finish) {
-          currentThinkingBox.finish();
+        if (!evt.parentToolCallId) {
+          if (currentThinkingBox?.finish) currentThinkingBox.finish();
+          currentAssistantBlock = null;
+          currentAssistantText = "";
         }
-        currentAssistantBlock = null;
-        currentAssistantText = "";
-        tab.toolCards = tab.toolCards || new Map();
-        // A call a stopped run left without a result was drawn with the conversation; carrying the
-        // run on (`continue`) answers it in that card rather than in a second one.
-        if (!tab.toolCards.get(evt.toolCallId)?.element.isConnected) {
-          const card = new ToolCard({ ...evt, arguments: evt.args });
-          tab.toolCards.set(evt.toolCallId, card);
-          chatScroll.appendChild(card.element);
-        }
-        scrollToBottomIfNeeded();
+        toolCardRenderer.start(tab, evt);
+        if (!evt.parentToolCallId) scrollToBottomIfNeeded();
       } else if (evt.type === "tool_execution_update") {
-        // A card from before a reconnect was redrawn by `get_messages`; the one on the page is the
-        // redrawn one, so that is the one to update.
-        const card = tab?.toolCards?.get(evt.toolCallId);
-        if (card?.element.isConnected) {
-          card.updateProgress(textOf(evt.partialResult?.content), evt.partialResult?.details?.progress);
-        } else {
-          updateToolCardProgress({ toolCallId: evt.toolCallId, output: textOf(evt.partialResult?.content), progress: evt.partialResult?.details?.progress });
-        }
+        toolCardRenderer.update(tab, evt);
       } else if (evt.type === "tool_execution_end") {
-        const card = tab?.toolCards?.get(evt.toolCallId);
-        tab?.toolCards?.delete(evt.toolCallId);
-        if (card?.element.isConnected) {
-          card.finish({ result: evt.result, isError: evt.isError });
-        } else {
-          updateToolCard({ toolCallId: evt.toolCallId, result: evt.result, isError: evt.isError });
+        toolCardRenderer.finish(tab, evt);
+        if (!evt.parentToolCallId) {
+          currentAssistantBlock = null;
+          currentAssistantText = "";
         }
-        currentAssistantBlock = null;
-        currentAssistantText = "";
       } else if (evt.type === "auto_retry_start") {
         if (tab === active) showRetryBanner(evt);
       } else if (evt.type === "auto_retry_end") {
@@ -1856,10 +1829,6 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     function textOf(content) {
       if (!Array.isArray(content)) return "";
       return content.filter((c) => c && c.type === "text").map((c) => c.text || "").join("");
-    }
-
-    function createToolCard(evt) {
-      return new ToolCard(evt).element;
     }
 
     /**
@@ -4257,13 +4226,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
                 tb.finish();
                 chatScroll.appendChild(tb.element);
               } else if (c.type === "tool_call" || c.type === "toolCall") {
-                const card = new ToolCard({
-                  toolCallId: c.id,
-                  toolName: c.name,
-                  arguments: c.arguments,
-                });
-                if (tab) tab.toolCards.set(c.id, card);
-                chatScroll.appendChild(card.element);
+                toolCardRenderer.start(tab, { toolCallId: c.id, toolName: c.name, args: c.arguments }, { replay: true });
               } else if (c.type === "text" && c.text) {
                 const block = document.createElement("div");
                 block.className = "msg-block msg-assistant prose";
@@ -4281,21 +4244,11 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
             appendErrorMessage(t("operation_aborted"));
           }
         } else if (m.role === "tool_result" || m.role === "toolResult") {
-          let card = tab?.toolCards?.get(m.toolCallId);
-          tab?.toolCards?.delete(m.toolCallId);
-          if (!card) {
-            card = new ToolCard({
-              toolCallId: m.toolCallId,
-              toolName: m.toolName || "tool",
-              arguments: {},
-            });
-            chatScroll.appendChild(card.element);
-          }
-          card.finish({
+          toolCardRenderer.finish(tab, {
+            toolCallId: m.toolCallId, toolName: m.toolName,
             result: { content: m.content || [], details: m.details },
-            isError: m.isError,
-            nestedCalls: m.nestedCalls,
-          });
+            isError: m.isError, nestedCalls: m.nestedCalls,
+          }, { replay: true });
         } else if (m.role === "compactionSummary" || m.role === "branchSummary") {
           appendSummaryMessage(m);
         } else if (m.role === "custom") {
