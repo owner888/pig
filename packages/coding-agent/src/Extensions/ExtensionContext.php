@@ -15,6 +15,7 @@ use Pig\CodingAgent\Session\CompactionEntry;
 use Pig\CodingAgent\Session\ContextUsage;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\ReadonlySessionManager;
 use Pig\CodingAgent\ToolExecutionRenderer;
 
 /**
@@ -34,6 +35,7 @@ use Pig\CodingAgent\ToolExecutionRenderer;
 final readonly class ExtensionContext
 {
     public readonly ExtensionUi $ui;
+    public readonly ?ReadonlySessionManager $sessionManager;
 
     /**
      * Upstream's `ctx.modelRegistry`: the catalogue and the run's credentials — `find()`,
@@ -54,7 +56,7 @@ final readonly class ExtensionContext
      */
     public function __construct(
         public string $cwd,
-        public ?SessionManager $store = null,
+        ?SessionManager $store = null,
         public ?Model $model = null,
         private ?Closure $isIdle = null,
         private ?Closure $abort = null,
@@ -66,6 +68,7 @@ final readonly class ExtensionContext
         private ?Closure $toolExecutionRenderer = null,
     ) {
         $this->ui = $ui ?? new NoUi();
+        $this->sessionManager = $store === null ? null : new ReadonlySessionManager($store);
         $this->modelRegistry = new ModelRegistry($session?->auth);
     }
 

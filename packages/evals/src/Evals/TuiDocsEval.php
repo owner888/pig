@@ -213,10 +213,11 @@ final class TuiDocsEval
 
                 if ($index === 0) {
                     $mode->start();
-                } else {
-                    $terminal->requestResize();
                 }
 
+                // A timed resize can produce several differential frames, and the last one
+                // need not include the footer. Sample a complete render synchronously.
+                $mode->screen()->renderNow(true);
                 $renders = $terminal->takeRenders();
 
                 if ($index === 0 && $builtInStatusLine === null) {

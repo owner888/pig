@@ -1211,3 +1211,12 @@ $this->flush(); // fwrite() what fits, then Loop::onWritable() for the rest
 
 **Rule**: a port probed with `freePort()` is taken before anything else in the process binds: start the other test servers first, then probe, then listen. Better still is binding port 0 where the code allows it and reading back the port it took.
 
+## A footer oracle sampled a differential frame without the footer
+
+The context-footer eval scored a working extension as zero at its last fixture. The terminal
+had drawn the footer, then emitted a later differential frame changing only the transcript.
+`RecordingTerminal::takeRenders()` previously waited on a timer and the oracle treated its
+last frame as the complete screen. The oracle now forces `renderNow(true)` at each fixture
+and collects that synchronized frame immediately, with no intervening timer. Runtime rendering
+is unchanged.
+

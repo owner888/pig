@@ -165,7 +165,7 @@ A copy of a built-in extension's folder (for example `~/.pig/agent/extensions/pi
 
 ## Core Capabilities
 
-Read the current model from `$ctx->model`, the working directory from `$ctx->cwd`, and use `$ctx->modelRegistry->streamSimple()` for independent model calls. The model registry resolves provider auth through `getProviderAuth()` when an extension needs it. Read and write the session name through `$pig->getSessionName()` and `$pig->setSessionName()`. Keep extension state in the factory's captured variables or objects, as in pi. For Web UI, register a panel with `registerWebPanel()`; arbitrary extension HTTP routes are no longer supported.
+Read the current model from `$ctx->model`, the working directory from `$ctx->cwd`, and use `$ctx->modelRegistry->streamSimple()` for independent model calls. The model registry resolves provider auth through `getProviderAuth()` when an extension needs it. Read and write the session name through `$pig->getSessionName()` and `$pig->setSessionName()`. `$ctx->sessionManager` is the read-only session facade (null in a session without storage); use `getBranch()` for the current branch, `getEntries()` for all entries, and `getEntry()` for a particular entry. Each entry holds its content in `$entry->message`. Write extension state through `$pig->appendEntry()`, not the session manager. Keep extension state in the factory's captured variables or objects, as in pi. For Web UI, register a panel with `registerWebPanel()`; arbitrary extension HTTP routes are no longer supported.
 
 ### 1. Register Tools with the Model (`registerTool`)
 

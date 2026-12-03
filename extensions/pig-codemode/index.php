@@ -35,6 +35,7 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Session\CustomEntry;
 use Pig\CodingAgent\Theme\CodeHighlighter;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Tools\Truncate;
@@ -897,7 +898,11 @@ return static function (ExtensionApi $pig): void {
         // `load()` sees the `codemode-store` entries on the branch, applied from the root.
         $store = [];
 
-        foreach ($ctx->store?->customEntries($storeEntryType) ?? [] as $note) {
+        foreach ($ctx->sessionManager?->getBranch() ?? [] as $entry) {
+            $note = $entry->message;
+            if (!$note instanceof CustomEntry || $note->customType !== $storeEntryType) {
+                continue;
+            }
             $data = $note->data;
 
             if (!is_array($data)) {

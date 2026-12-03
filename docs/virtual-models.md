@@ -115,6 +115,6 @@ $pig->registerVirtualModel(new VirtualModelDefinition(
 - State follows the session tree, so forks and `/tree` navigation see the state of their branch. It survives compaction.
 - `direct` requests have no state, and pig ignores state they return.
 
-The transcript already records the selection and every dispatched model, and `$ctx->store->branch()` exposes both (upstream's `ctx.sessionManager.getBranch()`).
+The transcript already records the selection and every dispatched model, and `$ctx->sessionManager?->getBranch()` exposes the current branch's entries, as upstream does.
 
 Routers can call other models through `$ctx->modelRegistry`, for example `$ctx->modelRegistry->classify()` with a classifier model from `$ctx->modelRegistry->findOfType('classifier', $provider, $id)`. The call adds latency before the first token of the turn.

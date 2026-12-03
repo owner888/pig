@@ -795,7 +795,7 @@ arrangement is the thing to know before reading any of them:**
   never leaves the state. `VirtualModelRegistry::resolve()` is upstream's `resolveModel()`: physical
   target with credentials, level clamped with `ThinkingLevel::clampedFor()`. A router is called as
   `(request, ctx)` with a per-request `ExtensionContext` — upstream's `ctx.sessionManager.getBranch()` is
-  `$ctx->store->branch()`, `ctx.modelRegistry` is `$ctx->modelRegistry`. Reasons: `retry` when
+  `$ctx->sessionManager?->getBranch()`, `ctx.modelRegistry` is `$ctx->modelRegistry`. Reasons: `retry` when
   `$failedResponse` was set by a successful `prepareRetry()`, `user` when a `UserMessage` follows the
   last assistant message, else `continuation`; summaries (`summariseAndSwapIn()`, `branchSummary()`)
   route with `direct` through `directModel()`. Router state is the last `pi.virtual-model-state`

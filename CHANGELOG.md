@@ -52,6 +52,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Breaking:** Removed `removeTools()`, `cwd()` and `path()` from the extension API. MCP withdraws tools by re-registering them as `hidden`, as in pi; they cannot be revived by `toolExposure` overrides, and prepared calls resolve the current connection. Read the current directory from `$ctx->cwd` and an extension's own file location from PHP's `__FILE__` / `__DIR__`.
 - **Breaking:** Removed `ToolDefinition.onSession`, the parallel tool session-lifecycle dispatcher and its RPC `tool_error` event. Register the standard session events with `ExtensionApi::on()`; failures report `extension_error` like every other extension.
 - **Breaking:** Removed `ExtensionContext::sessionName()`, `setSessionName()` and `apiKey()`. Use `ExtensionApi::getSessionName()` / `setSessionName()` and `ctx.modelRegistry.getProviderAuth()`; the example notification handler and the independent notification and video packages have migrated to these standard interfaces.
+- **Breaking:** Replaced `$ctx->store` with `$ctx->sessionManager`, upstream's read-only session facade. Codemode and the web-search package restore extension state from `getBranch()`; extensions write through `appendEntry()` rather than mutating the session manager.
 
 ## [2.0.64] - 2026-12-03
 

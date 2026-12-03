@@ -240,7 +240,10 @@ final class ExtensionRunner
         // handler`, which is an explanation of something that did not happen.
         foreach ($this->extensions as $extension) {
             $extension->api->writesTo($send, $note);
-            $extension->api->bindSessionNames($setSessionName, $getSessionName);
+            $extension->api->bindSessionNames(
+                $setSessionName ?? fn (string $name) => $this->store?->setSessionName($name),
+                $getSessionName ?? fn () => $this->store?->sessionName(),
+            );
             // The context rather than the signal itself: it is built fresh per emit, so what
             // `$pig->exec()` reads off it is the signal for the turn running *now* rather than
             // whichever one existed when the hooks were wired.

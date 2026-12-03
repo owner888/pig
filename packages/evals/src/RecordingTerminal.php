@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\Evals;
 
 use Closure;
-use Pig\Async\Async;
 use Pig\Tui\Ansi;
 use Pig\Tui\ProgramStatus;
 use Pig\Tui\Terminal;
@@ -130,7 +129,6 @@ final class RecordingTerminal implements Terminal
      */
     public function takeRenders(): array
     {
-        Async::delay(0.03);
         $output = implode('', $this->writes);
         $this->writes = [];
         $startMarker = "\x1b[?2026h";

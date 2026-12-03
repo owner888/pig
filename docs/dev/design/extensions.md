@@ -945,7 +945,11 @@ The developer asked to remove pig-only convenience methods where upstream alread
 capability. The current model is `$ctx->model`; extension state lives in captured variables or
 objects, not in a runner-wide `ExtensionState`; independent model calls and provider auth use
 `ctx.modelRegistry`. Session names use `ExtensionApi::getSessionName()` / `setSessionName()`.
-Pending tool registration remains a session implementation detail. Web extensions use the
+Extensions read history through upstream's `ReadonlySessionManager` surface on
+`$ctx->sessionManager`; PHP uses a facade rather than a type-level `Pick<>`. A session without a
+store has a null manager. The facade preserves pig's `SessionEntry` objects and delegates branch
+and projection logic to the real manager. It has no writer methods, and extensions persist their
+state through `appendEntry()`. Pending tool registration remains a session implementation detail. Web extensions use the
 structured panel API, not arbitrary server routes. These removals have no compatibility aliases.
 
 ## External resources owned by a deleted session

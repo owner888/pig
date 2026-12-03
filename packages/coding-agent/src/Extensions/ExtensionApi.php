@@ -280,7 +280,7 @@ final class ExtensionApi
      * For extension state that should survive a restart: "this session was granted full
      * permissions". It is in the session file and not in the conversation, so it costs no
      * context — the opposite trade from `sendMessage()`. Read it back on the next
-     * `session_start` from `$ctx->store?->customEntries('your-type')`.
+     * `session_start` from the custom entries on `$ctx->sessionManager?->getBranch()`.
      *
      * @throws InvalidArgumentException when the type is unusable
      */
@@ -383,23 +383,13 @@ final class ExtensionApi
     /** The friendly session name, or null if unset. */
     public function getSessionName(): ?string
     {
-        if ($this->getSessionName !== null) {
-            return ($this->getSessionName)();
-        }
-
-        return $this->contextNow()?->store?->sessionName();
+        return $this->getSessionName?->__invoke();
     }
 
     /** Set or update the session display name. */
     public function setSessionName(string $name): void
     {
-        if ($this->setSessionName !== null) {
-            ($this->setSessionName)($name);
-
-            return;
-        }
-
-        $this->contextNow()?->store?->setSessionName($name);
+        $this->setSessionName?->__invoke($name);
     }
 
     /**
@@ -696,7 +686,7 @@ final class ExtensionApi
     {
         // Upstream's `ExtensionVirtualModel.route(request, ctx)`: "Routing runs after the runner binds,
         // so the context is created per request" — `ctx.modelRegistry` to find the physical model,
-        // `ctx->store->branch()` for upstream's `ctx.sessionManager.getBranch()`.
+        // `ctx->sessionManager->getBranch()` to read the current branch.
         $route = $definition->route;
         VirtualModelRegistry::current()->register(new VirtualModelDefinition(
             $definition->provider,
