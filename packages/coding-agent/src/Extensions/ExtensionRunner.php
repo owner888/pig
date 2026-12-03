@@ -397,7 +397,7 @@ final class ExtensionRunner
         return array_values(array_filter($models, static fn (mixed $model): bool => $model instanceof ExternalAgentModel));
     }
 
-    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string,model?:?string}}|null */
+    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string,model?:?string,busy?:?bool}}|null */
     public function activeExternalAgent(): ?array
     {
         $ctx = null;

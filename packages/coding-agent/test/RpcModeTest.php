@@ -1301,7 +1301,32 @@ final class RpcModeTest extends TestCase
         $this->assertSame(['provider' => 'agy', 'id' => 'fast', 'name' => 'fast'], $answer);
         $this->assertSame(['fast'], $chosen);
         $state = $this->data(['type' => 'get_state']);
-        $this->assertSame(['id' => 'agy', 'label' => '(agy) fast', 'context' => null, 'model' => 'fast'], $state['externalAgent']);
+        $this->assertSame(['id' => 'agy', 'label' => '(agy) fast', 'context' => null, 'model' => 'fast', 'busy' => null], $state['externalAgent']);
+    }
+
+    public function testStopReachesTheAgentThatOwnsTheTurn(): void
+    {
+        $cancelled = 0;
+        $api = new ExtensionApi('.', 'fixture-agent.php');
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'agy', 'agy', 'Official external agent',
+            static function (): void {},
+            static fn (): ?array => ['label' => 'agy/model • high', 'model' => 'model-high', 'busy' => true],
+            null,
+            static function () use (&$cancelled): bool {
+                $cancelled++;
+
+                return true;
+            },
+        ));
+        $this->start(extensionRunner: $this->extensionRunner([], [$api]));
+
+        $state = $this->data(['type' => 'get_state'])['externalAgent'];
+        $this->assertSame(['id' => 'agy', 'label' => 'agy/model • high', 'context' => null, 'model' => 'model-high', 'busy' => true], $state);
+
+        // The page has no escape key: its Stop is the Agent's cancel, not the pig session's abort.
+        $this->send(['type' => 'abort']);
+        $this->assertSame(1, $cancelled);
     }
 
     public function testSetModelTakesAWholeIdAndAnswersWithTheModel(): void

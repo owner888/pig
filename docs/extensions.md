@@ -55,14 +55,17 @@ The fetch runs in a fiber and may make network calls. Registering the same id ag
 
 An external Agent such as an ACP client is not a model Provider. Register an `ExternalAgentChoice` to add its action to the terminal `/model` picker and its command completion without inventing a `Model`. The selection callback receives the session context and an optional explicit model ID; `/model <agent-id>` selects the Agent and `/model <agent-id>/<model-id>` passes the latter. Once its local state is active, `/model` is delegated to that Agent and the existing footer model line displays its returned label and optional context text. The state callback must be cheap and must not perform I/O; null means inactive. The extension owns input routing and session policy. Native pig model registrations and global defaults are unchanged.
 
+While the Agent owns the conversation, `/model` keeps listing that catalogue in one picker — native models are not offered, since the Agent runs the turn. A host with no escape key stops the turn with its Stop control: `abort` calls the choice's `cancel`, not the pig session's abort, and reads `busy` from the state callback to show the control only while that turn runs.
+
 An Agent that publishes a catalogue adds its models as ordinary picker rows: pass a `models` closure returning `ExternalAgentModel`s, and `/model` lists one row per model (`/model <agent-id>/<model-id>`) instead of a single row that opens a second dialog. The same closure is served over RPC — `get_available_models.agents`, with the Agent's id as each entry's `provider` — so a Web host draws both kinds in one list, and `set_model {provider, modelId}` reaches the Agent. It must be cheap and do no I/O: warm it before the picker opens. An empty answer keeps the single row. When the Agent's state also returns `model`, a host can mark the row it is on.
 
 ```php
 $pig->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
     'example-agent', 'Example Agent', 'Official external Agent',
     fn ($ctx, $model) => chooseAgentModel($ctx, $model),
-    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...', 'model' => 'model-id']
+    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...', 'model' => 'model-id', 'busy' => true]
     fn () => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('model-id', 'Model label')],
+    fn ($ctx) => cancelAgentTurn($ctx), // the host's Stop while the Agent owns the turn
 ));
 ```
 

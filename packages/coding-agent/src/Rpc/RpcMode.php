@@ -676,6 +676,19 @@ final class RpcMode
 
     private function abort(): string
     {
+        // A turn an external Agent is running is not the session's: stopping it is the Agent's.
+        $agent = $this->extensionRunner?->activeExternalAgent();
+
+        if ($agent !== null && $agent['choice']->cancel !== null) {
+            $ctx = $this->extensionRunner?->context();
+
+            if ($ctx !== null) {
+                ($agent['choice']->cancel)($ctx);
+            }
+
+            return self::NO_DATA;
+        }
+
         $this->session->abort()->await();
 
         return self::NO_DATA;
@@ -715,6 +728,7 @@ final class RpcMode
             'label' => $active['state']['label'],
             'context' => $active['state']['context'] ?? null,
             'model' => $active['state']['model'] ?? null,
+            'busy' => $active['state']['busy'] ?? null,
         ]];
     }
 

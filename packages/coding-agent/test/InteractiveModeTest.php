@@ -2987,11 +2987,20 @@ final class InteractiveModeTest extends TestCase
         Loop::get()->tick();
         $this->assertSame(['fast'], $selected);
 
-        // And by the same name a completion offers: `agy/<model>`.
-        $this->type('/model agy/deep');
+        // Mid-conversation `/model` is the same one list, not a second dialog.
+        $this->type('/model');
+        $this->type("\r");
+        $this->assertStringContainsString('agy · Deep Model', $this->screen());
+        $this->type('deep');
         $this->type("\r");
         Loop::get()->tick();
         $this->assertSame(['fast', 'deep'], $selected);
+
+        // And by the same name a completion offers: `agy/<model>`.
+        $this->type('/model agy/fast');
+        $this->type("\r");
+        Loop::get()->tick();
+        $this->assertSame(['fast', 'deep', 'fast'], $selected);
         $this->assertSame($this->session->model(), $this->session->model()); // no native Model was replaced
     }
 

@@ -4845,6 +4845,13 @@ final class InteractiveMode
 
         $external = $this->extensionRunner?->activeExternalAgent();
         if ($external !== null) {
+            // On an Agent that publishes its own models, `/model` stays the one list it was:
+            // switching mid-conversation should not send the person through a second dialog.
+            if ($pattern === '' && $this->extensionRunner?->modelsOf($external['choice']) !== []) {
+                $this->showAgentModels($external['choice']);
+
+                return;
+            }
             $this->chooseExternalAgent($external['choice'], $pattern);
             return;
         }
@@ -4941,6 +4948,19 @@ final class InteractiveMode
                 $this->tui->requestRender();
             },
         );
+    }
+
+    /** The picker for an active Agent's own models, and nothing else: this session is its. */
+    private function showAgentModels(ExternalAgentChoice $choice): void
+    {
+        $picker = $this->modelPicker([], null, [$choice->id => $choice]);
+        $this->overlay->clear();
+        $this->overlay->addChild(new Spacer(1));
+        $this->overlay->addChild(new ThemedText(fn (): string => Themes::theme()->fg('muted', 'Pick a model — enter to switch, esc to cancel'), 1, 0));
+        $this->overlay->addChild($picker);
+        $this->overlay->addChild(new Spacer(1));
+        $this->tui->setFocus($picker);
+        $this->tui->requestRender();
     }
 
     private function chooseExternalAgent(ExternalAgentChoice $choice, string $pattern = ''): void

@@ -1690,7 +1690,11 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         if (message?.role === "assistant" && currentAssistantBlock && currentAssistantText.trim() && message.stopReason !== "error") {
           attachTranslate(currentAssistantBlock, currentAssistantText, currentAssistantBlock.querySelector(".assistant-prose"));
         }
-        if (message?.role === "custom") appendHookMessage(message);
+        if (message?.role === "custom") {
+          // A display record can carry the session's new name and end of an external turn.
+          appendHookMessage(message);
+          tab?.refreshState();
+        }
         if (message?.role === "compactionSummary" || message?.role === "branchSummary") appendSummaryMessage(message);
         // Upstream's: a length stop is said whether or not there were tool calls.
         if (message?.role === "assistant" && message.stopReason === "length") {
@@ -3595,6 +3599,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           providerSelect.value = agent.id;
         }
         updateModelsForProvider(agent.id, agent.model || null, s.thinkingLevel);
+        // The Stop button follows the Agent's own turn: pig's `isStreaming` is not it.
+        setRunningState(agent.busy === true);
         return;
       }
       const provider = model.provider, modelId = model.id, level = s.thinkingLevel;

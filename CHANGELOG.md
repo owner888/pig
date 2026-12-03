@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.64] - 2026-12-03
+
+### Added
+
+- `ExternalAgentChoice` accepts an optional `cancel`, and `abort` — the Web page's Stop — calls it while the Agent owns the turn instead of aborting the pig session. `get_state.externalAgent.busy` lets a host show Stop only while that turn runs.
+
+### Changed
+
+- While an external Agent owns the conversation, `/model` keeps listing that Agent's own models in one picker (its `models` catalogue) instead of opening the Agent's separate dialog. Native models are not offered there, since the Agent runs the turn.
+- Regenerated the official model catalogue from models.dev and provider listings, including updated prices for Bedrock, Hugging Face and OpenRouter models.
+
 ## [2.0.63] - 2026-12-03
 
 ### Added

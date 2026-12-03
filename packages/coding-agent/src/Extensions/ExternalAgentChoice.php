@@ -21,6 +21,7 @@ final readonly class ExternalAgentChoice
      * @param Closure(ExtensionContext, ?string): void $select opens/selects an agent model
      * @param Closure(ExtensionContext): (?array{label:string,context?:?string}) $state local display state, null when inactive; no I/O
      * @param Closure(): list<ExternalAgentModel>|null $models the Agent's own models, no I/O
+     * @param Closure(ExtensionContext): bool|null $cancel stops what the Agent is doing
      */
     public function __construct(
         public string $id,
@@ -29,6 +30,7 @@ final readonly class ExternalAgentChoice
         public Closure $select,
         public Closure $state,
         public ?Closure $models = null,
+        public ?Closure $cancel = null,
     ) {
         if (preg_match('/\A[a-z0-9][a-z0-9._-]*\z/', $id) !== 1 || $label === '') {
             throw new InvalidArgumentException('Invalid external agent choice');
