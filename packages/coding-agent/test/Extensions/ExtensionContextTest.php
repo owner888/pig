@@ -445,6 +445,16 @@ PHP);
         $this->assertSame(['read', 'bash', 'tool_a', 'tool_b'], $session->activeTools());
     }
 
+    public function testToolExecutionRendererIsAbsentWithoutAnInteractiveHost(): void
+    {
+        $this->assertNull((new ExtensionContext('.'))->toolExecutionRenderer());
+        $session = $this->createSession([]);
+        $runner = new ExtensionRunner();
+        $session->setExtensionRunner($runner);
+        $runner->wire($session, new \Pig\CodingAgent\Extensions\NoUi());
+        $this->assertNull($runner->context()->toolExecutionRenderer());
+    }
+
     public function testExecuteToolRunsToolThroughHookedGateAndValidatesSchema(): void
     {
         $api = new ExtensionApi('.', 'test.php');

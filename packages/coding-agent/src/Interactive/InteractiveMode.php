@@ -635,7 +635,7 @@ final class InteractiveMode
             Loop::get()->defer(fn () => $this->quit());
         });
 
-        $extensionRunner?->wire($session, $this->ui);
+        $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...));
 
         $customTools?->withContext(fn () => $extensionRunner?->context() ?? new ExtensionContext($cwd, ui: $this->ui, hasUi: true));
 
@@ -4737,7 +4737,7 @@ final class InteractiveMode
         $this->session->setExtensionRunner($extensionRunner);
 
         $session = $this->session;
-        $extensionRunner->wire($session, $this->ui);
+        $extensionRunner->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...));
 
         $extensionRunner->onError($this->sayExtensionError(...));
         $this->messageRenderers = $extensionRunner->renderers();
@@ -8882,7 +8882,13 @@ final class InteractiveMode
             function (string $id): void {
                 unset($this->tools[$id]);
             },
+            fn () => $this->tui->requestRender(),
         );
+    }
+
+    private function extensionToolExecutionRenderer(): ToolExecutionRenderer
+    {
+        return TuiToolExecutionRenderer::standalone($this->createToolComponent(...), fn () => $this->tui->requestRender());
     }
 
     private function onEnd(): void
@@ -9069,6 +9075,11 @@ final class InteractiveMode
 
     private function addTool(string $id, string $name, array $arguments): ToolExecutionComponent
     {
+        return $this->tools[$id] = $this->createToolComponent($name, $arguments);
+    }
+
+    private function createToolComponent(string $name, array $arguments): ToolExecutionComponent
+    {
         // A custom tool may draw its own call and result, so the declaration is looked up
         // rather than the name being enough. Null for every built-in, which is all of them
         // unless something was loaded.
@@ -9090,7 +9101,6 @@ final class InteractiveMode
         );
         $tool->setExpanded($this->expanded);
         $this->chat->addChild($tool);
-        $this->tools[$id] = $tool;
 
         return $tool;
     }

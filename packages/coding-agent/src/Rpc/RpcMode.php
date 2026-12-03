@@ -252,7 +252,7 @@ final class RpcMode
         });
 
         // Each mode wires its own UI; this one's is the protocol.
-        $this->extensionRunner?->wire($this->session, $this->ui);
+        $this->extensionRunner?->wire($this->session, $this->ui, $this->toolExecutionRenderer(...));
 
         // Upstream's `extension_error`, with its three fields.
         $this->extensionRunner?->onError(function (ExtensionError $error): void {
@@ -1571,6 +1571,11 @@ final class RpcMode
 
     // ---- writing -------------------------------------------------------------------------
 
+    private function toolExecutionRenderer(): ToolExecutionRenderer
+    {
+        return $this->toolExecutionRenderer ??= new RpcToolExecutionRenderer($this->send(...));
+    }
+
     private function onAgentEvent(AgentEvent $event): void
     {
         // Before the event goes out: a page that asks for `get_state` on `message_start` or
@@ -1585,7 +1590,7 @@ final class RpcMode
         }
 
         if ($event instanceof ToolExecutionStartEvent || $event instanceof ToolExecutionUpdateEvent || $event instanceof ToolExecutionEndEvent) {
-            $renderer = $this->toolExecutionRenderer ??= new RpcToolExecutionRenderer($this->send(...));
+            $renderer = $this->toolExecutionRenderer();
             match (true) {
                 $event instanceof ToolExecutionStartEvent => $renderer->start($event),
                 $event instanceof ToolExecutionUpdateEvent => $renderer->update($event),

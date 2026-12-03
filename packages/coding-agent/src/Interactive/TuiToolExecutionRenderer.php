@@ -17,9 +17,32 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
      * @param Closure(string): ?ToolExecutionComponent $find
      * @param Closure(string, string, array): ToolExecutionComponent $create
      * @param Closure(string): void $forget
+     * @param Closure(): void $refresh
      */
-    public function __construct(private Closure $find, private Closure $create, private Closure $forget)
+    public function __construct(private Closure $find, private Closure $create, private Closure $forget, private Closure $refresh)
     {
+    }
+
+    /**
+     * A standalone operation owns its pending cards, not the native model turn.
+     * @param Closure(string, array): ToolExecutionComponent $create
+     * @param Closure(): void $refresh
+     */
+    public static function standalone(Closure $create, Closure $refresh): self
+    {
+        $cards = [];
+        return new self(
+            function (string $id) use (&$cards): ?ToolExecutionComponent {
+                return $cards[$id] ?? null;
+            },
+            function (string $id, string $name, array $args) use (&$cards, $create): ToolExecutionComponent {
+                return $cards[$id] = $create($name, $args);
+            },
+            function (string $id) use (&$cards): void {
+                unset($cards[$id]);
+            },
+            $refresh,
+        );
     }
 
     #[\Override]
@@ -28,13 +51,18 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
         // Nested calls are rendered by the parent's existing tool renderer.
         if ($event->parentToolCallId === null && ($this->find)($event->toolCallId) === null) {
             ($this->create)($event->toolCallId, $event->toolName, $event->arguments);
+            ($this->refresh)();
         }
     }
 
     #[\Override]
     public function update(ToolExecutionUpdateEvent $event): void
     {
-        ($this->find)($event->toolCallId)?->updateResult($event->partialResult, false, true);
+        $card = ($this->find)($event->toolCallId);
+        if ($card !== null) {
+            $card->updateResult($event->partialResult, false, true);
+            ($this->refresh)();
+        }
     }
 
     #[\Override]
@@ -46,5 +74,6 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
         }
         $card->updateResult($event->result, $event->isError, durationMs: $event->durationMs);
         ($this->forget)($event->toolCallId);
+        ($this->refresh)();
     }
 }

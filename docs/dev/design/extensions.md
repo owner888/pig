@@ -344,6 +344,15 @@ referenced rather than copied. Terminal layout, highlighting, image rendering an
 in their native components. Custom PHP render callbacks remain TUI-specific; sharing presentation
 rules does not make a PHP closure executable in the browser.
 
+`ExtensionContext::toolExecutionRenderer()` exposes the live lifecycle to extensions. The modes
+wire their existing renderer with the UI; headless modes expose none. A renderer scope prefixes
+call and parent IDs and becomes inert when its context's session changes or its runner is
+invalidated. TUI adapters request redraw themselves and standalone scopes own their own pending
+cards, so native turn completion neither hides their progress nor forgets a running external call.
+Presentation events bypass `AgentSession::onAgentEvent()` and its hooks entirely;
+no tool is run and no model message or history entry is appended. Extensions that save a complete
+custom transcript remain responsible for its replay, rather than drawing a second live copy.
+
 `CustomToolAPI.ui` is ported as `ExtensionUi`, in both `$pig->ui()` and the context handed to
 `execute`. Nothing of upstream's custom-tool module is left out.
 

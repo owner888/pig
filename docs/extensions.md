@@ -75,6 +75,24 @@ $card->setExpanded($options->expanded);
 
 Pass the original `AgentToolResult` (content blocks, images and renderer details), not a separately formatted approximation. `AgentSession::executeTool()` can also receive an optional `onUpdate` callback for the actual partial results. Extensions must not replay tool execution merely to display a card.
 
+## Display live tool execution (`$ctx->toolExecutionRenderer()`)
+
+From an extension handler or command, obtain a `ToolExecutionRenderer` for an external operation. The terminal and RPC/Web use their existing native card renderer; the method returns null in non-interactive modes. Keep the returned renderer for the whole operation so its call IDs and nested parent IDs remain in the same scope.
+
+```php
+use Pig\Agent\ToolExecutionStartEvent;
+use Pig\Agent\ToolExecutionUpdateEvent;
+use Pig\Agent\ToolExecutionEndEvent;
+
+$renderer = $ctx->toolExecutionRenderer();
+$renderer?->start(new ToolExecutionStartEvent($callId, $toolName, $arguments));
+// Forward real progress and completion from the operation that owns the tool call.
+$renderer?->update(new ToolExecutionUpdateEvent($callId, $toolName, $arguments, $partialResult));
+$renderer?->finish(new ToolExecutionEndEvent($callId, $toolName, $result, $isError, $durationMs));
+```
+
+This is **live presentation only**: it neither runs a tool nor emits tool authorization hooks, starts a model turn, or saves transcript history. Finish each started call, also on failure or cancellation. The renderer scopes IDs away from native pig calls and ignores events after its session has been replaced or its extension has been unloaded. Do not forward execution events that pig already renders. Extensions remain responsible for recording display history separately; `createToolExecutionComponent()` remains available for custom terminal message layouts. No setting is required.
+
 ## Clean up a deleted session's external resources (`registerSessionDeletionHandler`)
 
 Register a handler for the extension's custom entry type when a saved pig session owns an external conversation or resource. After the normal session deletion is confirmed, pig passes the **target session ID** and that type's custom entries to the handler before removing the local session. A thrown error keeps the local session for retry. The handler must only act on resources whose ownership matches that exact session, be idempotent, and must not ask for a second confirmation. External cleanup can be permanent even when the local file goes to the system trash.

@@ -1807,6 +1807,48 @@ final class RpcModeTest extends TestCase
 
     // ---- hooks over the wire -----------------------------------------------------------
 
+    public function testExternalToolExecutionRendererUsesTheNativeWireAndIsSessionScoped(): void
+    {
+        $hooks = 0;
+        $runner = $this->extensionRunner(['tool_execution_start' => static function () use (&$hooks): void { $hooks++; }]);
+        $this->start(extensionRunner: $runner, store: true);
+        $ctx = $runner->context();
+        $renderer = $ctx->toolExecutionRenderer();
+        $other = $ctx->toolExecutionRenderer();
+        $this->assertInstanceOf(\Pig\CodingAgent\ToolExecutionRenderer::class, $renderer);
+        $start = new \Pig\Agent\ToolExecutionStartEvent('one', 'read', ['path' => 'observed.txt']);
+        $renderer->start($start);
+        $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('one/1', 'read', ['path' => 'child.txt'], 'one'));
+        $other->start($start);
+        $result = new \Pig\Agent\AgentToolResult([new TextContent('observed')], ['notice' => 'actual detail']);
+        $renderer->update(new \Pig\Agent\ToolExecutionUpdateEvent('one', 'read', $start->arguments, $result));
+        $renderer->finish(new \Pig\Agent\ToolExecutionEndEvent('one', 'read', $result, false, 12));
+        $this->settle();
+
+        $lines = $this->lines();
+        $starts = $this->of('tool_execution_start', $lines);
+        $this->assertCount(3, $starts);
+        $id = $starts[0]['toolCallId'];
+        $this->assertNotSame('one', $id);
+        $this->assertSame($id, $starts[1]['parentToolCallId']);
+        $this->assertSame($id . '/1', $starts[1]['toolCallId']);
+        $this->assertNotSame($id, $starts[2]['toolCallId']);
+        $this->assertSame($id, $this->of('tool_execution_update', $lines)[0]['toolCallId']);
+        $end = $this->of('tool_execution_end', $lines)[0];
+        $this->assertSame($id, $end['toolCallId']);
+        $this->assertSame('actual detail', $end['result']['details']['notice']);
+        $this->assertSame(12, $end['durationMs']);
+        $this->assertSame(0, $hooks);
+        $this->assertSame([], $this->data(['type' => 'get_messages'])['messages']);
+
+        $this->send(['type' => 'new_session']);
+        $this->assertNull($ctx->toolExecutionRenderer());
+        $renderer->start($start);
+        $this->settle();
+        $this->assertSame([], $this->of('tool_execution_start'));
+        $this->assertInstanceOf(\Pig\CodingAgent\ToolExecutionRenderer::class, $runner->context()->toolExecutionRenderer());
+    }
+
     public function testAHookThatAsksParksUntilTheAnswerArrives(): void
     {
         $asked = [];

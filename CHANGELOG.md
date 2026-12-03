@@ -43,12 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.61] - 2026-12-03
+
+### Added
+
+- `ExtensionContext::toolExecutionRenderer()` exposes the native live tool lifecycle to extensions in terminal and RPC/Web modes, with isolated tool IDs and stale-session protection; display events neither execute tools nor enter model history.
 
 ### Changed
 
 - Share the tool-card start, update and finish lifecycle between terminal and Web/RPC adapters using the existing tool events, and reuse the Web adapter for history replay. Existing native components and child RPC payloads are preserved.
 - Share built-in tool headings, edit preview normalization, output truncation warnings and bash footer selection between terminal and Web. Browser presentation fields are derived at the Web boundary, including history replay, without changing session files or the child RPC protocol.
+- Regenerated the official model catalogue from models.dev and provider listings, including updated model limits and prices.
 
 ## [2.0.60] - 2026-12-03
 

@@ -18,7 +18,7 @@
   - **CLI 命令行与自动化集成**：单次快速回答模式（`-p`）、JSON 事件行流式模式（`--mode json`）、长生命周期标准双向通信管道（`--mode rpc`）与 MCP server 模式（`--mode mcp`，让别的 agent 把 pig 当工具调用）。
 - **完善的纯 PHP 内置扩展生态**：
   - `pig-codemode`：PHP 原生沙盒批量执行代码模式（`open_basedir`、`disable_functions`），成倍降低长上下文消耗。
-  - 扩展可通过 `createToolExecutionComponent()` 复用原生工具卡片，包括注册的 Renderer、中间结果及图片，无需重复执行工具。
+  - 扩展可通过 `$ctx->toolExecutionRenderer()` 在终端和 Web/RPC 实时展示外部工具事件，或通过 `createToolExecutionComponent()` 复用原生终端卡片，无需重复执行工具。
   - `pig-mcp`：原生 Model Context Protocol 客户端，支持标准 stdio 与可流式 HTTP MCP 服务，支持 OAuth 登录——服务端支持时用 pig 的 Client ID Metadata Document，否则动态注册客户端（`mcp.json` 里的 `oauth.clientRegistration`、`oauth.clientName`）。
 - **工业级故障隔离与日志**：借鉴 Workerman 设计的结构化边界故障隔离（Fault Isolation），底层 Socket/SSL 瞬态断连自动重试，以及统一的五级彩色日志工具（`Pig\Logger`）。
 

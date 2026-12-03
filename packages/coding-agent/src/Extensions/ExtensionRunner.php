@@ -54,6 +54,7 @@ use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\CustomMessage;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Tools\Paths;
+use Pig\CodingAgent\ToolExecutionRenderer;
 use Throwable;
 
 /**
@@ -101,6 +102,9 @@ final class ExtensionRunner
     private ?\Pig\CodingAgent\Session\AgentSession $session = null;
 
     private ?ExtensionUi $ui = null;
+
+    /** @var Closure(): ToolExecutionRenderer|null */
+    private ?Closure $toolExecutionRenderer = null;
 
     /** @var array<string, true> servers already reported as connected by nobody */
     private array $reportedMcpServers = [];
@@ -173,8 +177,9 @@ final class ExtensionRunner
      * Written once here after the fifth copy; what each mode still does for itself is
      * `onError()`, since where a broken hook is reported is the thing that differs.
      */
-    public function wire(AgentSession $session, ?ExtensionUi $ui): void
+    public function wire(AgentSession $session, ?ExtensionUi $ui, ?Closure $toolExecutionRenderer = null): void
     {
+        $this->toolExecutionRenderer = $toolExecutionRenderer;
         $this->initialize(
             getModel: static fn () => $session->model(),
             isIdle: static fn (): bool => !$session->isStreaming(),
@@ -523,6 +528,11 @@ final class ExtensionRunner
     /** The session as a handler sees it, built fresh each time so nothing is stale. */
     public function context(): ExtensionContext
     {
+        $session = $this->session;
+        $sessionId = $session?->sessionId();
+        $renderer = $this->toolExecutionRenderer;
+        $active = fn (): bool => !$this->invalidated && $this->session === $session && $session?->sessionId() === $sessionId;
+
         return new ExtensionContext(
             $this->cwd,
             $this->store,
@@ -539,7 +549,8 @@ final class ExtensionRunner
             $this->getSignal === null ? null : ($this->getSignal)(),
             $this->state,
             $this->getApiKey,
-            $this->session,
+            $session,
+            toolExecutionRenderer: $renderer === null || $session === null ? null : static fn (): ?ToolExecutionRenderer => $active() ? new ExtensionToolExecutionRenderer($renderer(), $active) : null,
         );
     }
 

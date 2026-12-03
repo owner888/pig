@@ -21,6 +21,7 @@ use Pig\CodingAgent\Session\CompactionEntry;
 use Pig\CodingAgent\Session\ContextUsage;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\ToolExecutionRenderer;
 
 /**
  * The session, as a handler is allowed to see it.
@@ -57,6 +58,7 @@ final readonly class ExtensionContext
      *        turns — what a handler's own waiting should park on, so escape cuts it short
      *        rather than the person waiting it out. `$pig->exec()` uses it without being told
      * @param ExtensionState|null       $state             shared state container for handlers
+     * @param Closure(): ?ToolExecutionRenderer|null $toolExecutionRenderer creates a live display scope
      */
     public function __construct(
         public string $cwd,
@@ -71,10 +73,17 @@ final readonly class ExtensionContext
         ?ExtensionState $state = null,
         private ?Closure $getApiKey = null,
         public ?AgentSession $session = null,
+        private ?Closure $toolExecutionRenderer = null,
     ) {
         $this->ui = $ui ?? new NoUi();
         $this->state = $state ?? new ExtensionState();
         $this->modelRegistry = new ModelRegistry($session?->auth);
+    }
+
+    /** A new display-only scope for one operation; null when no interactive host is attached. */
+    public function toolExecutionRenderer(): ?ToolExecutionRenderer
+    {
+        return $this->toolExecutionRenderer?->__invoke();
     }
 
     public function set(string $key, mixed $value): void

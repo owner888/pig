@@ -3659,6 +3659,44 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('staging --now', $seen);
     }
 
+    public function testAnExtensionsToolExecutionRendererDrawsWithoutRunningAnAgent(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'display.php');
+        $renderer = null;
+        $calls = 0;
+        $api->on('tool_call', static function () use (&$calls): void { $calls++; });
+        $api->registerCommand('display', static function (string $args, $ctx) use (&$renderer): void {
+            $renderer = $ctx->toolExecutionRenderer();
+            $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('one', 'display_probe', ['value' => 'observed']));
+        });
+        $this->start(answers: ['native reply'], extensionRunner: $this->runner($api));
+        $this->type('/display');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringContainsString('display_probe', $this->screen());
+        $this->assertStringContainsString('observed', $this->screen());
+
+        $renderer->update(new \Pig\Agent\ToolExecutionUpdateEvent('one', 'display_probe', [], new \Pig\Agent\AgentToolResult([new \Pig\Ai\TextContent('partial result')])));
+        $this->settle();
+        $this->assertStringContainsString('partial result', $this->screen());
+        $renderer->finish(new \Pig\Agent\ToolExecutionEndEvent('one', 'display_probe', new \Pig\Agent\AgentToolResult([new \Pig\Ai\TextContent('finished result')]), false));
+        $this->settle();
+        $this->assertStringContainsString('finished result', $this->screen());
+        $this->assertStringNotContainsString('partial result', $this->screen());
+        $this->assertSame(0, $calls);
+        $this->assertSame([], $this->session->messages());
+
+        // A native turn can finish while a standalone display operation is pending.
+        $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('two', 'display_probe', []));
+        $this->type('native question');
+        $this->type(self::ENTER);
+        $this->settle();
+        $renderer->finish(new \Pig\Agent\ToolExecutionEndEvent('two', 'display_probe', new \Pig\Agent\AgentToolResult([new TextContent('second finished result')]), false));
+        $this->settle();
+        $this->assertStringContainsString('native reply', $this->screen());
+        $this->assertStringContainsString('second finished result', $this->screen());
+    }
+
     public function testACommandThatFailsIsAWarningRatherThanTheEndOfTheSession(): void
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');
