@@ -43,7 +43,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.66] - 2026-12-04
 
 ### Added
 
@@ -53,6 +53,8 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
+- **Upgrade:** Use `pig update --all` to update the core and packages together. Existing Antigravity accounts can be imported explicitly via `/antigravity.accounts migrate` after stopping other sessions and older extensions; the old file is retained.
+- Regenerated the model catalogue from models.dev, including the new Qwen4 OpenRouter entry and updated provider prices.
 - **Breaking:** Removed `ExtensionApi::auth()` and `Auth::useSecondStore()`. OAuth providers opt into core account management with `Provider(managedAccounts: true)`; the existing `registerProvider()` returns a provider-scoped, revocable `ProviderAccountAccess` only for those providers. Ordinary requests use ModelRegistry; no extension receives the mutable authentication store. Antigravity's old account file is read only by its explicit migration command, and request failures no longer select another account. The shared host account UI owns selection/removal, so the scoped capability exposes only metadata, migration and reporting rather than account mutation methods.
 
 ### Fixed

@@ -64,7 +64,7 @@ A pig installed by another tool (mise, Nix…) updates with your own command: `P
 `selfUpdateCommand` in `~/.pig/agent/settings.json` as argv, e.g. `["mise", "use", "-g", "composer:{packageName}@{version}"]`.
 `{packageName}`, `{version}` (the newest release) and `{installSpec}` (`{packageName}:{version}`) are filled in.
 
-**Upgrading to 2.0.65:** the extension API has breaking changes. Use `pig update --all` to update the core and installed packages together. Custom extensions must follow the migration notes in [CHANGELOG.md](CHANGELOG.md).
+**Upgrading to 2.0.66:** the extension API has breaking changes. Use `pig update --all` to update the core and installed packages together. Custom extensions must follow the migration notes in [CHANGELOG.md](CHANGELOG.md). To import old Antigravity accounts, stop other sessions and older extensions, then run `/antigravity.accounts migrate` explicitly and manage them through `/accounts`.
 
 ### Packages
 

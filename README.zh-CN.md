@@ -64,7 +64,7 @@ pig update --models      # 刷新并重新对齐模型目录
 里 argv 形式的 `selfUpdateCommand`，比如 `["mise", "use", "-g", "composer:{packageName}@{version}"]`。
 会填入 `{packageName}`、`{version}`（最新版本）和 `{installSpec}`（`{packageName}:{version}`）。
 
-**升级到 2.0.65：** 扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 中的迁移说明。
+**升级到 2.0.66：** 扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 中的迁移说明。迁移 Antigravity 旧账号前须停止其他会话及旧扩展，再显式执行 `/antigravity.accounts migrate`，通过 `/accounts` 统一管理。
 
 ### 包管理
 

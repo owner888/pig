@@ -16,7 +16,7 @@ Synchronize official pure PHP extensions from the CLI:
 pig update --extensions
 ```
 
-When upgrading to pig 2.0.65, run `pig update --all` to update the core and installed packages together. The extension API has breaking changes; custom extensions must follow the migration notes in the core changelog.
+When upgrading to pig 2.0.66, run `pig update --all` to update the core and installed packages together. The extension API has breaking changes; custom extensions must follow the migration notes in the core changelog. Old Antigravity account files are imported only by the explicit `/antigravity.accounts migrate` command after stopping other sessions and older extensions; the shared `/accounts` UI manages the imported accounts.
 
 This updates every installed package and walks `~/.pig/agent/extensions/`: a folder that is a git checkout gets `git pull`; a folder with a `composer.json` gets `composer update --no-dev` (when `composer` is on `PATH`); a folder that matches one of pig's bundled extensions is synced from pig's `extensions/` directory. Bundled extensions that are not there yet, such as `pig-vless`, are copied in. `pig-android-use`, `pig-antigravity`, `pig-computer`, `pig-gemini-video` and `pig-web-search` used to be among them and are packages now: the update removes their old copies and prints the `pig install git:github.com/owner888/…` line for each. The four built-in extensions (`pig-mcp`, `pig-llama`, `pig-codemode`, `pig-tool-search`) load from pig itself and are never copied; a stale copy of one is skipped with a warning.
 
