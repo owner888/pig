@@ -3022,6 +3022,31 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame($this->session->model(), $this->session->model()); // no native Model was replaced
     }
 
+    public function testThinkingCommandTargetsTheExternalAgentInsteadOfTheNativeModel(): void
+    {
+        $level = 'low';
+        $api = new ExtensionApi($this->cwd, 'fixture-agent.php');
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'agy', 'agy', 'External Agent', static function (): void {},
+            static function () use (&$level): array {
+                return ['label' => 'agy/fast', 'model' => 'fast', 'thinkingLevel' => $level, 'thinkingLevels' => ['low', 'high']];
+            },
+            setThinking: static function ($ctx, string $value) use (&$level): void { $level = $value; },
+        ));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', 'fixture-agent', $api)], $this->cwd));
+        $native = $this->session->thinkingLevel();
+        $this->type('/thinking high');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertSame('high', $level);
+        $this->assertSame($native, $this->session->thinkingLevel());
+        $this->type('/thinking medium');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertSame('high', $level);
+        $this->assertStringContainsString('does not offer that thinking level', $this->screen());
+    }
+
     public function testAMovedBindingMovesTheKeyTheHelpAndFreesTheOldOne(): void
     {
         $this->start(keybindings: new \Pig\CodingAgent\Keybindings(['app.model.select' => ['ctrl+e']]));

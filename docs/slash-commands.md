@@ -11,7 +11,7 @@ Extensions, prompt templates, and skills can add commands. The command menu in p
 | `/settings` | Open settings |
 | `/theme [name]` | Switch theme; without arguments opens a picker that previews each theme, or specify `dark`, `light`, `labra`, or a custom theme name |
 | `/model [provider/model]` | Select a model |
-| `/thinking [level]` | Set the thinking level |
+| `/thinking [level]` | Set the thinking level of the native model or active external Agent |
 | `/scoped-models` | Enable or disable models for `Ctrl+P` cycling; `Ctrl+S` saves the selection as `enabledModels` |
 | `/login [provider]` | Add provider authentication |
 | `/accounts` | Manage saved OAuth accounts with stable identities; terminal picker or Web Provider accounts panel |

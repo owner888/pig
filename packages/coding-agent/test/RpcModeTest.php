@@ -1304,6 +1304,38 @@ final class RpcModeTest extends TestCase
         $this->assertSame(['id' => 'agy', 'label' => '(agy) fast', 'context' => null, 'model' => 'fast', 'busy' => null], $state['externalAgent']);
     }
 
+    public function testExternalAgentThinkingUsesItsLiveOptionsAndNeverChangesPigThinking(): void
+    {
+        $level = 'low';
+        $busy = false;
+        $api = new ExtensionApi('.', 'fixture-agent.php');
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'agy', 'agy', 'Official external agent',
+            static function (): void {},
+            static function () use (&$level, &$busy): array {
+                return ['label' => 'agy/fast', 'model' => 'fast', 'busy' => $busy, 'thinkingLevel' => $level, 'thinkingLevels' => ['low', 'high']];
+            },
+            static fn (): array => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('fast', 'Fast Model', thinkingLevels: ['low', 'medium', 'high'])],
+            setThinking: static function ($ctx, string $value) use (&$level): void { $level = $value; },
+        ));
+        $this->start(extensionRunner: $this->extensionRunner([], [$api]));
+        $native = $this->data(['type' => 'get_state'])['thinkingLevel'];
+        $this->assertSame(['low', 'medium', 'high'], $this->data(['type' => 'get_available_models'])['agents'][0]['thinkingLevels']);
+        $this->assertSame(['low', 'high'], $this->data(['type' => 'get_available_thinking_levels'])['levels']);
+        $this->assertTrue($this->response(['type' => 'set_thinking_level', 'level' => 'high'])['success']);
+        $state = $this->data(['type' => 'get_state']);
+        $this->assertSame('high', $state['externalAgent']['thinkingLevel']);
+        $this->assertSame(['low', 'high'], $state['externalAgent']['thinkingLevels']);
+        $this->assertSame($native, $state['thinkingLevel']);
+        $this->assertFalse($this->response(['type' => 'set_thinking_level', 'level' => 'medium'])['success'], 'catalogue hints do not authorize a level');
+        $busy = true;
+        $this->assertFalse($this->response(['type' => 'set_thinking_level', 'level' => 'low'])['success']);
+        $this->assertSame('high', $level);
+        $busy = false;
+        $this->assertSame('low', $this->data(['type' => 'cycle_thinking_level'])['level']);
+        $this->assertSame('low', $level);
+    }
+
     public function testStopReachesTheAgentThatOwnsTheTurn(): void
     {
         $cancelled = 0;

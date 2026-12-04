@@ -64,7 +64,7 @@ pig update --models      # 刷新并重新对齐模型目录
 里 argv 形式的 `selfUpdateCommand`，比如 `["mise", "use", "-g", "composer:{packageName}@{version}"]`。
 会填入 `{packageName}`、`{version}`（最新版本）和 `{installSpec}`（`{packageName}:{version}`）。
 
-**升级到 2.0.66：** 扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 中的迁移说明。迁移 Antigravity 旧账号前须停止其他会话及旧扩展，再显式执行 `/antigravity.accounts migrate`，通过 `/accounts` 统一管理。
+**升级到 2.0.67：** 扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 中的迁移说明。迁移 Antigravity 旧账号前须停止其他会话及旧扩展，再显式执行 `/antigravity.accounts migrate`，通过 `/accounts` 统一管理。pig-agy 的新模型缓存及独立思考选择器需要匹配的核心与扩展版本。
 
 ### 包管理
 
@@ -159,7 +159,7 @@ pig
   - `pig --model sonnet`、`pig --model google/gemini-3.8-flash`，或 `pig --provider openai --model gpt-5.5`
   - `pig --model sonnet:high`（同时设置模型与思考强度）
   - 按 `Ctrl+L` 呼出模型选择菜单；按 `Ctrl+P` / `Shift+Ctrl+P` 快捷切换上一/下一模型。
-  - 已安装扩展可在终端 `/model` 中提供外部 Agent 选项，不伪造模型 Provider；激活的 Agent 使用原有底栏模型行。
+  - 已安装扩展可在 `/model` 中提供外部 Agent 选项，不伪造模型 Provider；激活的 Agent 使用原有底栏模型行，支持时通过独立的 `/thinking` 或 Web 思考下拉框选择其会话实际公布的档位。
   - `pig --list-models [query]`：查看当前已配置密钥的所有可用模型、上下文上限与定价。
 - **生成期间实时交互与输入快捷键**：
   - **长按 `⌘`（Command）键 ~0.85s**：如同 **Blink Shell / iPadOS** 般在屏幕中央弹出快捷键速查面板（HUD），松开即自动消失，支持 TUI 终端与 Web 界面。

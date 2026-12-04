@@ -275,7 +275,7 @@ Response contains an array of full [Model](#model-object) objects:
 
 ### set_thinking_level
 
-Set the reasoning/thinking level for models that support it.
+Set the reasoning/thinking level for models that support it. When an external Agent owns the conversation, the same command is dispatched to that Agent's optional `setThinking` callback. Use its live `get_state.externalAgent.thinkingLevels` and `thinkingLevel`; unavailable levels or a busy Agent are refused, rather than clamped or forwarded to the native model. `get_available_models.agents` may include catalogue `thinkingLevels` as hints only.
 
 ```json
 {"type": "set_thinking_level", "level": "high"}
@@ -310,7 +310,7 @@ Response:
 
 ### get_available_thinking_levels
 
-List the thinking levels supported by the current model. Returns `["off"]` for a model without reasoning support.
+List the thinking levels supported by the current model. Returns `["off"]` for a native model without reasoning support, or the active external Agent's live levels (empty if it has no thinking selection).
 
 ```json
 {"type": "get_available_thinking_levels"}

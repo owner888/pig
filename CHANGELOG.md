@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.67] - 2026-12-04
+
+### Added
+
+- External Agent model rows can expose separate `thinkingLevels`; active Agent state supplies its actual `thinkingLevel` and `thinkingLevels`, and an optional `setThinking` callback receives Web and terminal thinking changes. Native thinking preferences stay unchanged, and unavailable or busy Agent selection is refused.
+
+### Changed
+
+- Regenerated the model catalogue from models.dev with updated OpenRouter pricing and Qwen4 limits.
+- Upgrade pig-agy together with the core (`pig update --all`): its new model cache avoids launching the CLI from the picker and separates base model IDs from thinking levels. Web selectors refresh the child's cached Agent rows when reopened, including after a cold startup or explicit refresh, without duplicating old entries.
+
 ## [2.0.66] - 2026-12-04
 
 ### Added

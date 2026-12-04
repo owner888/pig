@@ -525,7 +525,7 @@ final class RpcMode
             ],
 
             'set_thinking_level' => $this->setThinking($command),
-            'cycle_thinking_level' => ($level = $this->session->cycleThinkingLevel()) === null ? null : ['level' => $level->value],
+            'cycle_thinking_level' => $this->cycleThinking(),
             'get_available_thinking_levels' => ['levels' => $this->thinkingLevels()],
 
             'set_steering_mode' => $this->setQueueMode($command, $this->session->setSteeringMode(...)),
@@ -763,17 +763,22 @@ final class RpcMode
             'context' => $active['state']['context'] ?? null,
             'model' => $active['state']['model'] ?? null,
             'busy' => $active['state']['busy'] ?? null,
+            ...($active['choice']->setThinking === null ? [] : [
+                'thinkingLevel' => $active['state']['thinkingLevel'] ?? null,
+                'thinkingLevels' => $active['state']['thinkingLevels'] ?? [],
+            ]),
         ]];
     }
 
-    /** @return list<array{provider: string, id: string, name: string, label: string}> */
+    /** @return list<array{provider: string, id: string, name: string, label: string, agent: bool, thinkingLevels?: list<string>}> */
     private function externalAgentModels(): array
     {
         $out = [];
 
         foreach ($this->extensionRunner?->externalAgents() ?? [] as $choice) {
             foreach ($this->extensionRunner->modelsOf($choice) as $model) {
-                $out[] = ['provider' => $choice->id, 'id' => $model->id, 'name' => $model->label, 'label' => $choice->label, 'agent' => true];
+                $out[] = ['provider' => $choice->id, 'id' => $model->id, 'name' => $model->label, 'label' => $choice->label, 'agent' => true,
+                    ...($model->thinkingLevels === [] ? [] : ['thinkingLevels' => $model->thinkingLevels])];
             }
         }
 
@@ -1068,12 +1073,33 @@ final class RpcMode
      */
     private function setThinking(array $command): string
     {
-        $wanted = ThinkingLevel::tryFrom(self::text($command, 'level'))
-            ?? throw new \RuntimeException('No such thinking level: ' . self::text($command, 'level'));
+        $level = self::text($command, 'level');
+        if ($this->extensionRunner?->setExternalAgentThinking($level) === true) {
+            return self::NO_DATA;
+        }
+        $wanted = ThinkingLevel::tryFrom($level)
+            ?? throw new \RuntimeException('No such thinking level: ' . $level);
 
         $this->session->setThinkingLevel($wanted);
 
         return self::NO_DATA;
+    }
+
+    private function cycleThinking(): ?array
+    {
+        $active = $this->extensionRunner?->activeExternalAgent();
+        if ($active !== null) {
+            $levels = $active['choice']->setThinking === null ? [] : ($active['state']['thinkingLevels'] ?? []);
+            if ($levels === []) {
+                return null;
+            }
+            $index = array_search($active['state']['thinkingLevel'] ?? null, $levels, true);
+            $next = $levels[$index === false ? 0 : ($index + 1) % count($levels)];
+            $this->extensionRunner->setExternalAgentThinking($next);
+            return ['level' => $next];
+        }
+        $level = $this->session->cycleThinkingLevel();
+        return $level === null ? null : ['level' => $level->value];
     }
 
     /**
@@ -1084,6 +1110,10 @@ final class RpcMode
      */
     private function thinkingLevels(): array
     {
+        $active = $this->extensionRunner?->activeExternalAgent();
+        if ($active !== null) {
+            return $active['choice']->setThinking === null ? [] : ($active['state']['thinkingLevels'] ?? []);
+        }
         $levels = $this->session->availableThinkingLevels();
 
         return $levels === [] ? [ThinkingLevel::Off->value] : array_map(static fn (ThinkingLevel $l): string => $l->value, $levels);

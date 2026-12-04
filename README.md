@@ -64,7 +64,7 @@ A pig installed by another tool (mise, Nix…) updates with your own command: `P
 `selfUpdateCommand` in `~/.pig/agent/settings.json` as argv, e.g. `["mise", "use", "-g", "composer:{packageName}@{version}"]`.
 `{packageName}`, `{version}` (the newest release) and `{installSpec}` (`{packageName}:{version}`) are filled in.
 
-**Upgrading to 2.0.66:** the extension API has breaking changes. Use `pig update --all` to update the core and installed packages together. Custom extensions must follow the migration notes in [CHANGELOG.md](CHANGELOG.md). To import old Antigravity accounts, stop other sessions and older extensions, then run `/antigravity.accounts migrate` explicitly and manage them through `/accounts`.
+**Upgrading to 2.0.67:** the extension API has breaking changes. Use `pig update --all` to update the core and installed packages together. Custom extensions must follow the migration notes in [CHANGELOG.md](CHANGELOG.md). To import old Antigravity accounts, stop other sessions and older extensions, then run `/antigravity.accounts migrate` explicitly and manage them through `/accounts`. The new pig-agy model cache and separate thinking selector require the matching core and extension release.
 
 ### Packages
 
@@ -177,7 +177,7 @@ pig
   - `pig --model sonnet`, `pig --model google/gemini-3.8-flash`, or `pig --provider openai --model gpt-5.5`
   - `pig --model sonnet:high` (sets model and thinking level simultaneously)
   - Press `Ctrl+L` to open the in-session model picker; press `Ctrl+P` / `Shift+Ctrl+P` to cycle models on the fly.
-  - Installed extensions can offer external Agent choices in terminal `/model` without registering a fake model Provider; the active Agent uses the existing footer model line.
+  - Installed extensions can offer external Agent choices in `/model` without registering a fake model Provider; the active Agent uses the existing footer model line and, when supported, separate `/thinking` and Web thinking selection using the Agent's live options.
   - `pig --list-models [query]`: View available models with context limits and pricing.
 - **Interactive Shortcuts & Mid-Turn Controls**:
   - **Hold `⌘` (Command) for ~0.85s**: Pops up an interactive **Blink Shell / iPadOS style** shortcuts cheat sheet (HUD) in the center of the screen, automatically dismissing when released (supported in both TUI and Web UI).

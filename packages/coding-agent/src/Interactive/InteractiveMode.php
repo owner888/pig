@@ -2337,6 +2337,17 @@ final class InteractiveMode
 
     private function cycleThinking(): void
     {
+        $active = $this->extensionRunner?->activeExternalAgent();
+        if ($active !== null) {
+            $levels = $active['choice']->setThinking === null ? [] : ($active['state']['thinkingLevels'] ?? []);
+            if ($levels === []) {
+                $this->say('This external Agent does not offer thinking selection');
+                return;
+            }
+            $index = array_search($active['state']['thinkingLevel'] ?? null, $levels, true);
+            $this->selectExternalThinking($levels[$index === false ? 0 : ($index + 1) % count($levels)]);
+            return;
+        }
         $level = $this->session->cycleThinkingLevel();
 
         if ($level === null) {
@@ -4491,6 +4502,13 @@ final class InteractiveMode
      */
     private function thinkingCompletions(string $typed): array
     {
+        $active = $this->extensionRunner?->activeExternalAgent();
+        if ($active !== null) {
+            $levels = $active['choice']->setThinking === null ? [] : ($active['state']['thinkingLevels'] ?? []);
+            $wanted = mb_strtolower(trim($typed));
+            return array_values(array_map(static fn (string $level): AutocompleteItem => new AutocompleteItem($level, $level, 'Agent'),
+                array_filter($levels, static fn (string $level): bool => str_starts_with(mb_strtolower($level), $wanted))));
+        }
         $levels = $this->session->availableThinkingLevels();
 
         if ($levels === []) {
@@ -4578,6 +4596,18 @@ final class InteractiveMode
 
     private function handleThinkingCommand(string $arg): void
     {
+        $active = $this->extensionRunner?->activeExternalAgent();
+        if ($active !== null) {
+            $levels = $active['choice']->setThinking === null ? [] : ($active['state']['thinkingLevels'] ?? []);
+            if ($levels === []) {
+                $this->say('This external Agent does not offer thinking selection');
+            } elseif ($arg === '') {
+                $this->showListPicker('Agent thinking level', $levels, $this->selectExternalThinking(...));
+            } else {
+                $this->selectExternalThinking($arg);
+            }
+            return;
+        }
         $available = $this->session->availableThinkingLevels();
 
         if ($available === []) {
@@ -4604,6 +4634,21 @@ final class InteractiveMode
         $this->useThinkingLevel($level->value);
         $this->paintBorder();
         $this->say("Thinking level: {$level->value}");
+    }
+
+    private function selectExternalThinking(string $level): void
+    {
+        Async::spawn(function () use ($level): void {
+            try {
+                if ($this->extensionRunner?->setExternalAgentThinking($level) !== true) {
+                    throw new \RuntimeException('No active external Agent.');
+                }
+                $this->footer->invalidate();
+                $this->say("Agent thinking level: {$level}");
+            } catch (Throwable $error) {
+                $this->sayError($error->getMessage());
+            }
+        });
     }
 
     private function showThinkingSelector(): void

@@ -3606,7 +3606,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
           currentProvider = agent.id;
           providerSelect.value = agent.id;
         }
-        updateModelsForProvider(agent.id, agent.model || null, s.thinkingLevel);
+        updateModelsForProvider(agent.id, agent.model || null, agent.thinkingLevel || null, agent.thinkingLevels);
+        if (agent.busy === true) thinkingSelect.disabled = true;
         // The Stop button follows the Agent's own turn: pig's `isStreaming` is not it.
         setRunningState(agent.busy === true);
         return;
@@ -3653,16 +3654,25 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
      * `set_model` need no second kind of request.
      */
     async function mergeAgentModels() {
-      if (!active?.bound) return;
+      const tab = active;
+      if (!tab?.bound) return false;
       try {
-        const data = await active.rpc({ type: "get_available_models" });
+        const data = await tab.rpc({ type: "get_available_models" });
+        if (active !== tab) return false;
+        const native = availableModels.filter(m => !m.agent);
+        const agents = [];
         for (const m of data?.agents || []) {
           if (!m?.provider || !m?.id) continue;
-          if (availableModels.some(x => x.provider === m.provider && x.id === m.id)) continue;
-          availableModels.push({ provider: m.provider, id: m.id, name: m.name || m.id, label: m.label || m.provider, agent: true, reasoning: false, thinkingLevels: ["off"] });
+          if ([...native, ...agents].some(x => x.provider === m.provider && x.id === m.id)) continue;
+          const levels = Array.isArray(m.thinkingLevels) && m.thinkingLevels.length ? m.thinkingLevels : ["off"];
+          agents.push({ provider: m.provider, id: m.id, name: m.name || m.id, label: m.label || m.provider, agent: true, reasoning: levels.some(l => l !== "off"), thinkingLevels: levels });
         }
+        const changed = JSON.stringify(availableModels.filter(m => m.agent)) !== JSON.stringify(agents);
+        if (changed) availableModels.splice(0, availableModels.length, ...native, ...agents);
+        return changed;
       } catch (err) {
         // A host without the extension, or one that refuses: the native models are still there.
+        return false;
       }
     }
 
@@ -3686,7 +3696,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       updateModelsForProvider(currentProvider, currentModelId);
     }
 
-    function updateModelsForProvider(provider, targetModelId = null, targetLevel = null) {
+    function updateModelsForProvider(provider, targetModelId = null, targetLevel = null, agentLevels = null) {
       const filtered = availableModels.filter(m => m.provider === provider);
       modelSelect.innerHTML = "";
 
@@ -3704,16 +3714,19 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       }
 
       currentModelId = modelSelect.value;
-      updateThinkingLevels(currentModelId, targetLevel);
+      updateThinkingLevels(currentModelId, targetLevel, agentLevels);
     }
 
-    function updateThinkingLevels(modelId, targetLevel = null) {
+    function updateThinkingLevels(modelId, targetLevel = null, agentLevels = null) {
       // By provider *and* id: the same id is often offered by several providers (raccoonx's and
       // Google's gemini-3.8-flash), and the first match drew another model's levels.
       const model = availableModels.find(m => m.provider === providerSelect.value && m.id === modelId);
-      // An external Agent owns its effort selection; this page does not send it a pig level.
-      thinkingSelect.disabled = !!model?.agent;
-      const levels = model?.thinkingLevels || ["off", "low", "medium", "high"];
+      // Catalogue levels describe the row; only the active Agent's advertised session options
+      // authorize a change. Never use the native model's preferred level for an Agent.
+      const isAgent = !!model?.agent;
+      const offered = isAgent && Array.isArray(agentLevels) ? agentLevels : [];
+      thinkingSelect.disabled = isAgent && offered.length === 0;
+      const levels = isAgent ? (offered.length ? offered : model.thinkingLevels || ["off"]) : (model?.thinkingLevels || ["off", "low", "medium", "high"]);
       const canReason = model ? (model.reasoning && levels.some(l => l !== "off")) : true;
 
       thinkingSelect.innerHTML = "";
@@ -3722,6 +3735,11 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         opt.value = lvl;
         opt.innerText = lvl;
         thinkingSelect.appendChild(opt);
+      }
+
+      if (isAgent) {
+        thinkingSelect.value = levels.includes(targetLevel) ? targetLevel : levels[0];
+        return;
       }
 
       // Determine active level preserving user preference
@@ -3752,6 +3770,25 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       }
     }
 
+    // A cold startup may still be warming its local Agent catalogue when the page first binds.
+    // Reopening either selector reads the child's cache; it never waits for a CLI/network refresh.
+    let agentModelsReading = false;
+    async function refreshCachedAgentModels() {
+      if (agentModelsReading || userIsInteracting) return;
+      const tab = active;
+      agentModelsReading = true;
+      try {
+        if (await mergeAgentModels() && active === tab && !userIsInteracting) {
+          populateProviders(availableModels);
+          if (tab?.state) applyState(tab.state);
+        }
+      } finally {
+        agentModelsReading = false;
+      }
+    }
+    providerSelect.addEventListener("focus", refreshCachedAgentModels);
+    modelSelect.addEventListener("focus", refreshCachedAgentModels);
+
     providerSelect.addEventListener("change", () => {
       currentProvider = providerSelect.value;
       updateModelsForProvider(currentProvider);
@@ -3766,7 +3803,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
 
     thinkingSelect.addEventListener("change", async () => {
       const level = thinkingSelect.value;
-      if (level !== "off") preferredThinkingLevel = level;
+      const model = availableModels.find(m => m.provider === providerSelect.value && m.id === modelSelect.value);
+      if (!model?.agent && level !== "off") preferredThinkingLevel = level;
       try {
         await active?.rpc({ type: "set_thinking_level", level });
         await active?.refreshState();

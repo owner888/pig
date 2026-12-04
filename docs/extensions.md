@@ -68,15 +68,18 @@ An external Agent such as an ACP client is not a model Provider. Register an `Ex
 
 While the Agent owns the conversation, `/model` keeps listing that catalogue in one picker — native models are not offered, since the Agent runs the turn. A host with no escape key stops the turn with its Stop control: `abort` calls the choice's `cancel`, not the pig session's abort, and reads `busy` from the state callback to show the control only while that turn runs.
 
-An Agent that publishes a catalogue adds its models as ordinary picker rows: pass a `models` closure returning `ExternalAgentModel`s, and `/model` lists one row per model (`/model <agent-id>/<model-id>`) instead of a single row that opens a second dialog. The same closure is served over RPC — `get_available_models.agents`, with the Agent's id as each entry's `provider` — so a Web host draws both kinds in one list, and `set_model {provider, modelId}` reaches the Agent. It must be cheap and do no I/O: warm it before the picker opens. An empty answer keeps the single row. When the Agent's state also returns `model`, a host can mark the row it is on.
+An Agent that publishes a catalogue adds its models as ordinary picker rows: pass a `models` closure returning `ExternalAgentModel`s, and `/model` lists one row per model (`/model <agent-id>/<model-id>`) instead of a single row that opens a second dialog. The same closure is served over RPC — `get_available_models.agents`, with the Agent's id as each entry's `provider` — so a Web host draws both kinds in one list, and `set_model {provider, modelId}` reaches the Agent. It must be cheap and never await the network or a subprocess: warm it before the picker opens. An empty answer keeps the single row. When the Agent's state also returns `model`, a host can mark the row it is on.
+
+To separate thinking from model IDs, `ExternalAgentModel` accepts optional `thinkingLevels` (default empty) and `ExternalAgentChoice` accepts optional `setThinking($ctx, $level)` (default null). Return the base model ID, `thinkingLevel` and `thinkingLevels` from the active Agent's state. Catalogue levels are display hints only; the actual state levels authorize selection. Web's thinking dropdown, `/thinking` and the thinking-cycle command dispatch to `setThinking` while the Agent owns input; unsupported levels and busy Agents are refused. Native model preferences are never changed by these Agent operations.
 
 ```php
 $pig->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
     'example-agent', 'Example Agent', 'Official external Agent',
     fn ($ctx, $model) => chooseAgentModel($ctx, $model),
-    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'context' => '...', 'model' => 'model-id', 'busy' => true]
-    fn () => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('model-id', 'Model label')],
+    fn ($ctx) => activeAgentLabel($ctx), // null or ['label' => 'Agent model', 'model' => 'model-id', 'thinkingLevel' => 'low', 'thinkingLevels' => ['low', 'high']]
+    fn () => [new \Pig\CodingAgent\Extensions\ExternalAgentModel('model-id', 'Model label', thinkingLevels: ['low', 'high'])],
     fn ($ctx) => cancelAgentTurn($ctx), // the host's Stop while the Agent owns the turn
+    setThinking: fn ($ctx, $level) => chooseAgentThinking($ctx, $level),
 ));
 ```
 

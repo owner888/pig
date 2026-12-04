@@ -396,7 +396,7 @@ final class ExtensionRunner
         return array_values(array_filter($models, static fn (mixed $model): bool => $model instanceof ExternalAgentModel));
     }
 
-    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string,model?:?string,busy?:?bool}}|null */
+    /** @return array{choice:ExternalAgentChoice,state:array{label:string,context?:?string,model?:?string,busy?:?bool,thinkingLevel?:?string,thinkingLevels?:list<string>}}|null */
     public function activeExternalAgent(): ?array
     {
         $ctx = null;
@@ -405,6 +405,11 @@ final class ExtensionRunner
                 try {
                     $state = ($choice->state)($ctx ??= $this->context());
                     if (is_array($state) && is_string($state['label'] ?? null) && $state['label'] !== '') {
+                        if ($choice->setThinking !== null) {
+                            $levels = $state['thinkingLevels'] ?? [];
+                            $state['thinkingLevels'] = is_array($levels) ? array_values(array_unique(array_filter($levels, static fn (mixed $level): bool => is_string($level) && $level !== '' && preg_match('/[\x00-\x1f\x7f]/', $level) !== 1))) : [];
+                            $state['thinkingLevel'] = is_string($state['thinkingLevel'] ?? null) ? $state['thinkingLevel'] : null;
+                        }
                         return ['choice' => $choice, 'state' => $state];
                     }
                 } catch (Throwable $error) {
@@ -413,6 +418,26 @@ final class ExtensionRunner
             }
         }
         return null;
+    }
+
+    /** Host dispatch: never change the native model's thinking while an external Agent owns input. @internal */
+    public function setExternalAgentThinking(string $level): bool
+    {
+        $active = $this->activeExternalAgent();
+        if ($active === null) {
+            return false;
+        }
+        $set = $active['choice']->setThinking;
+        $levels = $active['state']['thinkingLevels'] ?? [];
+        if ($set === null || !is_array($levels) || !in_array($level, $levels, true)) {
+            throw new \RuntimeException('The external Agent does not offer that thinking level.');
+        }
+        if (($active['state']['busy'] ?? false) === true) {
+            throw new \RuntimeException('Wait for the external Agent to finish before changing thinking.');
+        }
+        $set($this->context(), $level);
+
+        return true;
     }
 
     /** Where every hook that loaded came from. @return list<string> */
