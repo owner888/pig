@@ -79,7 +79,7 @@ final class TuiDocsEvalTest extends TestCase
         $this->assertSame(0, $unmodifiedScore['score']);
 
         // 2. With an extension that replaces the context readout with the 10-cell bar, it scores 1.
-        $api = new ExtensionApi($this->tempDir, $this->tempDir . '/footer.php', 'footer');
+        $api = new ExtensionApi($this->tempDir, $this->tempDir . '/footer.php');
         $api->on('session_start', static function (object $event, ExtensionContext $ctx): void {
             unset($event);
             $ctx->ui->setFooter(static function (\Pig\Tui\TUI $tui, Theme $theme, FooterComponent $defaultFooter) use ($ctx): Component {

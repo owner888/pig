@@ -70,8 +70,8 @@ final class ExtensionApiTest extends TestCase
 
     public function testARegisteredMcpServerIsListedAndTakenBackByItsOwnerOnly(): void
     {
-        $jira = new ExtensionApi('/work', 'jira.php', 'jira');
-        $other = new ExtensionApi('/work', 'other.php', 'other');
+        $jira = new ExtensionApi('/work', 'jira.php');
+        $other = new ExtensionApi('/work', 'other.php');
 
         $jira->registerMcpServer('jira', ['url' => 'https://mcp.example.com/jira', 'exposure' => 'codemode']);
         $listed = $other->getMcpServers();
@@ -92,8 +92,8 @@ final class ExtensionApiTest extends TestCase
 
     public function testAnInvalidAnotherExtensionsOrAClashingNameIsRefusedByName(): void
     {
-        $jira = new ExtensionApi('/work', 'jira.php', 'jira');
-        $other = new ExtensionApi('/work', 'other.php', 'other');
+        $jira = new ExtensionApi('/work', 'jira.php');
+        $other = new ExtensionApi('/work', 'other.php');
 
         $error = $this->assertThrows(\InvalidArgumentException::class, static fn () => $jira->registerMcpServer('my server', ['command' => 'x']));
         $this->assertStringContainsString('Invalid MCP server registered by extension "jira.php": invalid server name', $error->getMessage());
@@ -110,14 +110,14 @@ final class ExtensionApiTest extends TestCase
 
     public function testAChangeAfterTheHooksAreUpReachesMcpServersChangeAndNobodyConnectingIsReported(): void
     {
-        $jira = new ExtensionApi('/work', 'jira.php', 'jira');
+        $jira = new ExtensionApi('/work', 'jira.php');
         $heard = [];
         $jira->on('mcp_servers_change', static function (mixed $event) use (&$heard): null {
             $heard[] = array_map(static fn ($s) => $s->name, $event->servers);
 
             return null;
         });
-        $runner = new ExtensionRunner([new LoadedExtension('jira.php', 'jira.php', $jira->name, $jira)], '/work');
+        $runner = new ExtensionRunner([new LoadedExtension('jira.php', 'jira.php', 'jira', $jira)], '/work');
         $runner->initialize(static fn () => null);
 
         $jira->registerMcpServer('jira', ['command' => 'x']);
@@ -129,8 +129,8 @@ final class ExtensionApiTest extends TestCase
         $this->assertSame([['jira'], []], $heard);
 
         // Without a handler the registration is reported once, as a loading complaint.
-        $alone = new ExtensionApi('/work', 'alone.php', 'alone');
-        $runner = new ExtensionRunner([new LoadedExtension('alone.php', 'alone.php', $alone->name, $alone)], '/work');
+        $alone = new ExtensionApi('/work', 'alone.php');
+        $runner = new ExtensionRunner([new LoadedExtension('alone.php', 'alone.php', 'alone', $alone)], '/work');
         $errors = [];
         $runner->onError(static function ($e) use (&$errors): void {
             $errors[] = $e->toText();
@@ -146,7 +146,7 @@ final class ExtensionApiTest extends TestCase
 
     public function testRegisterProviderReachesTheRegistryAndUnregisterTakesItBack(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $api->registerProvider(new Provider('zzp', 'Probe', [new Model('m', 'M', Api::Extension, 'zzp', 'https://probe.invalid', 1, 1)]));
 
         $this->assertNotNull(Models::find('zzp', 'm'));
@@ -169,7 +169,7 @@ final class ExtensionApiTest extends TestCase
         // and headers before the body is read) and `provider_stream_event` is
         // `onProviderStreamEvent` (each parsed event). pig used to observe every `HttpClient`
         // request process-wide instead, sign-ins included, with a `Request` object for a payload.
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $seen = ['events' => []];
         $api->on('before_provider_request', static fn (BeforeProviderRequestEvent $e): BeforeProviderRequestResult
             => new BeforeProviderRequestResult([...$e->payload, 'max_tokens' => 77]));
@@ -210,7 +210,7 @@ final class ExtensionApiTest extends TestCase
         $agent = new Agent(new AgentOptions(apiKey: 'test-key'));
         $sonnet = Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet');
         $agent->setModel(new Model($sonnet->id, $sonnet->name, $sonnet->api, $sonnet->provider, rtrim($url, '/'), $sonnet->contextWindow, $sonnet->maxTokens, $sonnet->reasoning, $sonnet->input, $sonnet->pricing, $sonnet->headers, $sonnet->compat, $sonnet->thinkingLevelMap));
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work');
         $session = new AgentSession($agent, '/work', null, Settings::inMemory(), $extensionRunner);
 
         Async::run(static fn () => $session->prompt('hi'));
@@ -236,7 +236,7 @@ final class ExtensionApiTest extends TestCase
     {
         // Upstream's provider events are per request, through the stream options; a sign-in's
         // token exchange, or any other `HttpClient` call, is not a provider request.
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $seen = false;
         $api->on('before_provider_request', static function () use (&$seen): null {
             $seen = true;
@@ -246,7 +246,7 @@ final class ExtensionApiTest extends TestCase
         $api->on('after_provider_response', static function () use (&$seen): void {
             $seen = true;
         });
-        $session = $this->session(new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work'));
+        $session = $this->session(new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work'));
 
         $url = $this->server->start(["HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok"]);
 
@@ -263,7 +263,7 @@ final class ExtensionApiTest extends TestCase
 
     public function testAFlagIsDeclaredThenReadOffTheCommandLine(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $api->registerFlag('probe-on', 'boolean', 'turn the probe on');
         $api->registerFlag('probe-name', 'string', 'what to call it', 'default-name');
 
@@ -282,11 +282,11 @@ final class ExtensionApiTest extends TestCase
 
     public function testAFlagTwoExtensionsDeclareIsTheSecondOnesMistake(): void
     {
-        (new ExtensionApi('/work', 'a.php', 'a'))->registerFlag('shared');
+        (new ExtensionApi('/work', 'a.php'))->registerFlag('shared');
 
         $this->assertThrows(
             \InvalidArgumentException::class,
-            static fn (): mixed => (new ExtensionApi('/work', 'b.php', 'b'))->registerFlag('shared'),
+            static fn (): mixed => (new ExtensionApi('/work', 'b.php'))->registerFlag('shared'),
             'already declared',
         );
     }
@@ -295,7 +295,7 @@ final class ExtensionApiTest extends TestCase
 
     public function testTheSettingsAndTheSessionAreReachableOnceWired(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
 
         $this->assertNull($api->getSettings());
         $this->assertFalse($api->setModel(Models::get('claude-sonnet-4-6') ?? throw new \RuntimeException('no sonnet')), 'nothing to switch');
@@ -304,7 +304,7 @@ final class ExtensionApiTest extends TestCase
         ExtensionApi::useSettings($settings);
         $this->assertSame('light', $api->getSettings()?->theme());
 
-        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
+        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work');
         $session = $this->session($runner);
         $runner->wire($session, null);
 
@@ -324,8 +324,8 @@ final class ExtensionApiTest extends TestCase
 
     public function testSendUserMessageStartsATurnWhenIdle(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
-        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)], '/work');
+        $api = new ExtensionApi('/work', 'probe.php');
+        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work');
         $session = $this->session($runner);
         $runner->wire($session, null);
 

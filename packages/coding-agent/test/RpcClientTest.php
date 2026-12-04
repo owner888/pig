@@ -503,16 +503,34 @@ final class RpcClientTest extends TestCase
             file_put_contents($this->home . "/.pig/extensions/{$name}.php", "<?php return function (Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void { \$pig->registerCommand('{$name}', static fn () => null); };");
         }
 
+        file_put_contents($this->home . '/.pig/extensions/reload-check.php', <<<'PHP'
+        <?php
+        return static function ($pig): void {
+            $pig->registerCommand('reload-check', static function ($args, $ctx): void {
+                $cwd = $ctx->cwd;
+                $ctx->reload();
+                file_put_contents($cwd . '/web-reload-marker', 'done');
+            });
+        };
+        PHP);
         $commands = function (array $environment): array {
+            $marker = $this->cwd . '/web-reload-marker';
+            if (is_file($marker)) {
+                unlink($marker);
+            }
             $client = $this->client(['--no-approve'], withExtensions: true, environment: $environment);
 
-            return Async::run(static function () use ($client): array {
+            $names = Async::run(static function () use ($client): array {
                 $client->start();
                 $names = array_column($client->getCommands(), 'name');
+                $client->prompt('/reload-check');
+                self::assertSame($names, array_column($client->getCommands(), 'name'));
                 $client->stop();
 
                 return $names;
             });
+            $this->assertSame('done', file_get_contents($marker));
+            return $names;
         };
 
         $every = $commands([]);
@@ -524,6 +542,57 @@ final class RpcClientTest extends TestCase
         $this->assertContains('keep-me', $chosen);
         $this->assertNotContains('leave-me', $chosen);
         $this->assertNotContains('mcp', $chosen);
+    }
+
+    public function testRpcCommandReloadKeepsTheStartupResourceRestrictions(): void
+    {
+        mkdir($this->home . '/.pig/extensions', 0o755, true);
+        file_put_contents($this->home . '/.pig/extensions/not-allowed.php', '<?php return static function ($pig): void { $pig->registerCommand("not-allowed", static fn () => null); };');
+        mkdir($this->cwd . '/.pig/skills/fixture', 0o755, true);
+        mkdir($this->cwd . '/.pig/prompts', 0o755, true);
+        file_put_contents($this->cwd . '/AGENTS.md', 'Excluded context.');
+        file_put_contents($this->cwd . '/.pig/skills/fixture/SKILL.md', "---\nname: fixture\ndescription: Excluded skill.\n---\nFixture.");
+        file_put_contents($this->cwd . '/.pig/prompts/excluded.md', 'Excluded prompt.');
+        $extension = $this->root . '/reload.php';
+        file_put_contents($extension, <<<'PHP'
+        <?php
+        return static function ($pig): void {
+            $pig->registerFlag('reload-fixture');
+            $pig->registerCommand('reload-check', static function ($args, $ctx): void {
+                $cwd = $ctx->cwd;
+                $ctx->reload();
+                try {
+                    $ctx->waitForIdle();
+                } catch (\LogicException) {
+                    file_put_contents($cwd . '/reload-stale', 'stale');
+                }
+            });
+            $pig->registerCommand('inspect-policy', static function ($args, $ctx) use ($pig): void {
+                $options = $ctx->getSystemPromptOptions();
+                file_put_contents($ctx->cwd . '/reload-policy.json', json_encode([count($options['contextFiles']), count($options['skills']), $pig->getFlag('reload-fixture')]));
+            });
+        };
+        PHP);
+        $this->serveOneTurn('unused');
+        $client = $this->client(['--model', 'stand-in', '--extension', $extension, '--no-context-files', '--no-skills', '--no-prompt-templates', '--no-approve', '--reload-fixture']);
+        [$before, $after] = Async::run(static function () use ($client): array {
+            $client->start();
+            $before = array_column($client->getCommands(), 'name');
+            $sessionId = $client->getState()['sessionId'];
+            $client->prompt('/reload-check');
+            $after = array_column($client->getCommands(), 'name');
+            $client->prompt('/inspect-policy');
+            $afterState = $client->getState();
+            $client->stop();
+            self::assertSame($sessionId, $afterState['sessionId']);
+            return [$before, $after];
+        });
+        $this->assertContains('reload-check', $before);
+        $this->assertSame($before, $after);
+        $this->assertNotContains('not-allowed', $after);
+        $this->assertNotContains('excluded', $after);
+        $this->assertSame('stale', file_get_contents($this->cwd . '/reload-stale'));
+        $this->assertSame([0, 0, true], json_decode((string) file_get_contents($this->cwd . '/reload-policy.json'), true));
     }
 
     public function testItStartsAnswersAndStops(): void

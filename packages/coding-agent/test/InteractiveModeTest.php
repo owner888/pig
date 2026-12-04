@@ -311,7 +311,7 @@ final class InteractiveModeTest extends TestCase
         $api->on('session_shutdown', static function () use (&$shutdowns): void {
             $shutdowns++;
         });
-        $this->start(store: true, extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd));
+        $this->start(store: true, extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd));
         $lost = new \ReflectionMethod(InteractiveMode::class, 'handleTerminalLost');
 
         $lost->invoke($this->mode, new \Pig\Tui\TerminalLostError('write EPIPE'));
@@ -333,7 +333,7 @@ final class InteractiveModeTest extends TestCase
         $api->on('session_shutdown', static function () use (&$shutdowns): void {
             $shutdowns++;
         });
-        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd));
 
         (new \ReflectionMethod(InteractiveMode::class, 'shutdownFromSignal'))->invoke($this->mode);
 
@@ -2933,7 +2933,7 @@ final class InteractiveModeTest extends TestCase
                 return $active ? ['label' => 'Fixture external model', 'context' => 'External context'] : null;
             },
         ));
-        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', $api->name, $api)], $this->cwd));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', 'fixture-agent', $api)], $this->cwd));
         $native = $this->session->model();
         $this->type('/model');
         $this->type("\r");
@@ -2976,7 +2976,7 @@ final class InteractiveModeTest extends TestCase
                 new \Pig\CodingAgent\Extensions\ExternalAgentModel('deep', 'Deep Model', 'fixture'),
             ],
         ));
-        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', $api->name, $api)], $this->cwd));
+        $this->start(extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', 'fixture-agent', $api)], $this->cwd));
 
         // One row per model, in the same picker as the native models — no second dialog.
         $this->type('/model');
@@ -3706,6 +3706,111 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('staging --now', $seen);
     }
 
+    public function testACommandCanReplaceTheSessionAndReplayItsSetupThroughTheTerminal(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'replace.php');
+        $result = null;
+        $oldId = null;
+        $freshId = null;
+        $stale = false;
+        $api->registerCommand('replace', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$oldId, &$freshId, &$stale): void {
+            $oldId = $ctx->sessionManager->getSessionId();
+            $result = $ctx->newSession([
+                'parentSession' => $ctx->sessionManager->getSessionFile(),
+                'setup' => static fn (SessionManager $store) => $store->appendCustomEntry('fixture', ['initialized' => true]),
+                'withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use ($ctx, &$freshId, &$stale): void {
+                    $freshId = $fresh->sessionManager->getSessionId();
+                    try {
+                        $ctx->getSystemPromptOptions();
+                    } catch (\LogicException) {
+                        $stale = true;
+                    }
+                    $fresh->sendMessage('fixture', 'new session display');
+                },
+            ]);
+        });
+        $this->start(answers: ['old conversation answer'], store: true, extensionRunner: $this->runner($api, 'replace.php'));
+        $this->type('old question');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringContainsString('old conversation answer', $this->screen());
+        $this->type('/replace');
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertSame(['cancelled' => false], $result, $this->screen());
+        $this->assertNotNull($freshId);
+        $this->assertNotSame($oldId, $freshId);
+        $this->assertTrue($stale);
+        $this->assertSame($freshId, $this->session->sessionId());
+        $this->assertSame(['initialized' => true], $this->session->store()->customEntries('fixture')[0]->data);
+        $this->assertStringNotContainsString('old conversation answer', $this->screen());
+        $this->assertStringContainsString('new session display', $this->screen());
+    }
+
+    public function testACommandCanSwitchToAnotherDirectoryAndUseItsFreshContext(): void
+    {
+        $other = $this->cwd . '/other-command-project';
+        mkdir($other);
+        $target = SessionManager::create($other);
+        $target->append(new UserMessage('other question'));
+        $target->append(new AssistantMessage([new TextContent('other answer')], Api::AnthropicMessages, 'anthropic', 'claude-test', new Usage(), StopReason::Stop));
+        $api = new ExtensionApi($this->cwd, 'switcher.php');
+        $result = null;
+        $freshCwd = null;
+        $stale = false;
+        $api->registerCommand('ext-switch', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use ($target, &$result, &$freshCwd, &$stale): void {
+            $result = $ctx->switchSession($target->path, ['withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use ($ctx, &$freshCwd, &$stale): void {
+                $freshCwd = $fresh->cwd;
+                try {
+                    $ctx->getSystemPromptOptions();
+                } catch (\LogicException) {
+                    $stale = true;
+                }
+                $fresh->sendMessage('fixture', 'from the new runtime');
+            }]);
+        });
+        $createRuntime = function (string $cwd, SessionManager $opened, ?Closure $askTrust): \Pig\CodingAgent\StartedSession {
+            $agent = new Agent(new AgentOptions(streamFn: $this->provider(...), apiKey: 'k'));
+            $agent->setModel($this->session->model());
+            // The originating extension is not loaded in the replacement runtime.
+            $runner = new ExtensionRunner([], $cwd, $opened);
+            $session = new AgentSession($agent, $cwd, $opened, $this->settings, $runner);
+            $session->restore($opened->messages());
+            return new \Pig\CodingAgent\StartedSession($session, $agent->state->model, $session->thinkingLevel(), [], [], [], $runner, new CustomToolSet(), $opened, [], true);
+        };
+        $this->start(store: true, extensionRunner: $this->runner($api, 'switcher.php'), createRuntime: $createRuntime);
+        $this->type('/ext-switch');
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertSame(['cancelled' => false], $result, $this->screenText());
+        $this->assertSame($other, $freshCwd);
+        $this->assertTrue($stale);
+        $this->assertStringContainsString('other answer', $this->screenText());
+        $this->assertStringContainsString('from the new runtime', $this->screenText());
+    }
+
+    public function testAnExtensionCommandCanReloadAndItsOldContextBecomesStale(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'refresh.php');
+        $stale = false;
+        $api->registerCommand('ext-reload', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$stale): void {
+            $ctx->reload();
+            try {
+                $ctx->waitForIdle();
+            } catch (\LogicException) {
+                $stale = true;
+            }
+        });
+        $this->start(extensionRunner: $this->runner($api, 'refresh.php'));
+        $this->type('/ext-reload');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertTrue($stale, $this->screenText());
+        $this->assertStringContainsString('Reloaded keybindings, extensions', $this->screenText());
+    }
+
     public function testAnExtensionsToolExecutionRendererDrawsWithoutRunningAnAgent(): void
     {
         $api = new ExtensionApi($this->cwd, 'display.php');
@@ -3980,7 +4085,7 @@ final class InteractiveModeTest extends TestCase
 
     private function runner(ExtensionApi $api, string $path = 'deploy.php'): ExtensionRunner
     {
-        return new ExtensionRunner([new LoadedExtension($path, $path, $api->name, $api)], $this->cwd);
+        return new ExtensionRunner([new LoadedExtension($path, $path, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($path), $api)], $this->cwd);
     }
 
     // ---- naming a point ----------------------------------------------------------------
@@ -4381,7 +4486,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(
             answers: [self::failed('Anthropic returned 503: overloaded'), 'here you go', 'never asked for'],
             settings: Settings::inMemory(['retry' => ['baseDelayMs' => 200]]),
-            extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd),
+            extensionRunner: new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd),
         );
 
         $this->type('hi');
@@ -4410,7 +4515,7 @@ final class InteractiveModeTest extends TestCase
     public function testAHooksMessageIsDrawnAsItsOwnThingNotAsSomethingYouSaid(): void
     {
         $api = new ExtensionApi('.', 'test.php');
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4431,7 +4536,7 @@ final class InteractiveModeTest extends TestCase
     {
         // Upstream's default draw of a custom message is not folded.
         $api = new ExtensionApi('.', 'test.php');
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         $long = implode("\n", array_map(static fn (int $i): string => "detail {$i}", range(1, 20)));
@@ -4451,7 +4556,7 @@ final class InteractiveModeTest extends TestCase
     public function testAMessageMarkedNotToDisplayIsNotDrawn(): void
     {
         $api = new ExtensionApi('.', 'test.php');
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4473,7 +4578,7 @@ final class InteractiveModeTest extends TestCase
             static fn (): Text => new Text('drawn by the hook itself', 0, 0),
         );
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4491,7 +4596,7 @@ final class InteractiveModeTest extends TestCase
         $api = new ExtensionApi('.', 'test.php');
         $api->registerMessageRenderer('build', static fn (): mixed => null);
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4510,7 +4615,7 @@ final class InteractiveModeTest extends TestCase
         $api = new ExtensionApi('.', 'test.php');
         $api->registerMessageRenderer('build', static fn (): mixed => throw new RuntimeException('bad renderer'));
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4530,7 +4635,7 @@ final class InteractiveModeTest extends TestCase
         $api = new ExtensionApi('.', 'test.php');
         $api->registerMessageRenderer('build', static fn (): string => 'not a component');
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
@@ -4605,7 +4710,7 @@ final class InteractiveModeTest extends TestCase
             'wc/index.php',
             'wc/index.php',
             'wc',
-            new \Pig\CodingAgent\Extensions\ExtensionApi(sys_get_temp_dir(), 'wc/index.php', 'wc'),
+            new \Pig\CodingAgent\Extensions\ExtensionApi(sys_get_temp_dir(), 'wc/index.php'),
         );
         (new \ReflectionProperty($this->mode, 'extensions'))->setValue($this->mode, [$extension]);
         (new \ReflectionMethod($this->mode, 'showLoadedResources'))->invoke($this->mode, true);
@@ -4655,7 +4760,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(
             customTools: $this->tools('wc'),
             answers: [self::wants('wc', []), 'done'],
-            extensionRunner: $this->runner(new ExtensionApi($this->cwd, 'bystander.php'), 'bystander.php'),
+            extensionRunner: $this->runner(new ExtensionApi($this->cwd, 'bystander.php')),
         );
 
         $this->type('count them');
@@ -5539,7 +5644,7 @@ final class InteractiveModeTest extends TestCase
         file_put_contents("{$root}/composer.json", json_encode(['name' => 'acme/tools', 'version' => $version]));
         file_put_contents("{$root}/CHANGELOG.md", "# Changelog\n\n## [1.2.0]\n\n- Faster lookups.\n\n## [1.1.0]\n\n- Second release.\n\n## [1.0.0]\n\n- First release.\n");
         $path = "{$root}/extensions/tools.php";
-        $extension = new \Pig\CodingAgent\Extensions\LoadedExtension($path, $path, 'tools', new \Pig\CodingAgent\Extensions\ExtensionApi($this->cwd, $path, 'tools'));
+        $extension = new \Pig\CodingAgent\Extensions\LoadedExtension($path, $path, 'tools', new \Pig\CodingAgent\Extensions\ExtensionApi($this->cwd, $path));
 
         return [
             Settings::inMemory(['packages' => [$root], ...$values]),

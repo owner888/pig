@@ -1210,7 +1210,7 @@ final class RpcModeTest extends TestCase
 
         $this->start(
             answers: ['reviewed'],
-            extensionRunner: new ExtensionRunner([new LoadedExtension('deploy.php', 'deploy.php', $api->name, $api)], $this->cwd),
+            extensionRunner: new ExtensionRunner([new LoadedExtension('deploy.php', 'deploy.php', 'deploy', $api)], $this->cwd),
             fileCommands: [new PromptTemplate('review', 'Review', 'Please review $1 closely.', '(user)')],
         );
 
@@ -1771,6 +1771,48 @@ final class RpcModeTest extends TestCase
         $this->assertCount(5, SessionManager::open($first)->messages(), 'the original keeps everything');
     }
 
+    public function testExtensionCommandsNavigateAndForkThroughTheRpcSession(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'session-actions.php');
+        $jump = null;
+        $fork = null;
+        $freshId = null;
+        $cancelFork = true;
+        $api->on('session_before_fork', static function () use (&$cancelFork) {
+            return $cancelFork ? new \Pig\CodingAgent\Extensions\Results\SessionBeforeForkResult(cancel: true) : null;
+        });
+        $api->registerCommand('ext-tree', static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$jump): void {
+            $jump = $ctx->navigateTree($id);
+        });
+        $api->registerCommand('ext-fork', static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$fork, &$freshId): void {
+            $fork = $ctx->fork($id, ['position' => 'before', 'withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use (&$freshId): void {
+                $freshId = $fresh->sessionManager->getSessionId();
+            }]);
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('session-actions.php', 'session-actions.php', 'session-actions', $api)], $this->cwd);
+        $this->start(answers: ['one', 'two'], store: true, extensionRunner: $runner);
+        $this->send(['type' => 'prompt', 'message' => 'first']);
+        $this->send(['type' => 'prompt', 'message' => 'second']);
+        $state = $this->data(['type' => 'get_state']);
+        $id = $this->data(['type' => 'get_fork_messages'])['messages'][1]['entryId'];
+
+        $this->send(['type' => 'prompt', 'message' => '/ext-tree ' . $id]);
+        $this->assertSame(['cancelled' => false], $jump);
+        $this->assertSame($state['sessionId'], $this->data(['type' => 'get_state'])['sessionId']);
+        $this->assertSame(3, $this->data(['type' => 'get_state'])['messageCount']);
+
+        $this->send(['type' => 'prompt', 'message' => '/ext-fork ' . $id]);
+        $this->assertSame(['cancelled' => true], $fork);
+        $this->assertNull($freshId);
+        $this->assertSame($state['sessionId'], $this->data(['type' => 'get_state'])['sessionId']);
+        $cancelFork = false;
+        $this->send(['type' => 'prompt', 'message' => '/ext-fork ' . $id]);
+        $this->assertSame(['cancelled' => false], $fork);
+        $this->assertNotNull($freshId);
+        $this->assertNotSame($state['sessionId'], $freshId);
+        $this->assertSame($freshId, $this->data(['type' => 'get_state'])['sessionId']);
+    }
+
     public function testCloningCopiesTheConversationAsItStandsIntoANewFile(): void
     {
         $this->start(answers: ['one'], store: true);
@@ -1807,6 +1849,29 @@ final class RpcModeTest extends TestCase
         $this->assertSame(3, $state['messageCount']);
         // Behind the system message the conversation starts with.
         $this->assertSame('first', $this->data(['type' => 'get_messages'])['messages'][1]['content'][0]['text']);
+    }
+
+    public function testExtensionCommandSwitchesToASavedSessionAndReturnsAFreshContext(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'switcher.php');
+        $result = null;
+        $freshId = null;
+        $api->registerCommand('ext-switch', static function (string $path, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$freshId): void {
+            $result = $ctx->switchSession($path, ['withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use (&$freshId): void {
+                $freshId = $fresh->sessionManager->getSessionId();
+                $fresh->sendMessage('fixture', 'after switch');
+            }]);
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('switcher.php', 'switcher.php', 'switcher', $api)], $this->cwd);
+        $this->start(answers: ['one'], store: true, extensionRunner: $runner);
+        $this->send(['type' => 'prompt', 'message' => 'first']);
+        $first = $this->data(['type' => 'get_state']);
+        $this->send(['type' => 'new_session']);
+        $this->send(['type' => 'prompt', 'message' => '/ext-switch ' . $first['sessionFile']]);
+        $this->assertSame(['cancelled' => false], $result);
+        $this->assertSame($first['sessionId'], $freshId);
+        $this->assertSame($first['sessionFile'], $this->data(['type' => 'get_state'])['sessionFile']);
+        $this->assertStringContainsString('after switch', (string) json_encode($this->data(['type' => 'get_messages'])));
     }
 
     /** Upstream c8c456c8: switching to a session whose model is gone says so on stderr, not stdout. */
@@ -2311,9 +2376,9 @@ final class RpcModeTest extends TestCase
             $api->on($event, $handler);
         }
 
-        $extensions = [new LoadedExtension('test.php', 'test.php', $api->name, $api)];
+        $extensions = [new LoadedExtension('test.php', 'test.php', 'test', $api)];
         foreach ($extra as $position => $other) {
-            $extensions[] = new LoadedExtension('extra-' . $position . '.php', 'extra-' . $position . '.php', $other->name, $other);
+            $extensions[] = new LoadedExtension('extra-' . $position . '.php', 'extra-' . $position . '.php', \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf('extra-' . $position . '.php'), $other);
         }
 
         return new ExtensionRunner($extensions, $this->cwd);

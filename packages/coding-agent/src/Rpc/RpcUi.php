@@ -53,6 +53,11 @@ final class RpcUi implements ExtensionUi
     /** @var array<string, Deferred> questions asked and not yet answered, by id */
     private array $pending = [];
 
+    /** @var array<string, true> decorations owned by the loaded extensions */
+    private array $statusKeys = [];
+    /** @var array<string, true> */
+    private array $widgetKeys = [];
+
     /** The theme the host draws in, once it has said; null for a host that draws no theme. */
     private ?string $hostTheme = null;
 
@@ -174,6 +179,11 @@ final class RpcUi implements ExtensionUi
     public function setStatus(string $key, ?string $text): void
     {
         // A cleared status is the key left out, as upstream's `statusText: undefined` is on the wire.
+        if ($text === null) {
+            unset($this->statusKeys[$key]);
+        } else {
+            $this->statusKeys[$key] = true;
+        }
         $this->tell(['method' => 'setStatus', 'statusKey' => $key, ...($text === null ? [] : ['statusText' => $text])]);
     }
 
@@ -276,12 +286,29 @@ final class RpcUi implements ExtensionUi
             default => throw new \InvalidArgumentException("No such widget placement: '{$options['placement']}'. There is above and below."),
         };
 
+        if ($content === null) {
+            unset($this->widgetKeys[$key]);
+        } else {
+            $this->widgetKeys[$key] = true;
+        }
         $this->tell([
             'method' => 'setWidget',
             'widgetKey' => $key,
             ...($content === null ? [] : ['widgetLines' => array_values($content)]),
             ...($placement === null ? [] : ['widgetPlacement' => $placement]),
         ]);
+    }
+
+    /** @internal The old extension's UI must not survive a reload. */
+    public function clearExtensionDecorations(): void
+    {
+        foreach (array_keys($this->statusKeys) as $key) {
+            $this->setStatus((string) $key, null);
+        }
+        foreach (array_keys($this->widgetKeys) as $key) {
+            $this->setWidget((string) $key, null);
+        }
+        $this->withdrawAll();
     }
 
     #[\Override]

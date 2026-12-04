@@ -26,6 +26,7 @@ use Pig\CodingAgent\Export\HtmlExport;
 use Pig\CodingAgent\Extensions\Events\SessionShutdownEvent;
 use Pig\CodingAgent\Extensions\Events\SessionStartEvent;
 use Pig\CodingAgent\Extensions\ExtensionToolContext;
+use Pig\CodingAgent\Extensions\ReloadPlan;
 use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Interactive\FooterComponent;
@@ -39,6 +40,8 @@ use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\CompactionEndEvent;
 use Pig\CodingAgent\Session\SessionCodec;
 use Pig\CodingAgent\Session\SessionEntries;
+use Pig\CodingAgent\Session\SessionSwitch;
+use Pig\CodingAgent\Session\TreeJump;
 use Pig\CodingAgent\Settings;
 use stdClass;
 use Throwable;
@@ -250,8 +253,19 @@ final class RpcMode
             Loop::get()->defer(fn () => $this->stop());
         });
 
+        $this->wireExtensions();
+    }
+
+    private function wireExtensions(): void
+    {
         // Each mode wires its own UI; this one's is the protocol.
-        $this->extensionRunner?->wire($this->session, $this->ui, $this->toolExecutionRenderer(...));
+        $this->extensionRunner?->wire($this->session, $this->ui, $this->toolExecutionRenderer(...), [
+            'newSession' => $this->session->startNew(...),
+            'fork' => $this->forkSessionAt(...),
+            'navigateTree' => $this->navigateSessionTree(...),
+            'switchSession' => $this->switchSessionPath(...),
+            'reload' => $this->reloadExtensions(...),
+        ]);
 
         // Upstream's `extension_error`, with its three fields.
         $this->extensionRunner?->onError(function (ExtensionError $error): void {
@@ -266,6 +280,31 @@ final class RpcMode
         $this->customTools?->withContext(
             fn (string $id, ?\Pig\Async\AbortSignal $signal) => $this->extensionRunner?->toolContext($id, $signal) ?? new ExtensionToolContext($id, $signal, ['cwd' => $this->cwd, 'ui' => $this->ui, 'hasUi' => true]),
         );
+    }
+
+    private function reloadExtensions(): void
+    {
+        if (!$this->session->isIdle() || $this->session->isCompacting()) {
+            throw new \LogicException('Wait for the current response or compaction to finish before reloading.');
+        }
+        $plan = $this->session->reloadPlan() ?? throw new \LogicException('RPC reload needs the runtime startup resource plan.');
+        if ($this->session->loadout() === null) {
+            throw new \LogicException('RPC reload needs a tool loadout.');
+        }
+        $reloaded = $plan->prepare($this->session, $this->customTools);
+        $this->ui->clearExtensionDecorations();
+        $this->extensionRunner = $reloaded['runner'];
+        $this->customTools = $reloaded['tools'];
+        $this->wireExtensions();
+        ReloadPlan::applyTools($this->session, $reloaded);
+        foreach ($reloaded['extensionProblems'] as $problem) {
+            $this->extensionRunner->emitError($problem);
+        }
+        foreach ([...$reloaded['warnings'], ...$reloaded['contextWarnings'], ...($reloaded['packageWarning'] === null ? [] : [$reloaded['packageWarning']])] as $warning) {
+            fwrite($this->err, $warning . "\n");
+        }
+        $this->extensionRunner->emit(new SessionStartEvent('reload'));
+        $this->session->discoverResources('reload');
     }
 
     /**
@@ -1365,15 +1404,7 @@ final class RpcMode
      */
     private function navigateTree(array $command): array
     {
-        $instructions = isset($command['customInstructions']) ? (string) $command['customInstructions'] : null;
-
-        $jump = $this->session->goTo(
-            self::text($command, 'targetId'),
-            ($command['summarize'] ?? false) === true,
-            $instructions === '' ? null : $instructions,
-            replaceInstructions: isset($command['replaceInstructions']) ? $command['replaceInstructions'] === true : null,
-            label: isset($command['label']) ? (string) $command['label'] : null,
-        );
+        $jump = $this->navigateSessionTree(self::text($command, 'targetId'), $command);
 
         $store = $this->session->store();
         $summaryId = $jump->summary === null ? null : $store?->entryOf($jump->summary);
@@ -1385,6 +1416,19 @@ final class RpcMode
             ...($jump->editorText === null ? [] : ['editorText' => $jump->editorText]),
             ...($summaryEntry === null ? [] : ['summaryEntry' => $summaryEntry]),
         ];
+    }
+
+    private function navigateSessionTree(string $targetId, array $options): TreeJump
+    {
+        $instructions = isset($options['customInstructions']) ? (string) $options['customInstructions'] : null;
+
+        return $this->session->goTo(
+            $targetId,
+            ($options['summarize'] ?? false) === true,
+            $instructions === '' ? null : $instructions,
+            replaceInstructions: isset($options['replaceInstructions']) ? $options['replaceInstructions'] === true : null,
+            label: isset($options['label']) ? (string) $options['label'] : null,
+        );
     }
 
     /**
@@ -1419,13 +1463,11 @@ final class RpcMode
      */
     private function fork(array $command): array
     {
-        $fork = $this->session->fork(self::text($command, 'entryId'));
+        $fork = $this->forkSessionAt(self::text($command, 'entryId'), 'before');
 
         if (!$fork->switched) {
             return ['cancelled' => true];
         }
-
-        $this->warnModelFallback();
 
         return ['text' => $fork->editorText ?? '', 'cancelled' => false];
     }
@@ -1439,15 +1481,23 @@ final class RpcMode
             throw new \RuntimeException('Cannot clone session: no current entry selected');
         }
 
-        $fork = $this->session->fork($leaf, 'at');
+        $fork = $this->forkSessionAt($leaf, 'at');
 
         if (!$fork->switched) {
             return ['cancelled' => true];
         }
 
-        $this->warnModelFallback();
-
         return ['cancelled' => false];
+    }
+
+    private function forkSessionAt(string $entryId, string $position): SessionSwitch
+    {
+        $fork = $this->session->fork($entryId, $position);
+        if ($fork->switched) {
+            $this->warnModelFallback();
+        }
+
+        return $fork;
     }
 
     /**
@@ -1464,33 +1514,33 @@ final class RpcMode
      */
     private function switchSession(array $command): array
     {
+        $switch = $this->switchSessionPath(self::text($command, 'sessionPath'));
+        return ['cancelled' => !$switch->switched];
+    }
+
+    private function switchSessionPath(string $path): SessionSwitch
+    {
         // Upstream's: a session from another project carries on in its directory, in a runtime
         // built for it; one whose directory has gone is `MissingSessionCwdError`'s message, as an
         // error — nobody here to ask whether to carry on in this one.
         $createRuntime = $this->createRuntime;
         $switch = $this->session->switchTo(
-            self::text($command, 'sessionPath'),
+            $path,
             relocate: $createRuntime === null ? null : static fn (string $cwd, \Pig\CodingAgent\Session\SessionManager $opened): \Pig\CodingAgent\StartedSession => $createRuntime($cwd, $opened, null),
         );
 
         if (!$switch->switched) {
             // `cancelled` rather than an error: a hook saying no is an answer, not a failure, and
             // upstream returns `false` from the same place.
-            return ['cancelled' => true];
+            return $switch;
         }
 
         if ($switch->replacement !== null) {
             $this->rebind($switch->replacement, $switch->previous);
-            $this->warnModelFallback();
-
-            return ['cancelled' => false];
         }
-
         $this->warnModelFallback();
 
-        // `{cancelled}`, upstream's whole answer: the file, the model it restored and the rest are
-        // `get_state`'s to say, and saying them twice is two places to disagree.
-        return ['cancelled' => false];
+        return $switch;
     }
 
     /**

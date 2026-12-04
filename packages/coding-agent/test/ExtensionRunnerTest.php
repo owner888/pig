@@ -77,7 +77,7 @@ final class ExtensionRunnerTest extends TestCase
             $api->on($event, $handler);
         }
 
-        return new LoadedExtension($path, $path, $api->name, $api);
+        return new LoadedExtension($path, $path, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($path), $api);
     }
 
     /** A runner whose complaints land in $this->errors. @param list<LoadedExtension> $extensionRunner */
@@ -595,7 +595,7 @@ final class ExtensionRunnerTest extends TestCase
         $b = new ExtensionApi('.', 'b.php');
         $b->registerCommand('rollback', static fn () => null);
 
-        $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', $a->name, $a), new LoadedExtension('b.php', 'b.php', $b->name, $b)]);
+        $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', 'a', $a), new LoadedExtension('b.php', 'b.php', 'b', $b)]);
         [$commands, $clashes] = $runner->commands();
 
         $this->assertSame(['deploy', 'rollback'], array_keys($commands));
@@ -610,7 +610,7 @@ final class ExtensionRunnerTest extends TestCase
         $b = new ExtensionApi('.', 'b.php');
         $b->registerCommand('deploy', static fn () => null, 'from b');
 
-        $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', $a->name, $a), new LoadedExtension('b.php', 'b.php', $b->name, $b)]);
+        $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', 'a', $a), new LoadedExtension('b.php', 'b.php', 'b', $b)]);
         [$commands, $clashes] = $runner->commands();
 
         $this->assertSame('from a', $commands['deploy']->description);
@@ -740,7 +740,7 @@ final class ExtensionRunnerTest extends TestCase
     {
         $controller = new AbortController();
         $api = new ExtensionApi('.');
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], '.');
         $runner->initialize(
             getModel: static fn () => null,
             signal: static fn (): AbortSignal => $controller->signal,
@@ -771,7 +771,7 @@ final class ExtensionRunnerTest extends TestCase
     {
         $controller = new AbortController();
         $api = new ExtensionApi('.');
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], '.');
         $runner->initialize(
             getModel: static fn () => null,
             signal: static fn (): AbortSignal => $controller->signal,
@@ -791,7 +791,7 @@ final class ExtensionRunnerTest extends TestCase
     public function testBetweenTurnsThereIsNoSignalAndACommandStillRuns(): void
     {
         $api = new ExtensionApi('.');
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], '.');
         $runner->initialize(getModel: static fn () => null, signal: static fn () => null);
 
         $result = Async::run(static fn () => $api->exec(['echo', 'idle']));

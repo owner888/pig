@@ -68,7 +68,7 @@ final class DocsTest extends TestCase
         foreach (array_keys(BuiltinExtensions::FOLDERS) as $name) {
             $path = BuiltinExtensions::pathOf("builtin:{$name}");
             $this->assertNotNull($path, $name);
-            $api = new ExtensionApi(sys_get_temp_dir(), $path, $name);
+            $api = new ExtensionApi(sys_get_temp_dir(), $path);
             (require $path)($api);
 
             foreach ($api->tools() as $tool) {

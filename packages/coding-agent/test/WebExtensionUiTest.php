@@ -34,6 +34,25 @@ final class WebExtensionUiTest extends TestCase
         Loop::reset();
     }
 
+    public function testReloadClearsOnlyTheOutstandingExtensionDecorations(): void
+    {
+        $sent = [];
+        $ui = new RpcUi(static function (array $line) use (&$sent): void { $sent[] = $line; });
+        $ui->setStatus('old-status', 'visible');
+        $ui->setStatus('already-cleared', 'briefly');
+        $ui->setStatus('already-cleared', null);
+        $ui->setWidget('old-widget', ['visible']);
+        $sent = [];
+        $ui->clearExtensionDecorations();
+        $this->assertSame(['setStatus', 'setWidget'], array_column($sent, 'method'));
+        $this->assertSame('old-status', $sent[0]['statusKey']);
+        $this->assertArrayNotHasKey('statusText', $sent[0]);
+        $this->assertSame('old-widget', $sent[1]['widgetKey']);
+        $this->assertArrayNotHasKey('widgetLines', $sent[1]);
+        $ui->clearExtensionDecorations();
+        $this->assertCount(2, $sent);
+    }
+
     public function testThePageKeepsWhatTheTerminalWouldDraw(): void
     {
         $node = trim((string) shell_exec('command -v node'));

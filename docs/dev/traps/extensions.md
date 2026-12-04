@@ -158,14 +158,20 @@ Twentieth, and a documentation find rather than a code one. The hooks section cl
 upstream's `core/hooks/` "all of it", and then said — correctly — that sixteen of eighteen events
 are fired. What it never mentioned is `HookCommandContext`: upstream gives a slash command's handler
 `waitForIdle()`, `newSession()`, `branch()` and `navigateTree()`, walled off from event handlers
-because calling them inside the agent loop deadlocks. pig has one `ExtensionContext` for both and none of
-the four.
+because calling them inside the agent loop deadlocks. At the time pig had one `ExtensionContext`
+for both and none of the four.
 
-Left unported, deliberately and now in writing: `branch()` is `AgentSession::fork()`, which a mode
-reaches and a hook context does not, `navigateTree()` is `goTo()` — whose answer is a summary, an abort or text for the prompt rather than
-a yes — and the other two would need a second context class to be safe from the deadlock upstream
-avoids by having one. Two context types so that a hook command can restart the session is more
-machinery than the thing is worth. A hook that wants a handoff can say so with `sendMessage()`.
+The command context is now separate: `ExtensionCommandContext` is handed to explicit user slash
+commands, with upstream's `waitForIdle()` and `getSystemPromptOptions()`. A background message
+from an extension still dispatches with the base context, so it cannot wait for a run suspended
+inside that extension. Captured command contexts reject access after replacement or reload.
+`newSession()`, `fork()` and `navigateTree()` now call mode-owned actions shared with the built-in
+commands. A successful replacement provides a fresh `ReplacedSessionContext` to `withSession`;
+invoking `AgentSession::startNew()` or `fork()` in isolation would leave the terminal transcript
+behind. The Web client refreshes state and messages after handled slash commands. `switchSession()`
+also uses the mode's existing trust and rebinding path, and its callback belongs to the replacement
+runtime even when the originating extension is absent. Both modes now use the shared startup
+resource `ReloadPlan`; `reload()` replaces the old runner and invalidates captured contexts.
 
 Found in the same read: **`isError` on a `tool_result` result**. Upstream declares the field
 ("Override isError flag") and its wrapper reads neither direction, so a hook setting it there changes
@@ -626,3 +632,32 @@ at execution time, so a prepared call cannot reach a disabled server or a tool n
 Tests: `ToolExposureTest::testAnExplicitlyHiddenDefinitionCannotBeRevivedByExposureOverrides`,
 `McpExtensionTest::testAWithdrawnToolIsHiddenOnListChanged` and
 `testAServerAnExtensionRegistersIsConnectedAndHiddenWhenItUnregisters`.
+
+## Binding a runner must bind the current store too
+
+A user command received a null `sessionManager` even though the mode had opened a persistent
+session. The runner had been constructed without a store; `AgentSession::setExtensionRunner()`
+bound the session but only a later `writeTo()` bound the store. The session owns both facts, so
+binding the runner now sets both. `InteractiveModeTest::testACommandCanReplaceTheSessionAndReplayItsSetupThroughTheTerminal`
+checks the original command context and the fresh replacement.
+
+## Reload must replace the runner used by the tool loadout
+
+`AgentSession::setExtensionRunner()` replaced the event dispatcher but `ToolLoadout::reloaded()`
+kept its original runner, so new tool wrappers could still use the old permission handlers. The
+reload now passes the new runner to the loadout explicitly. `ExtensionContextTest::testReloadedToolLoadoutUsesTheNewPermissionHooks`
+checks that a newly registered guard blocks a tool after reload.
+
+## A reload must keep the resource scope of startup
+
+Discovering extensions from settings alone on reload would forget `--no-extensions`, explicit
+paths, CLI exclusions, the web page's disabled packages and a sandbox's allowlist. It also
+forgot the resource switches for context files, skills and templates. `CodingAgent::session()`
+now captures the original policy in `ReloadPlan`; both terminal and RPC use that plan, resolve
+configured packages without installing, preserve temporary resources, rebuild the runner and
+loadout, then emit `session_start`. Direct preloaded sets without a discovery policy reload only
+their explicit files. A manually constructed RPC session without a plan refuses reload.
+
+Tests: `RpcClientTest::testRpcCommandReloadKeepsTheStartupResourceRestrictions`,
+`testTheExtensionsAWebPageLeftUntickedAreNotLoaded`, and
+`ExtensionContextTest::testReloadPlanKeepsItsAllowlistDisabledNamesAndProjectTrust`.

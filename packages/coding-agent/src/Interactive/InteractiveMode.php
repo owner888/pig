@@ -70,17 +70,14 @@ use Pig\Tui\Keybindings as TuiKeybindings;
 use Pig\Tui\Keys;
 use Pig\Tui\Images\TerminalImage;
 use Pig\CodingAgent\Extensions\CustomToolSet;
-use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExtensionDiscovery;
 use Pig\Ai\Extension\ProviderRegistry;
-use Pig\CodingAgent\McpServerRegistry;
 use Pig\CodingAgent\Version;
-use Pig\CodingAgent\VirtualModelRegistry;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExternalAgentChoice;
 use Pig\CodingAgent\Extensions\ExtensionError;
-use Pig\CodingAgent\Extensions\ExtensionLoader;
+use Pig\CodingAgent\Extensions\ReloadPlan;
 use Pig\CodingAgent\Extensions\LoadedExtension;
 use Pig\CodingAgent\Extensions\Events\SessionShutdownEvent;
 use Pig\CodingAgent\Extensions\Events\SessionStartEvent;
@@ -88,7 +85,6 @@ use Pig\CodingAgent\Extensions\ExtensionToolContext;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\RegisteredCommand;
 use Pig\CodingAgent\Prompt\ContextFile;
-use Pig\CodingAgent\Prompt\ContextFiles;
 use Pig\CodingAgent\Prompt\PromptTemplate;
 use Pig\CodingAgent\Prompt\Skill;
 use Pig\CodingAgent\Prompt\SkillWarning;
@@ -96,7 +92,6 @@ use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Packages\PackageError;
 use Pig\CodingAgent\Packages\PackageManager;
 use Pig\CodingAgent\Tools\ToolInstaller;
-use Pig\CodingAgent\Tools\ToolLoadout;
 use Pig\CodingAgent\Tools\ToolSet;
 use Pig\Tui\Env;
 use Pig\CodingAgent\Session\CacheMiss;
@@ -121,6 +116,7 @@ use Pig\CodingAgent\Session\MissingSessionCwdError;
 use Pig\CodingAgent\Session\SessionCwd;
 use Pig\CodingAgent\Session\SessionInfo;
 use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SessionSwitch;
 use Pig\CodingAgent\Session\TreeJump;
 use Pig\CodingAgent\Session\ToolExecutionRecord;
 use Pig\CodingAgent\Settings;
@@ -635,7 +631,7 @@ final class InteractiveMode
             Loop::get()->defer(fn () => $this->quit());
         });
 
-        $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...));
+        $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions());
 
         $customTools?->withContext(fn (string $id, ?AbortSignal $signal) => $extensionRunner?->toolContext($id, $signal) ?? new ExtensionToolContext($id, $signal, ['cwd' => $cwd, 'ui' => $this->ui, 'hasUi' => true]));
 
@@ -650,6 +646,18 @@ final class InteractiveMode
                 $extensionRunner->emitError($clash);
             }
         }
+    }
+
+    /** @return array<string, Closure> The same session operations used by the terminal commands. */
+    private function commandActions(): array
+    {
+        return [
+            'newSession' => $this->startNewSession(...),
+            'fork' => $this->forkSessionAt(...),
+            'navigateTree' => $this->navigateSessionTree(...),
+            'switchSession' => $this->switchSessionPath(...),
+            'reload' => fn () => $this->reload(fromCommand: true),
+        ];
     }
 
     /** The session's events onto this screen — the other part of `rebindSession()`. */
@@ -4246,7 +4254,7 @@ final class InteractiveMode
         // `new_session` over RPC had different ideas about all three, and one method is how
         // they stop having them.
         try {
-            $switch = $this->session->startNew();
+            $switch = $this->startNewSession();
         } catch (Throwable $error) {
             $this->sayError('Could not start a new session file: ' . $error->getMessage());
 
@@ -4255,8 +4263,14 @@ final class InteractiveMode
 
         if (!$switch->switched) {
             $this->say('A hook stopped that.');
+        }
+    }
 
-            return;
+    private function startNewSession(?string $parentSession = null, ?Closure $setup = null): SessionSwitch
+    {
+        $switch = $this->session->startNew($parentSession, $setup);
+        if (!$switch->switched) {
+            return $switch;
         }
 
         $this->chat->clear();
@@ -4268,8 +4282,12 @@ final class InteractiveMode
         // otherwise empty screen.
         $this->chat->addChild(new Spacer(1));
         $this->chat->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('accent', '✓ New session started'), 1, 1));
+        if ($setup !== null) {
+            $this->replay();
+        }
         $this->tui->requestRender();
 
+        return $switch;
     }
 
     /** @return Closure(): string the stats taken now, as upstream's `/session` snapshots them */
@@ -4644,44 +4662,26 @@ final class InteractiveMode
      *
      * Ported from upstream's `/reload` command in `interactive-mode.ts`.
      */
-    private function reload(): void
+    private function reload(bool $fromCommand = false): void
     {
-        if ($this->session->isStreaming()) {
-            $this->sayWarning('Wait for the current response to finish before reloading.');
-
+        if ($this->session->isStreaming() || $this->session->isCompacting()) {
+            $message = $this->session->isStreaming()
+                ? 'Wait for the current response to finish before reloading.'
+                : 'Wait for compaction to finish before reloading.';
+            if ($fromCommand) {
+                throw new \LogicException($message);
+            }
+            $this->sayWarning($message);
             return;
         }
 
-        if ($this->session->isCompacting()) {
-            $this->sayWarning('Wait for compaction to finish before reloading.');
+        // A directly constructed library/test session has no CLI policy; real sessions carry
+        // the exact resource plan established at startup.
+        $plan = $this->session->reloadPlan() ?? new ReloadPlan(
+            $this->cwd, $this->settings, $this->auth, $this->projectTrusted,
+            only: ToolSet::operations() !== null ? Settings::sandboxExtensions() : null,
+        );
 
-            return;
-        }
-
-        // 1. Reload context files
-        [$contextFiles, $contextWarnings] = ContextFiles::loadWithWarnings($this->cwd);
-        $this->contextFiles = $contextFiles;
-
-        // 2–3. Reload skills, prompt templates and theme files — `CodingAgent::resources()`, the same
-        // loader and the same trust gate `CodingAgent::session()` uses: `/reload` must not be the
-        // door an untrusted project's `.pig/` comes in by. Packages are resolved again without
-        // installing anything, as a reload is not the moment to clone.
-        try {
-            $packages = (new PackageManager($this->cwd, $this->settings))->resolve(static fn (): string => 'skip');
-        } catch (PackageError $error) {
-            $this->sayWarning("packages: {$error->getMessage()}");
-            $packages = null;
-        }
-
-        $resources = CodingAgent::resources($this->cwd, $this->settings, $this->projectTrusted, $packages);
-        $skillWarnings = $resources['skillWarnings'];
-        $this->skills = $resources['skills'];
-        $this->fileCommands = $resources['fileCommands'];
-        $this->session->setFileCommands($this->fileCommands);
-
-        foreach ($resources['promptWarnings'] as $problem) {
-            $this->sayWarning($problem);
-        }
 
         // Upstream's `reload()`: what the extensions being replaced put on the prompt goes with them —
         // the wrappers around the completions and the editor itself — and they add it again on
@@ -4695,51 +4695,28 @@ final class InteractiveMode
         $this->footer->clearStatuses();
         $this->footer->invalidate();
 
-        // 4. Reload the extensions, and the runner with them. The runner being replaced hears
-        // `session_shutdown` first and the new one `session_start`, as upstream's do across a
-        // reload — an MCP server connected by the old one is otherwise never closed, and never
-        // connected by the new one.
-        $this->extensionRunner?->emit(new SessionShutdownEvent('reload'));
-        $loadedTools = [];
-
-        // The loader scans the three extension roots itself. The third argument is for paths
-        // typed on the command line (`--extension`), which this mode is not given — and for a
-        // while it was handed `ExtensionDiscovery::discover()`'s *display labels* instead, so every
-        // reload complained that `copy.php` and `pig-antigravity` were not readable files under
-        // the project directory. A label for a banner is not a path.
-        // What the previous load put into the process-wide registries goes first, or an
-        // extension that was removed keeps its provider, its panels and its flags; the ones
-        // still there register again a line later.
-        ProviderRegistry::forget();
         $this->usageStatus?->stop();
-        ExtensionApi::forgetUsageSources();
-        ExtensionApi::forgetSessionDeletionHandlers();
-        ExtensionApi::forgetWebPanels();
-        ExtensionApi::forgetFlags();
-        McpServerRegistry::reset();
-        VirtualModelRegistry::reset();
+        $reloaded = $plan->prepare($this->session, $this->customTools);
+        $this->contextFiles = $reloaded['contextFiles'];
+        $this->skills = $reloaded['skills'];
+        $this->fileCommands = $reloaded['fileCommands'];
+        $this->extensions = $reloaded['extensions'];
+        $this->customTools = $reloaded['tools'];
+        $extensionRunner = $this->extensionRunner = $reloaded['runner'];
+        $contextWarnings = $reloaded['contextWarnings'];
+        $skillWarnings = $reloaded['skillWarnings'];
+        $extensionProblems = $reloaded['extensionProblems'];
 
-        [$loadedExtensions, $extensionProblems] = ExtensionLoader::load(
-            $this->cwd,
-            $this->settings->extensions(),
-            auth: $this->auth,
-            projectTrusted: $this->projectTrusted,
-            disabled: $this->settings->disabledExtensions(),
-        );
-        $this->extensions = $loadedExtensions;
-
-        foreach ($loadedExtensions as $ext) {
-            foreach ($ext->api->tools() as $tool) {
-                $loadedTools[] = new RegisteredTool($ext->path, $ext->resolved, $tool);
-            }
+        if ($reloaded['packageWarning'] !== null) {
+            $this->sayWarning($reloaded['packageWarning']);
+        }
+        foreach ($reloaded['promptWarnings'] as $problem) {
+            $this->sayWarning($problem);
         }
 
-        $extensionRunner = new ExtensionRunner($loadedExtensions, $this->cwd, $this->session->store());
-        $this->extensionRunner = $extensionRunner;
-        $this->session->setExtensionRunner($extensionRunner);
 
         $session = $this->session;
-        $extensionRunner->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...));
+        $extensionRunner->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions());
 
         $extensionRunner->onError($this->sayExtensionError(...));
         $this->messageRenderers = $extensionRunner->renderers();
@@ -4749,38 +4726,7 @@ final class InteractiveMode
             $extensionRunner->emitError($clash);
         }
 
-        // 6. The custom tools are the extensions', rebuilt from what they registered.
-        $customTools = new CustomToolSet($loadedTools);
-        $previousTools = $this->customTools;
-        $this->customTools = $customTools;
-
-        foreach ($loadedExtensions as $ext) {
-            $customTools->adopt($ext);
-        }
-
-        // `--tools` and `--exclude-tools` survive a reload. The new set used to be built
-        // without the filter, so `/reload` put back every tool the command line had left out.
-        $filter = $previousTools?->filter();
-
-        if ($filter !== null) {
-            $customTools->keep($filter);
-        }
-
-        $customTools->withContext($extensionRunner->toolContext(...));
-
-        // 7. Update agent tools & system prompt — through the session's loadout, the one place
-        // that builds them, so an extension's narrowed active set survives too.
-        $loadout = $this->session->loadout();
-
-        if ($loadout === null) {
-            $loadout = new ToolLoadout($this->session->agent, $this->cwd, $this->builtInTools, $customTools, $extensionRunner, $this->contextFiles, $this->skills);
-            $this->session->useLoadout($loadout);
-            $loadout->apply();
-        } else {
-            $loadout->reloaded($customTools, $this->contextFiles, $this->skills);
-        }
-
-        $customTools->onChange(static fn () => $loadout->refresh());
+        ReloadPlan::applyTools($this->session, $reloaded, $this->builtInTools);
         $extensionRunner->emit(new SessionStartEvent('reload'));
         $this->takeExtensionResources($this->session->discoverResources('reload'));
         $this->usageStatus?->start();
@@ -5872,19 +5818,24 @@ final class InteractiveMode
             && $this->ui->confirm('Summarise the branch you are leaving?', self::summarise($leaving));
 
         try {
-            $jump = $wants ? $this->summarisedJump($entryId) : $this->session->goTo($entryId);
+            $this->navigateSessionTree($entryId, ['summarize' => $wants], reopenOnAbort: true);
         } catch (Throwable $error) {
             $this->sayError($error->getMessage());
-
-            return;
         }
+    }
+
+    private function navigateSessionTree(string $entryId, array $options = [], bool $reopenOnAbort = false): TreeJump
+    {
+        $jump = ($options['summarize'] ?? false)
+            ? $this->summarisedJump($entryId, $options)
+            : $this->session->goTo($entryId, label: $options['label'] ?? null);
 
         // Upstream's `if (result.cancelled) showStatus("Navigation cancelled")`, for a
         // `session_before_tree` hook that said no — after the aborted summary, which is cancelled too.
         if ($jump->cancelled && !$jump->aborted) {
             $this->say('Navigation cancelled');
 
-            return;
+            return $jump;
         }
 
         if (!$jump->moved && !$jump->aborted) {
@@ -5892,7 +5843,7 @@ final class InteractiveMode
             // fourth answer `TreeJump` had to be able to give.
             $this->say('Already at that point.');
 
-            return;
+            return $jump;
         }
 
         if (!$jump->moved) {
@@ -5901,9 +5852,11 @@ final class InteractiveMode
             // Upstream: `showStatus("Branch summarization cancelled")` and the tree again, on the
             // entry that was picked.
             $this->say('Branch summarization cancelled');
-            $this->showTree($entryId);
+            if ($reopenOnAbort) {
+                $this->showTree($entryId);
+            }
 
-            return;
+            return $jump;
         }
 
         $this->chat->clear();
@@ -5924,6 +5877,7 @@ final class InteractiveMode
             $this->editor->setText($jump->editorText);
         }
 
+        return $jump;
     }
 
     /**
@@ -6006,7 +5960,7 @@ final class InteractiveMode
     private function forkAt(string $entryId, string $position): void
     {
         try {
-            $fork = $this->session->fork($entryId, $position);
+            $fork = $this->forkSessionAt($entryId, $position);
         } catch (Throwable $error) {
             $this->sayError($error->getMessage());
 
@@ -6015,8 +5969,14 @@ final class InteractiveMode
 
         if (!$fork->switched) {
             $this->say('A hook stopped that.');
+        }
+    }
 
-            return;
+    private function forkSessionAt(string $entryId, string $position): SessionSwitch
+    {
+        $fork = $this->session->fork($entryId, $position);
+        if (!$fork->switched) {
+            return $fork;
         }
 
         $this->chat->clear();
@@ -6030,6 +5990,7 @@ final class InteractiveMode
         // `editor.setText(result.selectedText ?? "")`, which also clears it for a clone.
         $this->editor->setText($fork->editorText ?? '');
 
+        return $fork;
     }
 
     /**
@@ -6038,7 +5999,7 @@ final class InteractiveMode
      * The same arrangement `/compact` uses, and for the same reason: a model call with
      * nothing on screen looks like a session that has frozen.
      */
-    private function summarisedJump(string $entryId): TreeJump
+    private function summarisedJump(string $entryId, array $options = []): TreeJump
     {
         $controller = new AbortController();
         $this->compaction = $controller;
@@ -6046,7 +6007,7 @@ final class InteractiveMode
         $this->showIndicator(new BranchSummaryStatusIndicator($this->tui, $this->keybindings), timer: true);
 
         try {
-            return $this->session->goTo($entryId, summarise: true, signal: $controller->signal);
+            return $this->session->goTo($entryId, summarise: true, instructions: $options['customInstructions'] ?? null, signal: $controller->signal, replaceInstructions: $options['replaceInstructions'] ?? null, label: $options['label'] ?? null);
         } finally {
             $this->compaction = null;
             $this->hideLoader();
@@ -7210,6 +7171,16 @@ final class InteractiveMode
      */
     private function resume(SessionInfo $info, string $cancelled = 'Resume cancelled', ?string $forkFrom = null, bool &$forked = false): bool
     {
+        try {
+            return $this->switchSessionPath($info->path, $cancelled, $forkFrom, $forked, $info->when())->switched;
+        } catch (Throwable $error) {
+            $this->sayError($error->getMessage());
+            return false;
+        }
+    }
+
+    private function switchSessionPath(string $path, string $cancelled = 'Resume cancelled', ?string $forkFrom = null, bool &$forked = false, ?string $when = null): SessionSwitch
+    {
         $was = $this->session->model()?->id;
         $inCurrentCwd = false;
         $fork = null;
@@ -7221,7 +7192,7 @@ final class InteractiveMode
         // `handleResumeSession()` and `promptForMissingSessionCwd()`.
         try {
             try {
-                $switch = $this->session->switchTo($info->path, relocate: $this->relocator());
+                $switch = $this->session->switchTo($path, relocate: $this->relocator());
             } catch (MissingSessionCwdError $missing) {
                 // Continue here once, or fork into here — a new session beside the current one, as
                 // `/new` would be, whose header names this directory (upstream #11975).
@@ -7232,14 +7203,14 @@ final class InteractiveMode
                 if ($choice === null) {
                     $this->say($cancelled);
 
-                    return false;
+                    return new SessionSwitch(switched: false, previous: $this->session->store()?->path);
                 }
 
                 if ($choice === SessionCwd::CONTINUE) {
-                    $switch = $this->session->switchTo($info->path, $missing->issue->fallbackCwd, $this->relocator());
+                    $switch = $this->session->switchTo($path, $missing->issue->fallbackCwd, $this->relocator());
                     $inCurrentCwd = true;
                 } else {
-                    $fork = SessionManager::forkFrom($forkFrom ?? $info->path, $missing->issue->fallbackCwd);
+                    $fork = SessionManager::forkFrom($forkFrom ?? $path, $missing->issue->fallbackCwd);
                     $switch = $this->session->switchTo($fork->path, relocate: $this->relocator());
 
                     // A hook that stopped the switch leaves no copy behind.
@@ -7255,18 +7226,16 @@ final class InteractiveMode
                 $this->replacingRuntime = false;
                 $this->fatal('Failed to resume session', $error);
 
-                return false;
+                return new SessionSwitch(switched: false, previous: $this->session->store()?->path);
             }
 
-            $this->sayError($error->getMessage());
-
-            return false;
+            throw $error;
         }
 
         if (!$switch->switched) {
             $this->say('A hook stopped that.');
 
-            return false;
+            return $switch;
         }
 
         $previous = $switch->previous;
@@ -7287,7 +7256,7 @@ final class InteractiveMode
         $forked = $fork !== null;
         $this->say($fork !== null
             ? "Forked into new session {$fork->id} in {$fork->cwd}"
-            : 'Resumed ' . $switch->messages . ' messages from ' . $info->when() . ($inCurrentCwd ? ' in ' . $this->session->cwd() : ''));
+            : 'Resumed ' . $switch->messages . ' messages' . ($when === null ? '' : ' from ' . $when) . ($inCurrentCwd ? ' in ' . $this->session->cwd() : ''));
 
         $now = $this->session->model()?->id;
 
@@ -7303,7 +7272,7 @@ final class InteractiveMode
             $this->startRebound($switch->replacement, $previous);
         }
 
-        return true;
+        return $switch;
     }
 
     /**

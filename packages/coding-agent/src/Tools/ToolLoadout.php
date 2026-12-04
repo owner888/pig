@@ -54,6 +54,9 @@ final class ToolLoadout
      */
     private array $sections = [];
 
+    /** @var array<string, mixed> Base prompt construction options, before per-run changes. */
+    private array $promptOptions = [];
+
     /**
      * Tools of the restored or reloaded loadout that are not registered yet — upstream's
      * `_pendingToolNames`: "such as tools of MCP servers that are still connecting. They are
@@ -115,7 +118,7 @@ final class ToolLoadout
         private readonly string $cwd,
         private readonly array $builtIn,
         private CustomToolSet $customTools,
-        private readonly ExtensionRunner $extensionRunner,
+        private ExtensionRunner $extensionRunner,
         private ?array $contextFiles = null,
         private array $skills = [],
         private readonly ?string $systemPrompt = null,
@@ -214,7 +217,7 @@ final class ToolLoadout
      * @param list<ContextFile>|null $contextFiles
      * @param list<Skill>            $skills
      */
-    public function reloaded(CustomToolSet $customTools, ?array $contextFiles, array $skills): void
+    public function reloaded(CustomToolSet $customTools, ?array $contextFiles, array $skills, ExtensionRunner $extensionRunner): void
     {
         // Upstream's `reload()`: "Tools the new extensions register later, such as MCP tools, are
         // pending until then."
@@ -227,7 +230,14 @@ final class ToolLoadout
         $this->customTools = $customTools;
         $this->contextFiles = $contextFiles;
         $this->skills = $skills;
+        $this->extensionRunner = $extensionRunner;
         $this->apply();
+    }
+
+    /** @return array<string, mixed> Upstream's base BuildSystemPromptOptions, as a snapshot. */
+    public function systemPromptOptions(): array
+    {
+        return $this->promptOptions;
     }
 
     /** @return list<Skill> the skills the prompt names now, extensions' included */
@@ -324,12 +334,27 @@ final class ToolLoadout
         // request carries", so a tool `prepareLoadout` hid (codemode's) is in neither.
         $declaredActive = array_values(array_intersect($active, $declaredNames));
         [$snippets, $guidelines] = $this->customTools->promptContributions($declaredActive);
+        $custom = SystemPrompt::resolve($this->systemPrompt);
+        $append = SystemPrompt::resolve($this->appendSystemPrompt);
+        $files = $this->contextFiles();
+        $this->promptOptions = [
+            'cwd' => $this->cwd,
+            'customPrompt' => $custom,
+            'appendSystemPrompt' => $append,
+            'selectedTools' => $active,
+            'hiddenTools' => array_values(array_diff($active, $declaredNames)),
+            'toolSnippets' => $snippets,
+            'promptGuidelines' => $guidelines,
+            'contextFiles' => $files,
+            'skills' => $this->skills,
+            'sections' => [],
+        ];
         $this->sections = SystemPrompt::sections(
             $this->cwd,
             array_values(array_intersect($builtIn, $declaredNames)),
-            SystemPrompt::resolve($this->systemPrompt),
-            SystemPrompt::resolve($this->appendSystemPrompt),
-            $this->contextFiles,
+            $custom,
+            $append,
+            $files,
             $this->skills,
             $snippets,
             $guidelines,

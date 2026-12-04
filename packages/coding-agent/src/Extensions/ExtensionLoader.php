@@ -376,7 +376,7 @@ final class ExtensionLoader
         }
 
         $name = self::nameOf($path);
-        $api = new ExtensionApi($cwd, $path, $name, $auth, events: $events);
+        $api = new ExtensionApi($cwd, $path, $auth, events: $events);
         $note = null;
 
         // A file that declares a class or a function cannot be `require`d twice, so on a reload it

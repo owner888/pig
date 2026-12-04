@@ -396,7 +396,7 @@ final class McpExtensionTest extends TestCase
             $changes++;
         });
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension($ext->path, $ext->resolved, $ext->name, $ext->api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension($ext->path, $ext->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($ext->path), $ext->api)], $this->cwd);
         $ui = new NoticingUi();
         $extensionRunner->initialize(static fn () => null, ui: $ui);
 
@@ -456,7 +456,7 @@ final class McpExtensionTest extends TestCase
 
         $set = new CustomToolSet([]);
         $set->adopt($ext);
-        $extensionRunner = new ExtensionRunner([new LoadedExtension($ext->path, $ext->resolved, $ext->name, $ext->api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension($ext->path, $ext->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($ext->path), $ext->api)], $this->cwd);
         $extensionRunner->initialize(static fn () => null, ui: new NoticingUi());
 
         Async::run(function () use ($extensionRunner): void {
@@ -504,7 +504,7 @@ final class McpExtensionTest extends TestCase
 
         $set = new CustomToolSet([]);
         $set->adopt($mcp);
-        $extensionRunner = new ExtensionRunner([new LoadedExtension($mcp->path, $mcp->resolved, $mcp->name, $mcp->api), new LoadedExtension($reg->path, $reg->resolved, $reg->name, $reg->api)], $this->cwd);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension($mcp->path, $mcp->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($mcp->path), $mcp->api), new LoadedExtension($reg->path, $reg->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($reg->path), $reg->api)], $this->cwd);
         $ui = new NoticingUi();
         $extensionRunner->initialize(static fn () => null, ui: $ui);
 
@@ -1760,7 +1760,7 @@ final class McpExtensionTest extends TestCase
 
         foreach ($loaded as $extension) {
             $set->adopt($extension);
-            $extensionRunner[] = new LoadedExtension($extension->path, $extension->resolved, $extension->name, $extension->api);
+            $extensionRunner[] = new LoadedExtension($extension->path, $extension->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($extension->path), $extension->api);
         }
 
         $runner = new ExtensionRunner($extensionRunner, $this->cwd);

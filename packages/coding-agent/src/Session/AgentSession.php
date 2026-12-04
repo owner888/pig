@@ -313,6 +313,20 @@ final class AgentSession
     /** The private session's own temporary directory, removed with it; null until it is private. */
     private ?string $scratch = null;
 
+    private ?\Pig\CodingAgent\Extensions\ReloadPlan $reloadPlan = null;
+
+    /** @internal The resource scope is fixed by the runtime factory at startup. */
+    public function setReloadPlan(\Pig\CodingAgent\Extensions\ReloadPlan $plan): void
+    {
+        $this->reloadPlan = $plan;
+    }
+
+    /** @internal */
+    public function reloadPlan(): ?\Pig\CodingAgent\Extensions\ReloadPlan
+    {
+        return $this->reloadPlan;
+    }
+
     /**
      * @param list<PromptTemplate> $fileCommands
      * @param list<ModelChoice> $modelScope
@@ -538,6 +552,7 @@ final class AgentSession
 
         $this->extensionRunner = $extensionRunner;
         $extensionRunner?->setSession($this);
+        $extensionRunner?->setStore($this->store);
     }
 
     /** @return list<PromptTemplate> the prompt templates `/name` expands — upstream's `promptTemplates` */
@@ -2501,7 +2516,7 @@ final class AgentSession
             return;
         }
 
-        if ($this->runHookCommand($text)) {
+        if ($this->runHookCommand($text, $source)) {
             if ($preflightResult !== null) {
                 $preflightResult('handled');
             }
@@ -2704,7 +2719,7 @@ final class AgentSession
      * sense of `/deploy`. Not fatal, because a command that failed is one command and the session
      * it failed in is still a session.
      */
-    private function runHookCommand(string $text): bool
+    private function runHookCommand(string $text, string $source): bool
     {
         if ($this->extensionRunner === null || !str_starts_with($text, '/')) {
             return false;
@@ -2718,7 +2733,12 @@ final class AgentSession
         }
 
         try {
-            ($command->handler)(trim(substr($text, strlen($name) + 1)), $this->extensionRunner->context());
+            // Only an explicitly user-initiated command gets the command context. A hook
+            // sending a slash command cannot wait for the run that is waiting on that hook.
+            $context = in_array($source, ['interactive', 'rpc'], true)
+                ? $this->extensionRunner->commandContext()
+                : $this->extensionRunner->context();
+            ($command->handler)(trim(substr($text, strlen($name) + 1)), $context);
         } catch (Throwable $error) {
             $this->extensionRunner->emitError(new ExtensionError($command->extensionPath, "/{$name}", $error->getMessage()));
         }
@@ -3419,7 +3439,7 @@ final class AgentSession
      *
      * @throws \Throwable when a new session file cannot be created
      */
-    public function startNew(?string $parentSession = null): SessionSwitch
+    public function startNew(?string $parentSession = null, ?Closure $setup = null): SessionSwitch
     {
         $previous = $this->store?->path;
 
@@ -3437,6 +3457,12 @@ final class AgentSession
         // was being written at all: `--no-session` means no file, and `/new` should not start
         // saving.
         $fresh = $previous === null ? null : SessionManager::create($this->cwd, parentSession: $parentSession);
+        if ($setup !== null) {
+            if ($fresh === null) {
+                throw new AgentError('Session setup requires a persistent session.');
+            }
+            $setup($fresh);
+        }
 
         // Unconditionally, as upstream does, because `isStreaming()` is the narrower question:
         // a retry that is sleeping is not streaming, and `abort()`'s own docblock says why it
@@ -3466,6 +3492,10 @@ final class AgentSession
         // declares both again, so the new file starts with them as the old one did.
         $this->agent->reset();
         $this->agent->clearMessages();
+        if ($setup !== null && $fresh !== null) {
+            $this->restore($fresh->messages());
+            $this->restoreSettings();
+        }
         $this->extensionRunner?->emit(new SessionStartEvent('new', $previous));
         $this->tellSwitched('new', $previous);
 
@@ -4792,7 +4822,8 @@ final class AgentSession
         return ($this->idle ??= new Deferred())->future;
     }
 
-    private function waitForIdle(): void
+    /** @internal Shared by the user-command context and the session's own prompt path. */
+    public function waitForIdle(): void
     {
         $this->idleFuture()->await();
     }

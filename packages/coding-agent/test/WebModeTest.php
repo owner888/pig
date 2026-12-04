@@ -854,7 +854,7 @@ final class WebModeTest extends TestCase
         $server = $this->server($port);
         $done = [];
 
-        (new ExtensionApi($this->cwd, 'probe.php', 'probe'))->registerWebPanel(
+        (new ExtensionApi($this->cwd, 'probe.php'))->registerWebPanel(
             'probe.panel',
             ['en' => 'Probe', 'zh-CN' => '探针'],
             static function (array $request): array {
@@ -909,7 +909,7 @@ final class WebModeTest extends TestCase
         $server = $this->server($port);
         $heard = [];
 
-        (new ExtensionApi($this->cwd, 'probe.php', 'probe'))->registerWebPanel(
+        (new ExtensionApi($this->cwd, 'probe.php'))->registerWebPanel(
             'probe.ask',
             'Ask',
             static fn (array $request): array => [['type' => 'text', 'text' => 'drawn']],
@@ -1364,7 +1364,7 @@ final class WebModeTest extends TestCase
         $login = WebLogin::at($this->cwd . '/login-home', database: $store->database());
         $login->accounts()->add('ada', 'correct horse', true);
         $login->accounts()->add('bob', 'battery staple', false, 'host');
-        $api = new ExtensionApi($this->cwd, 'probe.php', 'probe');
+        $api = new ExtensionApi($this->cwd, 'probe.php');
         $api->registerWebPanel('probe.panel', 'Probe', static fn (array $context): array => [], static fn (string $action): ?string => 'done');
 
         try {

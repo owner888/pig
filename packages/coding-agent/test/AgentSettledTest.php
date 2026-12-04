@@ -126,7 +126,7 @@ final class AgentSettledTest extends TestCase
                 $sent = true;
                 $pig->sendUserMessage('and another thing');
             });
-        }, extension: true);
+        });
 
         Async::run(static fn () => $session->prompt('hi'));
         self::settle();
@@ -555,10 +555,10 @@ final class AgentSettledTest extends TestCase
      * @param list<string|array{error: string}|array{tool: string}> $script
      * @param (Closure(ExtensionApi): void)|null $register
      */
-    private function start(array $script, ?Closure $register = null, ?Settings $settings = null, bool $extension = false, ?SessionManager $store = null): AgentSession
+    private function start(array $script, ?Closure $register = null, ?Settings $settings = null, ?SessionManager $store = null): AgentSession
     {
         $this->script = $script;
-        $api = $extension ? new ExtensionApi('.', 'test.php', 'test') : new ExtensionApi('.', 'test.php');
+        $api = new ExtensionApi('.', 'test.php');
 
         $api->on('agent_start', function (): void {
             $this->log[] = 'agent_start';
@@ -578,7 +578,7 @@ final class AgentSettledTest extends TestCase
             $register($api);
         }
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], sys_get_temp_dir());
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], sys_get_temp_dir());
 
         $agent = new Agent(new AgentOptions(streamFn: $this->provider(...), apiKey: 'test-key'));
         $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 64_000));

@@ -37,6 +37,7 @@ use Pig\CodingAgent\Extensions\Events\SessionCompactFailedEvent;
 use Pig\CodingAgent\Extensions\Events\ToolExecutionEndEvent;
 use Pig\CodingAgent\Extensions\Events\ToolExecutionStartEvent;
 use Pig\CodingAgent\Extensions\Events\UserBashEvent;
+use Pig\CodingAgent\Extensions\ExtensionCommandContext;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\LoadedExtension;
@@ -208,7 +209,7 @@ PHP);
             return InputEventResult::transform(str_replace('foo', 'bar', $event->text));
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $session = $this->createSession(['ok'], $runner);
 
         Async::run(static fn () => $session->prompt('hello foo world'));
@@ -225,7 +226,7 @@ PHP);
             return InputEventResult::handled();
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $session = $this->createSession(['should not be called'], $runner);
 
         Async::run(static fn () => $session->prompt('ignored prompt'));
@@ -244,7 +245,7 @@ PHP);
             );
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $session = $this->createSession([], $runner);
 
         $execution = $session->executeBash('echo real');
@@ -262,7 +263,7 @@ PHP);
             throw new RuntimeException('remote runner unreachable');
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $session = $this->createSession([], $runner);
 
         $this->assertThrows(RuntimeException::class, static function () use ($session): void {
@@ -285,7 +286,7 @@ PHP);
             $ends[] = [$e->toolName, $e->isError];
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
 
         $model = new Model('test', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 64_000);
         $agent = new Agent(new AgentOptions(
@@ -354,7 +355,7 @@ PHP);
             $failures[] = $e;
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         // Session with no messages — compacting throws "Nothing to compact"
         $session = $this->createSession([], $runner);
 
@@ -467,7 +468,7 @@ PHP);
             return null;
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $agent = new Agent(new AgentOptions(streamFn: static fn () => new AssistantMessageEventStream(), apiKey: 'k'));
         $agent->setModel(new Model('test', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 64_000));
 
@@ -533,6 +534,124 @@ PHP);
         $this->assertNotNull($record['calls']);
     }
 
+    public function testOnlyUserCommandsReceiveTheCommandContextAndBasePromptOptions(): void
+    {
+        $api = new ExtensionApi($this->home, 'command.php');
+        $seen = [];
+        $api->registerCommand('inspect', static function (string $args, ExtensionContext $ctx) use (&$seen): void {
+            $seen[] = [$args, $ctx];
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('command.php', 'command.php', 'command', $api)], $this->home);
+        $agent = new Agent(new AgentOptions());
+        $file = new \Pig\CodingAgent\Prompt\ContextFile($this->home . '/AGENTS.md', 'Fixture rules.');
+        $loadout = new ToolLoadout($agent, $this->home, ['read'], new CustomToolSet(), $runner, contextFiles: [$file]);
+        $loadout->apply();
+        $session = new AgentSession($agent, $this->home, extensionRunner: $runner, loadout: $loadout);
+        $runner->wire($session, null);
+
+        Async::run(static function () use ($session): void {
+            $session->prompt('/inspect user');
+            $session->prompt('/inspect background', source: 'extension');
+        });
+        $this->assertSame('user', $seen[0][0]);
+        $this->assertInstanceOf(ExtensionCommandContext::class, $seen[0][1]);
+        $options = $seen[0][1]->getSystemPromptOptions();
+        $this->assertSame($this->home, $options['cwd']);
+        $this->assertSame(['read'], $options['selectedTools']);
+        $this->assertSame([$file], $options['contextFiles']);
+        $options['contextFiles'] = [];
+        $this->assertSame([$file], $seen[0][1]->getSystemPromptOptions()['contextFiles']);
+        $this->assertSame('background', $seen[1][0]);
+        $this->assertNotInstanceOf(ExtensionCommandContext::class, $seen[1][1]);
+        $this->assertFalse(method_exists($runner->context(), 'waitForIdle'));
+        $this->assertFalse(method_exists($runner->toolContext('call'), 'getSystemPromptOptions'));
+        $this->assertThrows(\LogicException::class, static fn () => $seen[0][1]->newSession(), 'not available in this mode');
+        $runner->invalidate();
+        $this->assertThrows(\LogicException::class, static fn () => $seen[0][1]->getSystemPromptOptions(), 'stale');
+        $this->assertThrows(\LogicException::class, static fn () => $seen[0][1]->waitForIdle(), 'stale');
+        $session->dispose();
+    }
+
+    public function testAUserCommandCanWaitForTheCurrentRunToSettle(): void
+    {
+        $api = new ExtensionApi($this->home, 'wait.php');
+        $entered = new \Pig\Async\Deferred();
+        $release = new \Pig\Async\Deferred();
+        $finished = false;
+        $api->registerCommand('wait', static function (string $args, ExtensionCommandContext $ctx) use ($entered, &$finished): void {
+            $entered->complete(null);
+            $ctx->waitForIdle();
+            $finished = true;
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('wait.php', 'wait.php', 'wait', $api)], $this->home);
+        $agent = new Agent(new AgentOptions(streamFn: static function () use ($release): AssistantMessageEventStream {
+            $stream = new AssistantMessageEventStream();
+            Async::spawn(static function () use ($stream, $release): void {
+                $release->future->await();
+                $message = new AssistantMessage([new TextContent('done')], Api::AnthropicMessages, 'anthropic', 'test', new Usage(), StopReason::Stop);
+                $stream->push(new StartEvent($message));
+                $stream->push(new DoneEvent(StopReason::Stop, $message));
+                $stream->end();
+            });
+            return $stream;
+        }, apiKey: 'k'));
+        $agent->setModel(new Model('test', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 64_000));
+        $session = new AgentSession($agent, $this->home, extensionRunner: $runner);
+        $runner->wire($session, null);
+        Async::run(function () use ($session, $release, $entered, &$finished): void {
+            $turn = Async::spawn(static fn () => $session->prompt('work'));
+            while (!$session->isStreaming()) {
+                Async::delay(0.001);
+            }
+            $command = Async::spawn(static fn () => $session->prompt('/wait', source: 'rpc'));
+            $entered->future->await();
+            $this->assertFalse($finished);
+            $release->complete(null);
+            $turn->await();
+            $command->await();
+            $this->assertTrue($finished);
+        });
+        $session->dispose();
+    }
+
+    public function testReloadedToolLoadoutUsesTheNewPermissionHooks(): void
+    {
+        $old = new ExtensionRunner([], $this->home);
+        $agent = new Agent(new AgentOptions());
+        $tools = new CustomToolSet();
+        $loadout = new ToolLoadout($agent, $this->home, ['read'], $tools, $old, [], []);
+        $loadout->apply();
+        $session = new AgentSession($agent, $this->home, extensionRunner: $old, loadout: $loadout);
+        $api = new ExtensionApi($this->home, 'guard.php');
+        $api->on('tool_call', static fn () => new \Pig\CodingAgent\Extensions\Results\ToolCallEventResult(block: true, reason: 'new guard'));
+        $new = new ExtensionRunner([new LoadedExtension('guard.php', 'guard.php', 'guard', $api)], $this->home);
+        $session->setExtensionRunner($new);
+        $new->wire($session, null);
+        $loadout->reloaded($tools, [], [], $new);
+        $this->assertThrows(\Pig\Agent\AgentError::class, static fn () => $session->executeTool('read', ['path' => 'fixture.txt']), 'new guard');
+        $session->dispose();
+    }
+
+    public function testReloadPlanKeepsItsAllowlistDisabledNamesAndProjectTrust(): void
+    {
+        $project = $this->home . '/project';
+        mkdir($this->home . '/extensions');
+        mkdir($project . '/.pig/extensions', 0700, true);
+        foreach (['allowed', 'outside-allowlist', 'disabled'] as $name) {
+            file_put_contents($this->home . "/extensions/{$name}.php", '<?php return static function ($pig): void {};');
+        }
+        file_put_contents($project . '/.pig/extensions/project-only.php', '<?php return static function ($pig): void {};');
+        $settings = \Pig\CodingAgent\Settings::inMemory();
+        $plan = new \Pig\CodingAgent\Extensions\ReloadPlan($project, $settings, null, false, disabled: ['disabled'], only: ['allowed', 'disabled', 'project-only'], withContextFiles: false, withSkills: false, withPromptTemplates: false, resolvePackages: false);
+        $session = new AgentSession(new Agent(new AgentOptions()), $project, settings: $settings, projectTrusted: false);
+        $reloaded = $plan->prepare($session, null);
+        $this->assertSame(['allowed'], array_map(static fn (LoadedExtension $ext): string => $ext->name, $reloaded['extensions']));
+        $this->assertSame([], $reloaded['extensionProblems']);
+        $this->assertSame([], $reloaded['contextFiles']);
+        $this->assertSame([], $reloaded['skills']);
+        $session->dispose();
+    }
+
     // ---- Shutdown & Mode & ProjectTrust ---------------------------------------------
 
     public function testShutdownRequestTriggersImmediatelyWhenIdle(): void
@@ -569,7 +688,7 @@ PHP);
 
     public function testRegisterShortcutOnExtensionApiAggregatesAndExecutesOnMatchingKey(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $executed = false;
 
         $api->registerShortcut('ctrl+x', static function () use (&$executed): void {
@@ -579,7 +698,7 @@ PHP);
         $this->assertArrayHasKey('ctrl+x', $api->shortcuts());
         $this->assertSame('Custom action', $api->shortcuts()['ctrl+x']['description']);
 
-        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)]);
         $shortcuts = $runner->shortcuts();
         $this->assertArrayHasKey('ctrl+x', $shortcuts);
 
@@ -594,12 +713,12 @@ PHP);
 
     public function testRegisterMarkdownTransformerTransformsUserAndAssistantText(): void
     {
-        $api = new ExtensionApi('/work', 'probe.php', 'probe');
+        $api = new ExtensionApi('/work', 'probe.php');
         $api->registerMarkdownTransformer(static function (string $text, array $ctx): string {
             return "[{$ctx['role']}] " . strtoupper($text);
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)]);
         $transformers = $runner->markdownTransformers();
         $this->assertCount(1, $transformers);
 
@@ -617,9 +736,9 @@ PHP);
     {
         // Upstream #11756: by default user, assistant and thinking; `messageTypes` opts into
         // custom messages, skill blocks, summaries and the changelog, or out of the defaults.
-        $plain = new ExtensionApi('/work', 'plain.php', 'plain');
+        $plain = new ExtensionApi('/work', 'plain.php');
         $plain->registerMarkdownTransformer(static fn (string $text, array $ctx): string => "[{$ctx['messageType']}] {$text}");
-        $surfaces = new ExtensionApi('/work', 'surfaces.php', 'surfaces');
+        $surfaces = new ExtensionApi('/work', 'surfaces.php');
         // One per extension, as upstream's: registering again replaces the first.
         $surfaces->registerMarkdownTransformer(static fn (string $text): string => "replaced {$text}", ['messageTypes' => ['custom']]);
         $surfaces->registerMarkdownTransformer(
@@ -627,14 +746,15 @@ PHP);
             ['messageTypes' => ['custom', 'summary', 'changelog']],
         );
         // One that throws costs its own change and nothing else.
-        $broken = new ExtensionApi('/work', 'broken.php', 'broken');
+        $broken = new ExtensionApi('/work', 'broken.php');
         $broken->registerMarkdownTransformer(static function (): string {
             throw new \RuntimeException('broken');
         }, ['messageTypes' => ['custom']]);
-        $transformers = (new ExtensionRunner(array_map(
-            static fn (ExtensionApi $api): LoadedExtension => new LoadedExtension($api->name . '.php', $api->name . '.php', $api->name, $api),
-            [$plain, $surfaces, $broken],
-        )))->markdownTransformers();
+        $transformers = (new ExtensionRunner([
+            new LoadedExtension('plain.php', 'plain.php', 'plain', $plain),
+            new LoadedExtension('surfaces.php', 'surfaces.php', 'surfaces', $surfaces),
+            new LoadedExtension('broken.php', 'broken.php', 'broken', $broken),
+        ]))->markdownTransformers();
         $this->assertCount(3, $transformers);
         $render = static fn (\Pig\Tui\Component $component): string => \Pig\Tui\Ansi::strip(implode("\n", $component->render(100)));
 
@@ -678,8 +798,8 @@ PHP);
 
     public function testRegisterToolRendererResolvesInOnionOrder(): void
     {
-        $api1 = new ExtensionApi('/work', 'ext1.php', 'ext1');
-        $api2 = new ExtensionApi('/work', 'ext2.php', 'ext2');
+        $api1 = new ExtensionApi('/work', 'ext1.php');
+        $api2 = new ExtensionApi('/work', 'ext2.php');
 
         $api1->registerToolRenderer(static function (string $name, \Closure $next): ?array {
             if ($name === 'special_tool') {
@@ -696,8 +816,8 @@ PHP);
         });
 
         $runner = new ExtensionRunner([
-            new LoadedExtension('ext1.php', 'ext1.php', $api1->name, $api1),
-            new LoadedExtension('ext2.php', 'ext2.php', $api2->name, $api2),
+            new LoadedExtension('ext1.php', 'ext1.php', 'ext1', $api1),
+            new LoadedExtension('ext2.php', 'ext2.php', 'ext2', $api2),
         ]);
 
         $res1 = $runner->resolveToolRenderers('special_tool');
@@ -717,7 +837,7 @@ PHP);
         $api = new ExtensionApi('.', 'test.php');
         $api->registerEntryRenderer('my-entry', static fn () => new \Pig\Tui\Components\Text('custom entry', 0, 0));
 
-        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)]);
+        $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)]);
         $renderers = $runner->entryRenderers();
 
         $this->assertArrayHasKey('my-entry', $renderers);

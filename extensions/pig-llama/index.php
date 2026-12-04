@@ -24,7 +24,6 @@ declare(strict_types=1);
  * startup and after `/login` — `CodingAgent\ModelRefresh`, as upstream's registry refreshes it.
  */
 
-use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\Extensions\Llama\LlamaExtension;
 use Pig\Extensions\Llama\LlamaProvider;
@@ -36,8 +35,7 @@ foreach (['LlamaClient', 'HuggingFaceClient', 'LlamaApiKeyAuth', 'LlamaProvider'
 }
 
 return function (ExtensionApi $pig): void {
-    $auth = $pig->auth() ?? Auth::discover();
-    $extension = new LlamaExtension($auth, new LlamaProvider());
+    $extension = new LlamaExtension(new LlamaProvider());
     // Registering restores the stored catalog (`ModelRefresh`, no network), before anything asks
     // for a model by name; the router is asked at startup and after `/login`, as for any provider
     // with a `refreshModels`.

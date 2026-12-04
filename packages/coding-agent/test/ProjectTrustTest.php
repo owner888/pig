@@ -201,7 +201,7 @@ final class ProjectTrustTest extends TestCase
         foreach ($handlers as $i => $handler) {
             $api = new ExtensionApi($this->project, "/ext/{$i}.php");
             $api->on('project_trust', $handler);
-            $extensionRunner[] = new LoadedExtension("/ext/{$i}.php", "/ext/{$i}.php", $api->name, $api);
+            $extensionRunner[] = new LoadedExtension("/ext/{$i}.php", "/ext/{$i}.php", \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf("/ext/{$i}.php"), $api);
         }
 
         $runner = new ExtensionRunner($extensionRunner, $this->project);

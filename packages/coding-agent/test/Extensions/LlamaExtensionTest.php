@@ -132,9 +132,9 @@ final class LlamaExtensionTest extends TestCase
         $url = $this->startRouter();
         $auth = $this->auth();
         $auth->setApiKeyCredential('llama.cpp', new \Pig\Ai\Extension\ApiKeyCredential('secret', ['LLAMA_BASE_URL' => $url]));
-        [$extension] = $this->extension($auth);
+        [$extension] = $this->extension();
 
-        Async::run(static fn () => $extension->syncCatalog(new LlamaClient($url, 'secret')));
+        Async::run(static fn () => $extension->syncCatalog(self::context($auth), new LlamaClient($url, 'secret')));
 
         $qwen = Models::find('llama.cpp', 'qwen');
         $this->assertNotNull($qwen);
@@ -200,9 +200,9 @@ final class LlamaExtensionTest extends TestCase
         $url = $this->startRouter(autoload: true);
         $auth = $this->auth();
         $auth->setApiKeyCredential('llama.cpp', new \Pig\Ai\Extension\ApiKeyCredential(null, ['LLAMA_BASE_URL' => $url]));
-        [$extension] = $this->extension($auth);
+        [$extension] = $this->extension();
 
-        Async::run(static fn () => $extension->syncCatalog(new LlamaClient($url)));
+        Async::run(static fn () => $extension->syncCatalog(self::context($auth), new LlamaClient($url)));
 
         $this->assertNotNull(Models::find('llama.cpp', 'preset'));
         $this->assertSame(128000, Models::find('llama.cpp', 'preset')->contextWindow);
@@ -221,9 +221,9 @@ final class LlamaExtensionTest extends TestCase
         $url = $this->startRouter(autoload: true);
         $auth = $this->auth();
         $auth->setApiKeyCredential('llama.cpp', new \Pig\Ai\Extension\ApiKeyCredential(null, ['LLAMA_BASE_URL' => $url]));
-        [$extension] = $this->extension($auth);
+        [$extension] = $this->extension();
 
-        Async::run(static fn () => $extension->syncCatalog(new LlamaClient($url)));
+        Async::run(static fn () => $extension->syncCatalog(self::context($auth), new LlamaClient($url)));
 
         $this->assertSame(32768, Models::find('llama.cpp', 'cached')?->contextWindow);
         $this->assertNull(Models::find('llama.cpp', 'broken'), 'one that failed to load is not offered');
@@ -237,10 +237,10 @@ final class LlamaExtensionTest extends TestCase
         ];
         $url = $this->startRouter();
         $auth = $this->stored($url);
-        [$extension] = $this->extension($auth);
+        [$extension] = $this->extension();
         $ui = new ScriptedLlamaUi(selects: ['Unload all and load']);
         $notices = new NoticingUi();
-        $ctx = new ExtensionContext('.', ui: $notices);
+        $ctx = self::context($auth, $notices);
         $client = new LlamaClient($url);
 
         Async::run(function () use ($extension, $ctx, $ui, $client): void {
@@ -259,12 +259,13 @@ final class LlamaExtensionTest extends TestCase
     {
         $this->catalog = [['id' => 'old', 'status' => ['value' => 'loaded']]];
         $url = $this->startRouter();
-        [$extension] = $this->extension($this->stored($url));
+        $auth = $this->stored($url);
+        [$extension] = $this->extension();
         $notices = new NoticingUi();
 
-        Async::run(function () use ($extension, $notices, $url): void {
-            $extension->unloadModel(new ExtensionContext('.', ui: $notices), new ScriptedLlamaUi(confirms: [false]), new LlamaClient($url), $this->catalog[0]);
-            $extension->unloadModel(new ExtensionContext('.', ui: $notices), $confirming = new ScriptedLlamaUi(confirms: [true]), new LlamaClient($url), $this->catalog[0]);
+        Async::run(function () use ($extension, $notices, $url, $auth): void {
+            $extension->unloadModel(self::context($auth, $notices), new ScriptedLlamaUi(confirms: [false]), new LlamaClient($url), $this->catalog[0]);
+            $extension->unloadModel(self::context($auth, $notices), $confirming = new ScriptedLlamaUi(confirms: [true]), new LlamaClient($url), $this->catalog[0]);
             $this->assertSame(['Unload model?|old'], $confirming->confirmed);
         });
 
@@ -277,12 +278,13 @@ final class LlamaExtensionTest extends TestCase
         $this->catalog = [['id' => 'slow', 'status' => ['value' => 'unloaded']]];
         // The router accepts the load and never finishes it.
         $url = $this->startRouter(loads: false);
-        [$extension] = $this->extension($this->stored($url));
+        $auth = $this->stored($url);
+        [$extension] = $this->extension();
         $ui = new ScriptedLlamaUi(confirms: [true], stopAt: 1);
         $notices = new NoticingUi();
 
-        Async::run(function () use ($extension, $ui, $notices, $url): void {
-            $extension->loadModel(new ExtensionContext('.', ui: $notices), $ui, new LlamaClient($url), $this->catalog, $this->catalog[0]);
+        Async::run(function () use ($extension, $ui, $notices, $url, $auth): void {
+            $extension->loadModel(self::context($auth, $notices), $ui, new LlamaClient($url), $this->catalog, $this->catalog[0]);
         });
 
         $this->assertSame(['Stop loading?|slow'], $ui->confirmed);
@@ -304,12 +306,13 @@ final class LlamaExtensionTest extends TestCase
             ]])],
             default => [404, [], '{"error":"nope"}'],
         });
-        [$extension] = $this->extension($this->stored($url), $hubUrl);
+        $auth = $this->stored($url);
+        [$extension] = $this->extension($hubUrl);
         $ui = new ScriptedLlamaUi(searches: ['owner/repo'], selects: ['Q8_0 · 8.00 GiB']);
         $notices = new NoticingUi();
 
         try {
-            Async::run(static fn () => $extension->downloadModel(new ExtensionContext('.', ui: $notices), $ui, new LlamaClient($url)));
+            Async::run(static fn () => $extension->downloadModel(self::context($auth, $notices), $ui, new LlamaClient($url)));
         } finally {
             $hub->stop();
         }
@@ -327,8 +330,8 @@ final class LlamaExtensionTest extends TestCase
         $this->catalog = [['id' => 'qwen', 'status' => ['value' => 'loaded'], 'meta' => ['n_ctx' => 4096]]];
         $url = $this->startRouter();
         $auth = $this->stored($url, 'secret');
-        [$extension] = $this->extension($auth);
-        Async::run(static fn () => $extension->syncCatalog(new LlamaClient($url, 'secret')));
+        [$extension] = $this->extension();
+        Async::run(static fn () => $extension->syncCatalog(self::context($auth), new LlamaClient($url, 'secret')));
         $model = Models::find('llama.cpp', 'qwen');
         $this->assertNotNull($model);
 
@@ -348,7 +351,7 @@ final class LlamaExtensionTest extends TestCase
     {
         $url = $this->startRouter();
         $auth = $this->auth();
-        [, $provider] = $this->extension($auth);
+        [, $provider] = $this->extension();
         $prompts = [];
         $answers = ["  {$url}/v1/  ", ' key-1 '];
 
@@ -377,7 +380,7 @@ final class LlamaExtensionTest extends TestCase
     {
         $url = $this->startRouter();
         $auth = $this->auth();
-        [, $provider] = $this->extension($auth);
+        [, $provider] = $this->extension();
         $answers = [$url, ''];
 
         $onPrompt = static function () use (&$answers): ?string {
@@ -394,7 +397,7 @@ final class LlamaExtensionTest extends TestCase
     public function testAnEscapedPromptIsACancellation(): void
     {
         $auth = $this->auth();
-        [, $provider] = $this->extension($auth);
+        [, $provider] = $this->extension();
 
         $this->assertNull($auth->loginApiKey('llama.cpp', $provider->provider->apiKeyAuth, static fn (): ?string => null));
         $this->assertFalse(is_file($this->dir . '/auth.json'));
@@ -403,20 +406,20 @@ final class LlamaExtensionTest extends TestCase
     public function testTheEnvironmentConfiguresTheProviderWithoutLogin(): void
     {
         $auth = $this->auth();
-        $this->extension($auth);
+
         $notices = new NoticingUi();
-        [$extension] = $this->extension($auth);
+        [$extension] = $this->extension();
 
         $this->assertFalse($auth->hasKeyFor('llama.cpp'));
         $this->assertNull($auth->apiKey('llama.cpp'));
-        $this->assertNull($extension->configuredClient(new ExtensionContext('.', ui: $notices)));
+        $this->assertNull($extension->configuredClient(self::context($auth, $notices)));
         $this->assertSame(['[warning] Configure llama.cpp with /login llama.cpp'], $notices->notices);
 
         putenv('LLAMA_BASE_URL=http://10.0.0.5:9000/v1');
         $this->assertTrue($auth->hasKeyFor('llama.cpp'));
         $this->assertSame('local', $auth->apiKey('llama.cpp'));
         $this->assertSame('LLAMA_BASE_URL', $auth->providerAuth('llama.cpp')?->source);
-        $this->assertSame('http://10.0.0.5:9000', $extension->configuredClient(new ExtensionContext('.', ui: $notices))?->serverUrl);
+        $this->assertSame('http://10.0.0.5:9000', $extension->configuredClient(self::context($auth, $notices))?->serverUrl);
 
         putenv('LLAMA_API_KEY=env-key');
         $this->assertSame('env-key', $auth->apiKey('llama.cpp'));
@@ -424,7 +427,7 @@ final class LlamaExtensionTest extends TestCase
 
     public function testOutsideInteractiveModeTheCommandSaysSo(): void
     {
-        [$extension] = $this->extension($this->auth());
+        [$extension] = $this->extension();
         $notices = new NoticingUi();
 
         $extension->command('', new ExtensionContext('.', ui: $notices));
@@ -434,7 +437,7 @@ final class LlamaExtensionTest extends TestCase
 
     public function testAConnectionFailureOffersRetryAndClose(): void
     {
-        [$extension] = $this->extension($this->auth());
+        [$extension] = $this->extension();
         $ui = new ScriptedLlamaUi(connectionErrors: ['retry', 'close']);
 
         // Nothing listens on port 9 of the loopback.
@@ -625,12 +628,19 @@ final class LlamaExtensionTest extends TestCase
     }
 
     /** @return array{0: LlamaExtension, 1: LlamaProvider} */
-    private function extension(Auth $auth, string $huggingFaceUrl = HuggingFaceClient::DEFAULT_HUGGING_FACE_URL): array
+    private function extension(string $huggingFaceUrl = HuggingFaceClient::DEFAULT_HUGGING_FACE_URL): array
     {
         $provider = new LlamaProvider();
         ProviderRegistry::register($provider->provider);
 
-        return [new LlamaExtension($auth, $provider, $huggingFaceUrl), $provider];
+        return [new LlamaExtension($provider, $huggingFaceUrl), $provider];
+    }
+
+    private static function context(Auth $auth, ?\Pig\CodingAgent\Extensions\ExtensionUi $ui = null): ExtensionContext
+    {
+        $session = new \Pig\CodingAgent\Session\AgentSession(new \Pig\Agent\Agent(new \Pig\Agent\AgentOptions()), '.', auth: $auth);
+
+        return new ExtensionContext('.', ui: $ui, session: $session);
     }
 
     private static function completionsStream(): string

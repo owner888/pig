@@ -550,8 +550,8 @@ person's behalf. Settings the person changes on purpose — `/settings`, "save a
 and `/thinking` — are still saved: an incognito window keeps the bookmarks you add. The web page does
 not keep a private tab among the tabs a reload reopens.
 
-Extensions load as usual and are told: `isIncognito()` on `ExtensionApi` and `ExtensionContext`, asked at
-the moment of writing because `/incognito` can come part way, and `artifactsDirectory()`, the place
+Extensions load as usual and are told: `isIncognito()` on `ExtensionApi`, asked at the moment of
+writing because `/incognito` can come part way, and `artifactsDirectory()` on the same API, the place
 for what an extension makes for the session — `<agent-dir>/artifacts` ordinarily, the session's
 temporary directory in a private one.
 
@@ -635,7 +635,8 @@ pig's own; upstream pi has no usage API. The developer asked for one way to show
 limits after pig-antigravity and pig-opencode-go-usage had each grown their own command, status
 line and web panel, in two looks (one said what was left, the other what was used).
 
-- **An extension only fetches** (`Closure(): UsageReport`, thrown on failure); core draws it:
+- **An extension only fetches** (`Closure(ModelRegistry): UsageReport`, thrown on failure); the
+  registry resolves the runtime's provider auth even in the Web shell without a session. Core draws it:
   `/usage [id]` (`UsageView::text()`), the footer (`Interactive\UsageStatus`, sources registered
   with `status: true`, every `refreshSeconds`, at least 60), and `pig web`'s Usage panel
   (`Usage\UsagePanel`, added by core on the first registration, one lazy section per source).
@@ -646,4 +647,10 @@ line and web panel, in two looks (one said what was left, the other what was use
   panel; a print or JSON run ends before a refresh.
 - The registry is process-wide like web panels (`ExtensionApi::usageSources()`), forgotten and
   rebuilt on `/reload`.
+
+The provider account-management surface (`ExtensionApi::auth()` and `Auth::useSecondStore()`)
+remains for extensions that actually maintain accounts. Ordinary usage and model requests do not
+need the mutable auth store. Likewise, native live-event rendering and native cards embedded in
+historical custom messages have distinct callers; the historical card factory is not a second
+execution path.
 

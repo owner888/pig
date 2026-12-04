@@ -511,6 +511,20 @@ final class CustomMessagesTest extends TestCase
         $this->assertCount(1, $reopened->customEntries('permissions'));
     }
 
+    public function testAnExplicitlyPersistedEntrySurvivesWithoutAnAssistantReply(): void
+    {
+        $store = SessionManager::create($this->cwd);
+        $api = $this->api();
+        $this->start($this->runner($api), [], $store);
+        $this->assertFalse(is_file($store->path));
+        $this->assertThrows(InvalidArgumentException::class, static fn () => $api->appendEntry('binding', [], persist: true, expectedSessionId: 'another-session'), 'session has changed');
+        $this->assertFalse(is_file($store->path));
+        $api->appendEntry('binding', ['owned' => true], persist: true, expectedSessionId: $store->id);
+        $reopened = SessionManager::open($store->path);
+        $this->assertSame(['owned' => true], $reopened->customEntries('binding')[0]->data);
+        $this->assertSame([], $reopened->messages());
+    }
+
     public function testEntriesComeBackInTheOrderTheyWereWritten(): void
     {
         $store = SessionManager::create($this->cwd);
@@ -615,8 +629,8 @@ final class CustomMessagesTest extends TestCase
         $second->registerMessageRenderer('build', static fn (): string => 'second');
 
         $runner = new ExtensionRunner([
-            new LoadedExtension('first.php', 'first.php', $first->name, $first),
-            new LoadedExtension('second.php', 'second.php', $second->name, $second),
+            new LoadedExtension('first.php', 'first.php', 'first', $first),
+            new LoadedExtension('second.php', 'second.php', 'second', $second),
         ], $this->cwd);
 
         $this->assertSame('second', $runner->renderers()['build']());
@@ -655,7 +669,7 @@ final class CustomMessagesTest extends TestCase
 
     private function runner(ExtensionApi $api): ExtensionRunner
     {
-        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
     }
 
     /** @param list<string> $answers */

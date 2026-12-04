@@ -2325,7 +2325,15 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         if (disposition === "started") tab.echoes++;
         if (disposition === "handled") {
           if (!wasRunning) tab.render(() => setRunningState(false));
-          tab.refreshState();
+          await tab.refreshState();
+          // A user extension command may have replaced the session or moved its tree.
+          // Read the resulting transcript, not the optimistic prompt from the old branch.
+          if (text.trimStart().startsWith("/")) {
+            optimisticBlock?.remove();
+            await tab.loadMessages();
+            refreshSidebar();
+            return;
+          }
           refreshSidebar();
         }
         if (disposition === "duplicate") {

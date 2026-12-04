@@ -310,7 +310,7 @@ final class CustomToolsTest extends TestCase
             ? new ToolCallEventResult(block: true, reason: 'not that one')
             : null);
 
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('guard.php', 'guard.php', $api->name, $api)], '.');
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('guard.php', 'guard.php', 'guard', $api)], '.');
         $set = new CustomToolSet([new RegisteredTool('a.php', 'a.php', $this->tool('wc'))]);
 
         $agent = CodingAgent::create(

@@ -66,7 +66,7 @@ final class ToolSearchExtensionTest extends TestCase
             ...array_map(static fn (ToolDefinition $tool): RegisteredTool => new RegisteredTool('<test>', '<test>', $tool), $tools),
         ]);
         $set->adopt($extension);
-        $runner = new ExtensionRunner([new LoadedExtension($extension->path, $extension->resolved, $extension->name, $extension->api)], $this->root . '/project');
+        $runner = new ExtensionRunner([new LoadedExtension($extension->path, $extension->resolved, \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($extension->path), $extension->api)], $this->root . '/project');
         $runner->initialize(static fn () => null);
         $agent = new Agent(new AgentOptions());
         $loadout = new ToolLoadout($agent, $this->root . '/project', ['read'], $set, $runner, [], []);

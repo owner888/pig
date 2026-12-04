@@ -406,7 +406,7 @@ final class Harness
                 $workspace,
                 $allowedRoots,
             ): array {
-                $api = new ExtensionApi('.', '<inline:eval-system-prompt-transform>', 'eval-system-prompt-transform');
+                $api = new ExtensionApi('.', '<inline:eval-system-prompt-transform>');
 
                 if ($transformPrompt instanceof Closure) {
                     $api->on('before_agent_start', static function (BeforeAgentStartEvent $event) use (&$forcedSystemPrompt, $transformPrompt): BeforeAgentStartEventResult {
@@ -588,7 +588,7 @@ final class Harness
 
                 $newCustomTools = $buildCustomToolSet($currentExtensions);
                 $newCustomTools->withContext($extensionRunner->toolContext(...));
-                $loadout->reloaded($newCustomTools, [], $currentResources['skills']);
+                $loadout->reloaded($newCustomTools, [], $currentResources['skills'], $extensionRunner);
                 $newCustomTools->onChange(static fn () => $loadout->refresh());
                 $extensionRunner->emit(new SessionStartEvent('reload'));
             };

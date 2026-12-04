@@ -27,7 +27,7 @@ final class ExtensionLocaleTest extends TestCase
 
     public function testExtensionCanRegisterCustomLocaleAndRetrieveIt(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php', 'test-ext');
+        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php');
 
         $api->registerLocale('ja', '日本語', [
             'workspaces' => 'ワークスペース',
@@ -44,7 +44,7 @@ final class ExtensionLocaleTest extends TestCase
 
     public function testEmptyLocaleStringIsIgnored(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php', 'test-ext');
+        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php');
 
         $api->registerLocale('   ', 'Empty', ['key' => 'val']);
 
@@ -53,7 +53,7 @@ final class ExtensionLocaleTest extends TestCase
 
     public function testResetRegisteredLocalesClearsState(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php', 'test-ext');
+        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php');
         $api->registerLocale('es', 'Español', ['hello' => 'hola']);
 
         $this->assertNotEmpty(ExtensionApi::registeredLocales());
@@ -65,7 +65,7 @@ final class ExtensionLocaleTest extends TestCase
 
     public function testHttpServerRespondsToApiLocalesRoute(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php', 'test-ext');
+        $api = new ExtensionApi(sys_get_temp_dir(), sys_get_temp_dir() . '/test.php');
         $api->registerLocale('zh-TW', '繁體中文', [
             'workspaces' => '工作區',
         ]);

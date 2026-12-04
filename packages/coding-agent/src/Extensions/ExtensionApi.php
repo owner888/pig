@@ -22,6 +22,7 @@ use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Extensions\RegisteredCommand;
 use Pig\CodingAgent\McpServerRegistry;
 use Pig\CodingAgent\McpServers;
+use Pig\CodingAgent\ModelRegistry;
 use Pig\CodingAgent\ModelRouteRequest;
 use Pig\CodingAgent\RegisteredMcpServer;
 use Pig\CodingAgent\Session\CustomMessage;
@@ -185,23 +186,18 @@ final class ExtensionApi
     /** @var list<Closure(string, Closure(): ?array): ?array> */
     private array $toolRenderers = [];
 
-    public readonly string $name;
-
     private readonly EventBus $events;
 
     /**
      * @param string      $cwd  the working directory the extension was loaded for
      * @param string      $path the file it was loaded from, which is what a registration is owned by
-     * @param string|null $name the extension's name; its file or folder name when not given
      */
     public function __construct(
         private readonly string $cwd = '.',
         private readonly string $path = '',
-        ?string $name = null,
         private readonly ?Auth $auth = null,
         ?EventBus $events = null,
     ) {
-        $this->name = $name ?? ExtensionLoader::nameOf($path);
         // Its own view of the shared bus, so a handler that throws is reported as this extension's.
         $this->events = ($events ?? new EventBus())->forExtension($path);
     }
@@ -284,10 +280,13 @@ final class ExtensionApi
      * permissions". It is in the session file and not in the conversation, so it costs no
      * context — the opposite trade from `sendMessage()`. Read it back on the next
      * `session_start` from the custom entries on `$ctx->sessionManager?->getBranch()`.
+     * `persist: true` explicitly persists an external conversation's binding before a native
+     * assistant reply exists. It requires a persistent session. `expectedSessionId` rejects a
+     * late write after the session has been replaced.
      *
      * @throws InvalidArgumentException when the type is unusable
      */
-    public function appendEntry(string $customType, mixed $data = null): void
+    public function appendEntry(string $customType, mixed $data = null, bool $persist = false, ?string $expectedSessionId = null): void
     {
         $type = self::customType($customType);
 
@@ -297,7 +296,16 @@ final class ExtensionApi
             );
         }
 
+        $session = $this->session();
+        if ($expectedSessionId !== null && $session?->sessionId() !== $expectedSessionId) {
+            throw new InvalidArgumentException('appendEntry() session has changed.');
+        }
+        $store = $persist ? $session?->store() : null;
+        if ($persist && $store === null) {
+            throw new InvalidArgumentException('appendEntry(persist: true) needs a persistent session.');
+        }
         ($this->note)($type, $data);
+        $store?->persist();
     }
 
     /**
@@ -319,7 +327,10 @@ final class ExtensionApi
         $this->renderers[self::customType($customType)] = Closure::fromCallable($renderer);
     }
 
-    /** Construct the same native tool card as the interactive transcript, without executing it. */
+    /**
+     * Construct a native card for a custom historical message layout, without executing the tool.
+     * Live external events use ExtensionContext::toolExecutionRenderer() instead.
+     */
     public function createToolExecutionComponent(string $name, array $arguments, int $outputPad = 1): ToolExecutionComponent
     {
         $ctx = $this->contextNow();
@@ -444,7 +455,7 @@ final class ExtensionApi
      * A built-in of the same name wins, so an extension cannot take `/compact` away from the
      * person using it.
      *
-     * @param callable(string, ExtensionContext): void $handler
+     * @param callable(string, ExtensionContext): void $handler user commands receive ExtensionCommandContext
      * @throws InvalidArgumentException when the name is unusable or already taken
      */
     public function registerCommand(string $name, callable $handler, string $description = ''): void
@@ -613,7 +624,8 @@ final class ExtensionApi
     }
 
     /**
-     * Access authentication storage and credentials if available.
+     * Provider account management that needs to change the runtime's credential storage.
+     * Ordinary model calls use the context's ModelRegistry; usage callbacks receive one too.
      */
     public function auth(): ?Auth
     {
@@ -652,7 +664,7 @@ final class ExtensionApi
 
         // A provider whose catalog is fetched starts from the one it stored, without the network —
         // upstream's `refresh({allowNetwork: false})` when a provider is registered.
-        $auth = $this->auth();
+        $auth = $this->auth;
 
         if ($provider->refreshModels !== null && $auth !== null) {
             \Pig\CodingAgent\ModelRefresh::refresh($auth, [$provider->id], allowNetwork: false);
@@ -918,14 +930,16 @@ final class ExtensionApi
      * ```
      *
      * @param string|array<string, string> $title by locale (`['en' => …, 'zh-CN' => …]`) or one for all
-     * @param Closure(): UsageReport $fetch may make network calls — it runs in a fiber; a failure is
-     *        thrown, and pig says it where the report would have been
+     * @param Closure(ModelRegistry): UsageReport $fetch receives the provider registry of this
+     *        runtime, even in the Web shell without a session. It may make network calls; a
+     *        failure is thrown, and pig says it where the report would have been.
      * @param bool $status a line in the terminal's footer, asked again every `$refreshSeconds`
      * @param int $refreshSeconds how often the footer's line is asked again; at least 60
      */
     public function registerUsage(string $id, string|array $title, Closure $fetch, bool $status = false, int $refreshSeconds = 300): void
     {
-        self::$usageSources[$id] = new UsageSource($id, $title, $fetch, $status, $refreshSeconds);
+        $registry = new ModelRegistry($this->auth);
+        self::$usageSources[$id] = new UsageSource($id, $title, static fn () => $fetch($registry), $status, $refreshSeconds);
         self::$webPanels[UsagePanel::ID] ??= UsagePanel::webPanel();
     }
 

@@ -54,6 +54,22 @@ final class UsageRegistryTest extends TestCase
         $this->assertSame([['type' => 'text', 'text' => 'HTTP 503', 'tone' => 'error']], UsagePanel::render('two', 'en'));
     }
 
+    public function testUsageReceivesTheRuntimeModelRegistryWithoutASession(): void
+    {
+        $auth = \Pig\CodingAgent\Auth::inMemory();
+        $api = new ExtensionApi('/tmp', '/tmp/usage.php', $auth);
+        $auth->setRuntimeApiKey('fixture-provider', 'fixture-first');
+        $seen = [];
+        $api->registerUsage('fixture', 'Fixture', static function (\Pig\CodingAgent\ModelRegistry $registry) use (&$seen): UsageReport {
+            $seen[] = $registry->getProviderAuth('fixture-provider')?->auth->apiKey;
+            return UsageReport::note('fixture');
+        });
+        ExtensionApi::usageSource('fixture')->fetch();
+        $auth->setRuntimeApiKey('fixture-provider', 'fixture-second');
+        ExtensionApi::usageSource('fixture')->fetch();
+        $this->assertSame(['fixture-first', 'fixture-second'], $seen);
+    }
+
     public function testASourceIsCheckedWhenItIsRegistered(): void
     {
         $api = new ExtensionApi('/tmp', '/tmp/one.php');

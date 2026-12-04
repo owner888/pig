@@ -1230,7 +1230,7 @@ $assemble = static function (
     ?array $preloadedExtensions,
     \Pig\CodingAgent\Packages\ResolvedPaths $packageResources,
     ?string $newSessionId,
-) use ($auth, $options, $noSession, $toolNames, $modelPatterns, $cliExtensionPaths, $excludeTools, $cliPaths, $arguments, &$session, $webDisabled): Pig\CodingAgent\StartedSession {
+) use ($auth, $options, $noSession, $toolNames, $modelPatterns, $cliExtensionPaths, $excludeTools, $cliPaths, $arguments, &$session, $webDisabled, $webDisabledBuiltins): Pig\CodingAgent\StartedSession {
     return CodingAgent::session(
         $cwd,
         $settings,
@@ -1272,6 +1272,8 @@ $assemble = static function (
         cwdOverride: $cwdOverride,
         // Also for the runtime `/resume` builds in another directory: a private session stays private.
         incognito: isset($options['incognito']) || ($session instanceof Pig\CodingAgent\Session\AgentSession && $session->isIncognito()),
+        reloadBuiltinPaths: isset($options['no-extensions']) ? [] : $settings->builtinExtensions([...(isset($options['no-mcp']) ? ['mcp'] : []), ...$webDisabledBuiltins]),
+        reloadExcludedPackages: $webDisabled,
     );
 };
 

@@ -340,16 +340,18 @@ final class AgentSessionTest extends TestCase
 
     public function testAnExtensionIsToldTheSessionIsPrivateAndWhereToSaveThings(): void
     {
-        $session = $this->session([]);
-        $context = new \Pig\CodingAgent\Extensions\ExtensionContext(sys_get_temp_dir(), session: $session);
+        $api = new ExtensionApi('.', 'privacy.php');
+        $runner = new ExtensionRunner([new LoadedExtension('privacy.php', 'privacy.php', 'privacy', $api)], sys_get_temp_dir());
+        $session = $this->session([], extensionRunner: $runner);
+        $runner->wire($session, null);
 
-        $this->assertFalse($context->isIncognito());
-        $this->assertSame(\Pig\CodingAgent\Config::home() . '/artifacts', $context->artifactsDirectory());
+        $this->assertFalse($api->isIncognito());
+        $this->assertSame(\Pig\CodingAgent\Config::home() . '/artifacts', $api->artifactsDirectory());
 
         // Asked when it is about to write, so `/incognito` part way through is heard.
         $session->goIncognito();
-        $this->assertTrue($context->isIncognito());
-        $this->assertSame($session->scratchDirectory(), $context->artifactsDirectory());
+        $this->assertTrue($api->isIncognito());
+        $this->assertSame($session->scratchDirectory(), $api->artifactsDirectory());
         $session->dispose();
     }
 
@@ -3512,7 +3514,7 @@ final class AgentSessionTest extends TestCase
             $api->on($event, $handler);
         }
 
-        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], sys_get_temp_dir());
+        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], sys_get_temp_dir());
     }
 
     private function session(

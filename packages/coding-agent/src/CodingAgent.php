@@ -270,6 +270,8 @@ final class CodingAgent
         ?string $sessionId = null,
         ?string $cwdOverride = null,
         bool $incognito = false,
+        ?array $reloadBuiltinPaths = null,
+        array $reloadExcludedPackages = [],
     ): StartedSession {
         $warnings = [];
         $save = $save && !$incognito;
@@ -647,6 +649,29 @@ final class CodingAgent
             // A private session whose temporary directory could not be made: said, not crashed on.
             throw new CodingAgentError($error->getMessage());
         }
+
+        // A caller that supplied a preloaded set without a discovery plan may reload that set,
+        // not discover extensions it never allowed. The CLI supplies its original builtin plan.
+        $explicitPreload = $preloadedExtensions !== null && $reloadBuiltinPaths === null;
+        $session->setReloadPlan(new \Pig\CodingAgent\Extensions\ReloadPlan(
+            $cwd, $settings, $auth, $projectTrusted,
+            discoverExtensions: $withExtensions && !$explicitPreload,
+            cliPaths: $explicitPreload
+                ? array_map(static fn (LoadedExtension $extension): string => $extension->path, $loadedExtensions)
+                : ($withExtensions || $preloadedExtensions !== null ? $cliExtensions : []),
+            disabled: array_values(array_unique([...$disabledExtensions, ...$settings->disabledExtensions()])),
+            builtins: $reloadBuiltinPaths ?? [],
+            only: ToolSet::operations() !== null ? Settings::sandboxExtensions() : null,
+            withContextFiles: $withContextFiles,
+            withSkills: $withSkills,
+            withPromptTemplates: $withPromptTemplates,
+            skillPaths: [...$skillPaths, ...($skillsDir === null ? [] : [$skillsDir])],
+            promptPaths: $promptTemplatePaths,
+            initialPackages: $packageResources,
+            resolvePackages: $reloadBuiltinPaths !== null && $packageResources !== null,
+            excludedPackages: $reloadExcludedPackages,
+            flags: $flags,
+        ));
 
         // What the hooks and the custom tools are told about the session is wired by the mode, not
         // here: the interactive one is what has a screen to draw a dialog on, and upstream says the

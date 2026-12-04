@@ -32,7 +32,7 @@ final class WebPanelsTest extends TestCase
 
     private function probe(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), 'probe.php', 'probe');
+        $api = new ExtensionApi(sys_get_temp_dir(), 'probe.php');
         $api->registerWebPanel(
             'probe.things',
             ['en' => 'Things', 'zh-CN' => '东西'],
@@ -112,7 +112,7 @@ final class WebPanelsTest extends TestCase
     public function testOverHttpAnActionHasNobodyToAsk(): void
     {
         $asked = [];
-        (new ExtensionApi(sys_get_temp_dir(), 'probe.php', 'probe'))->registerWebPanel(
+        (new ExtensionApi(sys_get_temp_dir(), 'probe.php'))->registerWebPanel(
             'probe.http',
             'Http',
             static fn (): array => [],
@@ -150,7 +150,7 @@ final class WebPanelsTest extends TestCase
 
     public function testARenderThatThrowsIsAnErrorRatherThanABrokenAnswer(): void
     {
-        (new ExtensionApi(sys_get_temp_dir(), 'probe.php', 'probe'))->registerWebPanel(
+        (new ExtensionApi(sys_get_temp_dir(), 'probe.php'))->registerWebPanel(
             'probe.broken',
             'Broken',
             static fn (): array => throw new \RuntimeException('cannot draw'),
@@ -181,7 +181,7 @@ final class WebPanelsTest extends TestCase
 
     public function testAPanelCanAskForTheHeaderWithAShortName(): void
     {
-        (new ExtensionApi(sys_get_temp_dir(), 'probe.php', 'probe'))->registerWebPanel(
+        (new ExtensionApi(sys_get_temp_dir(), 'probe.php'))->registerWebPanel(
             'probe.top',
             ['en' => 'Probe Accounts', 'zh-CN' => '探针账号'],
             static fn (): array => [],
@@ -200,7 +200,7 @@ final class WebPanelsTest extends TestCase
 
     public function testTheSameIdAgainReplacesThePanelAndForgettingClearsThem(): void
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), 'probe.php', 'probe');
+        $api = new ExtensionApi(sys_get_temp_dir(), 'probe.php');
         $api->registerWebPanel('a', 'First', static fn (): array => []);
         $api->registerWebPanel('b', 'B', static fn (): array => []);
         $api->registerWebPanel('a', 'Second', static fn (): array => []);

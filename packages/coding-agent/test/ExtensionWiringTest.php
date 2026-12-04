@@ -764,7 +764,7 @@ final class ExtensionWiringTest extends TestCase
             $api->on($event, $handler);
         }
 
-        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], sys_get_temp_dir());
+        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], sys_get_temp_dir());
     }
 
     /** A handler that records the event under its name. */

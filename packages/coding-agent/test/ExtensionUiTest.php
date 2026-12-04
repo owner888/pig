@@ -1162,7 +1162,7 @@ final class ExtensionUiTest extends TestCase
                 : new ToolCallEventResult(block: true, reason: 'You said no.');
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', 'ask', $api)], '.');
         $runner->initialize(getModel: static fn () => null, ui: $this->ui);
 
         return new ExtensionGuardedTool($tool, $runner);
@@ -1188,7 +1188,7 @@ final class ExtensionUiTest extends TestCase
             return null;
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', 'ask', $api)], '.');
         $runner->initialize(getModel: static fn () => null, ui: $this->ui);
         $tool = new ExtensionGuardedTool(new RecordingTool(), $runner);
 
@@ -1219,7 +1219,7 @@ final class ExtensionUiTest extends TestCase
             return null;
         });
 
-        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', $api->name, $api)], '.');
+        $runner = new ExtensionRunner([new LoadedExtension('ask.php', 'ask.php', 'ask', $api)], '.');
         $runner->initialize(getModel: static fn () => null, ui: new NoUi());
 
         // Nobody to ask, so the guard's safe answer blocks the call — and no prompt was ever up.

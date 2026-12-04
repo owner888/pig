@@ -111,7 +111,7 @@ final class CacheWarmingSessionTest extends TestCase
             return new CacheWarmingDecisionEventResult('stop');
         });
         $store = SessionManager::create(sys_get_temp_dir());
-        $session = $this->session($store, Settings::inMemory(['cacheWarming' => 'idle']), new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], sys_get_temp_dir()));
+        $session = $this->session($store, Settings::inMemory(['cacheWarming' => 'idle']), new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], sys_get_temp_dir()));
         $session->enableCacheWarming();
 
         Async::run(function () use ($session): void {

@@ -104,6 +104,9 @@ final class ExtensionRunner
     /** @var Closure(): ToolExecutionRenderer|null */
     private ?Closure $toolExecutionRenderer = null;
 
+    /** @var array<string, Closure> session operations owned by the current mode */
+    private array $commandActions = [];
+
     /** @var array<string, true> servers already reported as connected by nobody */
     private array $reportedMcpServers = [];
 
@@ -172,9 +175,10 @@ final class ExtensionRunner
      * Written once here after the fifth copy; what each mode still does for itself is
      * `onError()`, since where a broken hook is reported is the thing that differs.
      */
-    public function wire(AgentSession $session, ?ExtensionUi $ui, ?Closure $toolExecutionRenderer = null): void
+    public function wire(AgentSession $session, ?ExtensionUi $ui, ?Closure $toolExecutionRenderer = null, array $commandActions = []): void
     {
         $this->toolExecutionRenderer = $toolExecutionRenderer;
+        $this->commandActions = $commandActions;
         $this->initialize(
             getModel: static fn () => $session->model(),
             isIdle: static fn (): bool => !$session->isStreaming(),
@@ -557,19 +561,44 @@ final class ExtensionRunner
         return new ExtensionContext(...$this->contextArguments());
     }
 
+    /** @internal Only the user-initiated slash-command dispatcher creates this context. */
+    public function commandContext(): ExtensionCommandContext
+    {
+        return $this->makeCommandContext();
+    }
+
+    private function makeCommandContext(bool $replaced = false): ExtensionCommandContext
+    {
+        $active = $this->contextIsCurrent();
+        $arguments = $this->contextArguments();
+        $replacement = fn (\Pig\CodingAgent\Session\SessionSwitch $switch) => ($switch->replacement?->extensionRunner ?? $this)->makeCommandContext(true);
+
+        return $replaced
+            ? new ReplacedSessionContext($active, $arguments, $this->commandActions, $replacement)
+            : new ExtensionCommandContext($active, $arguments, $this->commandActions, $replacement);
+    }
+
     /** @internal tool execution receives the context for this call, not an event context. */
     public function toolContext(string $toolCallId, ?AbortSignal $signal = null): ExtensionToolContext
     {
         return new ExtensionToolContext($toolCallId, $signal, $this->contextArguments());
     }
 
+    /** @return Closure(): bool whether a captured context still belongs to the current session */
+    private function contextIsCurrent(): Closure
+    {
+        $session = $this->session;
+        $sessionId = $session?->sessionId();
+
+        return fn (): bool => !$this->invalidated && $this->session === $session && $session?->sessionId() === $sessionId;
+    }
+
     /** @return array<string, mixed> */
     private function contextArguments(): array
     {
         $session = $this->session;
-        $sessionId = $session?->sessionId();
         $renderer = $this->toolExecutionRenderer;
-        $active = fn (): bool => !$this->invalidated && $this->session === $session && $session?->sessionId() === $sessionId;
+        $active = $this->contextIsCurrent();
 
         return [
             'cwd' => $this->cwd,

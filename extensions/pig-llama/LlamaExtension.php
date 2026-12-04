@@ -7,9 +7,7 @@ namespace Pig\Extensions\Llama;
 use Pig\Async\AbortController;
 use Pig\Async\AbortSignal;
 use Pig\Async\Loop;
-use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Extensions\ExtensionContext;
-use Pig\CodingAgent\ModelRefresh;
 use RuntimeException;
 use Throwable;
 
@@ -20,9 +18,8 @@ use Throwable;
  * `downloadModel` and the command's handler — are this class's methods, so a test can drive them
  * with a `LlamaUi` of its own.
  *
- * The catalog is the provider's (`LlamaProvider::refreshModels()`), refreshed by pig's
- * `ModelRefresh` as upstream's registry refreshes it; `ctx.modelRegistry.getProviderAuth()` is
- * `Auth::providerAuth()`.
+ * The catalog is the provider's (`LlamaProvider::refreshModels()`), refreshed through
+ * the command context's model registry, as upstream does.
  *
  * @phpstan-import-type LlamaModelInfo from LlamaClient
  */
@@ -31,7 +28,6 @@ final class LlamaExtension
     private const int CATALOG_TIMEOUT_MS = 15_000;
 
     public function __construct(
-        private readonly Auth $auth,
         public readonly LlamaProvider $provider,
         private readonly string $huggingFaceUrl = HuggingFaceClient::DEFAULT_HUGGING_FACE_URL,
     ) {
@@ -74,7 +70,7 @@ final class LlamaExtension
     /** Upstream's `configuredClient()`: the router from the provider's resolved auth, or a warning. */
     public function configuredClient(ExtensionContext $ctx): ?LlamaClient
     {
-        $result = $this->auth->providerAuth(LlamaProvider::LLAMA_PROVIDER_ID);
+        $result = $ctx->modelRegistry->getProviderAuth(LlamaProvider::LLAMA_PROVIDER_ID);
 
         if ($result === null) {
             $ctx->ui->notify('Configure llama.cpp with /login ' . LlamaProvider::LLAMA_PROVIDER_ID, 'warning');
@@ -98,7 +94,7 @@ final class LlamaExtension
      * @param list<LlamaModelInfo>|null $catalog
      * @return list<LlamaModelInfo>
      */
-    public function syncCatalog(LlamaClient $client, ?array $catalog = null): array
+    public function syncCatalog(ExtensionContext $ctx, LlamaClient $client, ?array $catalog = null): array
     {
         $controller = new AbortController();
         $timer = Loop::get()->delay(self::CATALOG_TIMEOUT_MS / 1000, static fn () => $controller->abort('The operation was aborted due to timeout'));
@@ -107,17 +103,18 @@ final class LlamaExtension
             $current = $catalog ?? $client->list(signal: $controller->signal);
             $this->provider->setCatalog($current, $client->serverUrl);
             // /llama already contacted the configured llama.cpp server, so keep this refresh live even in PIG_OFFLINE.
-            $result = $this->refresh(true, $controller->signal);
+            $result = $ctx->modelRegistry->refresh([LlamaProvider::LLAMA_PROVIDER_ID], $controller->signal, allowNetwork: true);
         } finally {
             Loop::get()->cancel($timer);
         }
 
-        if ($result['aborted']) {
+        if ($result->aborted) {
             throw new RuntimeException('Model catalog refresh timed out.');
         }
 
-        if ($result['error'] !== null) {
-            throw $result['error'];
+        $error = $result->errors[LlamaProvider::LLAMA_PROVIDER_ID] ?? null;
+        if ($error !== null) {
+            throw $error;
         }
 
         return $current;
@@ -155,7 +152,7 @@ final class LlamaExtension
                 });
             }
 
-            $this->syncCatalog($client);
+            $this->syncCatalog($ctx, $client);
         };
 
         if ($replace) {
@@ -184,7 +181,7 @@ final class LlamaExtension
                 return;
             }
 
-            $refreshed = $this->syncCatalog($client);
+            $refreshed = $this->syncCatalog($ctx, $client);
             $loadedModel = null;
 
             foreach ($refreshed as $model) {
@@ -216,7 +213,7 @@ final class LlamaExtension
         }
 
         $client->unloadAndWait($model['id']);
-        $this->syncCatalog($client);
+        $this->syncCatalog($ctx, $client);
         $ctx->ui->notify("Unloaded {$model['id']}");
     }
 
@@ -286,7 +283,7 @@ final class LlamaExtension
             return;
         }
 
-        $this->syncCatalog($client, $result['value']);
+        $this->syncCatalog($ctx, $client, $result['value']);
         $ctx->ui->notify("Downloaded {$model}");
     }
 
@@ -311,10 +308,10 @@ final class LlamaExtension
     /** The body `/llama` runs in its view: the router's state, and the action chosen on it, until closed. */
     public function manage(ExtensionContext $ctx, LlamaUi $ui, LlamaClient $client): void
     {
-        $readCatalog = function () use ($ui, $client): ?array {
+        $readCatalog = function () use ($ctx, $ui, $client): ?array {
             while (true) {
                 try {
-                    return $this->syncCatalog($client);
+                    return $this->syncCatalog($ctx, $client);
                 } catch (Throwable $error) {
                     if ($ui->connectionError($client->serverUrl, self::connectionErrorMessage($error)) === 'close') {
                         return null;
@@ -364,19 +361,5 @@ final class LlamaExtension
                 $ctx->ui->notify($actionError->getMessage(), 'error');
             }
         }
-    }
-
-    /**
-     * Upstream's `ctx.modelRegistry.refresh({providers: ["llama.cpp"], allowNetwork, signal})`:
-     * `ModelRefresh` for this provider alone. A failure is the answer's `error`, not a throw, as
-     * upstream's `errors` map is.
-     *
-     * @return array{aborted: bool, error: ?Throwable}
-     */
-    public function refresh(bool $allowNetwork, AbortSignal $signal): array
-    {
-        $result = ModelRefresh::refresh($this->auth, [LlamaProvider::LLAMA_PROVIDER_ID], $signal, $allowNetwork);
-
-        return ['aborted' => $result->aborted, 'error' => $result->errors[LlamaProvider::LLAMA_PROVIDER_ID] ?? null];
     }
 }

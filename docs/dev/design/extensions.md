@@ -953,9 +953,14 @@ and projection logic to the real manager. It has no writer methods, and extensio
 state through `appendEntry()`. Tool executions receive `ExtensionToolContext` and call other tools
 by name through its `executeTool()`; the session assigns the nested id, validates arguments, runs
 hooks and returns `AgentToolCallOutcome`, including errors. Codemode uses this context and
-`ModelRegistry` rather than the public session object. Pending tool registration remains a
-session implementation detail. Web extensions use the
-structured panel API, not arbitrary server routes. These removals have no compatibility aliases.
+`ModelRegistry` rather than the public session object. The llama.cpp extension also uses
+`ModelRegistry` for its provider auth and refresh, and usage callbacks receive a registry even
+without a session. Mutable provider-account storage is retained only for account-management
+extensions. Extension names belong to `LoadedExtension`,
+not the API. Private-session checks and artifact paths are on `ExtensionApi` only, so background
+extensions can ask at the moment they write. Pending tool registration remains a session
+implementation detail. Web extensions use the structured panel API, not arbitrary server routes.
+These removals have no compatibility aliases.
 
 ## External resources owned by a deleted session
 

@@ -257,7 +257,7 @@ final class SystemMessageTranscriptTest extends TestCase
 
             return $turn === 2 || $turn === 3 ? new BeforeAgentStartEventResult(systemPrompt: 'Exact prompt.') : null;
         });
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', $api->name, $api)]);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', 'test-hook', $api)]);
         [$session] = $this->session(['one', 'two', 'three', 'four'], extensionRunner: $extensionRunner);
 
         foreach (['one', 'two', 'three', 'four'] as $text) {
@@ -308,7 +308,7 @@ final class SystemMessageTranscriptTest extends TestCase
 
             return null;
         });
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', $api->name, $api)]);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', 'test-hook', $api)]);
         [$session] = $this->session(['one'], extensionRunner: $extensionRunner);
 
         Async::run(static fn () => $session->prompt('first'));
@@ -451,13 +451,13 @@ final class SystemMessageTranscriptTest extends TestCase
         $loadout = $session->loadout();
         $this->assertNotNull($loadout);
         $tools->onChange(static fn () => $loadout->refresh());
-        $loadout->reloaded($tools, [], []);
+        $loadout->reloaded($tools, [], [], new ExtensionRunner());
         $this->assertTrue($session->isToolPending('late'));
 
         $session->setActiveTools(array_values(array_diff($session->activeTools(), ['loader'])));
         $this->assertTrue($session->isToolPending('late'));
 
-        $loadout->reloaded($tools, [], []);
+        $loadout->reloaded($tools, [], [], new ExtensionRunner());
         $session->setActiveTools(['read']);
         $this->assertFalse($session->isToolPending('late'), 'bash was of the reloaded loadout');
     }
@@ -488,7 +488,7 @@ final class SystemMessageTranscriptTest extends TestCase
      */
     private static function extensionTools(): array
     {
-        $api = new ExtensionApi(sys_get_temp_dir(), 'late.php', 'late');
+        $api = new ExtensionApi(sys_get_temp_dir(), 'late.php');
         $set = new CustomToolSet([]);
         $set->adopt(new LoadedExtension('late.php', 'late.php', 'late', $api));
 
@@ -526,7 +526,7 @@ final class SystemMessageTranscriptTest extends TestCase
 
             return null;
         });
-        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', $api->name, $api)]);
+        $extensionRunner = new ExtensionRunner([new LoadedExtension('test-hook', 'test-hook', 'test-hook', $api)]);
 
         [$session] = $this->session(['one', 'two'], extensionRunner: $extensionRunner);
 

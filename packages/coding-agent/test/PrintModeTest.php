@@ -640,7 +640,7 @@ final class PrintModeTest extends TestCase
 
         $this->answers = ['the model should never be asked'];
         $code = $this->execute(['/deploy staging'], extensionRunner: new ExtensionRunner(
-            [new LoadedExtension('test.php', 'test.php', $api->name, $api)],
+            [new LoadedExtension('test.php', 'test.php', 'test', $api)],
             $this->cwd,
         ));
 
@@ -690,6 +690,6 @@ final class PrintModeTest extends TestCase
             $api->on($event, $handler);
         }
 
-        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', $api->name, $api)], $this->cwd);
+        return new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], $this->cwd);
     }
 }

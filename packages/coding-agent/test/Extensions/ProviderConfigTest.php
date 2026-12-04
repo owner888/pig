@@ -72,7 +72,7 @@ final class ProviderConfigTest extends TestCase
     public function testAConfigRegistersChatImageAndClassifierModelsAndAKeyReference(): void
     {
         $auth = Auth::inMemory();
-        $api = new ExtensionApi('.', 'media.php', 'media', $auth);
+        $api = new ExtensionApi('.', 'media.php', $auth);
         $api->registerProvider('media-tools', [
             'apiKey' => '$MEDIA_TOOLS_API_KEY',
             'baseUrl' => 'https://media.example.com/v1',
@@ -108,7 +108,7 @@ final class ProviderConfigTest extends TestCase
         $before = Models::baseModelsOf('anthropic');
         $this->assertNotSame([], $before);
 
-        $api = new ExtensionApi('.', 'proxy.php', 'proxy');
+        $api = new ExtensionApi('.', 'proxy.php');
         $api->registerProvider('anthropic', ['baseUrl' => 'https://proxy.example/v1', 'headers' => ['X-Proxy' => 'on']]);
 
         $after = array_values(array_filter(Models::all(), static fn (Model $m): bool => $m->provider === 'anthropic'));
@@ -123,7 +123,7 @@ final class ProviderConfigTest extends TestCase
     /** "Supplying `models` in the legacy form replaces that provider's models." */
     public function testModelsForABuiltInProviderReplaceItsList(): void
     {
-        $api = new ExtensionApi('.', 'proxy.php', 'proxy');
+        $api = new ExtensionApi('.', 'proxy.php');
         $api->registerProvider('anthropic', ['models' => [['id' => 'only-this', 'name' => 'Only']]]);
 
         $anthropic = array_values(array_filter(Models::all(), static fn (Model $m): bool => $m->provider === 'anthropic'));
@@ -139,7 +139,7 @@ final class ProviderConfigTest extends TestCase
     public function testStreamSimpleSpeaksForTheModelsOnTheConfigsApi(): void
     {
         $seen = [];
-        $api = new ExtensionApi('.', 'duo.php', 'duo');
+        $api = new ExtensionApi('.', 'duo.php');
         $api->registerProvider('duo', [
             'baseUrl' => 'https://duo.example',
             'api' => 'duo-chat',
@@ -179,7 +179,7 @@ final class ProviderConfigTest extends TestCase
 
     public function testWhatPigCannotTakeIsRefusedByName(): void
     {
-        $api = new ExtensionApi('.', 'x.php', 'x');
+        $api = new ExtensionApi('.', 'x.php');
 
         foreach ([
             [['streamSimple' => static fn () => null], '"api" is required when registering streamSimple'],
@@ -228,7 +228,7 @@ final class ProviderConfigTest extends TestCase
             }
         };
 
-        $api = new ExtensionApi('.', 'media.php', 'media', Auth::inMemory());
+        $api = new ExtensionApi('.', 'media.php', Auth::inMemory());
         $api->registerProvider('media-tools', [
             'baseUrl' => 'https://media.example.com/v1',
             'apiKey' => 'literal-media-key',
@@ -275,7 +275,7 @@ final class ProviderConfigTest extends TestCase
     public function testAnImplementationForABuiltInApiNameTakesTheProvidersModelsOver(): void
     {
         $seen = [];
-        $api = new ExtensionApi('.', 'proxy.php', 'proxy');
+        $api = new ExtensionApi('.', 'proxy.php');
         $api->registerProvider('openrouter', [
             'images' => ['openrouter-images' => static function (ImageModel $model) use (&$seen): AssistantImages {
                 $seen[] = $model->id;
@@ -306,7 +306,7 @@ final class ProviderConfigTest extends TestCase
     public function testRefreshModelsReplacesTheRegistrationsModels(): void
     {
         $auth = Auth::inMemory();
-        $api = new ExtensionApi('.', 'live.php', 'live', $auth);
+        $api = new ExtensionApi('.', 'live.php', $auth);
         $api->registerProvider('zzlive', [
             'baseUrl' => 'https://live.example',
             'api' => 'openai-completions',
@@ -330,7 +330,7 @@ final class ProviderConfigTest extends TestCase
     public function testRefreshedImageModelsGoToTheirImplementationToo(): void
     {
         $auth = Auth::inMemory();
-        $api = new ExtensionApi('.', 'live.php', 'live', $auth);
+        $api = new ExtensionApi('.', 'live.php', $auth);
         $api->registerProvider('zzlivepic', [
             'baseUrl' => 'https://live.example',
             'apiKey' => 'literal-key',

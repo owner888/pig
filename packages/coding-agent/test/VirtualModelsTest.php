@@ -97,7 +97,7 @@ final class VirtualModelsTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('conflicts with a physical model');
-        (new ExtensionApi('.', 'test.php', 'test'))->registerVirtualModel(new VirtualModelDefinition('lab', 'fast', 'Fast?', static fn () => null));
+        (new ExtensionApi('.', 'test.php'))->registerVirtualModel(new VirtualModelDefinition('lab', 'fast', 'Fast?', static fn () => null));
     }
 
     public function testAVirtualModelHidesAPhysicalModelRegisteredLaterUnderItsId(): void
@@ -280,7 +280,7 @@ final class VirtualModelsTest extends TestCase
                 : new ModelRoute(Models::find('lab', 'fast'), $request->thinkingLevel);
         };
 
-        (new ExtensionApi('.', 'test.php', 'test'))->registerVirtualModel(new VirtualModelDefinition(
+        (new ExtensionApi('.', 'test.php'))->registerVirtualModel(new VirtualModelDefinition(
             $provider,
             $id,
             'Auto',

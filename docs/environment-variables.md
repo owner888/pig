@@ -65,7 +65,7 @@ $bashTool = new BashTool(
         provider: $ctx->model?->provider,
         model: $ctx->model?->id,
         reasoningLevel: $ctx->thinkingLevel()?->value,
-        tempDirectory: $ctx->isIncognito() ? $ctx->artifactsDirectory() : null,
+        tempDirectory: $pig->isIncognito() ? $pig->artifactsDirectory() : null,
     ),
     spawnHook: fn (SpawnContext $spawn): SpawnContext => $spawn->withEnv([...$spawn->env, 'CI' => '1']),
 );
