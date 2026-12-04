@@ -1295,8 +1295,7 @@ $createRuntime = static function (string $runtimeCwd, SessionManager $opened, ?C
     \Pig\CodingAgent\Extensions\ExtensionApi::useSettings($runtimeSettings);
 
     \Pig\Ai\Extension\ProviderRegistry::forget();
-    \Pig\CodingAgent\Extensions\ExtensionApi::forgetSessionDeletionHandlers();
-    \Pig\CodingAgent\Extensions\ExtensionApi::forgetFlags();
+    \Pig\CodingAgent\Extensions\ExtensionApi::forgetRegistrations();
     \Pig\CodingAgent\McpServerRegistry::reset();
     \Pig\CodingAgent\VirtualModelRegistry::reset();
 

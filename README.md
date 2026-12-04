@@ -64,6 +64,8 @@ A pig installed by another tool (mise, Nix…) updates with your own command: `P
 `selfUpdateCommand` in `~/.pig/agent/settings.json` as argv, e.g. `["mise", "use", "-g", "composer:{packageName}@{version}"]`.
 `{packageName}`, `{version}` (the newest release) and `{installSpec}` (`{packageName}:{version}`) are filled in.
 
+**Upgrading to 2.0.65:** the extension API has breaking changes. Use `pig update --all` to update the core and installed packages together. Custom extensions must follow the migration notes in [CHANGELOG.md](CHANGELOG.md).
+
 ### Packages
 
 Extensions, skills, prompt templates and themes travel together as a **package** — a Composer
@@ -170,7 +172,7 @@ pig
   - `pig --session <id|path>`: Open a specific session by ID prefix or file path; an ID found only in another project is offered as a fork into this one. A resumed session carries on in its own working directory.
   - `pig --fork <id|path>` copies a session into a new one here; `pig --session-id <id>` opens or creates a session with that exact id; `pig --no-session` runs without saving the conversation.
   - `/discard` decides it afterwards: it asks, quits, and moves the session's file to the trash — for a question not worth keeping in `/resume`.
-  - `pig --incognito` is a private session, like Chrome's incognito window: no session file, no logs or crash records, and long tool output is removed when it ends; `/incognito` makes the session on screen private part way (its file goes to the trash), and the web UI's "New custom session" starts one when Private is chosen — the same dialog picks the built-in tools and the extensions a new session starts with. The footer and the editor's border say so. Requests still go to the model provider. Extensions check `$pig->isIncognito()` and save what they make in `$pig->artifactsDirectory()`.
+  - `pig --incognito` is a private session, like Chrome's incognito window: no session file, no logs or crash records, and long tool output is removed when it ends; `/incognito` makes the session on screen private part way (its file goes to the trash), and the web UI's "New custom session" starts one when Private is chosen — the same dialog picks the built-in tools and the extensions a new session starts with. The footer and the editor's border say so. Requests still go to the model provider. A selected external Agent conversation cannot be converted in place; start a new private session instead. Extensions check `$pig->isIncognito()` and save what they make in `$pig->artifactsDirectory()`.
 - **Model Selection**:
   - `pig --model sonnet`, `pig --model google/gemini-3.8-flash`, or `pig --provider openai --model gpt-5.5`
   - `pig --model sonnet:high` (sets model and thinking level simultaneously)

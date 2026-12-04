@@ -18,7 +18,14 @@ use Pig\Async\AbortSignal;
  * ```php
  * $bash = new BashTool($cwd,
  *     spawnHook: fn (SpawnContext $c): SpawnContext => $c->withEnv([...$c->env, 'CI' => '1']),
- *     sessionEnvironment: fn (): SessionEnvironment => SessionEnvironment::of($ctx->session),
+ *     sessionEnvironment: fn (): SessionEnvironment => new SessionEnvironment(
+ *         sessionId: $ctx->sessionManager?->getSessionId(),
+ *         sessionFile: $ctx->sessionManager?->getSessionFile(),
+ *         provider: $ctx->model?->provider,
+ *         model: $ctx->model?->id,
+ *         reasoningLevel: $ctx->thinkingLevel()?->value,
+ *         tempDirectory: $pig->isIncognito() ? $pig->artifactsDirectory() : null,
+ *     ),
  * );
  * ```
  *

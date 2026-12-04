@@ -440,7 +440,7 @@ A tool registered with a built-in's name replaces the built-in. For something li
 ## Extension References
 
 - **[pig-computer](/docs/latest/computer)**: native macOS desktop control (screenshots, mouse, keyboard, apps) for Computer Use. A package of its own: `pig install git:github.com/owner888/pig-computer`.
-- **[pig-web-search](https://github.com/owner888/pig-web-search)**: DuckDuckGo search (`web_search`), a page's readable text (`fetch_web_page`), the live DOM from a headless Chrome (`browse_web_page`), and `/search`. A package of its own: `pig install git:github.com/owner888/pig-web-search`.
+- **[pig-web-search](https://github.com/owner888/pig-web-search)**: Multi-provider web search (`web_search`), page and PDF reading (`fetch_content`), stored results (`get_search_content`), the live DOM from a headless Chrome (`browse_web_page`), and `/search`. A package of its own: `pig install git:github.com/owner888/pig-web-search`.
 - **[pig-vless](/docs/latest/vless)**: a VLESS inbound beside the agent so a phone can proxy through this machine (TCP, optional TLS).
 - **[pig-antigravity](https://github.com/owner888/pig-antigravity)**: the Antigravity provider (Gemini and Claude models through a Google account), multi-account rotation, quota tracking, Google Search grounding and image generation. A package of its own: `pig install git:github.com/owner888/pig-antigravity`.
 - **[pig-gemini-video](https://github.com/owner888/pig-gemini-video)**: hands a local video to Gemini and brings its answer back as text, whatever model is in use (`analyze_video` and `/gemini-video`). Uses a Gemini API key, or the Antigravity sign-in when `pig-antigravity` is installed too. A package of its own: `pig install git:github.com/owner888/pig-gemini-video`.

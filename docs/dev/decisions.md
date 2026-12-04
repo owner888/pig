@@ -560,6 +560,9 @@ the parts that matter most cannot be reached from an extension — the spill pat
 crash handler in `bin/pig`, `/login`'s automatic default, the web daemon's child arguments, the
 editor's border — and opening a seam for each would have been more core than the feature itself.
 
+A selected external Agent conversation cannot be converted in place: its remote history and
+linked deletion are not pig's private storage. Start a new private session instead.
+
 A private session stays private: `/new` starts another conversation in memory, `/resume` reads a file
 without writing to it (another project's is rebuilt for its directory with `CodingAgent::session(…,
 incognito: true, resume: …)`, which reads the file and keeps no store), and `/fork` and `/clone`

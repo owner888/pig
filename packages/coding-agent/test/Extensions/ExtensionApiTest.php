@@ -150,12 +150,10 @@ final class ExtensionApiTest extends TestCase
         $api->registerProvider(new Provider('zzp', 'Probe', [new Model('m', 'M', Api::Extension, 'zzp', 'https://probe.invalid', 1, 1)]));
 
         $this->assertNotNull(Models::find('zzp', 'm'));
-        $this->assertSame(['zzp'], $api->providers());
 
         $api->unregisterProvider('zzp');
 
         $this->assertNull(Models::find('zzp', 'm'));
-        $this->assertSame([], $api->providers());
     }
 
     // ---- provider traffic ---------------------------------------------------------------

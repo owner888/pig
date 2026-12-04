@@ -2918,6 +2918,24 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('Pick a model', $this->screen());
     }
 
+    public function testIncognitoConversionDoesNotDetachAnExternalAgentConversation(): void
+    {
+        $api = new ExtensionApi($this->cwd, 'fixture-agent.php');
+        $api->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
+            'fixture-agent', 'Fixture Agent', 'Official external agent',
+            static fn () => null,
+            static fn (): array => ['label' => 'Fixture external model', 'busy' => true],
+        ));
+        $this->start(store: true, extensionRunner: new ExtensionRunner([new LoadedExtension('fixture-agent.php', 'fixture-agent.php', 'fixture-agent', $api)], $this->cwd));
+        $store = $this->session->store();
+        $this->type('/incognito');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertFalse($this->session->isIncognito());
+        $this->assertSame($store, $this->session->store());
+        $this->assertStringContainsString('Start a new private session instead', $this->screenText());
+    }
+
     public function testExternalAgentIsAModelPickerActionAndUsesTheExistingFooterLine(): void
     {
         $api = new ExtensionApi($this->cwd, 'fixture-agent.php');

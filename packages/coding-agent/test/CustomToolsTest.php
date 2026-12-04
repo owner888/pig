@@ -278,10 +278,9 @@ final class CustomToolsTest extends TestCase
             new RegisteredTool('b/index.php', 'b/index.php', $this->tool('b')),
         ]);
 
-        $this->assertFalse($set->isEmpty());
         $this->assertSame(['a', 'b'], $set->names());
-        $this->assertSame(['a/index.php', 'b/index.php'], $set->paths());
-        $this->assertTrue((new CustomToolSet())->isEmpty());
+        $this->assertSame(['a/index.php', 'b/index.php'], array_map(static fn (RegisteredTool $one): string => $one->path, $set->loaded()));
+        $this->assertSame([], (new CustomToolSet())->names());
     }
 
     // ---- with the agent ----------------------------------------------------------------

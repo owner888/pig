@@ -644,11 +644,13 @@ PHP);
         $settings = \Pig\CodingAgent\Settings::inMemory();
         $plan = new \Pig\CodingAgent\Extensions\ReloadPlan($project, $settings, null, false, disabled: ['disabled'], only: ['allowed', 'disabled', 'project-only'], withContextFiles: false, withSkills: false, withPromptTemplates: false, resolvePackages: false);
         $session = new AgentSession(new Agent(new AgentOptions()), $project, settings: $settings, projectTrusted: false);
+        (new ExtensionApi($project, 'old.php'))->registerLocale('fixture-old', 'Old locale', ['key' => 'old']);
         $reloaded = $plan->prepare($session, null);
         $this->assertSame(['allowed'], array_map(static fn (LoadedExtension $ext): string => $ext->name, $reloaded['extensions']));
         $this->assertSame([], $reloaded['extensionProblems']);
         $this->assertSame([], $reloaded['contextFiles']);
         $this->assertSame([], $reloaded['skills']);
+        $this->assertArrayNotHasKey('fixture-old', ExtensionApi::registeredLocales());
         $session->dispose();
     }
 

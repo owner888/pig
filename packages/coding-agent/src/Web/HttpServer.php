@@ -340,10 +340,7 @@ final class HttpServer
     private function reloadExtensions(): void
     {
         \Pig\Ai\Extension\ProviderRegistry::forget();
-        ExtensionApi::forgetUsageSources();
-        ExtensionApi::forgetSessionDeletionHandlers();
-        ExtensionApi::forgetWebPanels();
-        ExtensionApi::forgetFlags();
+        ExtensionApi::forgetRegistrations();
 
         $this->loadExtensions($this->auth->settings() === null ? null : \Pig\CodingAgent\Settings::load($this->cwd));
     }

@@ -151,9 +151,6 @@ final class ExtensionApi
     /** Told when `tools()` changes after load — see `onToolsChanged()`. */
     private ?Closure $toolsChanged = null;
 
-    /** @var list<string> the providers this extension registered, to take back on unload */
-    private array $providers = [];
-
     /**
      * @var array<string, array{type: 'boolean'|'string', description: string, default: bool|string|null}>
      *      declared across every extension — `--flag` on the command line is only knowable once
@@ -660,7 +657,6 @@ final class ExtensionApi
         }
 
         ProviderRegistry::register($provider);
-        $this->providers[] = $provider->id;
 
         // A provider whose catalog is fetched starts from the one it stored, without the network —
         // upstream's `refresh({allowNetwork: false})` when a provider is registered.
@@ -674,13 +670,6 @@ final class ExtensionApi
     public function unregisterProvider(string $id): void
     {
         ProviderRegistry::unregister($id);
-        $this->providers = array_values(array_filter($this->providers, static fn (string $one): bool => $one !== $id));
-    }
-
-    /** @return list<string> @internal */
-    public function providers(): array
-    {
-        return $this->providers;
     }
 
     // ---- virtual models ----------------------------------------------------------------
@@ -1236,12 +1225,22 @@ final class ExtensionApi
     }
 
     /**
-     * Reset registered locales (for testing).
+     * Reset registered locales before replacing a runtime's extensions.
      *
      * @internal
      */
     public static function resetRegisteredLocales(): void
     {
         self::$registeredLocales = [];
+    }
+
+    /** @internal Process-wide registrations belong to one extension load. */
+    public static function forgetRegistrations(): void
+    {
+        self::forgetUsageSources();
+        self::forgetSessionDeletionHandlers();
+        self::forgetWebPanels();
+        self::forgetFlags();
+        self::resetRegisteredLocales();
     }
 }

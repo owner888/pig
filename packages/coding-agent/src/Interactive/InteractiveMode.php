@@ -3027,6 +3027,10 @@ final class InteractiveMode
             return;
         }
 
+        if ($this->extensionRunner?->activeExternalAgent() !== null) {
+            $this->sayWarning('An external Agent owns the conversation. Start a new private session instead.');
+            return;
+        }
         $store = $this->session->store();
         $path = $store !== null && $store->isPersisted() ? $store->path : null;
 
@@ -3037,6 +3041,10 @@ final class InteractiveMode
                 return;
             }
 
+            if ($this->extensionRunner?->activeExternalAgent() !== null) {
+                $this->sayWarning('An external Agent owns the conversation. Start a new private session instead.');
+                return;
+            }
             try {
                 $this->session->goIncognito();
             } catch (Throwable $error) {

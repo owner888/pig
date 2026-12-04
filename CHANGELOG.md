@@ -43,10 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.65] - 2026-12-04
 
 ### Changed
 
+- **Upgrade:** Run `pig update --all` to update installed extension packages alongside the core. Custom extensions must migrate the breaking APIs below.
+- Regenerated the model catalogue from models.dev, including newly listed MiniMax and OpenRouter models and retired Qwen Token Plan entries.
 - **Breaking:** Removed pig-only extension convenience APIs `getModel()`, `isToolPending()`, `ExtensionContext::set()/get()/has()/complete()` and `ExtensionState`. Read the current model from `$ctx->model`, manage state in extension closures, and use `$ctx->modelRegistry` for independent model calls, as in pi.
 - **Breaking:** Removed `registerHttpRoute()` and its HTTP dispatch registry. Extensions use `registerWebPanel()` for Web UI; panel rendering and admin-only access are unchanged.
 - **Breaking:** Removed `removeTools()`, `cwd()` and `path()` from the extension API. MCP withdraws tools by re-registering them as `hidden`, as in pi; they cannot be revived by `toolExposure` overrides, and prepared calls resolve the current connection. Read the current directory from `$ctx->cwd` and an extension's own file location from PHP's `__FILE__` / `__DIR__`.
@@ -61,6 +63,8 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Explicit user extension slash commands receive upstream's `ExtensionCommandContext`, with `waitForIdle()` and a snapshot of the base system-prompt construction options. Ordinary events, tools and background extension messages do not receive these command-only methods; captured command contexts reject access after session replacement or reload.
 - Ported command-context `newSession()`, `fork()`, `navigateTree()` and `switchSession()` in terminal and RPC/Web modes through the existing mode actions. New-session setup and successful replacement callbacks use the new session; `withSession` receives a fresh `ReplacedSessionContext`, including after a directory change where the originating extension is absent. The Web transcript refreshes after handled slash commands so a branch or session change does not leave the old conversation displayed.
 - Ported command-context `reload()` in terminal and RPC/Web modes through one startup-scoped resource reload plan. Discovery, explicit extension paths, disabled extensions and packages, sandbox allowlists, project trust and resource flags survive reload; old contexts and UI decorations are cleared. Fixed tool-loadout reloading to use the replacement extension runner's permission hooks rather than the old runner.
+- Removed unused internal provider bookkeeping and custom-tool convenience getters. Unified extension registration cleanup across reload and runtime replacement, including locale registrations.
+- Refuse in-place incognito conversion of a selected external Agent conversation; the remote history and linked deletion are not compatible with detaching its local store.
 
 ## [2.0.64] - 2026-12-03
 

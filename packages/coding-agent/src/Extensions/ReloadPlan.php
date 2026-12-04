@@ -73,10 +73,7 @@ final readonly class ReloadPlan
 
         $session->extensionRunner()?->emit(new SessionShutdownEvent('reload'));
         ProviderRegistry::forget();
-        ExtensionApi::forgetUsageSources();
-        ExtensionApi::forgetSessionDeletionHandlers();
-        ExtensionApi::forgetWebPanels();
-        ExtensionApi::forgetFlags();
+        ExtensionApi::forgetRegistrations();
         McpServerRegistry::reset();
         VirtualModelRegistry::reset();
         ExtensionApi::useSettings($this->settings);

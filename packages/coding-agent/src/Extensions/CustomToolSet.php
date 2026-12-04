@@ -70,11 +70,6 @@ final class CustomToolSet
         $this->context = $context;
     }
 
-    public function isEmpty(): bool
-    {
-        return $this->tools === [];
-    }
-
     /**
      * Follow an extension's tools as they change after load.
      *
@@ -157,12 +152,6 @@ final class CustomToolSet
     public function names(): array
     {
         return array_map(static fn (RegisteredTool $one): string => $one->tool->name, $this->tools);
-    }
-
-    /** Where each one came from. @return list<string> */
-    public function paths(): array
-    {
-        return array_map(static fn (RegisteredTool $one): string => $one->path, $this->tools);
     }
 
     /**

@@ -562,8 +562,7 @@ final class Harness
                 if ($hostProviderModels !== []) {
                     Models::register($hostProviderModels, replace: true);
                 }
-                ExtensionApi::forgetWebPanels();
-                ExtensionApi::forgetFlags();
+                ExtensionApi::forgetRegistrations();
                 McpServerRegistry::reset();
                 VirtualModelRegistry::reset();
 
