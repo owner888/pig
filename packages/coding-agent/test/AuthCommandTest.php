@@ -63,6 +63,25 @@ final class AuthCommandTest extends TestCase
         $this->assertSame(0, $this->auth([], 'check', '--help'));
     }
 
+    public function testAccountCommandsListMetadataAndRequireAnExactExplicitSelection(): void
+    {
+        $auth = Auth::discover($this->home . '/auth.json');
+        $auth->setCredentials('openai-codex', new \Pig\Ai\Utils\Oauth\OauthCredentials('refresh-one', 'access-one', PHP_INT_MAX, accountId: 'one'));
+        $first = $auth->listAccounts('openai-codex')[0]['id'];
+        $auth->setCredentials('openai-codex', new \Pig\Ai\Utils\Oauth\OauthCredentials('refresh-two', 'access-two', PHP_INT_MAX, accountId: 'two'), keepPreviousAccount: true);
+        $stored = ['openai-codex' => $auth->entry('openai-codex')];
+        $this->assertSame(0, $this->auth($stored, 'accounts', 'list', 'openai-codex'));
+        $this->assertCount(2, json_decode($this->out, true));
+        $this->assertStringNotContainsString('refresh-', $this->out);
+        $this->assertStringNotContainsString('access-', $this->out);
+        $this->assertSame(1, $this->auth($stored, 'accounts', 'select', 'openai-codex', 'missing'));
+        $this->assertSame(0, $this->auth($stored, 'accounts', 'select', 'openai-codex', $first));
+        $read = Auth::discover($this->home . '/auth.json');
+        $this->assertSame('access-one', $read->credentials('openai-codex')?->access);
+        $this->assertSame(0, $this->auth(['openai-codex' => $read->entry('openai-codex')], 'accounts', 'remove', 'openai-codex', $first));
+        $this->assertNull(Auth::discover($this->home . '/auth.json')->credentials('openai-codex'));
+    }
+
     public function testAnUnknownCommandIsUpstreamsError(): void
     {
         $this->assertSame(1, $this->auth([], 'dance'));

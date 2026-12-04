@@ -4,9 +4,9 @@
             "type": "actions",
             "actions": [
                 {
-                    "label": "Rotate",
-                    "action": "rotate",
-                    "title": "Switch to the next account"
+                    "label": "Import legacy accounts",
+                    "action": "migrate",
+                    "confirm": "Stop other sessions and the old account extension before importing. The original file will be retained. Continue?"
                 }
             ]
         },
@@ -29,7 +29,7 @@
                             },
                             "tone": "danger",
                             "title": "Forget this account",
-                            "confirm": "Forget one@example.com? Its tokens are removed from this machine."
+                            "confirm": "Forget one@example.com from pig? Any legacy backup is retained."
                         }
                     ]
                 },
@@ -55,7 +55,7 @@
                             },
                             "tone": "danger",
                             "title": "Forget this account",
-                            "confirm": "Forget <two>@example.com? Its tokens are removed from this machine."
+                            "confirm": "Forget <two>@example.com from pig? Any legacy backup is retained."
                         }
                     ]
                 }

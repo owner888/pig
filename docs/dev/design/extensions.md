@@ -97,7 +97,7 @@ piece of core code with no upstream behind it, and every change Google made mean
 
 The developer's call was to do pi's move in one step: **nothing about Antigravity is in
 `packages/` any more.** The extension's `src/` holds the protocol (`AntigravityApi`),
-the sign-in (`AntigravityOauth`), the routing, the model table, the accounts store, the catalogue,
+the sign-in (`AntigravityOauth`), the routing, the model table, the legacy account decoder, the catalogue,
 quota and image generation; its entry file registers the provider and wires the rest through hooks.
 It has since left this repository for a package of its own, `owner888/pig-antigravity` (entry
 file `extensions/pig-antigravity.php`), on the same hooks.
@@ -120,17 +120,18 @@ surface asks for: decided by its first caller.
   **Still no `default` in `Stream::start()`**: `Api::Extension` is one named arm, and the registry
   refuses by name — `No extension provides the protocol for antigravity/gemini-3.8-flash. Is its
   extension loaded?` — where "No API key" would send somebody to the wrong file.
-- **`Auth::useSecondStore(provider, read, renewed)`** is the seam `antigravity-accounts.json`
-  needed: `credentials()` asks it only when `auth.json` has nothing, and `fresh()` tells it about
-  a renewal. `Auth::login()` takes `Provider|OauthFlow` and stores under the flow's `id()`.
+- The former `Auth::useSecondStore()` seam has been removed. `Provider(managedAccounts: true)`
+  returns a provider-scoped `ProviderAccountAccess` from registration; core owns the inactive store
+  and explicit account operations. `Auth::login()` takes `OauthProvider|OauthFlow` and stores under
+  the flow's `id()`. See [provider account management](auth.md#provider-account-management).
 - **Upstream's four provider events**, wired as upstream wires them — through the request's
   options, which the session puts on the agent: `before_provider_request` is `onPayload` (the
   payload the provider built, chained, a `BeforeProviderRequestResult` replacing it),
   `before_provider_headers` is `transformHeaders` (handlers edit `$event->headers` in place, a null
   deleting), `after_provider_response` is `onResponse` (status and headers before the body) and
   `provider_stream_event` is `onProviderStreamEvent`. A sign-in or any other `HttpClient` call is
-  not a provider request and is not seen. The 429 account failover is the protocol's own, inside
-  the request, as pi-antigravity has it. `model_select` and `thinking_level_select` came in the
+  not a provider request and is not seen. Account selection is now an explicit core operation,
+  independent of request failures. `model_select` and `thinking_level_select` came in the
   same batch.
 - **`ExtensionApi` grew the rest of the gap that this needed**: `registerProvider()`,
   `registerFlag()`/`getFlag()` (`bin/pig` hands every option over after the extensions load,

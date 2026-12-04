@@ -333,3 +333,96 @@ one won depended on which door you came in by. Its `default => strtoupper($provi
 a name a shell can even export. `create()` now passes a null key straight through and `Stream`
 is the only thing that reads the environment. `examples/agent.php` is the one caller affected,
 and the change is that it gains upstream's precedence.
+
+## Provider account management
+
+The developer asked to replace the last core-object exposure, `ExtensionApi::auth()`, with a
+provider-neutral account-management facility. Upstream main's extension types expose provider
+registration, OAuth login/refresh and resolved model auth, not a mutable account store. This is
+pig's own product feature, not a new wrapper around `Auth`.
+
+The starting audit:
+
+- `Auth` owns the pi-compatible active credential, key precedence, sign-in, renewal and persistence.
+  All stored credential mutations now re-read under the same pig file lock as renewal. The lock
+  does not coordinate with pi's different lock implementation; keep that distinction explicit.
+- `ModelRegistry::getProviderAuth()` is the standard request-facing interface. Ordinary usage and
+  model calls must not acquire account-management privileges.
+- The former Antigravity extension used `Auth::path()`, `settings()`, `reload()`, `kind()`,
+  `credentials()`, `freshCredentials()`, `apiKey()`, `setCredentials()`, `remove()` and
+  `useSecondStore()`. Its separate `Accounts` store contains an active account copy, identities,
+  non-active accounts and account transitions. Its Web panel and commands also implement selection
+  and removal. Login through pig writes only `auth.json`; listing accounts reconciles the copy.
+  Refresh writes the auth file first, then calls the second store. These are two sources of state,
+  not a generic account-management contract.
+
+The implementation boundary:
+
+1. Core owns account identity, explicit user-authorized add/select/remove, storage and renewal.
+   Provider-specific identity discovery and sign-in/refresh stay with the existing provider flows.
+   Prefer extending their existing registration shape to adding a separate public registry.
+2. Preserve the `auth.json` format and the active credential for interoperability with pi. Extra
+   accounts require a core-owned store with provider-scoped stable identities. Do not create a
+   second independently renewable copy of the active credential. Specify recovery for interrupted
+   transitions between stores before enabling account selection. Migration must preserve existing
+   credentials, allow rollback, and never silently select a different identity.
+3. Account listing exposes metadata, not raw secrets. Selection/removal must be explicitly requested
+   through the user-facing command or authorized UI; an extension must not receive an unbounded
+   mutable `Auth` handle. Refresh stays bound to the same identity. Expiry is not quota exhaustion;
+   an authorization refusal or a service limit is not permission to try a different account.
+4. Migrate the Antigravity account UI and its legitimate account operations to the common facility,
+   then delete `auth()` and `useSecondStore()` together rather than retaining compatibility paths.
+   Test with a second synthetic provider, isolated credentials and no real accounts. Test existing
+   single-account files, cancelled sign-in, explicit selection, logout, failed renewal, concurrent
+   writes and interrupted migration before exposing a shared UI.
+
+The first core slice implements this boundary for OAuth sign-ins that provide a stable `accountId`:
+
+- `AccountManager` stores inactive credentials in `<resolved-auth-path>.accounts.json` (`0600`,
+  version 1). The identity hashes the provider-asserted account ID and enterprise host, never a
+  rotating token. Accounts are scoped by provider. No raw credentials are exposed by listing.
+- `Auth::setCredentials(..., keepPreviousAccount: true)` is the explicit add operation after a
+  successful login. It refuses an unknown identity instead of guessing it or discarding an
+  existing credential. Ordinary login retains its previous replacement semantics except for a
+  provider explicitly registered with `managedAccounts: true`.
+- An explicit selection archives the outgoing active account before saving the incoming one to
+  `auth.json`, then discards the incoming archived copy. A crash between those atomic writes can
+  leave a duplicate, but not two independently renewable accounts. `auth.json` is canonical;
+  listing overrides its archived duplicate, and mutations prune active copies before removing or
+  replacing the credential. No operation automatically selects a successor. Both files use the
+  same pig lock; external pi processes do not participate in this lock.
+- The commands are `pig auth login <provider> --add-account` and `pig auth accounts
+  list|select|remove <provider> [account-id]`. The old logout removes the provider's core-managed
+  accounts too. Use these when other sessions using the provider are idle or stopped. No background
+  switching, token sharing, or service-limit retry is added.
+- `storedSecrets()` also covers inactive credentials for transcript sharing checks. The core store
+  is not an extension API; legacy stores are only read by an explicit import.
+
+The legacy migration is exposed only through an explicit user command or authorized panel action. `Auth::importLegacyAccounts()` reads only the provider's `<provider>-accounts.json`
+beside the resolved credential file under its lock, accepts a strict provider decoder, and imports
+inactive identities only. The current credential and newer core records win; the legacy file is
+unchanged. The import marker is committed atomically with the inactive entries, survives logout and
+prevents resurrecting a removed account on a second import. Invalid or duplicate identities stop
+before any account is added. Tests exercise the actual Antigravity legacy decoder with synthetic data.
+
+Antigravity's earlier login supplied an email but no `accountId`, and renewal discarded the email.
+Its flow now retains the identity derived by its existing account-store convention through renewal.
+For old active records, the provider's established email identity rule may supply missing metadata;
+otherwise only a unique exact access/refresh credential copy with the same project can confirm the
+identity. The current tokens are never replaced by the legacy file. A known-email sign-in without
+any legacy file can upgrade its identity without consuming the import marker.
+
+`Provider(managedAccounts: true)` opts in through the existing `registerProvider()` return value,
+`ProviderAccountAccess` (null for every other provider). The capability is bound to that registration
+and runtime, invalid after unregistration or replacement. It exposes account metadata, explicit
+select/remove, one-time import, whether storage is persistent and matching an already known token
+for account reporting. Neither raw credentials nor the `Auth` object nor its path are exposed.
+The option belongs to the registered provider, so reload takes it back with the provider registry.
+No new top-level extension method is added. Both `ExtensionApi::auth()` and `Auth::useSecondStore()`
+are removed. Ordinary commands, tools and usage callbacks use the standard runtime's ModelRegistry;
+settings use `getSettings()`.
+
+The Antigravity account panel and command now use that capability; its old mutable store and
+request-time account selection are removed. Only the strict legacy decoder remains. The user must
+stop other sessions and older extensions before migration; no real account files have been changed
+by tests. A common core TUI and Web account manager for every provider remains a later UI task.

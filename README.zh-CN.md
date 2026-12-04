@@ -234,6 +234,11 @@ git diff | pig -p "审查这些改动"           # 管道输入的内容排在�
 # 不启动会话，检查某个 provider 的凭据
 pig auth check --provider anthropic
 
+# 显式管理 OAuth 多账号（提供稳定账号 ID 的 provider）
+pig auth login openai-codex --add-account
+pig auth accounts list openai-codex
+# 选择列表中的确切 ID：pig auth accounts select openai-codex <account-id>
+
 # JSON 结构化流式模式：将每轮事件以 JSON 行流式输出
 pig --mode json -p "解析 index.php"
 
@@ -295,14 +300,13 @@ pig vless stop
 
 | | |
 | :--- | :--- |
-| **自带 provider** | `registerProvider(new Provider(id, name, models, api: StreamApi, oauth: OauthFlow, envKeys, resold, apiKeyAuth: ApiKeyAuth, classifiers))`——模型进注册表、协议挂在 `Api::Extension` 后面、登录（OAuth 或 api-key 流程）进 `/login` 列表。`unregisterProvider()` 收回。 |
+| **自带 provider** | `registerProvider(new Provider(id, name, models, api: StreamApi, oauth: OauthFlow, envKeys, resold, apiKeyAuth: ApiKeyAuth, classifiers))`——模型进注册表、协议挂在 `Api::Extension` 后面、登录（OAuth 或 api-key 流程）进 `/login` 列表。`unregisterProvider()` 收回。OAuth Provider 可用 `managedAccounts: true` 启用核心多账号管理，注册返回限定 Provider 的 `ProviderAccountAccess`，而非 `Auth`。 |
 | **工具、命令、渲染器** | `registerTool()`（以 `hidden` 暴露级别重新注册即可撤回工具）、`registerCommand()`、`registerMessageRenderer()`、`registerLocale()`。 |
 | **事件** | `on('…')`：会话生命周期、agent 循环、工具调用与结果、`context`，以及与上游一致的 provider 事件——`before_provider_request`（替换请求 payload）、`before_provider_headers`（原地改 header）、`after_provider_response`（状态码与 header）、`provider_stream_event`（每个原始流事件）——还有 `model_select`、`thinking_level_select`。 |
 | **命令行参数** | `registerFlag('name', 'boolean'|'string', 说明, 默认值)` 声明 `--name`；handler 里用 `getFlag()` 读。 |
 | **会话** | `getSettings()`、`isIncognito()`、`artifactsDirectory()`、`$ctx->model`、`setModel()`、`getThinkingLevel()`、`setThinkingLevel()`、`sendUserMessage(text, 'steer'|'followUp')`、`sendMessage()`、`setLabel()`、`getCommands()`、`exec()`。 |
 | **Web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` 在 `pig web` 侧边栏或页头放一个面板（用户可以自己挪位置）：`render` 返回区块（文字、带按钮的列表、进度条、卡片、延迟加载的段落），由页面按自己的主题画出来；按钮的 `action` 会拿到一个 `$ui`，和 `$ctx->ui` 一样可以 `confirm`、`select`、`input`、`notify`——Antigravity 账号面板就是这样做的。 |
 | **套餐用量** | `registerUsage(id, title, fn (ModelRegistry) => UsageReport, status: bool)` 报告订阅的额度——一组组进度条，每根是剩余比例和重置时间——由 pig 统一绘制，每个扩展都一样：终端的 `/usage`、`status: true` 时底部状态栏的一行，以及 `pig web` 的「用量」面板。 |
-| **第二个凭据存储** | `Auth::useSecondStore(provider, read, renewed)`，给在 `auth.json` 旁边另存多账号的 provider 用。 |
 
 ---
 
@@ -338,7 +342,8 @@ Logger::timeEnd('benchmark');
 | 配置文件路径 | 用途说明 |
 | :--- | :--- |
 | `~/.pig/agent/settings.json` | 全局偏好设置（主题、默认模型、思考强度、自动压缩、自动重试）。 |
-| `~/.pig/agent/auth.json` | 各提供商的 API Key 与 OAuth Token（与 `~/.pi/agent/auth.json` 互通共享）。 |
+| `~/.pig/agent/auth.json` | 各提供商当前的 API Key 与 OAuth Token（与 `~/.pi/agent/auth.json` 互通共享）。 |
+| `auth.json.accounts.json`（在实际认证文件旁） | 核心管理的非当前 OAuth 账号，私有权限，仅在显式选择后才刷新。 |
 | `~/.pig/agent/models.json` | 在 pi 的 `~/.pi/agent/models.json` 之后读取，为 pi 声明的 provider 在这里同样可用；两个文件都有的 provider 整个以 pig 的为准。自定义 OpenAI 兼容端点或本地模型（llama.cpp、vLLM、Ollama），以及对内置 provider 的覆盖（`modelOverrides`）。`apiKey` 与 headers 用 `$NAME` / `${NAME}` 引用环境变量，用 `!command` 取命令输出；其余写法（包括裸变量名）一律按字面值使用。 |
 | `~/.pig/agent/mcp.json` | 标准 MCP 服务配置（stdio 与 HTTP）。 |
 | `~/.pig/agent/trust.json` | 项目资源信任授权记录。 |

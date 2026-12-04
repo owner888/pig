@@ -97,6 +97,214 @@ final class AuthTest extends TestCase
         return $this->auth();
     }
 
+    public function testSavingCredentialsPreservesAnotherInstancesNewerProviderEntry(): void
+    {
+        $first = $this->auth();
+        $second = $this->auth();
+        $first->setCredentials('openai-codex', new OauthCredentials('refresh-first', 'access-first', PHP_INT_MAX));
+        $second->setApiKey('groq', 'test-groq');
+
+        $read = $this->auth();
+        $this->assertSame('access-first', $read->credentials('openai-codex')?->access);
+        $this->assertSame('test-groq', $read->apiKey('groq'));
+    }
+
+    public function testRemovingAProviderDoesNotResurrectAConcurrentDeletion(): void
+    {
+        $first = $this->auth();
+        $first->setApiKey('groq', 'test-groq');
+        $first->setApiKey('openai', 'test-openai');
+        $second = $this->auth();
+        $first->remove('groq');
+        $second->remove('openai');
+
+        $this->assertSame([], $this->auth()->providers());
+    }
+
+    public function testExplicitAccountAdditionSelectionAndRemovalKeepOneActiveCredential(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $one = $auth->listAccounts('openai-codex')[0]['id'];
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX, accountId: 'two'), keepPreviousAccount: true);
+        $auth = $this->auth();
+        $rows = $auth->listAccounts('openai-codex');
+        $this->assertCount(2, $rows);
+        $this->assertSame([false, true], array_column($rows, 'active'));
+        $this->assertSame(['id', 'label', 'active', 'expires', 'projectId'], array_keys($rows[0]));
+        $two = $rows[1]['id'];
+        $this->assertSame('a-two', $auth->credentials('openai-codex')?->access);
+        $this->assertContains('r-one', $auth->storedSecrets(), 'archived secrets remain covered by transcript redaction');
+        $this->assertSame(0o600, fileperms($this->home . '/auth.json.accounts.json') & 0o777);
+
+        $auth->selectAccount('openai-codex', $one);
+        $this->assertSame('a-one', $this->auth()->credentials('openai-codex')?->access);
+        $archived = json_decode((string) file_get_contents($this->home . '/auth.json.accounts.json'), true)['providers']['openai-codex'];
+        $this->assertSame([$two], array_keys($archived), 'the active token lives only in auth.json');
+        $auth->removeAccount('openai-codex', $one);
+        $this->assertNull($this->auth()->credentials('openai-codex'), 'there is no automatic successor');
+        $this->assertSame([false], array_column($this->auth()->listAccounts('openai-codex'), 'active'));
+        $auth->selectAccount('openai-codex', $two);
+        $this->assertSame('a-two', $this->auth()->credentials('openai-codex')?->access);
+        $auth->remove('openai-codex');
+        $this->assertSame([], $this->auth()->listAccounts('openai-codex'));
+    }
+
+    public function testAccountAdditionRejectsUnknownIdentityWithoutReplacingTheExistingLogin(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $this->assertThrows(OauthError::class, fn () => $auth->setCredentials('openai-codex', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX), keepPreviousAccount: true));
+        $this->assertSame('a-one', $this->auth()->credentials('openai-codex')?->access);
+        $this->assertCount(1, $this->auth()->listAccounts('openai-codex'));
+    }
+
+    public function testAnInterruptedAccountTransitionDoesNotResurrectTheActiveCopyOnRemoval(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $id = $auth->listAccounts('openai-codex')[0]['id'];
+        // Crash after archiving but before replacing auth.json: the active entry is canonical.
+        $archive = ['version' => 1, 'providers' => ['openai-codex' => [$id => $auth->entry('openai-codex')]]];
+        file_put_contents($this->home . '/auth.json.accounts.json', json_encode($archive));
+        $this->assertCount(1, $auth->listAccounts('openai-codex'));
+        $auth->removeAccount('openai-codex', $id);
+        $this->assertSame([], $this->auth()->listAccounts('openai-codex'));
+        $this->assertNull($this->auth()->credentials('openai-codex'));
+    }
+
+    public function testCorruptAccountStoreDoesNotOverwriteTheActiveCredential(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        file_put_contents($this->home . '/auth.json.accounts.json', 'invalid');
+        $this->assertThrows(OauthError::class, fn () => $auth->setCredentials('openai-codex', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX, accountId: 'two'), keepPreviousAccount: true));
+        $this->assertSame('a-one', $this->auth()->credentials('openai-codex')?->access);
+        $this->assertSame('invalid', file_get_contents($this->home . '/auth.json.accounts.json'));
+    }
+
+    public function testRenewalCannotResurrectAnAccountRemovedByAnotherProcess(): void
+    {
+        $refreshed = 0;
+        ProviderRegistry::register(new ExtensionProvider('zzp-locked', 'Locked', [], oauth: self::flow('zzp-locked', $refreshed)));
+        $auth = $this->auth();
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-one', 'a-one', 1, accountId: 'one'));
+        $this->auth()->remove('zzp-locked');
+        $this->assertThrows(OauthError::class, fn () => Async::run(fn () => $auth->freshCredentials('zzp-locked')));
+        $this->assertSame(0, $refreshed);
+        $this->assertNull($this->auth()->credentials('zzp-locked'));
+    }
+
+    public function testPendingRenewalDoesNotSilentlyChangeToAnotherIdentity(): void
+    {
+        $refreshed = 0;
+        ProviderRegistry::register(new ExtensionProvider('zzp-locked', 'Locked', [], oauth: self::flow('zzp-locked', $refreshed)));
+        $auth = $this->auth();
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $one = $auth->listAccounts('zzp-locked')[0]['id'];
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-two', 'a-two', 1, accountId: 'two'), keepPreviousAccount: true);
+        $this->auth()->selectAccount('zzp-locked', $one);
+        $this->assertThrows(OauthError::class, fn () => Async::run(fn () => $auth->freshCredentials('zzp-locked')));
+        $this->assertSame(0, $refreshed);
+        $this->assertSame('a-one', $this->auth()->credentials('zzp-locked')?->access);
+    }
+
+    public function testManagedRenewalMustPreserveTheAccountIdentity(): void
+    {
+        $refreshed = 0;
+        ProviderRegistry::register(new ExtensionProvider('zzp-locked', 'Locked', [], oauth: self::flow('zzp-locked', $refreshed)));
+        $auth = $this->auth();
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-two', 'a-two', 1, accountId: 'two'), keepPreviousAccount: true);
+        // The synthetic refresh omits the identity. It cannot replace a managed account.
+        $this->assertThrows(OauthError::class, fn () => Async::run(fn () => $auth->freshCredentials('zzp-locked')));
+        $this->assertSame(1, $refreshed);
+        $this->assertSame('two', $this->auth()->credentials('zzp-locked')?->accountId);
+        $this->assertCount(2, $this->auth()->listAccounts('zzp-locked'));
+    }
+
+    public function testLegacyAccountImportKeepsTheActiveAndNewerRecordsAndIsConsumedOnce(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('legacy', new OauthCredentials('r-current', 'a-current', PHP_INT_MAX, accountId: 'current'));
+        $auth->setCredentials('legacy', new OauthCredentials('r-newer', 'a-newer', PHP_INT_MAX, accountId: 'existing'), keepPreviousAccount: true);
+        $auth->selectAccount('legacy', array_values(array_filter($auth->listAccounts('legacy'), static fn (array $row): bool => $row['label'] === 'current'))[0]['id']);
+        $source = $this->home . '/legacy-accounts.json';
+        file_put_contents($source, 'legacy fixture');
+        $decode = static function (string $contents): array {
+            self::assertSame('legacy fixture', $contents);
+
+            return [
+                new OauthCredentials('r-stale', 'a-stale', 1, accountId: 'current'),
+                new OauthCredentials('r-old', 'a-old', 1, accountId: 'existing'),
+                new OauthCredentials('r-import', 'a-import', 1, accountId: 'imported'),
+            ];
+        };
+        $this->assertSame(1, $auth->importLegacyAccounts('legacy', $decode));
+        $this->assertSame('a-current', $this->auth()->credentials('legacy')?->access);
+        $this->assertContains('r-newer', $auth->storedSecrets());
+        $this->assertNotContains('r-stale', $auth->storedSecrets());
+        $this->assertNotContains('r-old', $auth->storedSecrets());
+        $this->assertSame('legacy fixture', file_get_contents($source));
+        $auth->remove('legacy');
+        $this->assertSame(0, $this->auth()->importLegacyAccounts('legacy', $decode));
+        $this->assertSame([], $this->auth()->listAccounts('legacy'));
+    }
+
+    public function testInvalidLegacyAccountImportDoesNotWriteAMarkerOrPartialRecords(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('legacy', new OauthCredentials('r-active', 'a-active', PHP_INT_MAX, accountId: 'active'));
+        file_put_contents($this->home . '/legacy-accounts.json', 'legacy fixture');
+        $this->assertThrows(OauthError::class, fn () => $auth->importLegacyAccounts('legacy', static fn (): array => [
+            new OauthCredentials('r-valid', 'a-valid', 1, accountId: 'valid'),
+            new OauthCredentials('r-invalid', 'a-invalid', 1),
+        ]));
+        $this->assertFileDoesNotExist($this->home . '/auth.json.accounts.json');
+        $this->assertSame('a-active', $this->auth()->credentials('legacy')?->access);
+    }
+
+    public function testOptedInProviderCannotLoseItsOnlyAccountIdentityOnRenewal(): void
+    {
+        $refreshed = 0;
+        ProviderRegistry::register(new ExtensionProvider('zzp-locked', 'Locked', [], oauth: self::flow('zzp-locked', $refreshed), managedAccounts: true));
+        $auth = $this->auth();
+        $auth->setCredentials('zzp-locked', new OauthCredentials('r-one', 'a-one', 1, accountId: 'one'));
+        $this->assertThrows(OauthError::class, fn () => Async::run(fn () => $auth->freshCredentials('zzp-locked')));
+        $this->assertSame('one', $this->auth()->credentials('zzp-locked')?->accountId);
+    }
+
+    public function testRegistrationReturnsOnlyItsOwnRevocableAccountCapability(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('one', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $auth->setCredentials('two', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX, accountId: 'two'));
+        $calls = 0;
+        $api = new \Pig\CodingAgent\Extensions\ExtensionApi(auth: $auth);
+        $this->assertFalse(method_exists($api, 'auth'));
+        $this->assertNull($api->registerProvider(new ExtensionProvider('plain', 'Plain', [])));
+        $capability = $api->registerProvider(new ExtensionProvider('one', 'One', [], oauth: self::flow('one', $calls), managedAccounts: true));
+        $this->assertNotNull($capability);
+        $this->assertSame(['one'], array_column($capability->list(), 'label'));
+        $this->assertSame('one', $capability->identityForAccess('a-one'));
+        $this->assertNull($capability->identityForAccess('a-two'));
+        $this->assertThrows(OauthError::class, fn () => $capability->select($auth->listAccounts('two')[0]['id']));
+        $api->unregisterProvider('one');
+        $this->assertThrows(\RuntimeException::class, fn () => $capability->list());
+        $this->assertSame('a-two', $auth->credentials('two')?->access);
+    }
+
+    public function testAnAccountIdFromAnotherProviderCannotBeSelected(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('one', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $id = $auth->listAccounts('one')[0]['id'];
+        $auth->setCredentials('one', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX, accountId: 'two'), keepPreviousAccount: true);
+        $this->assertThrows(OauthError::class, fn () => $auth->selectAccount('other', $id));
+        $this->assertNull($auth->credentials('other'));
+        $this->assertSame('a-two', $auth->credentials('one')?->access);
+    }
+
     // ---- reading -------------------------------------------------------------------------
 
     public function testStoredSecretsAreTheValuesNotTheReferencesOrTheLabels(): void
@@ -264,61 +472,36 @@ final class AuthTest extends TestCase
         $this->assertArrayHasKey('openai', $written);
     }
 
-    // ---- a second place a provider's credentials live --------------------------------------
-
-    public function testASecondStoreIsAskedOnlyWhenThisFileHasNothing(): void
+    public function testAnImportedAccountDoesNotBecomeActiveWhenAuthJsonIsEmpty(): void
     {
-        // `auth.json` holds one credential per provider, and an extension may let somebody sign
-        // in with several accounts for one — it keeps the store and copies the active one out to
-        // here. `useSecondStore()` is the seam; this is the case where the copy-out never happened.
         $auth = $this->given('{}');
-        $auth->useSecondStore(
-            'zzp-provider',
-            static fn (): ?OauthCredentials => new OauthCredentials('a-refresh-token', 'an-access-token', 9_000_000_000_000, projectId: 'a-cloud-project'),
-            static function (): void {
-            },
-        );
-
-        $credentials = $auth->credentials('zzp-provider');
-
-        $this->assertNotNull($credentials);
-        $this->assertSame('an-access-token', $credentials->access);
-        $this->assertSame('a-cloud-project', $credentials->projectId);
+        file_put_contents($this->home . '/legacy-accounts.json', 'fixture');
+        $this->assertSame(1, $auth->importLegacyAccounts('legacy', static fn (): array => [new OauthCredentials('r', 'a', PHP_INT_MAX, accountId: 'one')]));
+        $this->assertNull($auth->credentials('legacy'));
+        $this->assertSame([false], array_column($auth->listAccounts('legacy'), 'active'));
     }
 
-    public function testThisFileWinsWhenItHasAnEntryOfItsOwn(): void
+    public function testLegacyCurrentAccountIdentityCanBeRestoredWithoutReplacingItsTokens(): void
     {
-        // A credential that is in `auth.json` is the one both tools are using — the store is
-        // only consulted when there is nothing here.
-        $auth = $this->given(json_encode(['zzp-provider' => [
-            'type' => 'oauth',
-            'refresh' => 'the-one-in-auth-json',
-            'access' => 'the-access-token-in-auth-json',
-            'expires' => 9_000_000_000_000,
-        ]]) ?: '{}');
-        $auth->useSecondStore(
-            'zzp-provider',
-            static fn (): ?OauthCredentials => new OauthCredentials('the-one-in-the-store', 'the-stores-access-token', 0),
-            static function (): void {
-            },
-        );
-
-        $this->assertSame('the-access-token-in-auth-json', $auth->credentials('zzp-provider')?->access);
+        $auth = $this->auth();
+        $auth->setCredentials('legacy', new OauthCredentials('current-refresh', 'current-access', PHP_INT_MAX, email: 'First@Example'));
+        file_put_contents($this->home . '/legacy-accounts.json', 'fixture');
+        $this->assertSame(0, $auth->importLegacyAccounts('legacy', static fn (): array => [new OauthCredentials('old-refresh', 'old-access', 1, email: 'first@example', accountId: 'first@example')], static fn (?string $email): ?string => $email === null ? null : strtolower($email)));
+        $current = $this->auth()->credentials('legacy');
+        $this->assertSame('first@example', $current?->accountId);
+        $this->assertSame('current-access', $current?->access);
+        $this->assertSame('current-refresh', $current?->refresh);
     }
 
-    public function testNoOtherProviderLooksInThatStore(): void
+    public function testLegacyCurrentWithoutIdentityRequiresAUniqueExactMatch(): void
     {
-        // The store is one provider's, and a provider reading somebody else's credentials file
-        // is a worse bug than the one this fixes.
-        $auth = $this->given('{}');
-        $auth->useSecondStore(
-            'zzp-provider',
-            static fn (): ?OauthCredentials => new OauthCredentials('r', 'a', 0),
-            static function (): void {
-            },
-        );
-
-        $this->assertNull($auth->credentials(OauthProvider::Anthropic));
+        $auth = $this->auth();
+        $auth->setCredentials('legacy', new OauthCredentials('current-refresh', 'current-access', PHP_INT_MAX, projectId: 'project'));
+        file_put_contents($this->home . '/legacy-accounts.json', 'fixture');
+        $this->assertThrows(OauthError::class, fn () => $auth->importLegacyAccounts('legacy', static fn (): array => [new OauthCredentials('different-refresh', 'current-access', 1, projectId: 'project', accountId: 'one')]));
+        $this->assertNull($this->auth()->credentials('legacy')?->accountId);
+        $this->assertSame(0, $auth->importLegacyAccounts('legacy', static fn (): array => [new OauthCredentials('current-refresh', 'current-access', 1, projectId: 'project', accountId: 'one')]));
+        $this->assertSame('one', $this->auth()->credentials('legacy')?->accountId);
     }
 
     // ---- writing -------------------------------------------------------------------------
@@ -386,7 +569,7 @@ final class AuthTest extends TestCase
         $this->assertSame('0700', substr(sprintf('%o', fileperms($this->home)), -4));
     }
 
-    public function testASaveReplacesTheFileWholeAndLeavesNothingBeside(): void
+    public function testASaveReplacesTheFileWholeAndLeavesNoTemporaryFileBeside(): void
     {
         // Every `--mode rpc` child reads the file again before each prompt, so a save must never
         // leave a moment in which the file is empty: it is written beside and renamed over.
@@ -397,7 +580,8 @@ final class AuthTest extends TestCase
 
         $this->assertNotSame($before, fileinode($this->home . '/auth.json'), 'a new file, renamed into place');
         $this->assertSame('0600', substr(sprintf('%o', fileperms($this->home . '/auth.json')), -4));
-        $this->assertSame(['auth.json'], array_values(array_diff(scandir($this->home) ?: [], ['.', '..'])));
+        $this->assertSame(['auth.json', 'auth.json.flock'], array_values(array_diff(scandir($this->home) ?: [], ['.', '..'])));
+        $this->assertSame(0o600, fileperms($this->home . '/auth.json.flock') & 0o777);
         $this->assertSame(['groq', 'openai'], (new Auth($this->home . '/auth.json'))->providers());
     }
 
@@ -689,6 +873,22 @@ final class AuthTest extends TestCase
         $this->assertSame('sk-from-the-other-pig', $key);
         $this->assertSame(0, $refreshed, 'the other pig had already renewed it; sending our refresh token would be refused');
         proc_close($other);
+    }
+
+    public function testAnOrdinarySaveWaitsForAConcurrentRenewalAndPreservesIt(): void
+    {
+        $auth = $this->given('{"zzp-locked":{"type":"oauth","refresh":"r-old","access":"old","expires":1}}');
+        $fresh = json_encode(['zzp-locked' => ['type' => 'oauth', 'refresh' => 'r-new', 'access' => 'new', 'expires' => PHP_INT_MAX]]);
+        $other = self::otherPigRenewing($this->home . '/auth.json', $fresh, 0.5);
+
+        try {
+            Async::run(static fn () => $auth->setApiKeyCredential('groq', new \Pig\Ai\Extension\ApiKeyCredential('test-groq')));
+            $read = $this->auth();
+            $this->assertSame('new', $read->credentials('zzp-locked')?->access);
+            $this->assertSame('test-groq', $read->apiKey('groq'));
+        } finally {
+            proc_close($other);
+        }
     }
 
     public function testTheLockIsSharedWithAPigReachingTheFileThroughALink(): void

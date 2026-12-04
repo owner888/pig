@@ -67,6 +67,10 @@ final class AuthCommand
             return 0;
         }
 
+        if (($args[1] ?? null) === 'accounts') {
+            return $this->runAccounts(array_slice($args, 2));
+        }
+
         try {
             $command = self::parseCommand($args);
         } catch (AuthCommandError $error) {
@@ -140,6 +144,36 @@ final class AuthCommand
         return $command['kind'] === 'check' ? 2 : 1;
     }
 
+    /** Explicit account operations are local; no model request or refresh is made here. */
+    private function runAccounts(array $args): int
+    {
+        $action = $args[0] ?? '';
+        $provider = $args[1] ?? '';
+        if (!in_array($action, ['list', 'select', 'remove'], true) || count($args) !== ($action === 'list' ? 2 : 3)
+            || preg_match('/\A[a-z0-9][a-z0-9_-]*\z/iD', $provider) !== 1) {
+            ($this->err)("Usage: pig auth accounts list <provider> | select <provider> <account-id> | remove <provider> <account-id>\n");
+
+            return 1;
+        }
+        try {
+            if ($action === 'list') {
+                ($this->out)(json_encode($this->auth->listAccounts($provider), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n");
+            } elseif ($action === 'select') {
+                $this->auth->selectAccount($provider, $args[2]);
+                ($this->out)("Account selected.\n");
+            } else {
+                $this->auth->removeAccount($provider, $args[2]);
+                ($this->out)("Account removed.\n");
+            }
+
+            return 0;
+        } catch (Throwable $error) {
+            ($this->err)('Account operation failed: ' . $error->getMessage() . "\n");
+
+            return 1;
+        }
+    }
+
     /** Upstream's `isAuthCommandHelp()`. @param list<string> $args */
     public static function isHelp(array $args): bool
     {
@@ -152,8 +186,11 @@ final class AuthCommand
     {
         return <<<TEXT
         Usage:
-          pig auth login <provider> [--api-key] [--no-browser]
+          pig auth login <provider> [--api-key] [--no-browser] [--add-account]
           pig auth logout <provider>
+          pig auth accounts list <provider>
+          pig auth accounts select <provider> <account-id>
+          pig auth accounts remove <provider> <account-id>
           pig auth print-api-key [--provider <provider>] [--model <model>]
           pig auth print-bearer-token [--provider <provider>] [--model <model>] [--min-expiry <duration>]
           pig auth check [--provider <provider>] [--model <model>] [--json] [--credentials] [--no-refresh]
@@ -164,6 +201,7 @@ final class AuthCommand
         Commands:
           login <provider>        Sign in with an account in the browser, or save an API key, then exit
           logout <provider>       Remove the stored credentials; environment variables and models.json stay
+          accounts                List, explicitly select or remove saved OAuth accounts (no secrets in output)
           print-api-key           Print the resolved API key
           print-bearer-token      Print a resolved OAuth bearer token (refreshes if expired)
           check                   Print ready, not_ready, or invalid; exit with 0, 1, or 2

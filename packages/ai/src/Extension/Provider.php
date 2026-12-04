@@ -57,6 +57,8 @@ final readonly class Provider
      * @param ProviderClassifier|null $classifierApi upstream's provider `classify()` — the
      *        `classifiers` implementation — for the classifier models whose `api` is
      *        `ClassifierApi::Extension`
+     * @param bool $managedAccounts pig's optional core OAuth account management. Sign-ins must
+     *        supply and preserve a stable accountId. Explicit login retains a previous account.
      */
     public function __construct(
         public string $id,
@@ -73,9 +75,13 @@ final readonly class Provider
         public bool $replacesModels = false,
         public ?ProviderImages $imageApi = null,
         public ?ProviderClassifier $classifierApi = null,
+        public bool $managedAccounts = false,
     ) {
         if ($id === '' || $name === '') {
             throw new \InvalidArgumentException('A provider needs an id and a name.');
+        }
+        if ($managedAccounts && $oauth === null) {
+            throw new \InvalidArgumentException('Managed accounts require OAuth sign-in.');
         }
 
         foreach ($models as $model) {

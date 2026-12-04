@@ -252,6 +252,11 @@ git diff | pig -p "review this"            # piped stdin comes first in the mess
 # Check a provider's credentials without starting a session
 pig auth check --provider anthropic
 
+# Explicit OAuth account management (providers with stable account IDs)
+pig auth login openai-codex --add-account
+pig auth accounts list openai-codex
+# Select an exact ID from the list: pig auth accounts select openai-codex <account-id>
+
 # JSON event stream: emit each turn event as a JSON line
 pig --mode json -p "explain index.php"
 
@@ -314,14 +319,13 @@ An extension is a PHP file (or a folder with `index.php`) returning `function (E
 
 | | |
 | :--- | :--- |
-| **Bring a provider** | `registerProvider(new Provider(id, name, models, api: StreamApi, oauth: OauthFlow, envKeys, resold, apiKeyAuth: ApiKeyAuth, classifiers))` — the models go into the registry, the protocol behind `Api::Extension`, the sign-in (OAuth or an api-key flow) into `/login`. `unregisterProvider()` takes it back. |
+| **Bring a provider** | `registerProvider(new Provider(id, name, models, api: StreamApi, oauth: OauthFlow, envKeys, resold, apiKeyAuth: ApiKeyAuth, classifiers))` — the models go into the registry, the protocol behind `Api::Extension`, the sign-in (OAuth or an api-key flow) into `/login`. `unregisterProvider()` takes it back. An OAuth provider can opt into core-managed accounts with `managedAccounts: true`; registration then returns a scoped `ProviderAccountAccess`, not `Auth`. |
 | **Tools, commands, renderers** | `registerTool()` (re-register with `hidden` exposure to withdraw), `registerCommand()`, `registerMessageRenderer()`, `registerLocale()`. |
 | **Events** | `on('…')` for the session lifecycle, the agent loop, tool calls and results, `context`, and upstream's provider events — `before_provider_request` (replace the payload), `before_provider_headers` (edit the headers in place), `after_provider_response` (status and headers), `provider_stream_event` (each raw stream event) — plus `model_select`, `thinking_level_select`. |
 | **Flags** | `registerFlag('name', 'boolean'|'string', description, default)` declares `--name`; `getFlag()` reads it from a handler. |
 | **The session** | `getSettings()`, `isIncognito()`, `artifactsDirectory()`, `$ctx->model`, `setModel()`, `getThinkingLevel()`, `setThinkingLevel()`, `sendUserMessage(text, 'steer'|'followUp')`, `sendMessage()`, `setLabel()`, `getCommands()`, `exec()`. |
 | **The web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` puts a panel in `pig web`'s sidebar or header (the person can move it): `render` returns blocks (text, lists with buttons, meters, cards, lazy sections) and the page draws them in its own theme; a button's `action` gets a `$ui` that asks the person like `$ctx->ui` (`confirm`, `select`, `input`, `notify`) — the Antigravity accounts panel is one. |
 | **Plan usage** | `registerUsage(id, title, fn (ModelRegistry) => UsageReport, status: bool)` reports a subscription's limits — groups of meters, each the fraction left and when it resets — and pig draws them the same way for every extension: `/usage` in the terminal, a footer line with `status: true`, and the Usage panel in `pig web`. |
-| **A second credential store** | `Auth::useSecondStore(provider, read, renewed)` for a provider that keeps several accounts beside `auth.json`. |
 
 ---
 
@@ -357,7 +361,8 @@ Logger::timeEnd('benchmark');
 | Path | Purpose |
 | :--- | :--- |
 | `~/.pig/agent/settings.json` | Global preferences (theme, model, thinking, auto-compact, auto-retry). |
-| `~/.pig/agent/auth.json` | Provider API keys and OAuth tokens (shared with `~/.pi/agent/auth.json`). |
+| `~/.pig/agent/auth.json` | Active provider API keys and OAuth tokens (shared with `~/.pi/agent/auth.json`). |
+| `auth.json.accounts.json` (beside the resolved auth file) | Inactive core-managed OAuth accounts, private and never renewed until explicitly selected. |
 | `~/.pig/agent/models.json` | Read after pi's `~/.pi/agent/models.json`, so providers declared for pi work here too; a provider named in both is taken whole from pig's file. Custom OpenAI-compatible endpoints, local models (llama.cpp, vLLM), and overrides for built-in providers (`modelOverrides`). `apiKey` and headers take `$NAME` / `${NAME}` for an environment variable or `!command` for a command's output; anything else, a bare name included, is the literal value. |
 | `~/.pig/agent/mcp.json` | MCP server configurations (stdio & HTTP). |
 | `~/.pig/agent/trust.json` | Project resource authorization records. |

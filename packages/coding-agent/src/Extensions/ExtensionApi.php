@@ -620,15 +620,6 @@ final class ExtensionApi
         }
     }
 
-    /**
-     * Provider account management that needs to change the runtime's credential storage.
-     * Ordinary model calls use the context's ModelRegistry; usage callbacks receive one too.
-     */
-    public function auth(): ?Auth
-    {
-        return $this->auth;
-    }
-
     // ---- providers ---------------------------------------------------------------------
 
     /**
@@ -645,9 +636,10 @@ final class ExtensionApi
      * and on `/reload`, which loads the extensions again.
      *
      * @param array<string, mixed>|null $config the legacy form's `ProviderConfig`, with a name
+     * @return ?ProviderAccountAccess pig's account capability only for a provider opting in with managedAccounts
      * @throws \InvalidArgumentException for a config that is wrong, naming the key
      */
-    public function registerProvider(Provider|string $provider, ?array $config = null): void
+    public function registerProvider(Provider|string $provider, ?array $config = null): ?ProviderAccountAccess
     {
         if (is_string($provider)) {
             $provider = ProviderConfig::toProvider(
@@ -665,6 +657,8 @@ final class ExtensionApi
         if ($provider->refreshModels !== null && $auth !== null) {
             \Pig\CodingAgent\ModelRefresh::refresh($auth, [$provider->id], allowNetwork: false);
         }
+
+        return $provider->managedAccounts ? new ProviderAccountAccess($auth ?? Auth::inMemory(), $provider) : null;
     }
 
     public function unregisterProvider(string $id): void

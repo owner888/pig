@@ -239,3 +239,21 @@ a trusted URL. `openInBrowser()` itself stays open to anything, because a fullsc
 **Code**: `packages/ai/src/Utils/Oauth/TrustedUrl.php`, `GithubCopilot::start()`,
 `KimiCoding::startDeviceAuthorization()`,
 `InteractiveMode::signIn()` / `link()`.
+
+## An older auth snapshot overwrote another process's login or resurrected its logout
+
+**Symptom**: two `Auth` instances open the same file. One saves a provider credential and the other
+saves a different provider. The first disappears. Likewise, deleting two different providers
+from old snapshots brings the first deleted entry back.
+
+**Cause**: only `fresh()` locked the credential file. Ordinary writes changed `$data` loaded at
+construction and saved the entire table. Atomic rename prevented a partial read but could not
+prevent a lost update.
+
+**Rule**: `Auth::mutate()` re-reads the current file under `FileLock::hold()` before a stored
+credential change and holds it through the atomic save. Renewal already holds this lock and writes
+its serialized entry directly, not through a second lock acquisition. In-memory auth stays
+in-memory. This serializes pig processes; it does not claim interoperability with pi's lock.
+
+**Tests**: `AuthTest::testSavingCredentialsPreservesAnotherInstancesNewerProviderEntry`,
+`testRemovingAProviderDoesNotResurrectAConcurrentDeletion`.

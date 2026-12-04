@@ -51,6 +51,8 @@ final class AuthLoginTest extends TestCase
     /** @var ?string the way in the flow was given */
     private ?string $picked = null;
 
+    private ?string $accountId = null;
+
     #[\Override]
     protected function setUp(): void
     {
@@ -121,7 +123,7 @@ final class AuthLoginTest extends TestCase
             return null;
         }
 
-        return new OauthCredentials('r', 'sk-zzp', 9_000_000_000_000);
+        return new OauthCredentials('r', 'sk-zzp', 9_000_000_000_000, accountId: $this->accountId);
     }
 
     private function auth(): Auth
@@ -219,12 +221,34 @@ final class AuthLoginTest extends TestCase
         $this->assertSame(['Zzp Account has no API key login. Omit --api-key to sign in.'], $this->err);
     }
 
+    public function testAddAccountExplicitlyPreservesThePreviousLogin(): void
+    {
+        $this->accountId = 'first';
+        $this->assertSame(0, $this->login(['zzp-login']));
+        $this->accountId = 'second';
+        $this->assertSame(0, $this->login(['zzp-login', '--add-account']));
+        $rows = $this->auth()->listAccounts('zzp-login');
+        $this->assertSame(['first', 'second'], array_column($rows, 'label'));
+        $this->assertSame([false, true], array_column($rows, 'active'));
+    }
+
+    public function testProviderOptInRetainsTheOldAccountOnExplicitSignIn(): void
+    {
+        $flow = ProviderRegistry::get('zzp-login')?->oauth;
+        ProviderRegistry::register(new Provider('zzp-login', 'Zzp Account', [], oauth: $flow, managedAccounts: true));
+        $this->accountId = 'first';
+        $this->assertSame(0, $this->login(['zzp-login']));
+        $this->accountId = 'second';
+        $this->assertSame(0, $this->login(['zzp-login']));
+        $this->assertSame(['first', 'second'], array_column($this->auth()->listAccounts('zzp-login'), 'label'));
+    }
+
     public function testAMalformedCommandIsTheUsage(): void
     {
         foreach ([[], ['a', 'b'], ['--frobnicate', 'zzp-login']] as $args) {
             $this->err = [];
             $this->assertSame(1, $this->login($args));
-            $this->assertSame(['Usage: pig auth login <provider> [--api-key] [--no-browser]'], $this->err);
+            $this->assertSame(['Usage: pig auth login <provider> [--api-key] [--no-browser] [--add-account]'], $this->err);
         }
 
         $this->err = [];
@@ -245,7 +269,7 @@ final class AuthLoginTest extends TestCase
     public function testItNeedsATerminal(): void
     {
         $this->assertSame(1, $this->login(['zzp-login'], interactive: false));
-        $this->assertSame(['"pig auth login <provider> [--api-key] [--no-browser]" requires an interactive terminal'], $this->err);
+        $this->assertSame(['"pig auth login <provider> [--api-key] [--no-browser] [--add-account]" requires an interactive terminal'], $this->err);
     }
 
     public function testACancelledLoginStoresNothing(): void
@@ -278,6 +302,18 @@ final class AuthLoginTest extends TestCase
             function (string $line): void { $this->out[] = $line; },
             function (string $line): void { $this->err[] = $line; },
         ))->run($args);
+    }
+
+    public function testLogoutAlsoRemovesInactiveAccountsWhenThereIsNoActiveCredential(): void
+    {
+        $auth = $this->auth();
+        $auth->setCredentials('zzp-login', new OauthCredentials('r-one', 'a-one', PHP_INT_MAX, accountId: 'one'));
+        $auth->setCredentials('zzp-login', new OauthCredentials('r-two', 'a-two', PHP_INT_MAX, accountId: 'two'), keepPreviousAccount: true);
+        $active = array_values(array_filter($auth->listAccounts('zzp-login'), static fn (array $row): bool => $row['active']))[0];
+        $auth->removeAccount('zzp-login', $active['id']);
+        $logout = new AuthLogout($this->auth(), function (string $line): void { $this->out[] = $line; }, function (string $line): void { $this->err[] = $line; });
+        $this->assertSame(0, $logout->run(['zzp-login']));
+        $this->assertSame([], $this->auth()->listAccounts('zzp-login'));
     }
 
     public function testLogoutRemovesAnAccountAndSaysSo(): void

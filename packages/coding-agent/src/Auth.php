@@ -74,11 +74,7 @@ final class Auth
     /** @var list<string> what could not be read, for the caller to complain about */
     private array $problems = [];
 
-    /**
-     * @var array<string, array{0: Closure(): ?OauthCredentials, 1: Closure(OauthCredentials, OauthCredentials): void}>
-     *      a second place a provider's credentials live, by provider id — see `useSecondStore()`
-     */
-    private array $secondStores = [];
+    private readonly AccountManager $accounts;
 
     /**
      * @param Settings|null $settings the settings this run started with, for an extension's flow
@@ -92,6 +88,7 @@ final class Auth
             FileLock::clearLegacy($path);
         }
 
+        $this->accounts = new AccountManager($path === null ? null : (realpath($path) ?: $path) . '.accounts.json');
         $this->reload();
     }
 
@@ -197,6 +194,11 @@ final class Auth
 
         foreach ($this->data as $entry) {
             $walk($entry, '');
+        }
+        foreach ($this->accounts->read() as $entries) {
+            foreach ($entries as $entry) {
+                $walk($entry, '');
+            }
         }
 
         return array_values(array_unique($secrets));
@@ -339,26 +341,7 @@ final class Auth
         return is_string($type) ? $type : null;
     }
 
-    /**
-     * A second place one provider's credentials live, beside this file.
-     *
-     * `auth.json` holds one entry per provider, and an extension may let somebody sign in with
-     * several accounts for one — the Antigravity extension's `antigravity-accounts.json` is the
-     * store, and this file's entry is a copy of whichever account is active. So the two normally
-     * agree, and what this seam is for is the two cases where they do not: a sign-in the copy-out
-     * never reached (`$read`, asked only when this file has nothing), and a renewal pig made that
-     * the store has to be told about (`$renewed`, with the old credential and the new), or the
-     * extension presents a token as valid hours after it was replaced.
-     *
-     * @param Closure(): ?OauthCredentials $read
-     * @param Closure(OauthCredentials, OauthCredentials): void $renewed old, new
-     */
-    public function useSecondStore(string $provider, Closure $read, Closure $renewed): void
-    {
-        $this->secondStores[$provider] = [$read, $renewed];
-    }
-
-    /** The settings this run started with, for an extension's flow to read its own keys from. */
+    /** The settings this run started with. Host-only; extensions use getSettings(). */
     public function settings(): ?Settings
     {
         return $this->settings;
@@ -368,8 +351,7 @@ final class Auth
      * The stored tokens for a provider signed in with OAuth, or null.
      *
      * By name as well as by the built-in enum, because a provider an extension registered is a
-     * name and not a case. Only when this file has nothing is a second store asked — a
-     * credential that *is* in `auth.json` is the one both tools are using.
+     * name and not a case. Only the active auth.json credential is used for requests.
      */
     public function credentials(OauthProvider|string $provider): ?OauthCredentials
     {
@@ -377,7 +359,7 @@ final class Auth
         $entry = $this->entry($id);
 
         if ($entry === null || ($entry['type'] ?? null) !== 'oauth') {
-            return isset($this->secondStores[$id]) ? ($this->secondStores[$id][0])() : null;
+            return null;
         }
 
         $refresh = $entry['refresh'] ?? null;
@@ -407,8 +389,9 @@ final class Auth
 
     public function setApiKey(string $provider, string $key): void
     {
-        $this->data[$provider] = ['type' => 'api_key', 'key' => $key];
-        $this->save();
+        $this->mutate(function () use ($provider, $key): void {
+            $this->data[$provider] = ['type' => 'api_key', 'key' => $key];
+        });
         // Command results are cached for the process. Saving a `!command` key, even the same one, runs it
         // again, so signing in to a secrets manager and saving the key again recovers from a failure.
         ConfigValue::forget($key);
@@ -467,12 +450,13 @@ final class Auth
     /** Keep an `api_key` credential, `env` and all, in upstream's shape: the key only when there is one. */
     public function setApiKeyCredential(string $provider, ApiKeyCredential $credential): void
     {
-        $this->data[$provider] = [
-            'type' => 'api_key',
-            ...($credential->key !== null ? ['key' => $credential->key] : []),
-            ...($credential->env !== [] ? ['env' => $credential->env] : []),
-        ];
-        $this->save();
+        $this->mutate(function () use ($provider, $credential): void {
+            $this->data[$provider] = [
+                'type' => 'api_key',
+                ...($credential->key !== null ? ['key' => $credential->key] : []),
+                ...($credential->env !== [] ? ['env' => $credential->env] : []),
+            ];
+        });
         // As `setApiKey()`: a saved `!command` key runs again.
         if ($credential->key !== null) {
             ConfigValue::forget($credential->key);
@@ -519,9 +503,206 @@ final class Auth
         return $credential;
     }
 
-    public function setCredentials(OauthProvider|string $provider, OauthCredentials $credentials): void
+    public function setCredentials(OauthProvider|string $provider, OauthCredentials $credentials, bool $keepPreviousAccount = false): void
     {
-        $this->data[$provider instanceof OauthProvider ? $provider->value : $provider] = array_filter(
+        $id = $provider instanceof OauthProvider ? $provider->value : $provider;
+        $this->mutate(function () use ($id, $credentials, $keepPreviousAccount): void {
+            $entry = self::oauthEntry($credentials);
+            if ($keepPreviousAccount) {
+                $nextId = AccountManager::identity($entry);
+                if ($nextId === null) {
+                    throw new OauthError('This sign-in did not provide a stable account identity.');
+                }
+                $this->archiveActiveAccount($id, $nextId);
+            }
+            $this->replaceEntry($id, $entry);
+        });
+    }
+
+    /** Host account management; never handed to an extension as an Auth object. @internal */
+    public function listAccounts(string $provider): array
+    {
+        return $this->withCredentialLock(fn (): array => $this->accounts->listing($provider, $this->entry($provider)));
+    }
+
+    /** Explicit selection only. No network request, automatic successor or retry. @internal */
+    public function selectAccount(string $provider, string $accountId): void
+    {
+        $this->mutate(function () use ($provider, $accountId): void {
+            if (AccountManager::identity($this->entry($provider)) === $accountId) {
+                return;
+            }
+            $entry = $this->accounts->read()[strtolower($provider)][$accountId] ?? null;
+            if ($entry === null) {
+                throw new OauthError('Unknown account for this provider.');
+            }
+            $this->archiveActiveAccount($provider, $accountId);
+            $this->replaceEntry($provider, $entry);
+        });
+    }
+
+    /** Removing the active account signs out; it never selects an inactive account. @internal */
+    public function removeAccount(string $provider, string $accountId): void
+    {
+        $this->mutate(function () use ($provider, $accountId): void {
+            if (AccountManager::identity($this->entry($provider)) === $accountId) {
+                $this->replaceEntry($provider, null);
+                unset($this->runtime[$provider]);
+
+                return;
+            }
+            $providers = $this->accounts->read();
+            $key = strtolower($provider);
+            if (!isset($providers[$key][$accountId])) {
+                throw new OauthError('Unknown account for this provider.');
+            }
+            unset($providers[$key][$accountId]);
+            $this->accounts->write($providers);
+        });
+    }
+
+    /**
+     * One-time, provider-scoped import. The legacy file is only read, never selected or rewritten.
+     * The caller supplies the provider's decoder, not an arbitrary filesystem path.
+     * @param Closure(string): list<OauthCredentials> $decode
+     * @param (Closure(?string): ?string)|null $legacyIdentity the provider's established email identity rule
+     * @internal
+     */
+    public function importLegacyAccounts(string $provider, Closure $decode, ?Closure $legacyIdentity = null): int
+    {
+        if ($this->path === null || preg_match('/\A[a-z0-9][a-z0-9_-]*\z/D', $provider) !== 1) {
+            throw new OauthError('Legacy account import requires a persistent provider store.');
+        }
+
+        return $this->withCredentialLock(function () use ($provider, $decode, $legacyIdentity): int {
+            $alreadyImported = $this->accounts->imported($provider);
+            $current = $this->entry($provider);
+            $activeId = AccountManager::identity($current);
+            $asserted = $current !== null && $activeId === null && ($current['type'] ?? null) === 'oauth'
+                ? $legacyIdentity?->__invoke(self::text($current, 'email')) : null;
+            if ($alreadyImported && $asserted === null) {
+                return 0;
+            }
+            $source = dirname(realpath($this->path) ?: $this->path) . '/' . $provider . '-accounts.json';
+            $hasSource = !$alreadyImported && (file_exists($source) || is_link($source));
+            if (!$hasSource && $asserted === null) {
+                throw new OauthError('The legacy provider accounts file is not available.');
+            }
+            $legacy = [];
+            if ($hasSource) {
+                if (!is_file($source) || !is_readable($source) || is_link($source)) {
+                    throw new OauthError('The legacy provider accounts file is not available.');
+                }
+                $contents = file_get_contents($source);
+                if ($contents === false) {
+                    throw new OauthError('Could not read the legacy provider accounts file.');
+                }
+                $legacy = $decode($contents);
+            }
+            $entries = [];
+            foreach ($legacy as $credential) {
+                if (!$credential instanceof OauthCredentials) {
+                    throw new OauthError('Invalid legacy account credential.');
+                }
+                $entry = self::oauthEntry($credential);
+                $id = AccountManager::identity($entry);
+                if ($id === null || isset($entries[$id])) {
+                    throw new OauthError('Legacy accounts must have unique stable identities; import stopped.');
+                }
+                $entries[$id] = $entry;
+            }
+            if ($current !== null && $activeId === null) {
+                // The legacy provider may identify its current account from previously verified
+                // email metadata. If that is absent, accept only a unique exact credential copy
+                // with the same project, never a guess from the old active marker.
+                if ($asserted !== null) {
+                    $current['accountId'] = $asserted;
+                } else {
+                    $matches = [];
+                    if (($current['type'] ?? null) === 'oauth') {
+                        foreach ($entries as $entry) {
+                            if (($current['refresh'] ?? null) === $entry['refresh']
+                                && ($current['access'] ?? null) === $entry['access']
+                                && ($current['projectId'] ?? null) === ($entry['projectId'] ?? null)) {
+                                $matches[] = $entry;
+                            }
+                        }
+                    }
+                    if (count($matches) !== 1) {
+                        throw new OauthError('The current credential has no confirmed stable account identity; import stopped.');
+                    }
+                    $match = $matches[0];
+                    $current['accountId'] = $match['accountId'];
+                    if (!isset($current['email']) && isset($match['email'])) {
+                        $current['email'] = $match['email'];
+                    }
+                }
+                $activeId = AccountManager::identity($current);
+                if ($activeId === null) {
+                    throw new OauthError('Invalid current credential; import stopped.');
+                }
+                $this->replaceEntry($provider, $current);
+                $this->save();
+            }
+            // Do not let an interrupted earlier switch keep an obsolete copy of the active token.
+            $this->discardActiveCopies();
+
+            // A current-file-only sign-in can be upgraded without consuming a future legacy import.
+            return $hasSource ? $this->accounts->import($provider, $entries, $activeId) : 0;
+        });
+    }
+
+    /** Match a known token for provider-scoped reporting, without exposing any credential. @internal */
+    public function accountIdentityForAccess(string $provider, string $access): ?string
+    {
+        $entries = $this->accounts->read()[strtolower($provider)] ?? [];
+        $active = $this->entry($provider);
+        if ($active !== null) {
+            array_unshift($entries, $active);
+        }
+        foreach ($entries as $entry) {
+            if (is_string($entry['access'] ?? null) && hash_equals($entry['access'], $access)) {
+                return self::text($entry, 'accountId') ?? self::text($entry, 'email');
+            }
+        }
+
+        return null;
+    }
+
+    /** Save the outgoing account before replacing auth.json. Never archive a key or unknown identity. */
+    private function archiveActiveAccount(string $provider, string $nextId): void
+    {
+        $current = $this->entry($provider);
+        if ($current === null) {
+            return;
+        }
+        $currentId = AccountManager::identity($current);
+        if ($currentId === null) {
+            throw new OauthError('The existing credential does not have a stable OAuth account identity; migrate it before adding or selecting another account.');
+        }
+        if ($currentId !== $nextId) {
+            $providers = $this->accounts->read();
+            $providers[strtolower($provider)][$currentId] = $current;
+            $this->accounts->write($providers);
+        }
+    }
+
+    private function replaceEntry(string $provider, ?array $entry): void
+    {
+        foreach (array_keys($this->data) as $key) {
+            if (strcasecmp((string) $key, $provider) === 0) {
+                unset($this->data[$key]);
+            }
+        }
+        if ($entry !== null) {
+            $this->data[$provider] = $entry;
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private static function oauthEntry(OauthCredentials $credentials): array
+    {
+        return array_filter(
             [
                 'type' => 'oauth',
                 'refresh' => $credentials->refresh,
@@ -537,22 +718,22 @@ final class Auth
             ],
             static fn (mixed $value): bool => $value !== null,
         );
-
-        $this->save();
     }
 
     public function remove(string $provider): void
     {
-        $wanted = strtolower($provider);
-        foreach (array_keys($this->data) as $key) {
-            if (strtolower((string) $key) === $wanted) {
-                unset($this->data[$key]);
+        $this->mutate(function () use ($provider): void {
+            $this->replaceEntry($provider, null);
+            $providers = $this->accounts->read();
+            $key = strtolower($provider);
+            if (isset($providers[$key])) {
+                unset($providers[$key]);
+                $this->accounts->write($providers);
             }
-        }
+        });
         // Upstream's `RuntimeCredentials.delete()` drops the run-time key with the stored one: a
         // logout that left `--api-key` in place would log nobody out.
         unset($this->runtime[$provider]);
-        $this->save();
     }
 
     /**
@@ -704,10 +885,20 @@ final class Auth
         ?AbortSignal $signal = null,
         ?Closure $onSelect = null,
         ?Closure $getDeviceId = null,
+        bool $keepPreviousAccount = false,
     ): ?OauthCredentials {
+        $id = $provider instanceof OauthFlow ? $provider->id() : $provider->value;
+        $keepPreviousAccount = $keepPreviousAccount || (ProviderRegistry::get($id)?->managedAccounts === true);
+        if ($keepPreviousAccount) {
+            $this->withCredentialLock(function () use ($id): void {
+                $current = $this->entry($id);
+                if ($current !== null && AccountManager::identity($current) === null) {
+                    throw new OauthError('The existing credential does not have a stable OAuth account identity; migrate it before adding another account.');
+                }
+            });
+        }
         if ($provider instanceof OauthFlow) {
             $credentials = $provider->login($onAuth, $onPrompt, $onProgress, $signal, $onSelect);
-            $id = $provider->id();
         } else {
             if (!$provider->available()) {
                 throw new OauthError("Signing in with {$provider->label()} is not ported yet.");
@@ -726,14 +917,13 @@ final class Auth
                 ),
                 OauthProvider::KimiCoding => (new KimiCoding())->login($onAuth, $signal),
             };
-            $id = $provider->value;
         }
 
         if ($credentials === null) {
             return null;
         }
 
-        $this->setCredentials($id, $credentials);
+        $this->setCredentials($id, $credentials, $keepPreviousAccount);
 
         return $credentials;
     }
@@ -892,13 +1082,21 @@ final class Auth
                 $this->reload();
                 $stored = $this->credentials($id);
 
-                if ($stored !== null && !$stored->hasExpired($by)) {
+                if ($stored === null) {
+                    throw new OauthError("The {$id} credential is no longer stored; sign in again.");
+                }
+                $before = AccountManager::identity(self::oauthEntry($credentials));
+                $after = AccountManager::identity(self::oauthEntry($stored));
+                if ($before !== null && $before !== $after) {
+                    throw new OauthError("The {$id} account changed while awaiting renewal; retry explicitly.");
+                }
+                if (!$stored->hasExpired($by)) {
                     return $stored;
                 }
-
-                $credentials = $stored ?? $credentials;
+                $credentials = $stored;
             }
 
+            $this->discardActiveCopies();
             try {
                 $renewed = $provider->refresh($credentials);
             } catch (Throwable $problem) {
@@ -909,12 +1107,17 @@ final class Auth
                 );
             }
 
-            $this->setCredentials($id, $renewed);
-
-            // And into the second store, if the provider keeps one — see `useSecondStore()`.
-            if (isset($this->secondStores[$id])) {
-                ($this->secondStores[$id][1])($credentials, $renewed);
+            $entry = self::oauthEntry($renewed);
+            $identity = AccountManager::identity(self::oauthEntry($credentials));
+            if ((ProviderRegistry::get($id)?->managedAccounts === true || isset($this->accounts->read()[strtolower($id)]))
+                && $identity !== null && AccountManager::identity($entry) !== $identity) {
+                throw new OauthError("The {$id} renewal did not preserve its account identity; sign in again.");
             }
+            // The renewal already holds the credential file's lock. Write without acquiring
+            // it a second time; ordinary stored-credential mutations use mutate().
+            $this->replaceEntry($id, $entry);
+            $this->save();
+            $this->discardActiveCopies();
 
             return $renewed;
         };
@@ -934,6 +1137,60 @@ final class Auth
         }
     }
 
+    /** Read, change and write under the same lock as renewal (upstream's auth storage). */
+    private function mutate(Closure $change): void
+    {
+        $this->withCredentialLock(function () use ($change): void {
+            // A crash before or after replacing auth.json can leave a temporary duplicate. The
+            // active file wins; discard its archived copy before any mutation can hide that fact.
+            $this->discardActiveCopies();
+            $change();
+            $this->save();
+            $this->discardActiveCopies();
+        });
+    }
+
+    private function withCredentialLock(Closure $action): mixed
+    {
+        if ($this->path === null) {
+            return $action();
+        }
+        return FileLock::hold(FileLock::pathFor(realpath($this->path) ?: $this->path), function () use ($action): mixed {
+            $problems = count($this->problems);
+            $this->reload();
+            if (count($this->problems) !== $problems) {
+                throw new OauthError('Could not read the current credential file; no credentials were changed.');
+            }
+
+            try {
+                return $action();
+            } catch (Throwable $error) {
+                // If a transition could not be saved, do not leave the unsaved account active
+                // in this process. The canonical file also tells us which side of a completed
+                // write was reached before a cleanup failure.
+                $this->reload();
+                throw $error;
+            }
+        });
+    }
+
+    private function discardActiveCopies(): void
+    {
+        $providers = $this->accounts->read();
+        $changed = false;
+        foreach ($this->data as $provider => $entry) {
+            $key = strtolower((string) $provider);
+            $id = AccountManager::identity($entry);
+            if ($id !== null && isset($providers[$key][$id])) {
+                unset($providers[$key][$id]);
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $this->accounts->write($providers);
+        }
+    }
+
     /**
      * Write it out, `0600` in a `0700` directory.
      *
@@ -948,47 +1205,7 @@ final class Auth
             return;
         }
 
-        $directory = dirname($this->path);
-
-        if (!is_dir($directory) && !mkdir($directory, 0o700, true) && !is_dir($directory)) {
-            throw new OauthError("Could not create {$directory} to save credentials in.");
-        }
-
-        $json = json_encode($this->data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-
-        if ($json === false) {
-            throw new OauthError('Could not encode the credentials.');
-        }
-
-        // Written beside the file and renamed over it, so another process reading it — every
-        // `--mode rpc` child reads it again before each prompt — finds the old file or the new one
-        // and never the truncated one `file_put_contents()` leaves for a moment. Reading that
-        // emptied every credential in the reader, and its next save wrote the emptiness back.
-        //
-        // Through a symlink to where it points, or the rename would replace the link with a file.
-        // `tempnam()` makes the file 0600 before there is anything in it to read; writing first
-        // and fixing the mode afterwards — upstream's order — leaves it world-readable for as long
-        // as the two calls take, and that is long enough.
-        $target = is_link($this->path) ? (realpath($this->path) ?: $this->path) : $this->path;
-        $temporary = tempnam(dirname($target), basename($target) . '.');
-
-        // `tempnam()` falls back to the system's directory when it cannot write in this one, and
-        // a rename from there is a copy, not the swap this is for.
-        if ($temporary === false || realpath(dirname($temporary)) !== realpath(dirname($target))) {
-            if (is_string($temporary) && is_file($temporary)) {
-                unlink($temporary);
-            }
-
-            throw new OauthError('Could not create a file in ' . dirname($target) . ' to save credentials in.');
-        }
-
-        if (!chmod($temporary, 0o600) || file_put_contents($temporary, $json . "\n") === false || !rename($temporary, $target)) {
-            if (is_file($temporary)) {
-                unlink($temporary);
-            }
-
-            throw new OauthError("Could not write {$this->path}.");
-        }
+        CredentialFile::write($this->path, $this->data);
     }
 
     /**

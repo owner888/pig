@@ -45,7 +45,8 @@ final readonly class AuthLogout
         // A provider an extension registers is not known here, so a stored credential of its id
         // matches by the id alone — as upstream's.
         $id = $provider['id'] ?? $ref;
-        $stored = $this->auth->entry($id) !== null ? $id : null;
+        $stored = $this->auth->entry($id) !== null || $this->auth->listAccounts($id) !== []
+            ? $id : null;
 
         if ($provider === null && $stored === null) {
             $ids = $this->auth->providers();
@@ -67,7 +68,7 @@ final readonly class AuthLogout
         $kind = $this->auth->kind($stored);
         $this->auth->remove($stored);
 
-        ($this->write)($kind === 'oauth'
+        ($this->write)($kind !== 'api_key'
             ? "Logged out of {$name}."
             : "Removed stored API key for {$name}. Environment variables and models.json config are unchanged.");
 

@@ -651,9 +651,10 @@ line and web panel, in two looks (one said what was left, the other what was use
 - The registry is process-wide like web panels (`ExtensionApi::usageSources()`), forgotten and
   rebuilt on `/reload`.
 
-The provider account-management surface (`ExtensionApi::auth()` and `Auth::useSecondStore()`)
-remains for extensions that actually maintain accounts. Ordinary usage and model requests do not
-need the mutable auth store. Likewise, native live-event rendering and native cards embedded in
-historical custom messages have distinct callers; the historical card factory is not a second
-execution path.
+Provider account management now belongs to core: `Provider(managedAccounts: true)` opts in through
+`registerProvider()` and receives a provider-scoped `ProviderAccountAccess`, not the mutable `Auth`.
+The former `ExtensionApi::auth()` and `Auth::useSecondStore()` are removed. Account selection is
+explicit, not a request retry. Ordinary usage and model requests use `ModelRegistry`.
+Native live-event rendering and native cards embedded in historical custom messages have distinct
+callers; the historical card factory is not a second execution path.
 

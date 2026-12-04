@@ -51,6 +51,17 @@ The fetch runs in a fiber and may make network calls. A callback that needs prov
 
 ---
 
+## Core-managed provider accounts (`registerProvider`)
+
+An OAuth provider can opt in with `new Provider(..., managedAccounts: true)` when calling the existing `registerProvider()` method (default `false`). Its login and refresh flow must supply and preserve a stable `accountId`. Explicit login then retains the previous account. Registration returns a `ProviderAccountAccess` capability only for that provider (`null` otherwise); it becomes invalid when the provider is replaced or unregistered. `ExtensionApi::auth()` and `Auth::useSecondStore()` are removed.
+
+- `list()` returns account metadata (`id`, `label`, `active`, `expires`, `projectId`), not credentials.
+- `select($id)` and `remove($id)` change the explicitly named account only; call them from an idle user command or authorized Web panel action, never as a request retry. Removing the active account leaves no active account.
+- `importLegacy($decode, $legacyIdentity = null)` is an explicit, one-time import of the provider's old `<provider>-accounts.json` beside the credential file. The strict decoder returns a list of `OauthCredentials`; an optional provider identity callback accepts the old recorded email. The core retains the current credential, newer records and original backup. Unidentified or ambiguous records stop the import.
+- `persistent()` reports whether the runtime has persistent credential storage. `identityForAccess($access)` matches an already-known token for account-scoped reporting; neither returns a storage path or raw credential.
+
+Use `ModelRegistry::getProviderAuth()` for ordinary requests and usage, and `getSettings()` for configuration. Core owns storage and refresh; extensions must not keep a second live account store. See [Credential commands](/docs/latest/cli#credential-commands) for manual management. No automatic account switching is enabled.
+
 ## Add an external Agent to `/model` (`registerExternalAgent`)
 
 An external Agent such as an ACP client is not a model Provider. Register an `ExternalAgentChoice` to add its action to the terminal `/model` picker and its command completion without inventing a `Model`. The selection callback receives the session context and an optional explicit model ID; `/model <agent-id>` selects the Agent and `/model <agent-id>/<model-id>` passes the latter. Once its local state is active, `/model` is delegated to that Agent and the existing footer model line displays its returned label and optional context text. The state callback must be cheap and must not perform I/O; null means inactive. The extension owns input routing and session policy. Native pig model registrations and global defaults are unchanged.
@@ -442,7 +453,7 @@ A tool registered with a built-in's name replaces the built-in. For something li
 - **[pig-computer](/docs/latest/computer)**: native macOS desktop control (screenshots, mouse, keyboard, apps) for Computer Use. A package of its own: `pig install git:github.com/owner888/pig-computer`.
 - **[pig-web-search](https://github.com/owner888/pig-web-search)**: Multi-provider web search (`web_search`), page and PDF reading (`fetch_content`), stored results (`get_search_content`), the live DOM from a headless Chrome (`browse_web_page`), and `/search`. A package of its own: `pig install git:github.com/owner888/pig-web-search`.
 - **[pig-vless](/docs/latest/vless)**: a VLESS inbound beside the agent so a phone can proxy through this machine (TCP, optional TLS).
-- **[pig-antigravity](https://github.com/owner888/pig-antigravity)**: the Antigravity provider (Gemini and Claude models through a Google account), multi-account rotation, quota tracking, Google Search grounding and image generation. A package of its own: `pig install git:github.com/owner888/pig-antigravity`.
+- **[pig-antigravity](https://github.com/owner888/pig-antigravity)**: the Antigravity provider (Gemini and Claude models through a Google account), core-managed accounts with explicit selection, quota tracking, Google Search grounding and image generation. A package of its own: `pig install git:github.com/owner888/pig-antigravity`.
 - **[pig-gemini-video](https://github.com/owner888/pig-gemini-video)**: hands a local video to Gemini and brings its answer back as text, whatever model is in use (`analyze_video` and `/gemini-video`). Uses a Gemini API key, or the Antigravity sign-in when `pig-antigravity` is installed too. A package of its own: `pig install git:github.com/owner888/pig-gemini-video`.
 - **[pig-android-use](/docs/latest/android)**: operate an Android phone over ADB — view tree, taps, typing, screenshots, and a background screen the person does not see (`android_*` tools and `/android`). A package of its own: `pig install git:github.com/owner888/pig-android-use`.
 - **[pig-permission-gate](https://github.com/owner888/pig-permission-gate)**: stands between the model and `bash` — blocks `rm -rf /` and `~`, asks before `sudo`, `dd`, `git reset --hard` and the like, and turns `rm` into a move to the Trash (or `_to_delete/` where there is no `trash`). A package of its own: `pig install git:github.com/owner888/pig-permission-gate`.

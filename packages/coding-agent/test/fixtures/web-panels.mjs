@@ -17,11 +17,12 @@ assert.ok(accounts.includes('&lt;b&gt;bad&lt;/b&gt;'), 'a problem is text too');
 assert.ok(accounts.includes('<span class="panel-item-meta tone-error">token expired</span>'));
 
 // The buttons carry their action, arguments and question for `openPanel()`.
-assert.ok(accounts.includes('data-action="rotate"'));
+assert.ok(accounts.includes('data-action="migrate"'));
+assert.ok(accounts.includes('data-confirm="Stop other sessions and the old account extension before importing. The original file will be retained. Continue?"'));
 assert.ok(accounts.includes(`data-action="activate" data-args="${'{"id":"a2"}'.replace(/"/g, '&quot;')}"`));
 assert.equal((accounts.match(/data-action="remove"/g) || []).length, 2);
 assert.ok(accounts.includes('class="mini-btn panel-action danger"'));
-assert.ok(accounts.includes('data-confirm="Forget &lt;two&gt;@example.com? Its tokens are removed from this machine."'));
+assert.ok(accounts.includes('data-confirm="Forget &lt;two&gt;@example.com from pig? Any legacy backup is retained."'));
 
 // A meter: its share as a number and a bar, and what it says under it.
 const meter = blocksToHtml([{ type: 'meter', label: 'Weekly limit', value: 0.15, detail: 'resets in 1h 30m' }]);

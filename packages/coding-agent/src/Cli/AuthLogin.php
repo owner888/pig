@@ -24,7 +24,7 @@ use Pig\Tui\Process;
 use Throwable;
 
 /**
- * `pig auth login <provider> [--api-key] [--no-browser]` — upstream's `runAuthLogin()`
+ * `pig auth login <provider> [--api-key] [--no-browser] [--add-account]` — upstream's `runAuthLogin()`
  * (`cli/auth-login.ts`): log in from the shell and exit, without starting a session, as `/login`
  * does inside one.
  *
@@ -32,13 +32,14 @@ use Throwable;
  * method (Anthropic's copy-code, OpenAI's device code) says so, and `--no-browser` takes it instead,
  * asking only when there are several. `--api-key` saves an API key; a provider without account
  * sign-in asks for one anyway, since that is its only way in. Then the provider's catalog is fetched.
+ * pig's explicit `--add-account` retains the previous OAuth account only for stable identities.
  *
  * The providers are the built-in ones and `models.json`'s — no extensions, as upstream loads none
  * here.
  */
 final class AuthLogin
 {
-    public const string USAGE = 'pig auth login <provider> [--api-key] [--no-browser]';
+    public const string USAGE = 'pig auth login <provider> [--api-key] [--no-browser] [--add-account]';
 
     /** Upstream's `AbortSignal.timeout(15_000)` around the catalog refresh. */
     private const float REFRESH_TIMEOUT = 15.0;
@@ -138,6 +139,11 @@ final class AuthLogin
 
             return 1;
         }
+        if ($request['addAccount'] && $type !== 'oauth') {
+            ($this->error)('--add-account requires OAuth sign-in with a stable account identity.');
+
+            return 1;
+        }
 
         try {
             $saved = $type === 'oauth'
@@ -152,6 +158,7 @@ final class AuthLogin
                     $signal,
                     $this->onSelect($request['browser'], $signal),
                     $this->getDeviceId,
+                    keepPreviousAccount: $request['addAccount'],
                 )
                 : $this->auth->loginApiKey(
                     $provider['id'],
@@ -186,18 +193,20 @@ final class AuthLogin
      * Upstream's `parseLoginRequest()`.
      *
      * @param list<string> $args
-     * @return array{provider: string, apiKey: bool, browser: bool}|string the request, or what is wrong
+     * @return array{provider: string, apiKey: bool, browser: bool, addAccount: bool}|string the request, or what is wrong
      */
     private static function parse(array $args): array|string
     {
         $usage = 'Usage: ' . self::USAGE;
-        $request = ['provider' => '', 'apiKey' => false, 'browser' => true];
+        $request = ['provider' => '', 'apiKey' => false, 'browser' => true, 'addAccount' => false];
 
         foreach ($args as $arg) {
             if ($arg === '--api-key') {
                 $request['apiKey'] = true;
             } elseif ($arg === '--no-browser') {
                 $request['browser'] = false;
+            } elseif ($arg === '--add-account') {
+                $request['addAccount'] = true;
             } elseif (str_starts_with($arg, '-') || $request['provider'] !== '') {
                 return $usage;
             } else {
@@ -207,6 +216,10 @@ final class AuthLogin
 
         if ($request['provider'] === '') {
             return $usage;
+        }
+
+        if ($request['apiKey'] && $request['addAccount']) {
+            return '--add-account is only supported for OAuth sign-in.';
         }
 
         if ($request['apiKey'] && !$request['browser']) {
