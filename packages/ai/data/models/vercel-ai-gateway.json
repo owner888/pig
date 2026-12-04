@@ -715,6 +715,40 @@
     },
     {
         "type": "chat",
+        "id": "alibaba/qwen4-35b-a3b",
+        "name": "Qwen 4 35B A3B",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.06,
+            "output": 0.36,
+            "cacheRead": 0.003,
+            "cacheWrite": 0.075
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 262144,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "alibaba/qwen4-max",
         "name": "Qwen 4 Max",
         "api": "anthropic-messages",
@@ -4442,6 +4476,40 @@
         },
         "contextWindow": 1000000,
         "maxTokens": 524288,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "minimax/minimax-m4",
+        "name": "MiniMax M4",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.8,
+            "output": 3.1,
+            "cacheRead": 0.05,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 262144,
         "compat": {
             "allowEmptySignature": true
         },

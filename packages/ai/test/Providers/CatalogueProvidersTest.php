@@ -195,7 +195,7 @@ final class CatalogueProvidersTest extends TestCase
 
     public function testTheQwenTokenPlansReasoningEffortModelsSayAndSendTheirLevels(): void
     {
-        foreach ([['qwen-token-plan', 'glm-5'], ['qwen-token-plan-cn', 'deepseek-v4-flash-0731'], ['qwen-token-plan-individual', 'deepseek-v4-pro-0813']] as [$provider, $id]) {
+        foreach ([['qwen-token-plan', 'glm-5.1'], ['qwen-token-plan-cn', 'deepseek-v4-flash-0731'], ['qwen-token-plan-individual', 'deepseek-v4-pro-0813']] as [$provider, $id]) {
             $model = self::model($provider, $id);
 
             // models.dev lists `low` for the DeepSeek V4 rows since the 2026-11-30 regeneration.

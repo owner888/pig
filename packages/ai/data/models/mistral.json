@@ -703,7 +703,8 @@
             "max": "max"
         },
         "input": [
-            "text"
+            "text",
+            "image"
         ],
         "cost": {
             "input": 1.4,
@@ -712,6 +713,16 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 128000
+        "maxTokens": 128000,
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
     }
 ]

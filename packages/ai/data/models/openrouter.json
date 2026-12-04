@@ -2337,7 +2337,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.045,
+            "input": 0.0458,
             "output": 0.27,
             "cacheRead": 0.035,
             "cacheWrite": 0.0
@@ -2456,8 +2456,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.86711,
-            "output": 1.5228,
+            "input": 0.89,
+            "output": 1.5069,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
@@ -2492,9 +2492,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.2304,
+            "input": 0.2951,
             "output": 4.4,
-            "cacheRead": 0.23,
+            "cacheRead": 0.3,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -4552,9 +4552,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.225,
-            "cacheRead": 0.015,
+            "input": 0.3,
+            "output": 0.9,
+            "cacheRead": 0.06,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -4973,13 +4973,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.25,
-            "output": 1.1,
-            "cacheRead": 0.03,
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.04,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
-        "maxTokens": 117964,
+        "maxTokens": 16384,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -5526,6 +5526,52 @@
         },
         "contextWindow": 524288,
         "maxTokens": 512000,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "minimax/minimax-m4",
+        "name": "MiniMax: MiniMax M4",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.8,
+            "output": 3.1,
+            "cacheRead": 0.05,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 524288,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -6808,13 +6854,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.05,
+            "input": 0.06,
             "output": 0.16,
-            "cacheRead": 0.01,
+            "cacheRead": 0.03,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "contextWindow": 262144,
+        "maxTokens": 32768,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12745,9 +12791,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.116,
-            "output": 0.867,
-            "cacheRead": 0.104,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13583,32 +13629,6 @@
     },
     {
         "type": "chat",
-        "id": "ricursiveai/ripple-65b-preview",
-        "name": "Ricursive: Ripple 65B Preview",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": true,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.1,
-            "output": 0.3,
-            "cacheRead": 0.025,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1048576,
-        "maxTokens": 131072,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        }
-    },
-    {
-        "type": "chat",
         "id": "sakana/fugu-max",
         "name": "Sakana: Fugu Max",
         "api": "openai-completions",
@@ -13785,9 +13805,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.95,
-            "output": 4.0,
-            "cacheRead": 0.15,
+            "input": 1.9,
+            "output": 6.0,
+            "cacheRead": 0.3,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13908,8 +13928,8 @@
             "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1000000,
-        "maxTokens": 64000,
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16060,9 +16080,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.22968,
-            "output": 0.68904,
-            "cacheRead": 0.007308,
+            "input": 0.2951,
+            "output": 4.4,
+            "cacheRead": 0.3,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16095,13 +16115,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.04488,
-            "output": 0.13464,
-            "cacheRead": 0.001428,
+            "input": 0.0456,
+            "output": 0.27,
+            "cacheRead": 0.035,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 384000,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -16896,13 +16916,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.7,
-            "output": 2.2,
-            "cacheRead": 0.13,
+            "input": 1.2,
+            "output": 4.0,
+            "cacheRead": 0.22,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -18010,6 +18030,38 @@
         "compat": {
             "imageInput": "state-image-urls",
             "sendImageOptInHeader": false
+        }
+    },
+    {
+        "type": "image",
+        "id": "black-forest-labs/flux-3-1-image",
+        "name": "Black Forest Labs: FLUX 3.1 Image",
+        "api": "openrouter-images",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "input": [
+            "text",
+            "image"
+        ],
+        "output": [
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0,
+            "imageOutput": 1.796407
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
         }
     },
     {
@@ -19395,6 +19447,27 @@
                     "jpegQuality": 80
                 }
             }
+        }
+    },
+    {
+        "type": "image",
+        "id": "recraft/recraft-v2",
+        "name": "Recraft: Recraft V2",
+        "api": "openrouter-images",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "input": [
+            "text"
+        ],
+        "output": [
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0,
+            "imageOutput": 5.269461
         }
     },
     {

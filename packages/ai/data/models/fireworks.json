@@ -537,7 +537,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 512000,
+        "maxTokens": 524288,
         "compat": {
             "forceAdaptiveThinking": true,
             "supportsEagerToolInputStreaming": false,
