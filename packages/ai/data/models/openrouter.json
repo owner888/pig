@@ -2240,9 +2240,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.26,
-            "output": 0.38,
-            "cacheRead": 0.13,
+            "input": 0.259,
+            "output": 0.8,
+            "cacheRead": 0.14,
             "cacheWrite": 0.0
         },
         "contextWindow": 163840,
@@ -2456,8 +2456,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.89,
-            "output": 1.5069,
+            "input": 0.82824,
+            "output": 1.5358,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
@@ -2492,9 +2492,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.2951,
+            "input": 0.202,
             "output": 4.4,
-            "cacheRead": 0.3,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2529,7 +2529,7 @@
             "image"
         ],
         "cost": {
-            "input": 0.0505,
+            "input": 0.0503,
             "output": 0.48,
             "cacheRead": 0.018,
             "cacheWrite": 0.0
@@ -5482,9 +5482,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.015,
+            "input": 0.075,
+            "output": 0.3,
+            "cacheRead": 0.0075,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -13410,6 +13410,52 @@
     },
     {
         "type": "chat",
+        "id": "qwen/qwen4-35b-a3b",
+        "name": "Qwen: Qwen4 35B A3B",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.06,
+            "output": 0.36,
+            "cacheRead": 0.003,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 65536,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "qwen/qwen4-max",
         "name": "Qwen: Qwen4 Max",
         "api": "openai-completions",
@@ -16080,9 +16126,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.2951,
-            "output": 4.4,
-            "cacheRead": 0.3,
+            "input": 0.20196,
+            "output": 0.60588,
+            "cacheRead": 0.006426,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
