@@ -525,6 +525,24 @@ final class Auth
         return $this->withCredentialLock(fn (): array => $this->accounts->listing($provider, $this->entry($provider)));
     }
 
+    /** All managed account metadata, including providers with only inactive accounts. @internal */
+    public function accountGroups(): array
+    {
+        return $this->withCredentialLock(function (): array {
+            $ids = array_unique(array_map('strtolower', [...array_keys($this->data), ...array_keys($this->accounts->read())]));
+            sort($ids);
+            $groups = [];
+            foreach ($ids as $id) {
+                $rows = $this->accounts->listing($id, $this->entry($id));
+                if ($rows !== []) {
+                    $groups[$id] = $rows;
+                }
+            }
+
+            return $groups;
+        });
+    }
+
     /** Explicit selection only. No network request, automatic successor or retry. @internal */
     public function selectAccount(string $provider, string $accountId): void
     {

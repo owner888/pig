@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 
-// A real panel's blocks — pig-antigravity's accounts panel, frozen in `web-panels-blocks.json` for
-// pig's own suite and passed live by that package's — drawn by the page's `panels.js`.
+// The core provider account panel's actual blocks, drawn by the page's panels.js.
 const root = process.argv[2];
 const fixture = JSON.parse(Buffer.from(process.argv[3], 'base64').toString('utf8'));
 const { blocksToHtml, panelForCommand, placementOf } = await import(`${root}/panels.js`);
@@ -14,15 +13,16 @@ assert.equal((accounts.match(/class="panel-item active"/g) || []).length, 1);
 assert.ok(accounts.includes('&lt;two&gt;@example.com'));
 assert.ok(!accounts.includes('<two>'));
 assert.ok(accounts.includes('&lt;b&gt;bad&lt;/b&gt;'), 'a problem is text too');
-assert.ok(accounts.includes('<span class="panel-item-meta tone-error">token expired</span>'));
+assert.ok(accounts.includes('<span class="panel-item-meta tone-warning">token expired</span>'));
 
 // The buttons carry their action, arguments and question for `openPanel()`.
-assert.ok(accounts.includes('data-action="migrate"'));
-assert.ok(accounts.includes('data-confirm="Stop other sessions and the old account extension before importing. The original file will be retained. Continue?"'));
-assert.ok(accounts.includes(`data-action="activate" data-args="${'{"id":"a2"}'.replace(/"/g, '&quot;')}"`));
+const inactive = fixture.accounts.find(block => block.type === 'list').items.find(row => !row.active);
+const selectArgs = JSON.stringify(inactive.actions[0].args).replace(/"/g, '&quot;');
+assert.ok(accounts.includes(`data-action="select" data-args="${selectArgs}"`));
+assert.ok(accounts.includes('data-confirm="Stop other sessions using this provider before changing accounts. Continue?"'));
 assert.equal((accounts.match(/data-action="remove"/g) || []).length, 2);
 assert.ok(accounts.includes('class="mini-btn panel-action danger"'));
-assert.ok(accounts.includes('data-confirm="Forget &lt;two&gt;@example.com from pig? Any legacy backup is retained."'));
+assert.ok(accounts.includes('data-confirm="Remove &lt;two&gt;@example.com from pig? Legacy backups are not changed."'));
 
 // A meter: its share as a number and a bar, and what it says under it.
 const meter = blocksToHtml([{ type: 'meter', label: 'Weekly limit', value: 0.15, detail: 'resets in 1h 30m' }]);
@@ -54,9 +54,10 @@ assert.ok(tabs.includes('<div class="panel-tab-pane" data-tab="1" hidden><div cl
 assert.equal(blocksToHtml([{ type: 'tabs', tabs: [] }]), '');
 
 // A panel's commands open it: `/accounts` and the extension's own name.
-const panels = [{ id: 'antigravity.accounts', commands: ['accounts', 'antigravity.accounts'] }];
-assert.equal(panelForCommand(panels, '/accounts')?.id, 'antigravity.accounts');
-assert.equal(panelForCommand(panels, ' /antigravity.accounts ')?.id, 'antigravity.accounts');
+const panels = [{ id: 'provider-accounts', commands: ['accounts'] }];
+assert.equal(panelForCommand(panels, '/accounts')?.id, 'provider-accounts');
+assert.equal(panelForCommand(panels, ' /accounts ')?.id, 'provider-accounts');
+assert.equal(panelForCommand(panels, '/antigravity.accounts migrate'), null);
 assert.equal(panelForCommand(panels, '/accounts now'), null);
 assert.equal(panelForCommand([], '/accounts'), null);
 

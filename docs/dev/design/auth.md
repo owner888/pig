@@ -414,15 +414,23 @@ any legacy file can upgrade its identity without consuming the import marker.
 
 `Provider(managedAccounts: true)` opts in through the existing `registerProvider()` return value,
 `ProviderAccountAccess` (null for every other provider). The capability is bound to that registration
-and runtime, invalid after unregistration or replacement. It exposes account metadata, explicit
-select/remove, one-time import, whether storage is persistent and matching an already known token
-for account reporting. Neither raw credentials nor the `Auth` object nor its path are exposed.
+and runtime, invalid after unregistration or replacement. It exposes account metadata, one-time
+import, whether storage is persistent and matching an already known token for account reporting.
+The shared host UI owns selection and removal, so those mutation methods are not part of the
+extension capability. Neither raw credentials nor the `Auth` object nor its path are exposed.
 The option belongs to the registered provider, so reload takes it back with the provider registry.
 No new top-level extension method is added. Both `ExtensionApi::auth()` and `Auth::useSecondStore()`
 are removed. Ordinary commands, tools and usage callbacks use the standard runtime's ModelRegistry;
 settings use `getSettings()`.
 
-The Antigravity account panel and command now use that capability; its old mutable store and
-request-time account selection are removed. Only the strict legacy decoder remains. The user must
-stop other sessions and older extensions before migration; no real account files have been changed
-by tests. A common core TUI and Web account manager for every provider remains a later UI task.
+The shared `/accounts` TUI picker and Web `ProviderAccountsPanel` read `Auth::accountGroups()`
+(including archived-only providers) and use the same explicit core transitions as the CLI. The
+terminal reuses the existing login flow for `/accounts add <provider>` and asks before removing an
+account. The Web panel uses the existing admin gate and refuses changes while a tracked session
+is running or answering a dialog. `/logout` also lists providers with only inactive accounts.
+OAuth login remains in the terminal; the Web terminal drawer is available for it.
+
+Antigravity has no separate account panel or selection/removal command path now. Its old mutable
+store and request-time account selection are removed; only `/antigravity.accounts migrate` and
+its strict legacy decoder remain. Stop other sessions and older extensions before migration. No
+real account files have been changed by tests.

@@ -56,7 +56,7 @@ The fetch runs in a fiber and may make network calls. A callback that needs prov
 An OAuth provider can opt in with `new Provider(..., managedAccounts: true)` when calling the existing `registerProvider()` method (default `false`). Its login and refresh flow must supply and preserve a stable `accountId`. Explicit login then retains the previous account. Registration returns a `ProviderAccountAccess` capability only for that provider (`null` otherwise); it becomes invalid when the provider is replaced or unregistered. `ExtensionApi::auth()` and `Auth::useSecondStore()` are removed.
 
 - `list()` returns account metadata (`id`, `label`, `active`, `expires`, `projectId`), not credentials.
-- `select($id)` and `remove($id)` change the explicitly named account only; call them from an idle user command or authorized Web panel action, never as a request retry. Removing the active account leaves no active account.
+- Selecting and removing accounts are host operations in the shared `/accounts` UI or CLI, not extension capability methods. Removing the active account leaves no active account.
 - `importLegacy($decode, $legacyIdentity = null)` is an explicit, one-time import of the provider's old `<provider>-accounts.json` beside the credential file. The strict decoder returns a list of `OauthCredentials`; an optional provider identity callback accepts the old recorded email. The core retains the current credential, newer records and original backup. Unidentified or ambiguous records stop the import.
 - `persistent()` reports whether the runtime has persistent credential storage. `identityForAccess($access)` matches an already-known token for account-scoped reporting; neither returns a storage path or raw credential.
 

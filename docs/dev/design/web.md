@@ -156,8 +156,8 @@ extension an entry in the sidebar's Extensions group (hidden while there is none
 `placement: 'header'` a header button named by `label`, and a window. Where it goes is the
 extension's default; the header's 🧩 button lists every panel to open it or move it to the other
 place, which the developer wanted the person to decide — the move is kept in the browser
-(`pig_panel_placement`) and wins over the default. Antigravity's accounts panel defaults to the
-header as "🔑 账号", where the page's own button was. The developer
+(`pig_panel_placement`) and wins over the default. Core's unified Provider accounts panel defaults
+to the header, separate from Web user accounts. The developer
 chose described panels over extension JavaScript: `render` returns blocks (`WebPanel` lists them —
 heading, text, list of items with buttons, meter, card, actions, lazy) and `panels.js` draws them in
 the page's own components and theme, so a panel cannot read other tabs, the WebSocket or the
@@ -179,10 +179,12 @@ the panel from the prompt (`/accounts`) and join the `/` list.
 `/api/panels` (`Web\WebPanels`) answers from a fiber: the list, a panel or section
 (`GET /api/panels/<id>?locale=&section=`), an action (`POST` `{action, args, locale}`). Panels
 live in the shell process, and `/reload` forgets them
-(`forgetWebPanels()`). The Antigravity accounts panel is the first (`src/AccountsPanel.php`
-in the `owner888/pig-antigravity` package, its strings with it); the page has no accounts code,
-buttons or strings left. Regression tests: `WebPanelsTest` (the panel's blocks, kept as a fixture,
-through `panels.js` under Node), `AntigravityPanelTest` in the package, and
+(`forgetWebPanels()`). `HttpServer` adds host-owned Packages and Provider accounts panels after
+loading extensions. `ProviderAccountsPanel` uses the same admin gate and refuses account mutations
+while the server tracks a running session or pending dialogue. The former provider-specific account
+panel is gone; no extra browser renderer or endpoints were added. Regression tests: `WebPanelsTest`
+(the actual common account panel's blocks drawn by `panels.js`), `AntigravityPanelTest` in the package,
+and
 `WebModeTest::testAnExtensionsPanelIsServedFromAFiberInThePagesLanguage`.
 
 ## The folder a new conversation starts in

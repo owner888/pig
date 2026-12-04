@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test\Web;
 
 use PHPUnit\Framework\TestCase;
+use Pig\Ai\Utils\Oauth\OauthCredentials;
+use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\WebPanel;
 use Pig\CodingAgent\Web\WebPanels;
+use Pig\CodingAgent\Web\ProviderAccountsPanel;
 
 /**
  * An extension's panel in the page: `ExtensionApi::registerWebPanel()` and what `/api/panels`
@@ -212,24 +215,62 @@ final class WebPanelsTest extends TestCase
         $this->assertSame([], ExtensionApi::webPanels());
     }
 
+    public function testCoreAccountPanelGroupsProvidersAndOnlyChangesTheNamedAccount(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('first', new OauthCredentials('r-old', 'a-old', 1000, accountId: 'old'));
+        $old = $auth->listAccounts('first')[0]['id'];
+        $auth->setCredentials('first', new OauthCredentials('r-current', 'a-current', 2000, accountId: 'current'), keepPreviousAccount: true);
+        $auth->setCredentials('second', new OauthCredentials('r-other', 'a-other', 2000, accountId: 'other'));
+        $panel = (new ProviderAccountsPanel($auth))->webPanel();
+        ExtensionApi::putWebPanel($panel);
+        $path = '/api/panels/' . ProviderAccountsPanel::ID;
+        $blocks = self::ask($path)['body']['blocks'];
+        $this->assertSame(['first', 'second'], array_column(array_filter($blocks, static fn (array $block): bool => $block['type'] === 'heading'), 'text'));
+        $this->assertStringNotContainsString('a-current', json_encode($blocks));
+        $this->assertStringNotContainsString('r-old', json_encode($blocks));
+        $post = static fn (string $action, array $args): array => self::ask($path, ['method' => 'POST', 'body' => json_encode(['action' => $action, 'args' => $args])])['body'];
+        $this->assertFalse($post('select', ['provider' => 'second', 'id' => $old])['ok']);
+        $this->assertTrue($post('select', ['provider' => 'first', 'id' => $old])['ok']);
+        $this->assertSame('a-old', $auth->credentials('first')?->access);
+        $this->assertSame('a-other', $auth->credentials('second')?->access);
+        $this->assertTrue($post('remove', ['provider' => 'first', 'id' => $old])['ok']);
+        $this->assertNull($auth->credentials('first'));
+        $this->assertCount(1, $auth->accountGroups()['first']);
+    }
+
+    public function testCoreAccountPanelRefusesChangesWhileTheHostReportsABusySession(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('probe', new OauthCredentials('r-old', 'a-old', 1000, accountId: 'old'));
+        $old = $auth->listAccounts('probe')[0]['id'];
+        $auth->setCredentials('probe', new OauthCredentials('r-current', 'a-current', 2000, accountId: 'current'), keepPreviousAccount: true);
+        ExtensionApi::putWebPanel((new ProviderAccountsPanel($auth, static fn (): bool => false))->webPanel());
+        $response = self::ask('/api/panels/' . ProviderAccountsPanel::ID, ['method' => 'POST', 'body' => json_encode(['action' => 'select', 'args' => ['provider' => 'probe', 'id' => $old]])]);
+        $this->assertFalse($response['body']['ok']);
+        $this->assertStringContainsString('Wait for the current Web sessions', $response['body']['error']);
+        $this->assertSame('a-current', $auth->credentials('probe')?->access);
+    }
+
     public function testThePageDrawsWhatAPanelDescribes(): void
     {
-        // The page's own `panels.js`, under Node, drawing a real panel's blocks: an accounts list
-        // with its buttons (its quota moved to the Usage panel). The blocks are the ones
-        // pig-antigravity's accounts panel described when it left pig to become a package, frozen
-        // in `fixtures/web-panels-blocks.json` — that package still runs this script on its live
-        // blocks, and this keeps the page's half tested where the page lives.
+        // Draw the actual common account panel, not a second frozen provider-specific fixture.
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
             $this->markTestSkipped('node is not available to run the browser code');
         }
 
+        $auth = Auth::inMemory();
+        $now = 1_800_000_000_000;
+        $auth->setCredentials('antigravity', new OauthCredentials('r-two', 'a-two', $now - 1, email: '<two>@example.com', accountId: 'two'));
+        $auth->setCredentials('antigravity', new OauthCredentials('r-one', 'a-one', $now + 30 * 60_000, email: 'one@example.com', accountId: 'one'), keepPreviousAccount: true);
+        $fixture = ['accounts' => [...(new ProviderAccountsPanel($auth))->render('en', $now), ['type' => 'text', 'text' => '<b>bad</b>', 'tone' => 'error']]];
         $fixtures = dirname(__DIR__) . '/fixtures';
         $out = [];
         $code = 0;
         exec(escapeshellarg($node) . ' ' . escapeshellarg("{$fixtures}/web-panels.mjs")
             . ' ' . escapeshellarg((string) realpath(dirname(__DIR__, 2) . '/src/Web/assets/js'))
-            . ' ' . escapeshellarg(base64_encode((string) file_get_contents("{$fixtures}/web-panels-blocks.json"))) . ' 2>&1', $out, $code);
+            . ' ' . escapeshellarg(base64_encode(json_encode($fixture, JSON_THROW_ON_ERROR))) . ' 2>&1', $out, $code);
         $this->assertSame(0, $code, implode("\n", $out));
         $this->assertStringContainsString('Web panels: passed', implode("\n", $out));
     }

@@ -13,7 +13,9 @@ Run `/login` and select a provider. pig guides you through its OAuth or API-key 
 
 On a remote or headless machine, an OAuth callback may not reach the local process. When prompted, paste the final redirect URL or authorization code back into pig.
 
-Run `/logout` and select a provider to remove its stored credential. This does not unset environment variables, remove authentication from `models.json`, or revoke the credential at the provider.
+Run `/accounts` to list saved OAuth accounts by provider, select an inactive account, or confirm removal of a named account. In the terminal, `/accounts add <provider>` uses the existing OAuth sign-in and retains the previous account. The provider must supply a stable `accountId`; ordinary API keys and older unidentified credentials are not included. The Web header's **Provider accounts** panel (also `/accounts`) lists and manages the same accounts; use the terminal for OAuth login. Stop other sessions using the provider before selecting; there is no automatic account switching.
+
+Run `/logout` and select a provider to remove its stored credentials, including inactive managed accounts. This does not unset environment variables, remove authentication from `models.json`, or revoke the credential at the provider.
 
 `auth.json` can contain API keys and OAuth tokens. Keep it private and do not commit it.
 

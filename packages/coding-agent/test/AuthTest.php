@@ -288,7 +288,8 @@ final class AuthTest extends TestCase
         $this->assertSame(['one'], array_column($capability->list(), 'label'));
         $this->assertSame('one', $capability->identityForAccess('a-one'));
         $this->assertNull($capability->identityForAccess('a-two'));
-        $this->assertThrows(OauthError::class, fn () => $capability->select($auth->listAccounts('two')[0]['id']));
+        $this->assertFalse(method_exists($capability, 'select'));
+        $this->assertFalse(method_exists($capability, 'remove'));
         $api->unregisterProvider('one');
         $this->assertThrows(\RuntimeException::class, fn () => $capability->list());
         $this->assertSame('a-two', $auth->credentials('two')?->access);

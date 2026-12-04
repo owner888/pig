@@ -882,6 +882,7 @@ final class WebModeTest extends TestCase
                 $panels = array_column($get('/api/panels?locale=zh-CN')['panels'], null, 'id');
                 $this->assertSame(['id' => 'probe.panel', 'title' => '探针', 'label' => '探针', 'icon' => '', 'commands' => ['probe'], 'placement' => 'sidebar'], $panels['probe.panel']);
                 $this->assertSame(['id' => 'packages', 'title' => '插件', 'label' => '插件', 'icon' => '🧩', 'commands' => ['packages'], 'placement' => 'header'], $panels['packages']);
+                $this->assertSame(['id' => 'provider-accounts', 'title' => '模型账号', 'label' => '模型账号', 'icon' => '👤', 'commands' => ['accounts'], 'placement' => 'header'], $panels['provider-accounts']);
                 $this->assertSame([['type' => 'text', 'text' => 'zh-CN:main']], $get('/api/panels/probe.panel?locale=zh-CN')['blocks']);
                 $this->assertSame([['type' => 'text', 'text' => 'en:slow']], $get('/api/panels/probe.panel?locale=en&section=slow')['blocks']);
 

@@ -11,7 +11,7 @@ use Pig\Ai\Utils\Oauth\OauthCredentials;
 use Pig\CodingAgent\Auth;
 use RuntimeException;
 
-/** Provider-scoped account operations. No credential store, paths or raw tokens are exposed. */
+/** Provider-scoped metadata and legacy import. Selection and removal belong to the host UI. */
 final readonly class ProviderAccountAccess
 {
     /** @internal Created only by registerProvider() for an opted-in provider. */
@@ -32,18 +32,6 @@ final readonly class ProviderAccountAccess
     public function list(): array
     {
         return $this->auth->listAccounts($this->id());
-    }
-
-    /** Explicit account selection from a user command or authorized panel action. */
-    public function select(string $accountId): void
-    {
-        $this->auth->selectAccount($this->id(), $accountId);
-    }
-
-    /** Explicit removal; never implicitly selects a successor. */
-    public function remove(string $accountId): void
-    {
-        $this->auth->removeAccount($this->id(), $accountId);
     }
 
     /**

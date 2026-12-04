@@ -14,7 +14,9 @@ Extensions, prompt templates, and skills can add commands. The command menu in p
 | `/thinking [level]` | Set the thinking level |
 | `/scoped-models` | Enable or disable models for `Ctrl+P` cycling; `Ctrl+S` saves the selection as `enabledModels` |
 | `/login [provider]` | Add provider authentication |
-| `/logout` | Remove provider authentication |
+| `/accounts` | Manage saved OAuth accounts with stable identities; terminal picker or Web Provider accounts panel |
+| `/accounts add <provider>` | Add an OAuth account in the terminal while retaining the previous account |
+| `/logout` | Remove a provider's stored credentials, including inactive managed accounts |
 | `/skills` | List the skills the model can use and where each came from |
 | `/tools` | List the tools the model can call, built-in and loaded |
 

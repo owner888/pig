@@ -119,6 +119,7 @@ Type `/` in the input field to trigger command autocompletion:
 - `/name [title]`: Rename the session
 - `/compact`: Compact long context
 - `/doctor`: Run system diagnostics
+- `/accounts`: Open **Provider accounts** (also in the header's `⋯` menu). This administrator-only panel lists stable OAuth accounts grouped by model provider, their active state and token expiry. Select or remove a named account explicitly; changes are refused while a tracked Web session is running. It is separate from Web user accounts. Use the terminal or terminal drawer for `/accounts add <provider>` to add an OAuth account; no automatic switching.
 
 ### 6. Internationalization & Language Pack Import/Export (Telegram-Style)
 Click the **`[中 / EN]`** button in the top-right header to bring up the centered frosted-glass Language Settings modal:

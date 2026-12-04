@@ -5486,6 +5486,90 @@ final class InteractiveModeTest extends TestCase
         }
     }
 
+    public function testSlashAccountsSelectsTheExactStoredAccount(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-old', 'a-old', 1, email: 'old@example', accountId: 'old'));
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-new', 'a-new', \Pig\Ai\Timestamp::nowMs() + 30 * 60_000, email: 'new@example', accountId: 'new'), keepPreviousAccount: true);
+        $this->start(auth: $auth);
+        $this->type('/accounts');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringContainsString('old@example', $this->screen());
+        $this->assertStringContainsString('new@example (active)', $this->screen());
+        $this->assertStringContainsString('token expired', $this->screen());
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Use account', $this->screen());
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertSame('a-old', $auth->credentials('openai-codex')?->access);
+        $this->assertStringContainsString('Account selected.', $this->screen());
+    }
+
+    public function testSlashAccountsRemovalIsConfirmedAndDoesNotSelectASuccessor(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-old', 'a-old', PHP_INT_MAX, accountId: 'old'));
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-new', 'a-new', PHP_INT_MAX, accountId: 'new'), keepPreviousAccount: true);
+        $this->start(auth: $auth);
+        $this->type('/accounts');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringContainsString('Remove this account from pig?', $this->screen());
+        $this->assertSame('new', $auth->credentials('openai-codex')?->accountId);
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertNull($auth->credentials('openai-codex'));
+        $this->assertSame([false], array_column($auth->listAccounts('openai-codex'), 'active'));
+    }
+
+    public function testSlashAccountsAddUsesTheExistingLoginFlowAndRetainsThePreviousIdentity(): void
+    {
+        $flow = new class implements OauthFlow {
+            public function id(): string { return 'zzp-accounts'; }
+            public function label(): string { return 'Probe accounts'; }
+            public function isSubscription(): bool { return false; }
+            public function login(\Closure $onAuth, \Closure $onPrompt, ?\Closure $onProgress = null, ?\Pig\Async\AbortSignal $signal = null, ?\Closure $onSelect = null): ?OauthCredentials
+            {
+                return new OauthCredentials('r-new', 'a-new', PHP_INT_MAX, accountId: 'new');
+            }
+            public function refresh(OauthCredentials $credentials): OauthCredentials { return $credentials; }
+            public function apiKey(OauthCredentials $credentials): string { return $credentials->access; }
+        };
+        ProviderRegistry::register(new \Pig\Ai\Extension\Provider('zzp-accounts', 'Probe accounts', [], oauth: $flow));
+        try {
+            $auth = Auth::inMemory();
+            $auth->setCredentials('zzp-accounts', new OauthCredentials('r-old', 'a-old', PHP_INT_MAX, accountId: 'old'));
+            $this->start(auth: $auth);
+            $this->type('/accounts add zzp-accounts');
+            $this->type(self::ENTER);
+            $this->settle();
+            $this->assertSame(['old', 'new'], array_column($auth->listAccounts('zzp-accounts'), 'label'));
+            $this->assertSame('new', $auth->credentials('zzp-accounts')?->accountId);
+        } finally {
+            ProviderRegistry::forget();
+        }
+    }
+
+    public function testSlashLogoutAlsoListsProvidersWithOnlyInactiveAccounts(): void
+    {
+        $auth = Auth::inMemory();
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-old', 'a-old', PHP_INT_MAX, accountId: 'old'));
+        $auth->setCredentials('openai-codex', new OauthCredentials('r-new', 'a-new', PHP_INT_MAX, accountId: 'new'), keepPreviousAccount: true);
+        $active = array_values(array_filter($auth->listAccounts('openai-codex'), static fn (array $row): bool => $row['active']))[0];
+        $auth->removeAccount('openai-codex', $active['id']);
+        $this->start(auth: $auth);
+        $this->type('/logout');
+        $this->type(self::ENTER);
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertSame([], $auth->listAccounts('openai-codex'));
+    }
+
     public function testSlashLogoutWithNothingSignedInSaysSo(): void
     {
         $this->start(auth: Auth::inMemory());

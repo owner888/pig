@@ -2842,6 +2842,7 @@ final class InteractiveMode
         ['commit', 'Review changes and commit with Conventional Commits message'],
         ['web', 'Browser UI server & daemon (/web [start|stop|status|restart] [port])'],
         ['login', 'Configure provider authentication'],
+        ['accounts', 'Manage OAuth accounts (/accounts add <provider>)'],
         ['logout', 'Remove provider authentication'],
         ['theme', 'Switch themes: a picker that previews, or /theme <name>'],
         ['settings', 'Change what is switchable, and see what it is set to'],
@@ -2949,6 +2950,7 @@ final class InteractiveMode
             'commit' => $this->handleCommitCommand(trim(substr($text, strlen($name) + 1))),
             'web' => $this->handleWebCommand(trim(substr($text, strlen($name) + 1))),
             'login' => $this->handleLoginCommand(trim(substr($text, strlen($name) + 1))),
+            'accounts' => $this->showProviderAccounts(trim(substr($text, strlen($name) + 1))),
             'logout' => $this->showLogoutSelector(),
             'theme' => $this->handleThemeCommand(trim(substr($text, strlen($name) + 1))),
             'settings' => $this->showSettings(),
@@ -6619,6 +6621,98 @@ final class InteractiveMode
         $this->showOverlay($selector);
     }
 
+    /** Core account picker. The selected row's provider and opaque id are captured, not its index. */
+    private function showProviderAccounts(string $args): void
+    {
+        if ($this->auth === null) {
+            $this->sayWarning('This session has nowhere to keep a sign-in.');
+
+            return;
+        }
+        if (!$this->session->isIdle() || $this->signingIn !== null) {
+            $this->sayWarning('Wait for the current turn or sign-in to finish before changing accounts.');
+
+            return;
+        }
+        if (str_starts_with($args, 'add ')) {
+            $id = trim(substr($args, 4));
+            $flow = Auth::signIn($id);
+            if ($flow === null) {
+                $this->sayWarning('Use /accounts add <OAuth provider id>.');
+
+                return;
+            }
+            $this->signIn($flow, keepPreviousAccount: true);
+
+            return;
+        }
+        if ($args !== '') {
+            $this->sayWarning('Use /accounts or /accounts add <provider>.');
+
+            return;
+        }
+
+        Async::spawn(function (): void {
+            try {
+                $choices = [];
+                $now = \Pig\Ai\Timestamp::nowMs();
+                foreach ($this->auth->accountGroups() as $provider => $rows) {
+                    $name = \Pig\CodingAgent\ProviderAccountView::name($provider);
+                    foreach ($rows as $row) {
+                        $label = (count($choices) + 1) . '. ' . TreeList::oneLine($name . ' · ' . $row['label'])
+                            . ($row['active'] ? ' (active)' : '') . ' · ' . \Pig\CodingAgent\ProviderAccountView::expiry($row['expires'], $now);
+                        $choices[$label] = ['provider' => $provider, ...$row];
+                    }
+                }
+                if (!$this->session->isIdle() || $this->signingIn !== null) {
+                    $this->sayWarning('Wait for the current turn or sign-in to finish.');
+
+                    return;
+                }
+                if ($choices === []) {
+                    $this->say('No managed OAuth accounts. Use /accounts add <provider>; older credentials may require migration.');
+
+                    return;
+                }
+                $this->showListPicker('Provider accounts', array_keys($choices), function (string $label) use ($choices): void {
+                    $row = $choices[$label];
+                    $actions = $row['active'] ? ['Remove account'] : ['Use account', 'Remove account'];
+                    $this->showListPicker(TreeList::oneLine(\Pig\CodingAgent\ProviderAccountView::name($row['provider']) . ' · ' . $row['label']), $actions, function (string $action) use ($row): void {
+                        Async::spawn(function () use ($row, $action): void {
+                            if (!$this->session->isIdle() || $this->signingIn !== null) {
+                                $this->sayWarning('Wait for the current turn or sign-in to finish.');
+
+                                return;
+                            }
+                            try {
+                                if ($action === 'Remove account') {
+                                    if (!$this->ui->confirm('Remove account', 'Remove this account from pig? Legacy backups are not changed.')) {
+                                        return;
+                                    }
+                                    if (!$this->session->isIdle() || $this->signingIn !== null) {
+                                        $this->sayWarning('Wait for the current turn or sign-in to finish.');
+
+                                        return;
+                                    }
+                                    $this->auth->removeAccount($row['provider'], $row['id']);
+                                    $this->say('Account removed.');
+                                } else {
+                                    $this->auth->selectAccount($row['provider'], $row['id']);
+                                    $this->say('Account selected.');
+                                }
+                                $this->footer->invalidate();
+                            } catch (Throwable $problem) {
+                                $this->sayError($problem->getMessage());
+                            }
+                        });
+                    });
+                });
+            } catch (Throwable $problem) {
+                $this->sayError($problem->getMessage());
+            }
+        });
+    }
+
     /**
      * Upstream's `showOAuthSelector("logout")`: the credentials `/login` stored, and only those —
      * environment variables and `models.json` are not something it can take away.
@@ -6630,11 +6724,23 @@ final class InteractiveMode
 
             return;
         }
+        if (!$this->session->isIdle() || $this->signingIn !== null) {
+            $this->sayWarning('Wait for the current turn or sign-in to finish before logging out.');
+
+            return;
+        }
 
         $options = [];
 
-        foreach ($this->auth->providers() as $id) {
-            $kind = $this->auth->kind($id);
+        try {
+            $managed = $this->auth->accountGroups();
+        } catch (Throwable $problem) {
+            $this->sayError($problem->getMessage());
+
+            return;
+        }
+        foreach (array_unique([...$this->auth->providers(), ...array_keys($managed)]) as $id) {
+            $kind = $this->auth->kind($id) ?? (isset($managed[$id]) ? 'oauth' : null);
 
             if ($kind !== 'oauth' && $kind !== 'api_key') {
                 continue;
@@ -6722,7 +6828,7 @@ final class InteractiveMode
      * inside the loop's own input callback — suspending there suspends the loop that has to
      * deliver the keystrokes. Same reason `send()` and `startCompaction()` spawn.
      */
-    private function signIn(OauthProvider|OauthFlow $provider, ?Closure $onBack = null): void
+    private function signIn(OauthProvider|OauthFlow $provider, ?Closure $onBack = null, bool $keepPreviousAccount = false): void
     {
         if ($provider instanceof OauthProvider && !$provider->available()) {
             $this->sayWarning("{$provider->label()} is not ported yet — pig cannot finish that sign-in.");
@@ -6730,7 +6836,7 @@ final class InteractiveMode
             return;
         }
 
-        Async::spawn(function () use ($provider, $onBack): void {
+        Async::spawn(function () use ($provider, $onBack, $keepPreviousAccount): void {
             // Escape has to be able to end this: Copilot's flow polls GitHub for up to fifteen
             // minutes, and a fiber waiting that long with nothing able to stop it is a session
             // that has to be killed. `interrupt()` reaches this controller.
@@ -6781,6 +6887,7 @@ final class InteractiveMode
 
                         return null;
                     },
+                    keepPreviousAccount: $keepPreviousAccount,
                 );
 
                 if ($credentials === null) {

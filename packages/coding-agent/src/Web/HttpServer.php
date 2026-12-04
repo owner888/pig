@@ -332,8 +332,17 @@ final class HttpServer
             fwrite(STDERR, "extension {$problem->toText()}\n");
         }
 
-        // pig's own panel, after the extensions': installing, updating and removing packages.
+        // Host-owned panels use the same renderer and admin gate as extension panels.
         ExtensionApi::putWebPanel((new PackagesPanel($this->cwd, changed: $this->reloadExtensions(...)))->webPanel());
+        ExtensionApi::putWebPanel((new ProviderAccountsPanel($this->auth, function (): bool {
+            foreach ($this->pool->all() as $managed) {
+                if ($managed->running || $managed->pendingUi !== []) {
+                    return false;
+                }
+            }
+
+            return true;
+        }))->webPanel());
     }
 
     /** After a package change: the settings as `pig install`/`remove` left them on disk, then the load again. */

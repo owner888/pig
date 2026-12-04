@@ -221,7 +221,8 @@ pig web uninstall             # 移除服务
 - **定时任务**：布局和 Claude 应用一样。点侧边栏的「定时任务」看到卡片式的任务列表（可搜索、筛选、排序），「新建任务」→「与 pig 一起创建」（开一个新对话，由 pig 问你做什么、多久一次、什么时间）或「手动设置」：一段提示词，加一个或多个触发方式——每小时、每天、工作日、每周、单次或自定义 cron——再选权限（「自动」会替运行中的确认回答「是」，不停下等批准；「手动」等你确认）、模型，「高级设置」里是工作目录和思考强度。每个任务有自己的会话，任务一保存就出现在侧边栏（带时钟标记），点它打开任务详情页（历史记录、指令、重复频率、权限、「立即运行」和启用开关），每次运行都接着在里面进行，能看到上次运行的结果（到点时你正在这个会话里说话，就跳过这一次）；运行结束后会话旁会出现蓝点，打开后消失；「手动」权限的任务运行中遇到钩子提问会停下等你回答，侧边栏显示提示点。任务只在 Web 服务运行时执行——用 `pig web start -d` 常驻——机器休眠期间错过的运行会在醒来后补跑一次，守护进程停止时正在进行的运行会在它重新启动后从会话记录接着跑（停在中途的工具调用只有只读工具——`read`、`grep`、`find`、`ls`——会重跑；其他的连同已经输出的内容告诉模型「被中断、可能已执行一部分」，不会把命令重跑一遍）。保存在 `~/.pig/agent/scheduled-tasks.json`。也可以直接在网页的对话里说——「每天早上 9 点看看 owner/repo 有什么更新，告诉我本地代码要不要跟」：`schedule` 工具（`builtin:schedule`，只在网页的会话里有，只负责创建）先把任务给你确认（网页里是对话中的一张卡片，「取消」Esc、「安排」⌘/Ctrl+Enter），再交给正在运行的 `pig web` 保存。
 - **手机端深度适配**：专为移动端小屏幕（<768px）优化布局与触控响应（iPadOS visualViewport 动态防键盘顶飞页头）。
 - **系统通知与 Web Push**：当 `pig-notify` 等扩展调用 `systemNotify()` 或定时任务结束而你切在别的窗口时，标签页会显示 `(n) ✓` 角标、图标绿点与提示音，并在 `localhost` 或 HTTPS 授权通知后通过 Service Worker 弹出通知；没有任何页面在看或手机锁屏/页面被冻结时，由服务端直接通过 Web Push（RFC 8291 / 8292，保存在 `~/.pig/agent/web-push.json`）推送。
-- **扩展 Web 面板**：扩展通过 `registerWebPanel()` 往页面里加自己的面板——`pig-antigravity` 包的就是一例：页头直达各 Google 账号、token 到期时间与配额进度条——可以在面板自己的窗口里把它挪到顶部 ⋯ 菜单或侧边栏。
+- **模型账号**：`/accounts` 打开终端统一 OAuth 账号管理器或 Web 顶部 ⋯ 菜单的「模型账号」面板（Web 仅管理员）。显式选择或移除指定账号；终端 `/accounts add <provider>` 添加账号。需要稳定身份，不自动切换账号。
+- **扩展 Web 面板**：扩展通过 `registerWebPanel()` 添加自己的面板，页面按主题渲染，用户可将面板在顶部 ⋯ 菜单和侧边栏之间移动。
 
 ### 3. 非交互式命令行与管道集成
 
@@ -305,7 +306,7 @@ pig vless stop
 | **事件** | `on('…')`：会话生命周期、agent 循环、工具调用与结果、`context`，以及与上游一致的 provider 事件——`before_provider_request`（替换请求 payload）、`before_provider_headers`（原地改 header）、`after_provider_response`（状态码与 header）、`provider_stream_event`（每个原始流事件）——还有 `model_select`、`thinking_level_select`。 |
 | **命令行参数** | `registerFlag('name', 'boolean'|'string', 说明, 默认值)` 声明 `--name`；handler 里用 `getFlag()` 读。 |
 | **会话** | `getSettings()`、`isIncognito()`、`artifactsDirectory()`、`$ctx->model`、`setModel()`、`getThinkingLevel()`、`setThinkingLevel()`、`sendUserMessage(text, 'steer'|'followUp')`、`sendMessage()`、`setLabel()`、`getCommands()`、`exec()`。 |
-| **Web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` 在 `pig web` 侧边栏或页头放一个面板（用户可以自己挪位置）：`render` 返回区块（文字、带按钮的列表、进度条、卡片、延迟加载的段落），由页面按自己的主题画出来；按钮的 `action` 会拿到一个 `$ui`，和 `$ctx->ui` 一样可以 `confirm`、`select`、`input`、`notify`——Antigravity 账号面板就是这样做的。 |
+| **Web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` 在 `pig web` 侧边栏或页头放一个面板（用户可以自己挪位置）：`render` 返回区块（文字、带按钮的列表、进度条、卡片、延迟加载的段落），由页面按自己的主题画出来；按钮的 `action` 会拿到一个 `$ui`，和 `$ctx->ui` 一样可以 `confirm`、`select`、`input`、`notify`。 |
 | **套餐用量** | `registerUsage(id, title, fn (ModelRegistry) => UsageReport, status: bool)` 报告订阅的额度——一组组进度条，每根是剩余比例和重置时间——由 pig 统一绘制，每个扩展都一样：终端的 `/usage`、`status: true` 时底部状态栏的一行，以及 `pig web` 的「用量」面板。 |
 
 ---

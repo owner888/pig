@@ -47,12 +47,13 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Add the shared `/accounts` terminal picker and admin-only Web Provider accounts panel for stable OAuth identities across providers, with explicit selection/removal and a terminal `/accounts add <provider>` entry into the existing sign-in flow. Refuse changes during active turns and include inactive-only providers in `/logout`.
 - Add opt-in core OAuth account management for providers that supply a stable account identity: `pig auth login --add-account` retains the previous account, and `pig auth accounts list|select|remove` exposes metadata and explicit local selection. Keep the active credential in pi-compatible `auth.json`, inactive credentials in a private sidecar, and include them in sharing checks. No automatic account switching. Antigravity uses the core account store after explicit legacy migration.
 - Prepare the one-time legacy account import path: validate stable identities before writing, retain the current credential and existing core records, leave the legacy file unchanged, and persist a migration marker with the imported records so a later logout cannot resurrect them.
 
 ### Changed
 
-- **Breaking:** Removed `ExtensionApi::auth()` and `Auth::useSecondStore()`. OAuth providers opt into core account management with `Provider(managedAccounts: true)`; the existing `registerProvider()` returns a provider-scoped, revocable `ProviderAccountAccess` only for those providers. Ordinary requests use ModelRegistry; no extension receives the mutable authentication store. Antigravity's old account file is read only by its explicit migration action, and request failures no longer select another account.
+- **Breaking:** Removed `ExtensionApi::auth()` and `Auth::useSecondStore()`. OAuth providers opt into core account management with `Provider(managedAccounts: true)`; the existing `registerProvider()` returns a provider-scoped, revocable `ProviderAccountAccess` only for those providers. Ordinary requests use ModelRegistry; no extension receives the mutable authentication store. Antigravity's old account file is read only by its explicit migration command, and request failures no longer select another account. The shared host account UI owns selection/removal, so the scoped capability exposes only metadata, migration and reporting rather than account mutation methods.
 
 ### Fixed
 
