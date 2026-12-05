@@ -478,7 +478,10 @@ PHP);
                 'Calculator',
                 'add',
                 ['type' => 'object', 'properties' => ['n' => ['type' => 'integer'], 'forbidden' => ['type' => 'boolean']], 'required' => ['n']],
-                static fn (string $id, array $params): AgentToolResult => new AgentToolResult([new TextContent((string) ($params['n'] + 1))]),
+                static function (string $id, array $params, ?\Closure $onUpdate = null): AgentToolResult {
+                    $onUpdate?->__invoke(new AgentToolResult([new TextContent('working')]));
+                    return new AgentToolResult([new TextContent((string) ($params['n'] + 1))]);
+                },
             )),
         ]);
 
@@ -517,7 +520,13 @@ PHP);
             function (string $id, array $params, ?\Closure $update, \Pig\CodingAgent\Extensions\ExtensionToolContext $ctx): AgentToolResult {
                 $this->assertSame(['my_calc'], array_map(static fn ($tool) => $tool->definition()->name, $ctx->tools));
                 $this->assertArrayNotHasKey('session', get_object_vars($ctx));
-                $outcome = $ctx->executeTool('my_calc', ['n' => 41]);
+                $updates = [];
+                $outcome = $ctx->executeTool('my_calc', ['n' => 41], [
+                    'onUpdate' => static function (AgentToolResult $partial) use (&$updates): void {
+                        $updates[] = $partial->content[0]->text;
+                    },
+                ]);
+                $this->assertSame(['working'], $updates);
                 $this->assertSame('parent/1', $outcome->toolCall->id);
                 $this->assertFalse($outcome->isError);
                 $this->assertSame('42', $outcome->result->content[0]->text);

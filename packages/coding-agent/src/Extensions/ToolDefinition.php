@@ -34,7 +34,7 @@ use Pig\Agent\ToolReplay;
  *             'required' => ['path'],
  *         ],
  *         execute: function (string $id, array $params, ?Closure $onUpdate, $ctx) use ($pig) {
- *             $run = $pig->exec(['wc', '-l', $params['path']]);
+ *             $run = $pig->exec('wc', ['-l', $params['path']]);
  *
  *             return new AgentToolResult([new TextContent(trim($run->stdout))]);
  *         },

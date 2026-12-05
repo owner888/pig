@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Extensions;
 
-use Pig\Tui\Process;
-
 /** What a command a hook ran left behind. */
 final readonly class ExecResult
 {
@@ -21,23 +19,14 @@ final readonly class ExecResult
     public const int MAX_BUFFER = 128 * 1024 * 1024;
 
     public function __construct(
-        public int $exitCode,
         public string $stdout,
         public string $stderr,
-        /** Output went over the cap; stdout and stderr are incomplete and the command was stopped. */
+        /** Actual exit code, or 128 + signal number. A pre-launch failure is nonzero. */
+        public int $code,
+        /** Terminated by pig for timeout, abort or output over the cap. */
+        public bool $killed,
+        /** Output went over the cap; stdout and stderr are incomplete. */
         public bool $truncated = false,
     ) {
-    }
-
-    /** Whether it ran and said it was happy. */
-    public function ok(): bool
-    {
-        return $this->exitCode === 0;
-    }
-
-    /** Whether it was killed for taking too long or for printing too much, or could not be started at all. */
-    public function stopped(): bool
-    {
-        return $this->exitCode === Process::STOPPED;
     }
 }

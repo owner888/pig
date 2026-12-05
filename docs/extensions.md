@@ -49,6 +49,19 @@ $pig->registerUsage(
 
 The fetch runs in a fiber and may make network calls. A callback that needs provider auth can accept a `ModelRegistry` parameter, supplied by the current runtime even in the Web shell without a session. Commands use `$ctx->modelRegistry`; neither needs the mutable authentication store. Registering the same id again replaces the source. Only turn on `status` when a refresh every few minutes is acceptable to the provider.
 
+## Run an extension command (`exec`)
+
+Use upstream's command, arguments and options rather than a combined argv array:
+
+```php
+$result = $pig->exec('git', ['status', '--short'], ['timeout' => 5000]);
+if ($result->code === 0) {
+    $ctx->ui->notify($result->stdout);
+}
+```
+
+`ExecResult` exposes `stdout`, `stderr`, `code`, `killed` and `truncated`. Arguments are passed directly, not through a shell. Optional `cwd` defaults to the extension runtime's working directory; `timeout` is in milliseconds (pig defaults to 30000, explicit zero disables the timer), and `maxBuffer` is the combined output cap in bytes (pig defaults to 128 MiB). `signal` is an optional AbortSignal, combined with the current turn's automatic cancellation so Escape still stops the command. A nonzero exit does not itself mean `killed`; launch errors are failures, not cancellations. This extension API's millisecond timeout is distinct from the host `BashOperations::exec()` timeout in seconds.
+
 ## Send a custom message (`sendMessage`)
 
 Use the upstream message/options shape, not positional type, display and delivery arguments:
@@ -253,7 +266,9 @@ $pig->registerTool(new ToolDefinition(
 ));
 ```
 
-Tool `execute` receives an `ExtensionToolContext`, which adds `$ctx->tools` (the callable tools) and `$ctx->executeTool($name, $arguments)` to the ordinary event context. The latter returns an `AgentToolCallOutcome` with `toolCall`, `result`, `isError` and `durationMs`; tool failures are outcomes, not exceptions. Nested calls go through the usual validation and hooks. Optional `signal` and `onUpdate` parameters are available. Ordinary event handlers do not have nested execution, and neither context exposes the mutable `AgentSession`.
+Tool `execute` receives an `ExtensionToolContext`, which adds `$ctx->tools` (the callable tools) and `$ctx->executeTool($name, $arguments, $options = [])` to the ordinary event context. The latter returns an `AgentToolCallOutcome` with `toolCall`, `result`, `isError` and `durationMs`; tool failures are outcomes, not exceptions. Nested calls go through the usual validation and hooks. The optional third array contains `signal` (defaults to the calling tool's signal) and `onUpdate` for partial results, as upstream. Ordinary event handlers do not have nested execution, and neither context exposes the mutable `AgentSession`.
+
+`$ctx->compact($options = [])` starts manual compaction in the background. Its optional fields are `customInstructions`, `onComplete` (receiving the actual `Pig\CodingAgent\Session\CompactionResult`, not the persisted entry) and `onError` (receiving a Throwable, including cancellation). pig refuses overlapping or busy compaction rather than interrupting an ongoing turn. It uses the same compaction engine and events as the terminal command.
 
 A user-entered extension slash command receives an `ExtensionCommandContext`. It provides `waitForIdle()` and `getSystemPromptOptions()` (a snapshot of the base prompt construction options, not the current run's overrides). In terminal and RPC/Web modes it also provides `newSession()`, `fork()` and `navigateTree()`; their result is `['cancelled' => bool]`. `newSession()` accepts `parentSession`, a `setup` closure for the newly created persistent session, and a `withSession` closure; `fork()` accepts `position` (`before` or `at`) and `withSession`. After a successful replacement, `withSession` receives a fresh `ReplacedSessionContext`, including `sendMessage()` and `sendUserMessage()`. The old context becomes stale. `navigateTree()` accepts `summarize`, `customInstructions`, `replaceInstructions` and `label`. Background extension messages keep the ordinary event context. Session operations unavailable in a mode report an error. `switchSession($sessionPath, ['withSession' => $callback])` uses the existing terminal and RPC/Web session switching, including a fresh runtime for another directory. `reload()` is available in terminal and RPC/Web modes and invalidates the old command context. Reload uses the runtime's startup resource scope: extension discovery, explicit extension paths, disabled extensions and packages, sandbox allowlist, project trust, and the context-file, skill and prompt-template switches are preserved. It refreshes resources without installing packages.
 

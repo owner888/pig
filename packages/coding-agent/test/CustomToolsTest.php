@@ -129,7 +129,7 @@ final class CustomToolsTest extends TestCase
             use Pig\CodingAgent\Extensions\ToolDefinition;
 
             return function ($pig): void {
-                $run = $pig->exec(['echo', 'ready']);
+                $run = $pig->exec('echo', ['ready']);
 
                 $pig->registerTool(new ToolDefinition(
                     name: 'probe',

@@ -389,7 +389,7 @@ return static function (ExtensionApi $pig): void {
             $sandboxTools[] = ['name' => $name, 'description' => $samples[$name], 'execute' => static function (array $args, AbortSignal $callSignal) use ($name, $ctx, &$calls, $record, $publish, $scriptValue, $truncate, $errorPreviewChars, $textOf): mixed {
                 $index = $record($name, $args);
                 $at = microtime(true);
-                $outcome = $ctx->executeTool($name, $args, $callSignal);
+                $outcome = $ctx->executeTool($name, $args, ['signal' => $callSignal]);
                 $calls[$index]['id'] = $outcome->toolCall->id;
                 $result = $outcome->result;
                 $isError = $outcome->isError;

@@ -293,7 +293,7 @@ return static function (ExtensionApi $pig): void {
             'required' => ['path'],
         ],
         execute: fn ($id, $params, $onUpdate, $ctx) => new AgentToolResult(
-            [new TextContent(trim($pig->exec(['wc', '-l', $params['path']])->stdout))],
+            [new TextContent(trim($pig->exec('wc', ['-l', $params['path']])->stdout))],
         ),
     ));
 };
@@ -980,16 +980,23 @@ Extensions read history through upstream's `ReadonlySessionManager` surface on
 store has a null manager. The facade preserves pig's `SessionEntry` objects and delegates branch
 and projection logic to the real manager. It has no writer methods, and extensions persist their
 state through `appendEntry()`. Tool executions receive `ExtensionToolContext` and call other tools
-by name through its `executeTool()`; the session assigns the nested id, validates arguments, runs
-hooks and returns `AgentToolCallOutcome`, including errors. Codemode uses this context and
+by name through its `executeTool(name, args, options)`; the optional `signal` and `onUpdate` fields
+match upstream. The session assigns the nested id, validates arguments, runs hooks and returns
+`AgentToolCallOutcome`, including errors. Codemode uses this context and
 `ModelRegistry` rather than the public session object. The llama.cpp extension also uses
 `ModelRegistry` for its provider auth and refresh, and usage callbacks receive a registry even
-without a session. Mutable provider-account storage is retained only for account-management
-extensions. Extension names belong to `LoadedExtension`,
+without a session. Provider account management uses the scoped registration capability, not the
+mutable authentication store. Extension names belong to `LoadedExtension`,
 not the API. Private-session checks and artifact paths are on `ExtensionApi` only, so background
 extensions can ask at the moment they write. Pending tool registration remains a session
 implementation detail. Web extensions use the structured panel API, not arbitrary server routes.
 These removals have no compatibility aliases.
+
+The context's `compact(options)` now returns the real `CompactionResult` to its asynchronous
+`onComplete` callback, or invokes `onError` for a failure/cancellation. `AgentSession` returns the
+entry and the result from one internal manual-compaction path: host callers still get the entry,
+while extensions get the upstream result. pig retains its existing refusal of manual compaction
+while busy, rather than upstream's newer abort-first behavior.
 
 ## External resources owned by a deleted session
 

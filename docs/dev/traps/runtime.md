@@ -264,7 +264,7 @@ of the model.
 `Process::run()` polls with `usleep()` while it waits. That is right for what it was written
 for — a two-second `wl-paste`, a `which` — and wrong for anything a person waits through, because
 the one thread is inside the sleep: no keystrokes, no spinner, no redraw, no escape. A hook's
-`$pig->exec(['npm','test'])` went through it, so a thirty-second command was thirty seconds of a
+`$pig->exec('npm', ['test'])` used to go through it, so a thirty-second command was thirty seconds of a
 terminal that would not answer, and the only thing that ended it was the timeout.
 
 `Process::runAsync()` is the same function with the pipes on the loop — the same `select()` that

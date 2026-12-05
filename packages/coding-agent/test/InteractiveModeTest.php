@@ -4342,7 +4342,7 @@ final class InteractiveModeTest extends TestCase
                 $this->type(self::ESC);
             });
 
-            $result = $api->exec(['sh', '-c', 'echo guarding; sleep 5']);
+            $result = $api->exec('sh', ['-c', 'echo guarding; sleep 5']);
 
             return null;
         });
@@ -4358,7 +4358,7 @@ final class InteractiveModeTest extends TestCase
         $this->settle();
 
         $this->assertNotNull($result, 'the guard never ran');
-        $this->assertTrue($result->stopped());
+        $this->assertTrue($result->killed);
         $this->assertStringContainsString('guarding', $result->stdout);
         $this->assertLessThan(3.0, microtime(true) - $started, 'escape did not reach the command');
     }

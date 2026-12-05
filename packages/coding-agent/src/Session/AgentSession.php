@@ -5123,10 +5123,25 @@ final class AgentSession
      */
     public function compact(?string $instructions = null, ?AbortSignal $signal = null): ?CompactionEntry
     {
-        if ($this->isStreaming()) {
+        return $this->manualCompaction($instructions, $signal)[0] ?? null;
+    }
+
+    /** The upstream result before the session entry's display-only projection. @internal */
+    public function compactForExtension(?string $instructions = null): CompactionResult
+    {
+        $result = $this->manualCompaction($instructions, null);
+        if ($result === null) {
+            throw new AgentError('Compaction cancelled');
+        }
+        return $result[1];
+    }
+
+    /** @return array{CompactionEntry, CompactionResult}|null */
+    private function manualCompaction(?string $instructions, ?AbortSignal $signal): ?array
+    {
+        if ($this->isStreaming() || $this->isCompacting()) {
             throw new AgentError('Agent is working. Let it finish, or press esc, then compact.');
         }
-
         return $this->compactNow($instructions, $signal, 'manual', willRetry: false);
     }
 
@@ -5136,8 +5151,9 @@ final class AgentSession
      * they already made.
      *
      * @param 'manual'|'threshold'|'overflow' $reason
+     * @return array{CompactionEntry, CompactionResult}|null
      */
-    private function compactNow(?string $instructions, ?AbortSignal $signal, string $reason, bool $willRetry, ?CompactionPreparation $preparation = null): ?CompactionEntry
+    private function compactNow(?string $instructions, ?AbortSignal $signal, string $reason, bool $willRetry, ?CompactionPreparation $preparation = null): ?array
     {
         // One controller for both doors, so `isCompacting()` and `abortCompaction()` answer for a
         // summarisation whoever started it. A signal the caller brought is *forwarded* into it
@@ -5207,7 +5223,7 @@ final class AgentSession
         [$summary, $result] = $done;
         $this->announce(new CompactionEndEvent($reason, $result, false, $willRetry, null, $summary));
 
-        return $summary;
+        return $done;
     }
 
     /** Upstream's wording for a failed compaction, by what started it. */

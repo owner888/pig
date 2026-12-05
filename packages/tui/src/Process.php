@@ -277,10 +277,31 @@ final class Process
             return self::run($command, $timeout, $cwd, $maxBuffer);
         }
 
+        $result = self::captureResult($command, $timeout, $cwd, $signal, $maxBuffer);
+        // Existing host callers use STOPPED rather than the extension API's separate status fields.
+        return [$result['killed'] || $result['failedToStart'] ? self::STOPPED : $result['code'],
+            $result['stdout'], $result['failedToStart'] ? '' : $result['stderr'], $result['truncated']];
+    }
+
+    /**
+     * Capture the same process with its actual exit status and a separate cancellation flag.
+     * @param list<string> $command
+     * @return array{code:int,stdout:string,stderr:string,killed:bool,truncated:bool,failedToStart:bool}
+     * @internal used by the extension exec result and the legacy host capture tuple
+     */
+    public static function captureResult(array $command, float $timeout, ?string $cwd, ?AbortSignal $signal, ?int $maxBuffer): array
+    {
+        if ($command === []) {
+            throw new TuiError('Process::captureResult() needs a command');
+        }
+        self::checkMaxBuffer($maxBuffer);
+        if (Fiber::getCurrent() === null) {
+            return Async::run(static fn (): array => self::captureResult($command, $timeout, $cwd, $signal, $maxBuffer));
+        }
         $collected = ['', ''];
         $truncated = false;
 
-        [$exit, $stopped] = self::pump(
+        [$exit, $stopped, $launchError] = self::pump(
             $command,
             $timeout,
             $cwd,
@@ -305,7 +326,14 @@ final class Process
             $collected = array_map(self::withoutPartialCharacter(...), $collected);
         }
 
-        return [$stopped ? self::STOPPED : $exit, $collected[0], $collected[1], $truncated];
+        return [
+            'code' => $launchError !== null || $exit === self::STOPPED || ($stopped && $exit === 0) ? 1 : $exit,
+            'stdout' => $collected[0],
+            'stderr' => $launchError ?? $collected[1],
+            'killed' => $stopped && $launchError === null,
+            'truncated' => $truncated,
+            'failedToStart' => $launchError !== null,
+        ];
     }
 
     /** @throws TuiError for a negative limit, as upstream's RangeError rejects it before spawning */
@@ -443,7 +471,7 @@ final class Process
      *
      * @param list<string>               $command
      * @param Closure(int, string): bool $onChunk the fd and the bytes; false kills the command
-     * @return array{0: int, 1: bool} the exit code, and whether this is what stopped it
+     * @return array{0: int, 1: bool, 2: ?string} exit code, whether this stopped it, launch failure if any
      */
     private static function pump(
         array $command,
@@ -453,10 +481,14 @@ final class Process
         Closure $onChunk,
     ): array {
         if ($signal?->aborted() ?? false) {
-            return [self::STOPPED, true];
+            return [self::STOPPED, true, null];
         }
 
-        set_error_handler(static fn (): bool => true);
+        $launchError = null;
+        set_error_handler(static function (int $severity, string $message) use (&$launchError): bool {
+            $launchError = $message;
+            return true;
+        });
 
         try {
             $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
@@ -465,7 +497,7 @@ final class Process
         }
 
         if (!is_resource($process)) {
-            return [self::STOPPED, true];
+            return [self::STOPPED, true, $launchError ?? 'Could not start the command.'];
         }
 
         $open = 2;
@@ -569,7 +601,7 @@ final class Process
             }
         }
 
-        return [$exit, $stopped];
+        return [$exit, $stopped, null];
     }
 
     /**

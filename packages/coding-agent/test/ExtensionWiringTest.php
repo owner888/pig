@@ -299,6 +299,48 @@ final class ExtensionWiringTest extends TestCase
         );
     }
 
+    public function testExtensionCompactOptionsReturnTheUpstreamResultNotTheSessionEntry(): void
+    {
+        $instructions = null;
+        $session = $this->session([], [
+            'session_before_compact' => static function (SessionBeforeCompactEvent $event) use (&$instructions): SessionBeforeCompactResult {
+                $instructions = $event->customInstructions;
+                return new SessionBeforeCompactResult(compaction: new CompactionResult('fixture summary', $event->preparation->firstKeptEntryId, 1234, details: ['readFiles' => ['a.php']]));
+            },
+        ]);
+        $session->restore($this->longConversation());
+        $ctx = new \Pig\CodingAgent\Extensions\ExtensionContext(sys_get_temp_dir(), session: $session);
+        $result = Async::run(static function () use ($ctx): CompactionResult {
+            $done = new \Pig\Async\Deferred();
+            $ctx->compact([
+                'customInstructions' => 'focus on the fixture',
+                'onComplete' => static fn (CompactionResult $result) => $done->complete($result),
+                'onError' => static fn (\Throwable $error) => $done->error($error),
+            ]);
+            return $done->future->await();
+        });
+        $this->assertSame('focus on the fixture', $instructions);
+        $this->assertSame('fixture summary', $result->summary);
+        $this->assertSame(1234, $result->tokensBefore);
+        $this->assertSame(['a.php'], $result->details['readFiles']);
+        $this->assertNotNull($result->estimatedTokensAfter);
+    }
+
+    public function testExtensionCompactFailureReachesOnErrorInsteadOfCompletion(): void
+    {
+        $session = $this->session([]);
+        $ctx = new \Pig\CodingAgent\Extensions\ExtensionContext(sys_get_temp_dir(), session: $session);
+        $error = Async::run(static function () use ($ctx): \Throwable {
+            $done = new \Pig\Async\Deferred();
+            $ctx->compact([
+                'onComplete' => static fn () => $done->error(new \LogicException('Unexpected completion')),
+                'onError' => static fn (\Throwable $error) => $done->complete($error),
+            ]);
+            return $done->future->await();
+        });
+        $this->assertStringContainsString('Nothing to compact', $error->getMessage());
+    }
+
     public function testAHookCanWriteTheSummaryItself(): void
     {
         $session = $this->session([], [

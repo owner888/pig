@@ -28,9 +28,17 @@ final readonly class ExtensionToolContext extends ExtensionContext
         $this->tools = $this->session?->callableTools() ?? [];
     }
 
-    /** Run a nested tool through the session pipeline; tool failures are returned, not thrown. */
-    public function executeTool(string $name, array $arguments = [], ?AbortSignal $signal = null, ?Closure $onUpdate = null): AgentToolCallOutcome
+    /**
+     * Run a nested tool through the session pipeline; tool failures are returned, not thrown.
+     * @param array{signal?:AbortSignal,onUpdate?:callable(AgentToolResult):void} $options
+     */
+    public function executeTool(string $name, array $arguments, array $options = []): AgentToolCallOutcome
     {
+        $signal = $options['signal'] ?? $this->toolSignal;
+        $onUpdate = $options['onUpdate'] ?? null;
+        if (($signal !== null && !$signal instanceof AbortSignal) || ($onUpdate !== null && !is_callable($onUpdate))) {
+            throw new \InvalidArgumentException('Invalid nested tool options.');
+        }
         if ($this->session === null) {
             return new AgentToolCallOutcome(
                 new ToolCall("{$this->callerId}/?", $name, $arguments),
@@ -39,6 +47,6 @@ final readonly class ExtensionToolContext extends ExtensionContext
             );
         }
 
-        return $this->session->executeNestedTool($this->callerId, $name, $arguments, $signal ?? $this->toolSignal, $onUpdate);
+        return $this->session->executeNestedTool($this->callerId, $name, $arguments, $signal, $onUpdate === null ? null : Closure::fromCallable($onUpdate));
     }
 }

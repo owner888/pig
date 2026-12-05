@@ -818,7 +818,7 @@ On Unix, a process spawned by `proc_open` / `fork` inherits every open descripto
 **Root cause**: upstream's `execCommand()` caps stdout and stderr together at `maxBuffer` (c466a35, 256 MiB): the command is killed, `truncated: true`, the code nonzero, and an incomplete UTF-8 suffix dropped. pig read without a limit.
 
 **Trap rules**:
-- `Process::runAsync()`/`run()` take `?int $maxBuffer` (null: no cap) and return a fourth element, `truncated`; over the cap the command is STOPPED and the pipes are no longer read. `ExtensionApi::exec()` passes `ExecResult::MAX_BUFFER` by default.
+- `Process::runAsync()`/`run()` take `?int $maxBuffer` (null: no cap) and return a fourth element, `truncated`; over the cap the legacy host tuple is STOPPED and the pipes are no longer read. `ExtensionApi::exec(command, args, options)` uses the same loop capture with actual `code` and separate `killed`/`truncated` fields, and passes `ExecResult::MAX_BUFFER` by default.
 - The default is 128 MiB, not upstream's 256: under `bin/pig`'s 512M limit a 256 MiB string and one copy of it do not fit (measured). Raise it only with the limit.
 - Tests: `ExtensionRunnerTest::testExecOutputPastMaxBufferIsCutAndTheCommandStopped`, `testExecDropsACharacterTheCapCutThrough`.
 

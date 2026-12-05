@@ -654,55 +654,81 @@ final class ExtensionRunnerTest extends TestCase
 
     public function testExecReturnsWhatTheCommandSaid(): void
     {
-        $result = (new ExtensionApi('.'))->exec(['echo', 'hello']);
+        $result = (new ExtensionApi('.'))->exec('echo', ['hello']);
 
-        $this->assertTrue($result->ok());
+        $this->assertSame(0, $result->code);
         $this->assertSame("hello\n", $result->stdout);
-        $this->assertFalse($result->stopped());
+        $this->assertFalse($result->killed);
+    }
+
+    public function testExecArgumentsStayUnquotedAndTimeoutIsInMilliseconds(): void
+    {
+        $api = new ExtensionApi('.');
+        $this->assertSame("a b\n", $api->exec('echo', ['a b'])->stdout);
+        $started = microtime(true);
+        $result = $api->exec('sleep', ['5'], ['timeout' => 50]);
+        $this->assertTrue($result->killed);
+        $this->assertNotSame(0, $result->code);
+        $this->assertLessThan(2.0, microtime(true) - $started);
+        $this->assertSame(0, $api->exec('sleep', ['0.02'], ['timeout' => 0])->code);
+    }
+
+    public function testExecAnExternalSignalExitIsNotMarkedKilledByPig(): void
+    {
+        $result = (new ExtensionApi('.'))->exec('sh', ['-c', 'kill -TERM $$']);
+        $this->assertSame(143, $result->code);
+        $this->assertFalse($result->killed);
+    }
+
+    public function testExecMissingProgramIsAnOrdinaryFailureRatherThanCancellation(): void
+    {
+        $result = (new ExtensionApi('.'))->exec(sys_get_temp_dir() . '/pig-missing-program-' . bin2hex(random_bytes(8)), []);
+        $this->assertNotSame(0, $result->code);
+        $this->assertFalse($result->killed);
     }
 
     public function testExecRunsWhereItIsToldTo(): void
     {
-        $result = (new ExtensionApi(sys_get_temp_dir()))->exec(['pwd']);
+        $result = (new ExtensionApi('.'))->exec('pwd', [], ['cwd' => sys_get_temp_dir()]);
 
         $this->assertSame(realpath(sys_get_temp_dir()), realpath(trim($result->stdout)));
     }
 
     public function testExecReportsAFailingCommandRatherThanThrowing(): void
     {
-        $result = (new ExtensionApi('.'))->exec(['sh', '-c', 'echo oops >&2; exit 3']);
+        $result = (new ExtensionApi('.'))->exec('sh', ['-c', 'echo oops >&2; exit 3']);
 
-        $this->assertFalse($result->ok());
-        $this->assertSame(3, $result->exitCode);
+        $this->assertSame(3, $result->code);
+        $this->assertFalse($result->killed);
         $this->assertStringContainsString('oops', $result->stderr);
     }
 
     public function testExecOutputPastMaxBufferIsCutAndTheCommandStopped(): void
     {
         // A descendant that keeps writing must not keep the call waiting either.
-        $command = ['sh', '-c', 'printf abc; printf def >&2; yes'];
-        $blocking = (new ExtensionApi('.'))->exec($command, maxBuffer: 6);
+        $args = ['-c', 'printf abc; printf def >&2; yes'];
+        $blocking = (new ExtensionApi('.'))->exec('sh', $args, ['maxBuffer' => 6]);
         $onLoop = null;
-        Async::run(static function () use (&$onLoop, $command): void {
-            $onLoop = (new ExtensionApi('.'))->exec($command, maxBuffer: 6);
+        Async::run(static function () use (&$onLoop, $args): void {
+            $onLoop = (new ExtensionApi('.'))->exec('sh', $args, ['maxBuffer' => 6]);
         });
 
         foreach ([$blocking, $onLoop] as $result) {
             $this->assertInstanceOf(ExecResult::class, $result);
             $this->assertTrue($result->truncated);
-            $this->assertTrue($result->stopped());
-            $this->assertFalse($result->ok());
+            $this->assertTrue($result->killed);
+            $this->assertNotSame(0, $result->code);
             $this->assertSame(6, strlen($result->stdout) + strlen($result->stderr));
         }
 
-        $this->assertFalse((new ExtensionApi('.'))->exec(['echo', 'hi'], maxBuffer: 3)->truncated);
+        $this->assertFalse((new ExtensionApi('.'))->exec('echo', ['hi'], ['maxBuffer' => 3])->truncated);
         $this->assertSame(ExecResult::MAX_BUFFER, 128 * 1024 * 1024);
     }
 
     public function testExecDropsACharacterTheCapCutThrough(): void
     {
         // "é" is two bytes; a cap of 2 keeps "a" and half of it, and half is dropped.
-        $result = (new ExtensionApi('.'))->exec(['sh', '-c', 'printf "a\303\251"; sleep 5'], maxBuffer: 2);
+        $result = (new ExtensionApi('.'))->exec('sh', ['-c', 'printf "a\303\251"; sleep 5'], ['maxBuffer' => 2]);
 
         $this->assertTrue($result->truncated);
         $this->assertSame('a', $result->stdout);
@@ -712,7 +738,7 @@ final class ExtensionRunnerTest extends TestCase
     {
         $this->expectException(\Pig\Tui\TuiError::class);
 
-        (new ExtensionApi('.'))->exec(['echo', 'hi'], maxBuffer: -1);
+        (new ExtensionApi('.'))->exec('echo', ['hi'], ['maxBuffer' => -1]);
     }
 
     public function testAHooksCommandDoesNotFreezeTheScreenWhileItRuns(): void
@@ -727,7 +753,7 @@ final class ExtensionRunnerTest extends TestCase
                 }
             });
 
-            (new ExtensionApi('.'))->exec(['sh', '-c', 'sleep 0.3']);
+            (new ExtensionApi('.'))->exec('sh', ['-c', 'sleep 0.3']);
         });
 
         // A hook that runs a linter used to be that many seconds of a terminal that would not
@@ -755,16 +781,44 @@ final class ExtensionRunnerTest extends TestCase
                 $controller->abort('escape');
             });
 
-            $result = $api->exec(['sh', '-c', 'echo started; sleep 5']);
+            $result = $api->exec('sh', ['-c', 'echo started; sleep 5']);
         });
 
-        // Upstream cannot do this: its `ExecOptions` has a `signal` field and its
-        // `ExtensionContext` has no signal to put in it, so a hook's command can only be waited
-        // out. The hook does not pass one here either — one it had to remember is one whose
-        // author did not.
-        $this->assertTrue($result->stopped());
+        // The turn's signal remains automatic; an extension need not pass it explicitly.
+        $this->assertTrue($result->killed);
+        $this->assertNotSame(0, $result->code);
         $this->assertStringContainsString('started', $result->stdout);
         $this->assertLessThan(2.0, microtime(true) - $started);
+    }
+
+    public function testExecAnAlreadyCancelledSignalDoesNotStartAProcess(): void
+    {
+        $controller = new AbortController();
+        $controller->abort('before start');
+        $result = (new ExtensionApi('.'))->exec('echo', ['must not run'], ['signal' => $controller->signal]);
+        $this->assertTrue($result->killed);
+        $this->assertNotSame(0, $result->code);
+        $this->assertSame('', $result->stdout);
+    }
+
+    public function testExecExplicitSignalAndAutomaticTurnSignalCanBothCancel(): void
+    {
+        foreach (['explicit', 'turn'] as $which) {
+            $turn = new AbortController();
+            $explicit = new AbortController();
+            $api = new ExtensionApi('.');
+            $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], '.');
+            $runner->initialize(getModel: static fn () => null, signal: static fn () => $turn->signal);
+            $result = Async::run(static function () use ($api, $turn, $explicit, $which): ExecResult {
+                Async::spawn(static function () use ($turn, $explicit, $which): void {
+                    Async::delay(0.03);
+                    ($which === 'turn' ? $turn : $explicit)->abort('fixture cancellation');
+                });
+                return $api->exec('sleep', ['5'], ['signal' => $explicit->signal]);
+            });
+            $this->assertTrue($result->killed, $which);
+            $this->assertNotSame(0, $result->code);
+        }
     }
 
     public function testAHandlerCanParkOnTheTurnsSignalItself(): void
@@ -794,9 +848,9 @@ final class ExtensionRunnerTest extends TestCase
         $runner = new ExtensionRunner([new LoadedExtension('test.php', 'test.php', 'test', $api)], '.');
         $runner->initialize(getModel: static fn () => null, signal: static fn () => null);
 
-        $result = Async::run(static fn () => $api->exec(['echo', 'idle']));
+        $result = Async::run(static fn () => $api->exec('echo', ['idle']));
 
-        $this->assertTrue($result->ok());
+        $this->assertSame(0, $result->code);
         $this->assertSame("idle\n", $result->stdout);
     }
 
@@ -806,7 +860,7 @@ final class ExtensionRunnerTest extends TestCase
         // fiber, still has to work.
         $this->assertNull(Fiber::getCurrent());
 
-        $this->assertSame("plain\n", (new ExtensionApi('.'))->exec(['echo', 'plain'])->stdout);
+        $this->assertSame("plain\n", (new ExtensionApi('.'))->exec('echo', ['plain'])->stdout);
     }
 
     // ---- the wrapped tool --------------------------------------------------------------

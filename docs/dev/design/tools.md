@@ -858,24 +858,20 @@ command where the project is.
 **`$pig->exec()` is on the loop**, as upstream's `execCommand` is asynchronous. It was not: it went
 through `Process::run()`, which polls with `usleep()`, so while a hook's command ran there were no
 keystrokes, no spinner and no redraw — a thirty-second linter was a thirty-second freeze. It goes
-through `Process::runAsync()` now; see the trap below.
+through the shared `Process` loop capture now; see the trap below.
 
-**And escape stops it**, which is pig doing something upstream cannot. Upstream's `ExecOptions`
-has a `signal` field and its `ExtensionContext` has no signal to put in it, so a hook's command can
-only be waited out there. Here `Agent::signal()` answers the run in progress's — null between
-runs, because the controller is cleared in `run()`'s `finally` and handing back the last one would
-mean an already-aborted signal for everything asking after an interrupted turn — and the modes
-pass it to `ExtensionRunner::initialize()` the way they already pass `getModel`. It reaches `exec()`
-through the **context provider** rather than as a parameter: the runner builds a `ExtensionContext`
-fresh per emit, so what `exec()` reads is the turn running now, and a signal the hook had to
-remember to pass is one whose author did not. `$ctx->signal` is there too, for a handler whose own
-waiting is not a subprocess.
+**And escape stops it**. `Agent::signal()` answers the run in progress's — null between runs —
+through the context provider. Upstream main `6dbe4774` has the `ExecOptions.signal` field and a
+context signal too. pig's `exec(command, args, options)` now accepts that explicit signal, combined
+with the implicit current-turn signal so it cannot replace Escape. Argument vectors stay unquoted
+and no shell is added. The same loop capture (`Process::captureResult()`) returns the actual exit
+code, a separate `killed` flag, and truncation; old host process callers still receive their STOPPED
+tuple from `runAsync()`. An inability to launch is a failure, not cancellation.
 
-Two differences from upstream's version remain, both deliberate. **There is a timeout by default**
-where upstream's is opt-in, so a hook that forgets one cannot park the turn for as long as its
-command wants. And **`killed` is `ExecResult::stopped()`**, wider by two cases and saying so on
-itself: a program that is not on this machine, and one escape stopped, answer the same way as one
-that ran too long — where upstream reports the first as `code: 1, killed: false`.
+Deliberate differences remain: the omitted timeout defaults to 30 seconds (upstream is opt-in),
+and the output cap defaults to 128 MiB for PHP's memory limit rather than upstream's 256 MiB.
+The extension option `timeout` is in milliseconds, as upstream, with explicit zero meaning no
+timer; the existing lower-level process/host operations use seconds.
 
 `ExtensionUi` is upstream's `ExtensionUIContext`, and it is what makes `tool_call` more than a
 yes-or-no rule: a handler can ask the person something and wait for the answer.

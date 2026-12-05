@@ -10,7 +10,7 @@ use Pig\Agent\ThinkingLevel;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
 use Pig\CodingAgent\ModelRegistry;
-use Pig\CodingAgent\Session\CompactionEntry;
+use Pig\CodingAgent\Session\CompactionResult;
 use Pig\CodingAgent\Session\ContextUsage;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\SessionManager;
@@ -143,34 +143,31 @@ readonly class ExtensionContext
     /**
      * Summarise the conversation, in the background. Upstream's `ctx.compact()`.
      *
-     * Fire-and-forget, because a handler that waited would be waiting inside the turn it wants
-     * to make room after. `$onComplete` gets the summary (null when it was cancelled), `$onError`
-     * the throwable — "Agent is working" among them, when it is asked mid-turn.
+     * Fire-and-forget, as upstream. Completion receives the actual CompactionResult; cancellation
+     * and failures go to onError, not to onComplete with a null summary.
      *
-     * @param (Closure(CompactionEntry|null): void)|null $onComplete
-     * @param (Closure(\Throwable): void)|null            $onError
+     * @param array{customInstructions?:string,onComplete?:callable(CompactionResult):void,onError?:callable(\Throwable):void} $options
      */
-    public function compact(?string $customInstructions = null, ?Closure $onComplete = null, ?Closure $onError = null): void
+    public function compact(array $options = []): void
     {
-        $session = $this->session;
-
-        if ($session === null) {
-            return;
+        $session = $this->session ?? throw new \LogicException('compact() needs a session.');
+        $instructions = $options['customInstructions'] ?? null;
+        $onComplete = $options['onComplete'] ?? null;
+        $onError = $options['onError'] ?? null;
+        if (($instructions !== null && !is_string($instructions)) || ($onComplete !== null && !is_callable($onComplete))
+            || ($onError !== null && !is_callable($onError))) {
+            throw new \InvalidArgumentException('Invalid compact options.');
         }
-
-        Async::spawn(static function () use ($session, $customInstructions, $onComplete, $onError): void {
+        Async::spawn(static function () use ($session, $instructions, $onComplete, $onError): void {
             try {
-                $summary = $session->compact($customInstructions);
+                $result = $session->compactForExtension($instructions);
+                if ($onComplete !== null) {
+                    $onComplete($result);
+                }
             } catch (\Throwable $error) {
                 if ($onError !== null) {
                     $onError($error);
                 }
-
-                return;
-            }
-
-            if ($onComplete !== null) {
-                $onComplete($summary);
             }
         });
     }

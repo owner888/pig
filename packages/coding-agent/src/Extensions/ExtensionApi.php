@@ -6,6 +6,8 @@ namespace Pig\CodingAgent\Extensions;
 
 use Closure;
 use InvalidArgumentException;
+use Pig\Async\AbortController;
+use Pig\Async\AbortSignal;
 use Pig\Agent\ThinkingLevel;
 use Pig\Ai\Extension\Provider;
 use Pig\Ai\Extension\ProviderRegistry;
@@ -109,8 +111,8 @@ final class ExtensionApi
         'agent_before_settle',
     ];
 
-    /** How long a command an extension runs may take before it is killed. */
-    private const float EXEC_TIMEOUT = 30.0;
+    /** Default extension exec timeout in milliseconds. */
+    private const int EXEC_TIMEOUT = 30_000;
 
     /** @var array<string, list<Closure>> */
     private array $handlers = [];
@@ -506,44 +508,47 @@ final class ExtensionApi
     /**
      * Run a command and wait for it.
      *
-     * Here because the timeout and the argv array are worth having by default: an extension
-     * that reaches for `shell_exec` gets neither, and an extension that hangs hangs pig.
+     * Upstream's command/args/options contract and millisecond timeout. pig retains its
+     * 30-second default, lower memory cap, and automatic turn cancellation; an explicit signal
+     * can also cancel the command but cannot override Escape. The existing argv process engine
+     * runs it without a shell and reports its actual exit status separately from cancellation.
      *
-     * Three differences from upstream's `execCommand`, and the third is the one to know:
-     *
-     * - **There is a timeout by default.** Upstream's is opt-in, so an extension that forgets it
-     *   parks the turn for as long as its command wants. Thirty seconds is long enough for a
-     *   test run and short enough to be survivable.
-     * - **`killed` is `ExecResult::stopped()`**, which is upstream's field under pig's
-     *   `Process::STOPPED`. It is wider by one case and says so on itself: a program that is
-     *   not on this machine answers the same way as one that ran too long, where upstream
-     *   reports that as `code: 1, killed: false`.
-     * - **Escape stops it**, and the screen stays alive while it runs: the command goes on the
-     *   loop (`Process::runAsync()`) and parks on the turn's own `AbortSignal`, so it comes
-     *   back as `stopped()` the moment somebody interrupts. **Upstream cannot do this** —
-     *   its `ExecOptions` has a `signal` field and its `ExtensionContext` has no signal to put in
-     *   it, so an extension there can only be waited out. The signal is not a parameter here for the
-     *   same reason: one an extension had to remember to pass is one whose author did not. A handler
-     *   that waits on something of its own reads `$ctx->signal` and parks on that.
-     *
-     * @param list<string> $command   the program and its arguments, unquoted
-     * @param string|null  $cwd       defaults to the directory pig is working in
-     * @param int          $maxBuffer upstream's `ExecOptions.maxBuffer`: stdout and stderr together past
-     *                                this stop the command, and the result says `truncated`
+     * @param list<string> $args unquoted arguments
+     * @param array{cwd?:string,timeout?:int|float,signal?:AbortSignal,maxBuffer?:int} $options
      */
-    public function exec(array $command, ?string $cwd = null, float $timeout = self::EXEC_TIMEOUT, int $maxBuffer = ExecResult::MAX_BUFFER): ExecResult
+    public function exec(string $command, array $args, array $options = []): ExecResult
     {
-        [$exit, $stdout, $stderr, $truncated] = Process::runAsync(
-            $command,
-            $timeout,
-            $cwd ?? $this->cwd,
-            // The turn's signal, without the extension having to pass it: escape means stop, and an
-            // extension that had to remember to opt in is one whose author did not.
-            $this->context === null ? null : ($this->context)()->signal,
-            $maxBuffer,
-        );
-
-        return new ExecResult($exit, $stdout, $stderr, $truncated);
+        $cwd = $options['cwd'] ?? $this->cwd;
+        $timeout = $options['timeout'] ?? self::EXEC_TIMEOUT;
+        $maxBuffer = $options['maxBuffer'] ?? ExecResult::MAX_BUFFER;
+        $explicit = $options['signal'] ?? null;
+        if ($command === '' || !array_is_list($args) || array_filter($args, static fn (mixed $arg): bool => !is_string($arg)) !== []
+            || !is_string($cwd) || (!is_int($timeout) && !is_float($timeout)) || !is_finite((float) $timeout) || $timeout < 0
+            || !is_int($maxBuffer) || ($explicit !== null && !$explicit instanceof AbortSignal)) {
+            throw new InvalidArgumentException('Invalid exec command, arguments or options.');
+        }
+        $turn = $this->context === null ? null : ($this->context)()->signal;
+        $signal = $turn ?? $explicit;
+        $listeners = [];
+        if ($turn !== null && $explicit !== null && $turn !== $explicit) {
+            $controller = new AbortController();
+            $signal = $controller->signal;
+            foreach ([$turn, $explicit] as $source) {
+                if ($source->aborted()) {
+                    $controller->abort($source->reason());
+                } else {
+                    $listeners[] = [$source, $source->onAbort(static fn (string $reason) => $controller->abort($reason))];
+                }
+            }
+        }
+        try {
+            $result = Process::captureResult([$command, ...$args], $timeout / 1000, $cwd, $signal, $maxBuffer);
+            return new ExecResult($result['stdout'], $result['stderr'], $result['code'], $result['killed'], $result['truncated']);
+        } finally {
+            foreach ($listeners as [$source, $id]) {
+                $source->removeListener($id);
+            }
+        }
     }
 
     /**
