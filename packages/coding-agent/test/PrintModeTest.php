@@ -596,7 +596,7 @@ final class PrintModeTest extends TestCase
             label: 'Noop',
             description: 'Does nothing.',
             parameters: ['type' => 'object', 'properties' => [], 'required' => []],
-            execute: static function (string $id, array $params, ?\Closure $onUpdate, ExtensionContext $context) use (&$seen): \Pig\Agent\AgentToolResult {
+            execute: static function (string $id, array $params, ?\Pig\Async\AbortSignal $signal, ?\Closure $onUpdate, ExtensionContext $context) use (&$seen): \Pig\Agent\AgentToolResult {
                 $seen = $context;
 
                 return new \Pig\Agent\AgentToolResult([]);

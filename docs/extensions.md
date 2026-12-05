@@ -237,7 +237,7 @@ A copy of a built-in extension's folder (for example `~/.pig/agent/extensions/pi
 
 ## Core Capabilities
 
-Read the current model from `$ctx->model`, the working directory from `$ctx->cwd`, and use `$ctx->modelRegistry->streamSimple()` for independent model calls. The model registry resolves provider auth through `getProviderAuth()` when an extension needs it. Read and write the session name through `$pig->getSessionName()` and `$pig->setSessionName()`. `$ctx->sessionManager` is the read-only session facade (null in a session without storage); use `getBranch()` for the current branch, `getEntries()` for all entries, and `getEntry()` for a particular entry. Each entry holds its content in `$entry->message`. Write extension state through `$pig->appendEntry()`, not the session manager. For a binding that must survive before a native assistant reply, pass `persist: true` (requires a stored session), and `expectedSessionId: $ctx->sessionManager->getSessionId()` to reject a write after the conversation has changed. Check `$pig->isIncognito()` before persisting extension data and save session artifacts in `$pig->artifactsDirectory()` (the usual artifacts directory, or a temporary private-session directory). These pig-specific methods are on the extension API only. Keep extension state in the factory's captured variables or objects, as in pi. For Web UI, register a panel with `registerWebPanel()`; arbitrary extension HTTP routes are no longer supported.
+Read the current model from `$ctx->model`, the working directory from `$ctx->cwd`, and use `$ctx->modelRegistry->streamSimple()` for independent model calls. The model registry resolves provider auth through `getProviderAuth()` when an extension needs it. Standard `getProviderAuthStatus()` returns source/configuration metadata without credentials; `isUsingOAuth($model)` reports the selected stored OAuth source, and `getError()` reports model configuration and last explicit refresh diagnostics. `getApiKeyAndHeaders($model)` returns the upstream resolved request-auth shape (`ok`, optional key/headers/baseUrl/env, or `error`); `getApiKeyForProvider()` is the upstream key-only compatibility method. `stream($model, $context, $options)` accepts provider-specific stream options, and `complete()` returns its final assistant message. `streamSimple()` is the provider-neutral path, including virtual routing; credentials supplied for a virtual provider are never forwarded to a different routed provider. Image/classifier requests use the same request-auth preparation. These interfaces do not expose the mutable authentication store. Read and write the session name through `$pig->getSessionName()` and `$pig->setSessionName()`. `$ctx->sessionManager` is the read-only session facade (null in a session without storage); use `getBranch()` for the current branch, `getEntries()` for all entries, and `getEntry()` for a particular entry. Each entry holds its content in `$entry->message`. Write extension state through `$pig->appendEntry()`, not the session manager. For a binding that must survive before a native assistant reply, pass `persist: true` (requires a stored session), and `expectedSessionId: $ctx->sessionManager->getSessionId()` to reject a write after the conversation has changed. Check `$pig->isIncognito()` before persisting extension data and save session artifacts in `$pig->artifactsDirectory()` (the usual artifacts directory, or a temporary private-session directory). These pig-specific methods are on the extension API only. Keep extension state in the factory's captured variables or objects, as in pi. For Web UI, register a panel with `registerWebPanel()`; arbitrary extension HTTP routes are no longer supported.
 
 ### 1. Register Tools with the Model (`registerTool`)
 
@@ -257,7 +257,7 @@ $pig->registerTool(new ToolDefinition(
         ],
         'required' => ['symbol']
     ],
-    execute: function ($id, $params, $onUpdate, $ctx) {
+    execute: function ($id, $params, $signal, $onUpdate, $ctx) {
         $symbol = $params['symbol'];
         return new AgentToolResult([
             new TextContent("Current price for {$symbol} is $230.50")
@@ -266,7 +266,7 @@ $pig->registerTool(new ToolDefinition(
 ));
 ```
 
-Tool `execute` receives an `ExtensionToolContext`, which adds `$ctx->tools` (the callable tools) and `$ctx->executeTool($name, $arguments, $options = [])` to the ordinary event context. The latter returns an `AgentToolCallOutcome` with `toolCall`, `result`, `isError` and `durationMs`; tool failures are outcomes, not exceptions. Nested calls go through the usual validation and hooks. The optional third array contains `signal` (defaults to the calling tool's signal) and `onUpdate` for partial results, as upstream. Ordinary event handlers do not have nested execution, and neither context exposes the mutable `AgentSession`.
+Tool callbacks use upstream's `execute(toolCallId, params, signal, onUpdate, ctx)` order. An optional `prepareArguments` closure may normalize the arguments before ordinary schema validation and tool-call guards; invalid prepared values are still refused. Tool `execute` receives an `ExtensionToolContext`, which adds `$ctx->tools` (the callable tools) and `$ctx->executeTool($name, $arguments, $options = [])` to the ordinary event context. The latter returns an `AgentToolCallOutcome` with `toolCall`, `result`, `isError` and `durationMs`; tool failures are outcomes, not exceptions. Nested calls go through the usual validation and hooks. The optional third array contains `signal` (defaults to the calling tool's signal) and `onUpdate` for partial results, as upstream. Ordinary event handlers do not have nested execution, and neither context exposes the mutable `AgentSession`.
 
 `$ctx->compact($options = [])` starts manual compaction in the background. Its optional fields are `customInstructions`, `onComplete` (receiving the actual `Pig\CodingAgent\Session\CompactionResult`, not the persisted entry) and `onError` (receiving a Throwable, including cancellation). pig refuses overlapping or busy compaction rather than interrupting an ongoing turn. It uses the same compaction engine and events as the terminal command.
 
@@ -499,7 +499,7 @@ return function (ExtensionApi $pig): void {
             label: $tool->label(),
             description: $definition->description,
             parameters: $definition->parameters,
-            execute: static fn (string $id, array $params, ?Closure $onUpdate, $ctx, ?AbortSignal $signal = null)
+            execute: static fn (string $id, array $params, ?AbortSignal $signal, ?Closure $onUpdate, $ctx)
                 => $tool->execute($id, $params, $signal, $onUpdate),
         ));
     };

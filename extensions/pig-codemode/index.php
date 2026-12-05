@@ -281,7 +281,7 @@ return static function (ExtensionApi $pig): void {
     // in a replacement character.
     $truncate = static fn (string $text, int $max): string => strlen($text) > $max ? mb_strcut($text, 0, $max - 3, 'UTF-8') . '...' : $text;
 
-    $execute = static function (string $toolCallId, array $params, ?Closure $onUpdate, ExtensionToolContext $ctx, ?AbortSignal $signal) use (
+    $execute = static function (string $toolCallId, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionToolContext $ctx) use (
         $agentTools,
         $declarations,
         $namespaces,

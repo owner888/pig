@@ -166,7 +166,7 @@ return static function (ExtensionApi $pig): void {
             'To enable project-local agents in ' . Agents::CONFIG_DIR_NAME . '/agents, set agentScope: "both" (or "project").',
         ]),
         parameters: $parameters,
-        execute: static function (string $toolCallId, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($text): AgentToolResult {
+        execute: static function (string $toolCallId, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) use ($text): AgentToolResult {
             $agentScope = in_array($params['agentScope'] ?? null, ['user', 'project', 'both'], true) ? $params['agentScope'] : 'user';
             $dispatchDefaults = [
                 'model' => $ctx->model !== null ? "{$ctx->model->provider}/{$ctx->model->id}" : null,

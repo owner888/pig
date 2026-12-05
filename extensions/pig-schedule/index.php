@@ -32,7 +32,7 @@ return static function (ExtensionApi $pig): void {
         label: 'Schedule',
         description: ScheduleTool::description(),
         parameters: ScheduleTool::parameters(),
-        execute: static fn (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx) => $tool->execute($params, $ctx),
+        execute: static fn (string $id, array $params, ?\Pig\Async\AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) => $tool->execute($params, $ctx),
         promptSnippet: ScheduleTool::promptSnippet(),
         promptGuidelines: ScheduleTool::promptGuidelines(),
     ));

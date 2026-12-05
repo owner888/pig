@@ -2010,3 +2010,15 @@ lazy match ran on to the next table's closing marker and replaced that table's o
 - The stream timeouts upstream added (180 s for the head, 300 s of silence) are not ported: `HttpClient`'s idle timeout (`httpIdleTimeoutMs`, 300 s) already covers both, and its error says "timed out".
 - Not ported: per-claim search citations with source enrichment (0.11.0) and deferred tool exposure (0.12.0).
 - Tests: `AntigravityDiscoveryTest`, `AntigravityApiTest::testATurnSentAgainGoesOutAsADifferentSessionAndTrajectory`, `testA429ThatNamesNoLimitIsAModelNotBeingServedAndIsNeitherWalkedNorRetried`, `testAnEndpointThatCannotBeReachedIsPassedOverForTheNextOne`, `testTheModelThatActuallyAnsweredIsOnTheMessage`, `AntigravitySearchTest::testAModelThatRefusesTheArgumentsIsPassedOverAndARefusalOfTheAccountIsNot`, `AntigravityImagesTest::testAnImageIsNeverWrittenThroughASymbolicLink`, `AntigravityExtensionTest::testImageGeneratorResolvesSavePaths`.
+
+## A direct virtual model request must keep credential material scoped to its provider
+
+**Symptom**: a direct `ModelRegistry::streamSimple()` request carried caller-auth options across
+routing to another provider instead of resolving the selected provider's own credentials.
+
+**Rule**: upstream main `0c09d43` keeps caller auth only within the same provider. When routing
+changes provider, discard the caller's key, headers and environment overrides before the common
+request-auth preparation. The physical model's output budget also limits the request. Do not
+record credential values in diagnostics or fixtures; the regression uses synthetic providers only.
+
+**Test**: `ModelRegistryTest::testVirtualDirectRequestsDoNotForwardTheVirtualProvidersAuthToAnotherProvider`.

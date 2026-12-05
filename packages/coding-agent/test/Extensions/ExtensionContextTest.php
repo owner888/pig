@@ -460,8 +460,11 @@ PHP);
     {
         $api = new ExtensionApi('.', 'test.php');
         $calls = [];
-        $api->on('tool_call', static function (\Pig\CodingAgent\Extensions\Events\ToolCallEvent $e) use (&$calls) {
+        $inputs = [];
+        $preparations = 0;
+        $api->on('tool_call', static function (\Pig\CodingAgent\Extensions\Events\ToolCallEvent $e) use (&$calls, &$inputs) {
             $calls[] = $e->toolName;
+            $inputs[] = $e->input;
             if ($e->input['forbidden'] ?? false) {
                 return new \Pig\CodingAgent\Extensions\Results\ToolCallEventResult(block: true, reason: 'blocked by test');
             }
@@ -478,9 +481,19 @@ PHP);
                 'Calculator',
                 'add',
                 ['type' => 'object', 'properties' => ['n' => ['type' => 'integer'], 'forbidden' => ['type' => 'boolean']], 'required' => ['n']],
-                static function (string $id, array $params, ?\Closure $onUpdate = null): AgentToolResult {
+                static function (string $id, array $params, ?\Pig\Async\AbortSignal $signal = null, ?\Closure $onUpdate = null): AgentToolResult {
                     $onUpdate?->__invoke(new AgentToolResult([new TextContent('working')]));
                     return new AgentToolResult([new TextContent((string) ($params['n'] + 1))]);
+                },
+                prepareArguments: static function (array $args) use (&$preparations): array {
+                    $preparations++;
+                    foreach (['value' => 'n', 'deny' => 'forbidden'] as $alias => $field) {
+                        if (array_key_exists($alias, $args)) {
+                            $args[$field] = $args[$alias];
+                            unset($args[$alias]);
+                        }
+                    }
+                    return $args;
                 },
             )),
         ]);
@@ -491,18 +504,20 @@ PHP);
         $session = new AgentSession($agent, sys_get_temp_dir(), null, null, $runner, loadout: $loadout);
 
         // Success execution
-        $res = $session->executeTool('my_calc', ['n' => 41]);
+        $res = $session->executeTool('my_calc', ['value' => 41]);
         $this->assertSame('42', $res->content[0]->text);
         $this->assertSame(['my_calc'], $calls);
+        $this->assertSame([['n' => 41]], $inputs, 'the guard sees normalized arguments');
+        $this->assertSame(1, $preparations);
 
         // Schema validation failure
         $this->assertThrows(\Pig\Agent\InvalidToolArguments::class, static function () use ($session): void {
-            $session->executeTool('my_calc', ['n' => 'not an int']);
+            $session->executeTool('my_calc', ['value' => 'not an int']);
         });
 
         // Hook blocked execution
         $this->assertThrows(\Pig\Agent\AgentError::class, static function () use ($session): void {
-            $session->executeTool('my_calc', ['n' => 10, 'forbidden' => true]);
+            $session->executeTool('my_calc', ['value' => 10, 'deny' => true]);
         });
 
         // Non-existent tool
@@ -517,11 +532,11 @@ PHP);
         // The wrapper supplies the tool-only context for this call, with outcome-based errors.
         $probe = new \Pig\CodingAgent\Extensions\WrappedCustomTool(new ToolDefinition(
             'probe', 'Probe', 'Tests nested calls.', ['type' => 'object'],
-            function (string $id, array $params, ?\Closure $update, \Pig\CodingAgent\Extensions\ExtensionToolContext $ctx): AgentToolResult {
+            function (string $id, array $params, ?\Pig\Async\AbortSignal $signal, ?\Closure $update, \Pig\CodingAgent\Extensions\ExtensionToolContext $ctx): AgentToolResult {
                 $this->assertSame(['my_calc'], array_map(static fn ($tool) => $tool->definition()->name, $ctx->tools));
                 $this->assertArrayNotHasKey('session', get_object_vars($ctx));
                 $updates = [];
-                $outcome = $ctx->executeTool('my_calc', ['n' => 41], [
+                $outcome = $ctx->executeTool('my_calc', ['value' => 41], [
                     'onUpdate' => static function (AgentToolResult $partial) use (&$updates): void {
                         $updates[] = $partial->content[0]->text;
                     },
@@ -530,7 +545,7 @@ PHP);
                 $this->assertSame('parent/1', $outcome->toolCall->id);
                 $this->assertFalse($outcome->isError);
                 $this->assertSame('42', $outcome->result->content[0]->text);
-                foreach ([['my_calc', ['n' => 'bad']], ['my_calc', ['n' => 10, 'forbidden' => true]], ['missing', []]] as [$name, $arguments]) {
+                foreach ([['my_calc', ['value' => 'bad']], ['my_calc', ['value' => 10, 'deny' => true]], ['missing', []]] as [$name, $arguments]) {
                     $this->assertTrue($ctx->executeTool($name, $arguments)->isError);
                 }
 

@@ -36,6 +36,8 @@ final class ModelRegistryTest extends TestCase
     {
         $this->forgetProviderKeys();
         Models::forgetRegistered();
+        \Pig\Ai\Extension\ProviderRegistry::forget();
+        \Pig\CodingAgent\VirtualModelRegistry::reset();
         Models::register([new Model('m', 'M', Api::OpenAiCompletions, 'zzreg', 'http://127.0.0.1:1', 1_000, 100)]);
         putenv('ZZREG_KEY');
     }
@@ -43,6 +45,8 @@ final class ModelRegistryTest extends TestCase
     #[\Override]
     protected function tearDown(): void
     {
+        \Pig\Ai\Extension\ProviderRegistry::forget();
+        \Pig\CodingAgent\VirtualModelRegistry::reset();
         Models::forgetRegistered();
         $this->restoreProviderKeys();
     }
@@ -77,6 +81,154 @@ final class ModelRegistryTest extends TestCase
         $this->assertSame('sk-runtime', $registry->getProviderAuth('zzreg')?->auth->apiKey);
         $this->assertNull($registry->getProviderAuth('nobody'));
         $this->assertSame('zzreg', $registry->getProviderDisplayName('zzreg'));
+    }
+
+    public function testProviderAuthStatusReportsSourceWithoutReturningCredentials(): void
+    {
+        $auth = Auth::inMemory();
+        $registry = new ModelRegistry($auth);
+        $this->assertSame(['configured' => false], $registry->getProviderAuthStatus('zzreg'));
+        $auth->setRuntimeApiKey('zzreg', 'fixture-runtime');
+        $this->assertSame(['configured' => true, 'source' => 'runtime'], $registry->getProviderAuthStatus('zzreg'));
+        $this->assertSame('fixture-runtime', $registry->getApiKeyForProvider('zzreg'));
+        $auth->setCredentials('openai-codex', new \Pig\Ai\Utils\Oauth\OauthCredentials('fixture-refresh', 'fixture-access', PHP_INT_MAX, accountId: 'fixture'));
+        $oauth = Models::find('openai-codex', 'gpt-6.1-sol') ?? throw new \LogicException('fixture model missing');
+        $this->assertTrue($registry->isUsingOAuth($oauth));
+        $this->assertSame(['configured' => true, 'source' => 'stored'], $registry->getProviderAuthStatus('openai-codex'));
+        $auth->setRuntimeApiKey('openai-codex', 'fixture-override');
+        $this->assertFalse($registry->isUsingOAuth($oauth));
+        $auth->setCustomProviderKeys(['lab' => '!false']);
+        $this->assertSame(['configured' => true, 'source' => 'models_json_command'], $registry->getProviderAuthStatus('lab'));
+        $auth->removeRuntimeApiKey('zzreg');
+        $name = 'PIG_REGISTRY_MISSING_' . bin2hex(random_bytes(4));
+        $auth->setApiKey('zzreg', '$' . $name);
+        $this->assertSame(['configured' => false, 'source' => 'stored'], $registry->getProviderAuthStatus('zzreg'));
+        $this->assertSame('Anthropic', $registry->getProviderDisplayName('anthropic'));
+    }
+
+    public function testGetErrorReportsLocalModelConfigDiagnostics(): void
+    {
+        $home = sys_get_temp_dir() . '/pig-registry-error-' . bin2hex(random_bytes(4));
+        mkdir($home, 0700);
+        $old = [];
+        foreach (['PIG_CODING_AGENT_DIR', 'PI_HOME', 'PI_CODING_AGENT_DIR'] as $name) {
+            $old[$name] = getenv($name);
+            putenv($name . '=' . $home);
+        }
+        try {
+            file_put_contents($home . '/models.json', '{invalid');
+            $error = (new ModelRegistry(Auth::inMemory()))->getError();
+            $this->assertNotNull($error);
+            $this->assertStringContainsString('models.json', $error);
+        } finally {
+            foreach ($old as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+            unlink($home . '/models.json');
+            rmdir($home);
+        }
+    }
+
+    public function testStreamAndCompleteKeepProviderOptionsAndApplyResolvedAuth(): void
+    {
+        [$model, $api] = $this->fixtureProvider($this->fixtureAuth());
+        $registry = new ModelRegistry(Auth::inMemory());
+        $this->assertSame(['ok' => true, 'apiKey' => 'fixture-key', 'headers' => ['X-Base' => 'base', 'X-Auth' => 'fixture-auth'], 'baseUrl' => 'https://resolved.invalid', 'env' => ['FIXTURE_CONFIG' => 'fixture']], $registry->getApiKeyAndHeaders($model));
+        $result = \Pig\Async\Async::run(static fn () => $registry->complete($model, new \Pig\Ai\Context([]), new \Pig\Ai\Providers\OpenAiOptions(reasoning: \Pig\Ai\ReasoningEffort::High, headers: ['x-auth' => 'caller'])));
+        $this->assertSame('fixture answer', $result->content[0]->text);
+        [$sentModel, $sentOptions] = $api->requests[0];
+        $this->assertSame('https://resolved.invalid', $sentModel->baseUrl);
+        $this->assertInstanceOf(\Pig\Ai\Providers\OpenAiOptions::class, $sentOptions);
+        $this->assertSame(\Pig\Ai\ReasoningEffort::High, $sentOptions->reasoning);
+        $this->assertSame('fixture-key', $sentOptions->apiKey);
+        $this->assertSame(['X-Auth' => 'fixture-auth', 'x-auth' => 'caller'], $sentOptions->headers);
+        $this->assertSame(['FIXTURE_CONFIG' => 'fixture'], $sentOptions->env);
+        \Pig\Async\Async::run(static fn () => $registry->complete($model, new \Pig\Ai\Context([]), new \Pig\Ai\StreamOptions(apiKey: 'explicit-fixture')));
+        [$explicitModel, $explicitOptions] = $api->requests[1];
+        $this->assertSame($model->baseUrl, $explicitModel->baseUrl);
+        $this->assertSame('explicit-fixture', $explicitOptions->apiKey);
+        $this->assertNull($explicitOptions->headers);
+        $this->assertNull($explicitOptions->env);
+    }
+
+    public function testVirtualDirectRequestsDoNotForwardTheVirtualProvidersAuthToAnotherProvider(): void
+    {
+        [$model, $api] = $this->fixtureProvider();
+        $auth = Auth::inMemory();
+        $auth->setRuntimeApiKey($model->provider, 'physical-fixture-key');
+        \Pig\CodingAgent\VirtualModelRegistry::current()->register(new \Pig\CodingAgent\VirtualModelDefinition('virtual-fixture', 'auto', 'Auto', static fn ($request) => new \Pig\CodingAgent\ModelRoute($model, $request->thinkingLevel)));
+        $virtual = Models::find('virtual-fixture', 'auto');
+        $registry = new ModelRegistry($auth);
+        \Pig\Async\Async::run(static fn () => $registry->streamSimple($virtual, new \Pig\Ai\Context([]), new \Pig\Ai\SimpleStreamOptions(apiKey: 'virtual-fixture-key', headers: ['X-Virtual' => 'virtual'], env: ['VIRTUAL_FIXTURE' => 'virtual'], maxTokens: 500))->result()->await());
+        [$sentModel, $sentOptions] = $api->requests[0];
+        $this->assertSame($model->provider, $sentModel->provider);
+        $this->assertSame('physical-fixture-key', $sentOptions->apiKey);
+        $this->assertNull($sentOptions->headers);
+        $this->assertNull($sentOptions->env);
+        $this->assertSame($model->maxTokens, $sentOptions->maxTokens);
+    }
+
+    public function testOtherModelTypesUseTheSameResolvedRequestAuth(): void
+    {
+        $classifier = new \Pig\Ai\ClassifierModel('classify', 'Fixture classifier', \Pig\Ai\ClassifierApi::Extension, 'zzreg-media', 'https://fixture.invalid', 1000);
+        $image = new \Pig\Ai\ImageModel('image', 'Fixture image', \Pig\Ai\ImageApi::Extension, 'zzreg-media', 'https://fixture.invalid');
+        $api = new class implements \Pig\Ai\Extension\ProviderClassifier, \Pig\Ai\Extension\ProviderImages {
+            public array $requests = [];
+            public function classify(\Pig\Ai\ClassifierModel $model, ClassifierContext $context, \Pig\Ai\ClassifierOptions $options): \Pig\Ai\ClassifierResult
+            {
+                $this->requests[] = [$model, $options];
+                return new \Pig\Ai\ClassifierResult($model->api, $model->provider, $model->id, [], StopReason::Stop, 1);
+            }
+            public function generateImages(\Pig\Ai\ImageModel $model, \Pig\Ai\ImagesContext $context, \Pig\Ai\ImagesOptions $options): \Pig\Ai\AssistantImages
+            {
+                $this->requests[] = [$model, $options];
+                return new \Pig\Ai\AssistantImages($model->api, $model->provider, $model->id, [], StopReason::Stop, 1);
+            }
+        };
+        \Pig\Ai\Extension\ProviderRegistry::register(new \Pig\Ai\Extension\Provider('zzreg-media', 'Fixture media', [], apiKeyAuth: $this->fixtureAuth(), classifiers: [$classifier], images: [$image], imageApi: $api, classifierApi: $api));
+        $registry = new ModelRegistry(Auth::inMemory());
+        $this->assertSame(StopReason::Stop, $registry->classify($classifier, new ClassifierContext(['message' => 'fixture'], []))->stopReason);
+        $this->assertSame(StopReason::Stop, $registry->generateImages($image, new \Pig\Ai\ImagesContext([new TextContent('fixture')]))->stopReason);
+        foreach ($api->requests as [$model, $options]) {
+            $this->assertSame('https://resolved.invalid', $model->baseUrl);
+            $this->assertSame('fixture-key', $options->apiKey);
+            $this->assertSame(['X-Auth' => 'fixture-auth'], $options->headers);
+            $this->assertSame(['FIXTURE_CONFIG' => 'fixture'], $options->env);
+        }
+    }
+
+    private function fixtureAuth(): \Pig\Ai\Extension\ApiKeyAuth
+    {
+        return new class implements \Pig\Ai\Extension\ApiKeyAuth {
+            public function name(): string { return 'Fixture'; }
+            public function login(\Closure $onPrompt, ?\Pig\Async\AbortSignal $signal = null): ?\Pig\Ai\Extension\ApiKeyCredential { return null; }
+            public function check(?\Pig\Ai\Extension\ApiKeyCredential $credential): ?string { return 'fixture source'; }
+            public function resolve(?\Pig\Ai\Extension\ApiKeyCredential $credential): ?\Pig\Ai\Extension\AuthResult {
+                return new \Pig\Ai\Extension\AuthResult(new \Pig\Ai\Extension\ModelAuth('fixture-key', ['X-Auth' => 'fixture-auth'], 'https://resolved.invalid'), ['FIXTURE_CONFIG' => 'fixture'], 'fixture source');
+            }
+        };
+    }
+
+    /** A provider with a completed synthetic response and no network transport. */
+    private function fixtureProvider(?\Pig\Ai\Extension\ApiKeyAuth $flow = null): array
+    {
+        $model = new Model('fixture', 'Fixture', Api::Extension, 'zzreg-request', 'https://fixture.invalid', 1000, 100, headers: ['X-Base' => 'base']);
+        $api = new class implements \Pig\Ai\Extension\StreamApi {
+            public array $requests = [];
+            public function translate(Model $model, ?\Pig\Ai\SimpleStreamOptions $options, string $apiKey): \Pig\Ai\StreamOptions {
+                return $options ?? new \Pig\Ai\StreamOptions(apiKey: $apiKey);
+            }
+            public function stream(Model $model, \Pig\Ai\TranscriptContext $context, \Pig\Ai\StreamOptions $options): \Pig\Ai\Utils\AssistantMessageEventStream {
+                $this->requests[] = [$model, $options];
+                $stream = new \Pig\Ai\Utils\AssistantMessageEventStream();
+                $message = new AssistantMessage([new TextContent('fixture answer')], $model->api, $model->provider, $model->id, new Usage(), StopReason::Stop);
+                $stream->push(new \Pig\Ai\DoneEvent(StopReason::Stop, $message));
+                $stream->end();
+                return $stream;
+            }
+        };
+        \Pig\Ai\Extension\ProviderRegistry::register(new \Pig\Ai\Extension\Provider($model->provider, 'Fixture', [$model], api: $api, apiKeyAuth: $flow));
+        return [$model, $api];
     }
 
     /** "Classify structured state with request-time authentication. Never rejects." */

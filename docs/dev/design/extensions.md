@@ -292,7 +292,7 @@ return static function (ExtensionApi $pig): void {
             'properties' => ['path' => ['type' => 'string', 'description' => 'the file']],
             'required' => ['path'],
         ],
-        execute: fn ($id, $params, $onUpdate, $ctx) => new AgentToolResult(
+        execute: fn ($id, $params, $signal, $onUpdate, $ctx) => new AgentToolResult(
             [new TextContent(trim($pig->exec('wc', ['-l', $params['path']])->stdout))],
         ),
     ));
@@ -982,7 +982,10 @@ Extensions read history through upstream's `ReadonlySessionManager` surface on
 store has a null manager. The facade preserves pig's `SessionEntry` objects and delegates branch
 and projection logic to the real manager. It has no writer methods, and extensions persist their
 state through `appendEntry()`. Tool executions receive `ExtensionToolContext` and call other tools
-by name through its `executeTool(name, args, options)`; the optional `signal` and `onUpdate` fields
+by name through its `executeTool(name, args, options)`. Upstream's current tool callback order is
+`execute(toolCallId, params, signal, onUpdate, ctx)`. The optional `prepareArguments` closure is
+forwarded by `WrappedCustomTool` through `PreparesArguments` into the existing `ToolArguments`
+validation path, before the ordinary guard sees the normalized arguments. The optional `signal` and `onUpdate` fields
 match upstream. The session assigns the nested id, validates arguments, runs hooks and returns
 `AgentToolCallOutcome`, including errors. Codemode uses this context and
 `ModelRegistry` rather than the public session object. The llama.cpp extension also uses

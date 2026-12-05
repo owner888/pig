@@ -47,10 +47,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Port useful upstream ModelRegistry methods: `getError()`, `getProviderAuthStatus()`, `isUsingOAuth()`, `getApiKeyForProvider()`, `getApiKeyAndHeaders()`, `stream()` and `complete()`. Use the same resolved request auth for chat, classifier and image calls, without exposing the mutable authentication store; model availability and the terminal sign-in status use the shared provider status.
 - Port upstream's `ExtensionApi::appendUsage(UsageRecord)` for independent subagent/model calls. The existing `usage` session entry and RPC `entry_appended` event account for it without sending it to the model; non-persistent sessions count it in memory only. Session stats and the footer use the same accounting records.
 
 ### Changed
 
+- **Breaking:** Align custom `ToolDefinition.execute` callback order with current upstream: `toolCallId, params, signal, onUpdate, ctx`. Add the upstream `prepareArguments` closure through the existing `PreparesArguments` pipeline; normalized values still undergo schema validation and tool-call guards. Migrated bundled, example and independent tool callers.
 - **Breaking:** Align extension UI `select()`, `confirm()` and `input()` with upstream's shared dialog-options array (`signal`, millisecond `timeout`, `blockedKind`). All three support cancellation in TUI and RPC; a cancelled confirmation remains false and late replies cannot approve it. Migrated MCP and pig-agy dialog callers.
 - **Breaking:** Align `ExtensionContext::compact(options)` and `ExtensionToolContext::executeTool(name, args, options)` with upstream options. Compaction completion now receives its actual `CompactionResult` rather than the persisted entry; cancellation reaches `onError`. Nested tools keep the same validation, hooks, permissions and outcome pipeline, with `signal` and `onUpdate` in the third options array.
 - **Breaking:** Align extension `exec(command, args, options)` and `ExecResult` with upstream: separate command and argv, millisecond timeout and optional `cwd`, `maxBuffer`, `signal`, with result fields `stdout`, `stderr`, `code`, `killed` and `truncated` instead of `exitCode`/`ok()`/`stopped()`. Retain pig's 30-second default, 128 MiB cap and automatic turn cancellation; combine an explicit signal with it. Use the same process engine, distinguishing launch failure from cancellation without changing the legacy host STOPPED tuple.
@@ -63,6 +65,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Fixed codemode scripts that put a shell's `$var` or `${VAR}` in a `"..."` command failing with only PHP's own error: the error now says PHP read the shell's variable and to use a nowdoc, and the tool description says nowdocs leave `$var` as written.
 - Fixed `pig web` leaving empty space under the prompt after a pinch zoom (such as zooming an image in the preview): the zoom was taken for the iPad's input bar and its lift remembered.
 - Keep the Codemode description below its existing per-request length budget while preserving its execution restrictions.
+- Keep caller credentials scoped to their provider when an independent virtual model request routes to another provider, and cap the routed output budget as upstream does.
 
 ## [2.0.67] - 2026-12-04
 

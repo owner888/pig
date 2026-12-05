@@ -136,7 +136,7 @@ final class CustomToolsTest extends TestCase
                     label: 'Probe',
                     description: 'Reports what the factory saw.',
                     parameters: ['type' => 'object', 'properties' => []],
-                    execute: fn ($id, $params, $onUpdate, $ctx) => new AgentToolResult(
+                    execute: fn ($id, $params, $signal, $onUpdate, $ctx) => new AgentToolResult(
                         [new TextContent($ctx->cwd . '|' . trim($run->stdout))],
                     ),
                 ));
@@ -147,7 +147,7 @@ final class CustomToolsTest extends TestCase
 
         $this->assertSame([], $problems);
 
-        $result = ($loaded[0]->api->tools()[0]->execute)('1', [], null, new ExtensionContext($this->project), null);
+        $result = ($loaded[0]->api->tools()[0]->execute)('1', [], null, null, new ExtensionContext($this->project));
 
         $this->assertSame($this->project . '|ready', $result->content[0]->text);
     }
@@ -197,7 +197,7 @@ final class CustomToolsTest extends TestCase
             label: 'Peek',
             description: 'Looks at the session.',
             parameters: ['type' => 'object', 'properties' => []],
-            execute: function ($id, $params, $onUpdate, $ctx) use (&$seen) {
+            execute: function ($id, $params, $signal, $onUpdate, $ctx) use (&$seen) {
                 $seen = $ctx;
 
                 return new AgentToolResult([new TextContent('ok')]);
@@ -220,7 +220,7 @@ final class CustomToolsTest extends TestCase
             label: 'Peek',
             description: 'Looks at the session.',
             parameters: ['type' => 'object', 'properties' => []],
-            execute: function ($id, $params, $onUpdate, $ctx) use (&$seen) {
+            execute: function ($id, $params, $signal, $onUpdate, $ctx) use (&$seen) {
                 $seen[] = $ctx->cwd;
 
                 return new AgentToolResult([new TextContent('ok')]);
@@ -241,12 +241,15 @@ final class CustomToolsTest extends TestCase
     public function testArgumentsAndProgressReachTheTool(): void
     {
         $updates = [];
+        $seenSignal = null;
+        $controller = new \Pig\Async\AbortController();
         $tool = new ToolDefinition(
             name: 'slow',
             label: 'Slow',
             description: 'Takes its time.',
             parameters: ['type' => 'object', 'properties' => []],
-            execute: static function ($id, $params, $onUpdate, $ctx) {
+            execute: static function (string $id, array $params, ?\Pig\Async\AbortSignal $signal, ?\Closure $onUpdate, ExtensionContext $ctx) use (&$seenSignal): AgentToolResult {
+                $seenSignal = $signal;
                 if ($onUpdate !== null) {
                     $onUpdate(new AgentToolResult([new TextContent('halfway')]));
                 }
@@ -256,12 +259,13 @@ final class CustomToolsTest extends TestCase
         );
 
         $wrapped = new WrappedCustomTool($tool, static fn () => new ExtensionContext('.'));
-        $result = $wrapped->execute('call-9', ['what' => 'it'], null, static function ($partial) use (&$updates): void {
+        $result = $wrapped->execute('call-9', ['what' => 'it'], $controller->signal, static function ($partial) use (&$updates): void {
             $updates[] = $partial->content[0]->text;
         });
 
         $this->assertSame('done it as call-9', $result->content[0]->text);
         $this->assertSame(['halfway'], $updates);
+        $this->assertSame($controller->signal, $seenSignal);
     }
 
     public function testASetWithNoContextStillRuns(): void

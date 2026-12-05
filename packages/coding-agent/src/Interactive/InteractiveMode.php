@@ -6189,34 +6189,20 @@ final class InteractiveMode
      */
     private function authStatus(string $id): array|string|null
     {
-        // A key given for this run beats everything, as it does when a request is made.
-        if ($this->auth?->hasRuntimeApiKey($id) === true) {
-            return ['type' => 'api_key', 'source' => 'runtime'];
+        $status = (new \Pig\CodingAgent\ModelRegistry($this->auth))->getProviderAuthStatus($id);
+        $source = $status['source'] ?? null;
+        if (!$status['configured']) {
+            return $source === 'stored' ? 'unresolved' : null;
         }
-
-        $kind = $this->auth?->kind($id);
-
-        if ($kind === 'oauth') {
+        if ($source === 'stored' && $this->auth?->kind($id) === 'oauth') {
             return ['type' => 'oauth', 'source' => 'OAuth'];
         }
-
-        $apiKeyAuth = ProviderRegistry::apiKeyAuthFor($id) ?? BuiltinProviders::apiKeyAuth($id);
-        $source = $apiKeyAuth?->check($this->auth?->apiKeyCredential($id));
-
-        if ($source !== null) {
-            return ['type' => 'api_key', 'source' => $source];
-        }
-
-        // A stored credential owns the provider, so it is configured only when it resolves. A failing
-        // `!command` key leaves it unresolved, and requests fail with it — upstream 585648aa/71356387.
-        if ($kind === 'api_key') {
-            return $apiKeyAuth === null && $this->auth?->apiKeyCredential($id)?->key !== null
-                ? ['type' => 'api_key', 'source' => 'stored credential']
-                : 'unresolved';
-        }
-
-        // A key nothing above knows the source of: `models.json`, or ambient credentials.
-        return $this->auth?->hasKeyFor($id) === true ? ['type' => 'api_key', 'source' => null] : null;
+        return ['type' => 'api_key', 'source' => match ($source) {
+            'runtime' => 'runtime',
+            'stored' => 'stored credential',
+            'environment', 'fallback' => $status['label'] ?? null,
+            default => null,
+        }];
     }
 
     /** Upstream's `findLoginProviderOptions(providerRef)`: the rows whose id or name is it, ignoring case. */

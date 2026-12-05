@@ -8,6 +8,7 @@ use Closure;
 use Pig\Agent\AgentTool;
 use Pig\Agent\AgentToolResult;
 use Pig\Agent\ReplayableTool;
+use Pig\Agent\PreparesArguments;
 use Pig\Agent\ToolReplay;
 use Pig\Ai\Tool;
 use Pig\Async\AbortSignal;
@@ -24,7 +25,7 @@ use Pig\Async\AbortSignal;
  * progress callback pass through unchanged, so a custom tool and a built-in one are the same
  * thing to the loop — and to the hooks, which wrap this in turn.
  */
-final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
+final readonly class WrappedCustomTool implements AgentTool, ReplayableTool, PreparesArguments
 {
     /** @param Closure(string, ?AbortSignal): ExtensionContext $context */
     public function __construct(
@@ -75,6 +76,11 @@ final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
         return $this->tool->replay;
     }
 
+    public function prepareArguments(array $arguments): array
+    {
+        return $this->tool->prepareArguments === null ? $arguments : ($this->tool->prepareArguments)($arguments);
+    }
+
     public function label(): string
     {
         return $this->tool->label;
@@ -86,9 +92,8 @@ final readonly class WrappedCustomTool implements AgentTool, ReplayableTool
         ?AbortSignal $signal = null,
         ?Closure $onUpdate = null,
     ): AgentToolResult {
-        // Argument order is upstream's, not `AgentTool`'s: onUpdate and the context come
-        // before the signal there, and a custom tool is written against the documented
-        // shape rather than against pig's interface.
-        return ($this->tool->execute)($toolCallId, $arguments, $onUpdate, ($this->context)($toolCallId, $signal), $signal);
+        // Latest upstream: signal and onUpdate are the core tool's arguments, followed by
+        // the extension-only context. Preparation/validation stays in the ordinary tool pipeline.
+        return ($this->tool->execute)($toolCallId, $arguments, $signal, $onUpdate, ($this->context)($toolCallId, $signal));
     }
 }

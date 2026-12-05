@@ -247,36 +247,7 @@ final class Auth
      */
     public function hasKeyFor(string $provider): bool
     {
-        if (isset($this->runtime[$provider])) {
-            return true;
-        }
-
-        // An extension's api-key sign-in answers for its provider — upstream's `checkProviderAuth()`:
-        // `check()` with the stored `api_key` credential, when nothing OAuth is stored.
-        $apiKeyAuth = ProviderRegistry::apiKeyAuthFor($provider);
-
-        if ($apiKeyAuth !== null && $this->kind($provider) !== 'oauth') {
-            return $apiKeyAuth->check($this->apiKeyCredential($provider)) !== null;
-        }
-
-        // A stored `api_key` counts when its key resolves — upstream's `check()` asks `credential.key`
-        // after `credentials.read()` has put it through `resolveConfigValue()`, so a `$NAME` whose
-        // variable is unset or a `!command` that prints nothing is no credential.
-        if ($this->kind($provider) === 'api_key') {
-            if ($this->storedKey($provider) !== null) {
-                return true;
-            }
-        } elseif ($this->entry($provider) !== null) {
-            return true;
-        }
-
-        if (isset($this->customKeys[$provider])) {
-            // Upstream's `configuredRequestAuthStatus()`: a command is configured without running it,
-            // a value with `$NAME` references when every one of them is set, a literal always.
-            return ConfigValue::isConfigured($this->customKeys[$provider]);
-        }
-
-        return Stream::envApiKey($provider) !== null || Stream::envAuthHeaders($provider) !== null;
+        return $this->providerAuthStatus($provider)['configured'];
     }
 
     /**
@@ -468,22 +439,71 @@ final class Auth
      * api-key sign-in's `resolve()` with the stored credential, or the key `apiKey()` finds for
      * any other — or null when it is not configured.
      */
-    public function providerAuth(string $provider): ?AuthResult
+    public function providerAuth(string $provider, ?array $env = null): ?AuthResult
     {
         $apiKeyAuth = ProviderRegistry::apiKeyAuthFor($provider);
 
         if ($apiKeyAuth !== null && !isset($this->runtime[$provider]) && $this->kind($provider) !== 'oauth') {
-            return $apiKeyAuth->resolve($this->apiKeyCredential($provider));
+            $credential = $this->apiKeyCredential($provider);
+            return $apiKeyAuth instanceof Extensions\ConfiguredApiKeyAuth
+                ? $apiKeyAuth->resolve($credential, $env)
+                : $apiKeyAuth->resolve($credential);
         }
 
-        $key = $this->apiKey($provider);
+        $key = $this->apiKey($provider, $env);
 
-        if ($key === Stream::AMBIENT_AUTH_MARKER && ($headers = Stream::envAuthHeaders($provider)) !== null) {
+        if ($key === Stream::AMBIENT_AUTH_MARKER && ($headers = Stream::envAuthHeaders($provider, $env)) !== null) {
             // Upstream's Anthropic `resolve()` for `ANTHROPIC_AUTH_TOKEN`: no key, an `Authorization` header.
             return new AuthResult(new ModelAuth(null, $headers), source: 'ANTHROPIC_AUTH_TOKEN');
         }
 
         return $key === null ? null : new AuthResult(new ModelAuth($key));
+    }
+
+    /** Upstream's AuthStatus, metadata only; never refresh an OAuth credential for a status read. @internal */
+    public function providerAuthStatus(string $provider): array
+    {
+        if ($this->hasRuntimeApiKey($provider)) {
+            return ['configured' => true, 'source' => 'runtime'];
+        }
+        $kind = $this->kind($provider);
+        if ($kind === 'oauth') {
+            return ['configured' => $this->credentials($provider) !== null, 'source' => 'stored'];
+        }
+        $flow = ProviderRegistry::apiKeyAuthFor($provider);
+        if ($kind === 'api_key') {
+            $configured = $flow === null ? $this->storedKey($provider) !== null : $flow->check($this->apiKeyCredential($provider)) !== null;
+            return ['configured' => $configured, 'source' => 'stored'];
+        }
+        if ($flow !== null) {
+            $label = $flow->check(null);
+            return $label === null ? ['configured' => false] : ['configured' => true, 'source' => $flow instanceof Extensions\ConfiguredApiKeyAuth ? 'fallback' : 'environment', 'label' => $label];
+        }
+        if (isset($this->customKeys[$provider])) {
+            $config = $this->customKeys[$provider];
+            if (ConfigValue::isCommand($config)) {
+                return ['configured' => true, 'source' => 'models_json_command'];
+            }
+            $variables = ConfigValue::variables($config);
+            if ($variables !== []) {
+                return ConfigValue::isConfigured($config)
+                    ? ['configured' => true, 'source' => 'environment', 'label' => implode(', ', $variables)]
+                    : ['configured' => false];
+            }
+            return ['configured' => true, 'source' => 'models_json_key'];
+        }
+        if (Stream::envAuthHeaders($provider) !== null) {
+            return ['configured' => true, 'source' => 'environment', 'label' => 'ANTHROPIC_AUTH_TOKEN'];
+        }
+        if (Stream::envApiKey($provider) !== null) {
+            foreach (Stream::envApiKeyNames($provider) as $name) {
+                if (is_string(getenv($name)) && getenv($name) !== '') {
+                    return ['configured' => true, 'source' => 'environment', 'label' => $name];
+                }
+            }
+            return ['configured' => true, 'source' => 'environment'];
+        }
+        return ['configured' => false];
     }
 
     /**

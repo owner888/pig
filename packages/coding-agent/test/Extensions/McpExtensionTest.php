@@ -418,7 +418,7 @@ final class McpExtensionTest extends TestCase
         // The tool runs through the connection.
         $tool = $set->find('mcp__fixture__echo');
         $this->assertNotNull($tool);
-        $result = Async::run(static fn () => ($tool->execute)('1', ['text' => 'round trip'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+        $result = Async::run(static fn () => ($tool->execute)('1', ['text' => 'round trip'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
         $this->assertSame('echo: round trip', $result->content[0]->text);
 
         // `/mcp` names both, with the failure's first line.
@@ -466,7 +466,7 @@ final class McpExtensionTest extends TestCase
 
         $tool = $set->find('mcp__fixture__echo');
         $this->assertNotNull($tool);
-        $call = static fn (array $params) => Async::run(static fn () => ($tool->execute)('1', $params, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null))->content[0]->text;
+        $call = static fn (array $params) => Async::run(static fn () => ($tool->execute)('1', $params, null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')))->content[0]->text;
 
         $this->assertSame('{"text":"x","filter":{},"tags":[]}', $call(['text' => 'x', 'filter' => [], 'tags' => []]));
         $this->assertSame('{"filter":{"a":1},"tags":["b"]}', $call(['filter' => ['a' => 1], 'tags' => ['b']]));
@@ -536,7 +536,7 @@ final class McpExtensionTest extends TestCase
         $this->assertSame('hidden', $set->find('mcp__reg__echo')?->exposure);
         $this->assertSame('direct', $set->find('mcp__fixture__echo')?->exposure);
         try {
-            Async::run(static fn () => ($prepared->execute)('1', ['text' => 'stale'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+            Async::run(static fn () => ($prepared->execute)('1', ['text' => 'stale'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
             $this->fail('a prepared call cannot reach a withdrawn server');
         } catch (\RuntimeException $error) {
             $this->assertStringContainsString('is disabled', $error->getMessage());
@@ -556,7 +556,7 @@ final class McpExtensionTest extends TestCase
         $restore = $reg->api->commands()['restore'];
         Async::run(static fn () => ($restore->handler)('', new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
         $this->until(static fn (): bool => $set->find('mcp__reg__echo')?->exposure === 'direct');
-        $result = Async::run(static fn () => ($prepared->execute)('2', ['text' => 'restored'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+        $result = Async::run(static fn () => ($prepared->execute)('2', ['text' => 'restored'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
         $this->assertSame('echo: restored', $result->content[0]->text, 'prepared calls resolve the replacement connection');
 
         Async::run(fn () => $extensionRunner->emit(new SessionShutdownEvent()));
@@ -584,7 +584,7 @@ final class McpExtensionTest extends TestCase
             $this->assertNotContains($name, $session->activeTools());
 
             try {
-                Async::run(static fn () => ($prepared->execute)('old', [], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+                Async::run(static fn () => ($prepared->execute)('old', [], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
                 $this->fail('a prepared call cannot reach a withdrawn tool');
             } catch (\RuntimeException $error) {
                 $this->assertStringContainsString('is no longer available', $error->getMessage());
@@ -722,12 +722,12 @@ final class McpExtensionTest extends TestCase
 
         // A query that matches nothing loads nothing.
         $ctx = new \Pig\CodingAgent\Extensions\ExtensionContext('.');
-        $none = Async::run(static fn () => ($search->execute)('1', ['query' => 'weather forecast'], null, $ctx, null));
+        $none = Async::run(static fn () => ($search->execute)('1', ['query' => 'weather forecast'], null, null, $ctx));
         $this->assertSame('No matching tools found.', $none->content[0]->text);
         $this->assertSame(['read', 'tool_search'], $session->activeTools());
 
         // One that matches declares it, and says so for the next call.
-        $found = Async::run(static fn () => ($search->execute)('2', ['query' => 'echo some text'], null, $ctx, null));
+        $found = Async::run(static fn () => ($search->execute)('2', ['query' => 'echo some text'], null, null, $ctx));
         $this->assertStringStartsWith("Loaded 1 tool. They are available from your next call:\n- mcp__fixture__echo:", $found->content[0]->text);
         $this->assertSame(['loaded' => ['mcp__fixture__echo']], $found->details);
         $this->assertSame(['read', 'tool_search', 'mcp__fixture__echo'], $session->activeTools(), '`tool_search` stays, as upstream\'s stays active');
@@ -1012,7 +1012,7 @@ final class McpExtensionTest extends TestCase
         );
 
         $ctx = new \Pig\CodingAgent\Extensions\ExtensionContext('.');
-        $call = static fn (string $tool, array $params) => Async::run(static fn () => ($set->find($tool)->execute)('1', $params, null, $ctx, null));
+        $call = static fn (string $tool, array $params) => Async::run(static fn () => ($set->find($tool)->execute)('1', $params, null, null, $ctx));
         $json = static fn (AgentToolResult $result): array => json_decode($result->content[0]->text, true);
 
         // Every page of every server with resources; icons, _meta and the MCP App resource left out.
@@ -1081,7 +1081,7 @@ final class McpExtensionTest extends TestCase
         $this->assertSame('deferred', array_column($session->allTools(), 'exposure', 'name')['list_mcp_resources']);
         $search = $set->find('tool_search');
         $ctx = new \Pig\CodingAgent\Extensions\ExtensionContext('.');
-        $found = Async::run(static fn () => ($search->execute)('1', ['query' => 'list resources'], null, $ctx, null));
+        $found = Async::run(static fn () => ($search->execute)('1', ['query' => 'list resources'], null, null, $ctx));
         $this->assertStringContainsString('list_mcp_resources', $found->content[0]->text);
         $this->assertContains('list_mcp_resources', $session->activeTools(), 'loaded like any deferred tool');
 
@@ -1125,7 +1125,7 @@ final class McpExtensionTest extends TestCase
 
         [$set, $extensionRunner] = $this->start();
         $tool = $set->find('mcp__fixture__echo');
-        Async::run(static fn () => ($tool->execute)('1', ['text' => 'hi'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+        Async::run(static fn () => ($tool->execute)('1', ['text' => 'hi'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
         // The notification arrived before the reply, so the log is already written; a bare
         // `tick()` here would block in `select` on the server's pipes with nothing to read.
 
@@ -1272,7 +1272,7 @@ final class McpExtensionTest extends TestCase
             // provider refreshes, and the call is retried — the model sees one answer.
             $server->requireToken = 'revoked-elsewhere';
             $tool = $set->find('mcp__remote__echo');
-            $result = Async::run(static fn () => ($tool->execute)('1', ['text' => 'still here'], null, new \Pig\CodingAgent\Extensions\ExtensionContext('.'), null));
+            $result = Async::run(static fn () => ($tool->execute)('1', ['text' => 'still here'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
             $this->assertSame('echo: still here', $result->content[0]->text);
             $this->assertSame(2, count($server->tokenRequests), 'one more refresh');
         } finally {

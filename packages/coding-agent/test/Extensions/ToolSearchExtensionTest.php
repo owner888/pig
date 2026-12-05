@@ -80,7 +80,7 @@ final class ToolSearchExtensionTest extends TestCase
     {
         $search = $set->find(ToolSearch::TOOL_NAME);
 
-        return Async::run(static fn () => ($search->execute)('1', $params, null, new ExtensionContext('.'), null));
+        return Async::run(static fn () => ($search->execute)('1', $params, null, null, new ExtensionContext('.')));
     }
 
     public function testToolSearchIsRegisteredInactiveModelOnlyWithUpstreamsDescription(): void

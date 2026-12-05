@@ -142,6 +142,16 @@ Things decided here:
   ask `Models` by id, and a model only some of them could see is a model that works until you
   save the conversation. The price is `forgetRegistered()`, which every test that registers has
   to call. What an extension sees is upstream's facade over it, `ModelRegistry` (`$ctx->modelRegistry`).
+  Upstream main `0c09d43`'s useful query/request methods are ported here: `getError()` reports
+  local config and this registry's last refresh errors, `getProviderAuthStatus()` reports metadata
+  without refreshing OAuth, `isUsingOAuth()` respects runtime key precedence, and the resolved
+  request-auth and `stream()`/`complete()` methods use the existing provider transport. The common
+  preparation also applies provider headers, environment and base-URL overrides to classifier and
+  image requests. Explicit caller auth is kept separate from the stored provider auth.
+  `getProvider()` is deferred: built-in providers are presently static catalogue/protocol entries,
+  not the registered `Provider` objects an extension brings, and returning a partial pretend
+  provider would be a second answer. The duplicate registration/introspection operations on
+  upstream's compatibility registry are not added here; registration remains `ExtensionApi`'s.
 - **Nothing throws and nothing is all-or-nothing.** A bad line loses only itself: the good
   models in the same file still load, the built-ins are untouched, pig still starts, and every
   problem names the file, the provider and the model. That is `Settings`' rule — a file that is

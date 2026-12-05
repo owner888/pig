@@ -6,6 +6,8 @@ namespace Pig\CodingAgent;
 
 use Pig\Agent\ThinkingLevel;
 use Pig\Ai\AssistantImages;
+use Pig\Ai\AssistantMessage;
+use Pig\Ai\BuiltinProviders;
 use Pig\Ai\ClassifierContext;
 use Pig\Ai\ClassifierModel;
 use Pig\Ai\ClassifierOptions;
@@ -21,6 +23,8 @@ use Pig\Ai\ModelType;
 use Pig\Ai\ClassifierResult;
 use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\Stream;
+use Pig\Ai\StreamOptions;
+use Pig\Ai\Utils\ProviderHeaders;
 use Pig\Ai\TranscriptContext;
 use Pig\Ai\Utils\AssistantMessageEventStream;
 use Pig\Async\AbortSignal;
@@ -36,9 +40,12 @@ use Pig\Async\AbortSignal;
  * through `streamSimple()`, `classify()` or `generateImages()` carries the provider's key from `Auth`
  * when the caller gave none, upstream's "request-time authentication".
  */
-final readonly class ModelRegistry
+final class ModelRegistry
 {
-    public function __construct(private ?Auth $auth = null)
+    /** @var list<string> errors from the last refresh performed through this registry */
+    private array $refreshErrors = [];
+
+    public function __construct(private readonly ?Auth $auth = null)
     {
     }
 
@@ -51,12 +58,24 @@ final readonly class ModelRegistry
     public function refresh(?array $providers = null, ?AbortSignal $signal = null, ?bool $allowNetwork = null, ?bool $force = null): ModelsRefreshResult
     {
         CustomModels::discover()->install($this->auth);
+        $this->refreshErrors = [];
 
         if ($this->auth === null) {
             return new ModelsRefreshResult($signal?->aborted() ?? false, []);
         }
 
-        return ModelRefresh::refresh($this->auth, $providers, $signal, $allowNetwork ?? ModelRefresh::networkEnabled(), $force);
+        $result = ModelRefresh::refresh($this->auth, $providers, $signal, $allowNetwork ?? ModelRefresh::networkEnabled(), $force);
+        foreach ($result->errors as $provider => $error) {
+            $this->refreshErrors[] = "Provider \"{$provider}\": {$error->getMessage()}";
+        }
+        return $result;
+    }
+
+    /** Configuration diagnostics plus failures from the last explicit refresh. */
+    public function getError(): ?string
+    {
+        $errors = [...CustomModels::discover()->problems, ...$this->refreshErrors];
+        return $errors === [] ? null : implode("\n\n", $errors);
     }
 
     /** @return list<Model> every chat model — upstream's `getAll()` */
@@ -125,12 +144,64 @@ final readonly class ModelRegistry
     /** Upstream's `getProviderAuth(provider)`: the provider's resolved auth, or null when it is not configured. */
     public function getProviderAuth(string $provider): ?AuthResult
     {
-        return $this->auth?->providerAuth($provider);
+        return ($this->auth ?? Auth::inMemory())->providerAuth($provider);
+    }
+
+    /** @return array{configured:bool,source?:string,label?:string} no credential values */
+    public function getProviderAuthStatus(string $provider): array
+    {
+        return ($this->auth ?? Auth::inMemory())->providerAuthStatus($provider);
+    }
+
+    public function isUsingOAuth(Model $model): bool
+    {
+        return $this->auth !== null && !$this->auth->hasRuntimeApiKey($model->provider) && $this->auth->kind($model->provider) === 'oauth';
+    }
+
+    /** The upstream compatibility wrapper; getProviderAuth() retains the detailed error. */
+    public function getApiKeyForProvider(string $provider): ?string
+    {
+        try {
+            $key = $this->getProviderAuth($provider)?->auth->apiKey;
+            return $key === Stream::AMBIENT_AUTH_MARKER ? null : $key;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @return array{ok:true,apiKey?:string,headers?:array,baseUrl?:string,env?:array}|array{ok:false,error:string} */
+    public function getApiKeyAndHeaders(Model $model): array
+    {
+        try {
+            $resolved = $this->getProviderAuth($model->provider);
+            $headers = ProviderHeaders::providerHeadersToRecord($model->headers, $resolved?->auth->headers);
+            $key = $resolved?->auth->apiKey;
+            return ['ok' => true,
+                ...($key === null || $key === Stream::AMBIENT_AUTH_MARKER ? [] : ['apiKey' => $key]),
+                ...($headers === null ? [] : ['headers' => $headers]),
+                ...($resolved?->auth->baseUrl === null ? [] : ['baseUrl' => $resolved->auth->baseUrl]),
+                ...($resolved === null || $resolved->env === [] ? [] : ['env' => $resolved->env]),
+            ];
+        } catch (\Throwable $error) {
+            return ['ok' => false, 'error' => $error->getMessage()];
+        }
     }
 
     public function getProviderDisplayName(string $provider): string
     {
-        return ProviderRegistry::get($provider)->name ?? $provider;
+        return ProviderRegistry::get($provider)?->name ?? BuiltinProviders::name($provider);
+    }
+
+    /** Full provider-specific options, with request-time auth. Virtual requests use streamSimple. */
+    public function stream(Model $model, Context|TranscriptContext $context, ?StreamOptions $options = null): AssistantMessageEventStream
+    {
+        [$model, $options] = $this->prepareRequestAuth($model, $options ?? new StreamOptions());
+        return Stream::start($model, $context, $options);
+    }
+
+    public function complete(Model $model, Context|TranscriptContext $context, ?StreamOptions $options = null): AssistantMessage
+    {
+        return $this->stream($model, $context, $options)->result()->await();
     }
 
     /**
@@ -141,8 +212,10 @@ final readonly class ModelRegistry
     public function streamSimple(Model $model, Context|TranscriptContext $context, ?SimpleStreamOptions $options = null): AssistantMessageEventStream
     {
         $reasoning = $options?->reasoning;
+        $base = ($options ?? new SimpleStreamOptions())->baseArgs();
 
         if (Models::isVirtual($model)) {
+            $provider = $model->provider;
             $route = VirtualModelRegistry::current()->resolve(
                 $model,
                 $context->messages,
@@ -153,49 +226,75 @@ final readonly class ModelRegistry
             );
             $model = $route->model;
             $reasoning = $route->thinkingLevel->toReasoning();
+            if ($provider !== $model->provider) {
+                // Upstream: caller credentials belong to the virtual provider, never the vendor
+                // it routes to. Resolve the physical provider's own request auth instead.
+                $base['apiKey'] = $base['headers'] = $base['env'] = null;
+            }
+            if ($base['maxTokens'] !== null && $model->maxTokens > 0) {
+                $base['maxTokens'] = min($base['maxTokens'], $model->maxTokens);
+            }
         }
 
-        $base = ($options ?? new SimpleStreamOptions())->baseArgs();
-        $apiKey = $base['apiKey'] ?? null;
-
-        return Stream::simple($model, $context, new SimpleStreamOptions(...[
+        [$model, $prepared] = $this->prepareRequestAuth($model, new SimpleStreamOptions(...[
             ...$base,
-            'apiKey' => is_string($apiKey) && $apiKey !== '' ? $apiKey : $this->auth?->apiKey($model->provider, $options?->env),
             'reasoning' => $reasoning,
             'toolChoice' => $options?->toolChoice,
             'thinkingBudgets' => $options?->thinkingBudgets,
         ]));
+        return Stream::simple($model, $context, $prepared);
+    }
+
+    /** Apply provider auth without losing model or dialect-specific option fields. */
+    private function prepareRequestAuth(Model|ImageModel|ClassifierModel $model, StreamOptions|ImagesOptions|ClassifierOptions $options): array
+    {
+        if ($options->apiKey !== null && $options->apiKey !== '') {
+            return [$model, $options];
+        }
+        $resolved = ($this->auth ?? Auth::inMemory())->providerAuth($model->provider, $options->env);
+        if ($resolved === null) {
+            return [$model, $options];
+        }
+        if ($resolved->auth->baseUrl !== null) {
+            $modelClass = $model::class;
+            $model = new $modelClass(...[...get_object_vars($model), 'baseUrl' => $resolved->auth->baseUrl]);
+        }
+        $class = $options::class;
+        return [$model, new $class(...[
+            ...get_object_vars($options),
+            'apiKey' => $resolved->auth->apiKey,
+            'headers' => $resolved->auth->headers === [] ? $options->headers : [...$resolved->auth->headers, ...($options->headers ?? [])],
+            'env' => $resolved->env === [] ? $options->env : [...$resolved->env, ...($options->env ?? [])],
+        ])];
     }
 
     /** "Classify structured state with request-time authentication. Never rejects." */
     public function classify(ClassifierModel $model, ClassifierContext $context, ?ClassifierOptions $options = null): ClassifierResult
     {
         try {
-            $args = ($options ?? new ClassifierOptions())->args();
-            $args['apiKey'] = $options?->apiKey !== null && $options->apiKey !== '' ? $options->apiKey : $this->auth?->apiKey($model->provider);
+            [$model, $prepared] = $this->prepareRequestAuth($model, $options ?? new ClassifierOptions());
         } catch (\Throwable $error) {
             return ClassifierResult::error($model, $error, $options?->signal?->aborted() ?? false);
         }
 
-        return Models::classify($model, $context, new ClassifierOptions(...$args));
+        return Models::classify($model, $context, $prepared);
     }
 
     /** "Generate images with request-time authentication. Never rejects." */
     public function generateImages(ImageModel $model, ImagesContext $context, ?ImagesOptions $options = null): AssistantImages
     {
         try {
-            $args = ($options ?? new ImagesOptions())->args();
-            $args['apiKey'] = $options?->apiKey !== null && $options->apiKey !== '' ? $options->apiKey : $this->auth?->apiKey($model->provider);
+            [$model, $prepared] = $this->prepareRequestAuth($model, $options ?? new ImagesOptions());
         } catch (\Throwable $error) {
             return AssistantImages::error($model, $error, $options?->signal?->aborted() ?? false);
         }
 
-        return Models::generateImages($model, $context, new ImagesOptions(...$args));
+        return Models::generateImages($model, $context, $prepared);
     }
 
     private function hasKey(string $provider): bool
     {
-        return $this->auth?->hasKeyFor($provider) ?? Stream::envApiKey($provider) !== null;
+        return ($this->auth ?? Auth::inMemory())->hasKeyFor($provider);
     }
 
     private static function type(ModelType|string $type): ModelType

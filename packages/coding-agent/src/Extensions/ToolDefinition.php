@@ -33,7 +33,7 @@ use Pig\Agent\ToolReplay;
  *             'properties' => ['path' => ['type' => 'string', 'description' => 'the file']],
  *             'required' => ['path'],
  *         ],
- *         execute: function (string $id, array $params, ?Closure $onUpdate, $ctx) use ($pig) {
+ *         execute: function (string $id, array $params, ?\Pig\Async\AbortSignal $signal, ?Closure $onUpdate, $ctx) use ($pig) {
  *             $run = $pig->exec('wc', ['-l', $params['path']]);
  *
  *             return new AgentToolResult([new TextContent(trim($run->stdout))]);
@@ -65,7 +65,7 @@ final readonly class ToolDefinition
 
     /**
      * @param array<string, mixed> $parameters JSON Schema for the arguments object
-     * @param Closure(string, array<string, mixed>, ?Closure, \Pig\CodingAgent\Extensions\ExtensionToolContext, ?\Pig\Async\AbortSignal): \Pig\Agent\AgentToolResult $execute
+     * @param Closure(string, array<string, mixed>, ?\Pig\Async\AbortSignal, ?Closure, \Pig\CodingAgent\Extensions\ExtensionToolContext): \Pig\Agent\AgentToolResult $execute
      * @param Closure(array<string, mixed>, \Pig\CodingAgent\Theme\Theme, ToolRenderResultOptions): \Pig\Tui\Component|null $renderCall
      *        the heading line, in place of the tool's name — given the arguments, which are
      *        still arriving and may be half a JSON object
@@ -110,6 +110,7 @@ final readonly class ToolDefinition
      * @param array<string, mixed>|null $outputSchema upstream's `ToolDefinition.outputSchema`: "JSON
      *        Schema of `structuredContent` in successful results. Tools that declare it should always
      *        set `structuredContent`; codemode scripts then receive it instead of the text content."
+     * @param (Closure(array<string,mixed>):array<string,mixed>)|null $prepareArguments upstream's compatibility normalization, before ordinary schema validation and guards
      * @throws InvalidArgumentException when the declaration could not work
      */
     public function __construct(
@@ -130,6 +131,7 @@ final readonly class ToolDefinition
         public string $exposure = 'direct',
         public ?array $namespace = null,
         public ?array $outputSchema = null,
+        public ?Closure $prepareArguments = null,
     ) {
         // Checked here rather than left to the provider: a tool with no description is
         // one the model will never choose, and a tool with a name the API rejects fails

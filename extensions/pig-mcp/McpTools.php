@@ -78,7 +78,7 @@ final class McpTools
             label: "{$server}/{$toolName}",
             description: $description !== '' ? $description : (is_string($title) ? $title : "MCP tool {$toolName} from server {$server}"),
             parameters: $parameters,
-            execute: static function (string $id, array $params, ?Closure $onUpdate, ExtensionContext $ctx, ?AbortSignal $signal) use ($server, $toolName, $getConnection, $readableResources, $parameters): AgentToolResult {
+            execute: static function (string $id, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionContext $ctx) use ($server, $toolName, $getConnection, $readableResources, $parameters): AgentToolResult {
                 $connection = $getConnection();
                 // The arguments were decoded into PHP arrays, where `{}` and `[]` are one value;
                 // the server's schema says which each empty one was (`JsonSchema::objects()`).
