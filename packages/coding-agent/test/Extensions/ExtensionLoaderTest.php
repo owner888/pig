@@ -67,7 +67,7 @@ final class ExtensionLoaderTest extends TestCase
 <?php
 use Pig\CodingAgent\Extensions\ExtensionApi;
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('greet', fn ($args, $ctx) => null, 'Say hello');
+    $pig->registerCommand('greet', ['handler' => fn ($args, $ctx) => null, 'description' => 'Say hello']);
 };
 PHP);
 
@@ -117,7 +117,7 @@ PHP);
         file_put_contents($this->cwd . '/composer.json', json_encode(['name' => 'me/thing', 'extra' => ['pig' => ['extensions' => ['./extensions/entry.php']]]]));
         file_put_contents($this->cwd . '/extensions/Alpha.php', "<?php\nnamespace {$ns};\nrequire_once __DIR__ . '/Beta.php';\nfinal class Alpha {}\n");
         file_put_contents($this->cwd . '/extensions/Beta.php', "<?php\nnamespace {$ns};\nfinal class Beta {}\n");
-        file_put_contents($this->cwd . '/extensions/entry.php', "<?php\nrequire_once __DIR__ . '/Alpha.php';\nreturn static function (\\Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void {\n    \$pig->registerCommand('entry', static fn () => null, 'the entry');\n};\n");
+        file_put_contents($this->cwd . '/extensions/entry.php', "<?php\nrequire_once __DIR__ . '/Alpha.php';\nreturn static function (\\Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void {\n    \$pig->registerCommand('entry', ['handler' => static fn () => null, 'description' => 'the entry']);\n};\n");
 
         [$loaded, $errors] = ExtensionLoader::load($this->cwd, home: $this->homeDir, projectTrusted: true);
 
@@ -226,7 +226,7 @@ PHP);
 <?php
 use Pig\CodingAgent\Extensions\ExtensionApi;
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('custom_cmd', fn () => null);
+    $pig->registerCommand('custom_cmd', ['handler' => fn () => null]);
 };
 PHP);
 
@@ -387,7 +387,7 @@ PHP);
 <?php
 use Pig\CodingAgent\Extensions\ExtensionApi;
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('antigravity.usage', fn ($args, $ctx) => null, 'global');
+    $pig->registerCommand('antigravity.usage', ['handler' => fn ($args, $ctx) => null, 'description' => 'global']);
 };
 PHP);
 
@@ -398,7 +398,7 @@ PHP);
 <?php
 use Pig\CodingAgent\Extensions\ExtensionApi;
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('antigravity.usage', fn ($args, $ctx) => null, 'project');
+    $pig->registerCommand('antigravity.usage', ['handler' => fn ($args, $ctx) => null, 'description' => 'project']);
 };
 PHP);
 

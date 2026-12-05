@@ -103,7 +103,7 @@ final class AgentSettledTest extends TestCase
                 }
 
                 $sent = true;
-                $pig->sendMessage('note', 'carry on', triggerTurn: true);
+                $pig->sendMessage(['customType' => 'note', 'content' => 'carry on', 'display' => true], ['triggerTurn' => true]);
             });
         });
 
@@ -169,7 +169,7 @@ final class AgentSettledTest extends TestCase
                 }
 
                 $sent = true;
-                $pig->sendMessage('note', 'one more thing', triggerTurn: true);
+                $pig->sendMessage(['customType' => 'note', 'content' => 'one more thing', 'display' => true], ['triggerTurn' => true]);
             });
         });
 

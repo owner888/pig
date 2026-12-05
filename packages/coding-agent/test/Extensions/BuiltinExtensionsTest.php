@@ -94,7 +94,7 @@ final class BuiltinExtensionsTest extends TestCase
 
     public function testBuiltinsLoadLastAndAReplaceableOneGivesWayToAnExtensionWithItsCommand(): void
     {
-        file_put_contents("{$this->root}/home/extensions/mine.php", "<?php\nreturn function (\$pig): void { \$pig->registerCommand('mcp', fn () => null, 'Mine'); };\n");
+        file_put_contents("{$this->root}/home/extensions/mine.php", "<?php\nreturn function (\$pig): void { \$pig->registerCommand('mcp', ['handler' => fn () => null, 'description' => 'Mine']); };\n");
         file_put_contents("{$this->root}/home/extensions/other.php", "<?php\nreturn function (\$pig): void {};\n");
 
         [$loaded, $errors] = ExtensionLoader::load(

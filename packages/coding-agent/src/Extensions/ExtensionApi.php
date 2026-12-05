@@ -237,28 +237,34 @@ final class ExtensionApi
      * it, through `before_agent_start` as a prompt does; otherwise it is appended for the next
      * thing anyone says.
      *
-     * @param string|list<TextContent|ImageContent> $content
-     * @param 'steer'|'followUp'|'nextTurn'|null      $deliverAs
-     * @throws InvalidArgumentException when the type or `$deliverAs` is unusable
+     * @param array{customType:string,content?:string|list<TextContent|ImageContent>|null,display:bool,details?:mixed} $message
+     * @param array{triggerTurn?:bool,deliverAs?:'steer'|'followUp'|'nextTurn'} $options
+     * @throws InvalidArgumentException for an invalid message or delivery option
      */
-    public function sendMessage(
-        string $customType,
-        string|array $content,
-        bool $display = true,
-        mixed $details = null,
-        ?bool $triggerTurn = null,
-        ?string $deliverAs = null,
-    ): void {
-        if ($deliverAs !== null && !in_array($deliverAs, ['steer', 'followUp', 'nextTurn'], true)) {
-            throw new InvalidArgumentException("No such deliverAs: '{$deliverAs}'. There is steer, followUp and nextTurn.");
+    public function sendMessage(array $message, array $options = []): void
+    {
+        $customType = $message['customType'] ?? null;
+        $display = $message['display'] ?? null;
+        if (!is_string($customType) || !is_bool($display)) {
+            throw new InvalidArgumentException('sendMessage() needs a customType and a boolean display.');
         }
-
-        $message = new CustomMessage(
-            self::customType($customType),
-            is_string($content) ? [new TextContent($content)] : array_values($content),
-            $display,
-            $details,
-        );
+        // Upstream normalizes absent/null content to an empty display-only message.
+        $content = $message['content'] ?? [];
+        if (is_string($content)) {
+            $content = [new TextContent($content)];
+        }
+        if (!is_array($content) || !array_is_list($content) || array_filter($content, static fn (mixed $part): bool => !$part instanceof TextContent && !$part instanceof ImageContent) !== []) {
+            throw new InvalidArgumentException('sendMessage() content must be text or a list of text and images.');
+        }
+        $deliverAs = $options['deliverAs'] ?? null;
+        if ($deliverAs !== null && !in_array($deliverAs, ['steer', 'followUp', 'nextTurn'], true)) {
+            throw new InvalidArgumentException('No such deliverAs. There is steer, followUp and nextTurn.');
+        }
+        $triggerTurn = $options['triggerTurn'] ?? null;
+        if ($triggerTurn !== null && !is_bool($triggerTurn)) {
+            throw new InvalidArgumentException('triggerTurn must be a boolean.');
+        }
+        $message = new CustomMessage(self::customType($customType), $content, $display, $message['details'] ?? null);
 
         // Before the session exists there is nothing to send to: an extension file is read at
         // startup, and its factory runs before a mode has wired anything up. Saying so
@@ -465,11 +471,17 @@ final class ExtensionApi
      * A built-in of the same name wins, so an extension cannot take `/compact` away from the
      * person using it.
      *
-     * @param callable(string, ExtensionContext): void $handler user commands receive ExtensionCommandContext
-     * @throws InvalidArgumentException when the name is unusable or already taken
+     * @param array{handler:callable(string,ExtensionContext):void,description?:string,getArgumentCompletions?:callable(string):?array} $options
+     * @throws InvalidArgumentException when the name or options are unusable or already taken
      */
-    public function registerCommand(string $name, callable $handler, string $description = ''): void
+    public function registerCommand(string $name, array $options): void
     {
+        $handler = $options['handler'] ?? null;
+        $description = $options['description'] ?? '';
+        $completions = $options['getArgumentCompletions'] ?? null;
+        if (!is_callable($handler) || !is_string($description) || ($completions !== null && !is_callable($completions))) {
+            throw new InvalidArgumentException('A command needs a callable handler and valid completion options.');
+        }
         $name = ltrim($name, '/');
 
         if ($name === '' || preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/', $name) !== 1) {
@@ -487,6 +499,7 @@ final class ExtensionApi
             $description,
             Closure::fromCallable($handler),
             $this->path,
+            $completions === null ? null : Closure::fromCallable($completions),
         );
     }
 
@@ -778,11 +791,17 @@ final class ExtensionApi
      * handler may. Declared under the extension's own name: two extensions declaring one flag
      * is the second one's mistake and is said so.
      *
-     * @param 'boolean'|'string' $type
+     * @param array{type:'boolean'|'string',description?:string,default?:bool|string} $options
      */
-    public function registerFlag(string $name, string $type = 'boolean', string $description = '', bool|string|null $default = null): void
+    public function registerFlag(string $name, array $options): void
     {
         $name = ltrim(trim($name), '-');
+        $type = $options['type'] ?? null;
+        $description = $options['description'] ?? '';
+        $default = $options['default'] ?? null;
+        if (!is_string($description) || (array_key_exists('default', $options) && (($type === 'boolean' && !is_bool($default)) || ($type === 'string' && !is_string($default))))) {
+            throw new InvalidArgumentException('Flag description or default does not match its declared type.');
+        }
 
         if ($name === '' || !in_array($type, ['boolean', 'string'], true)) {
             throw new \InvalidArgumentException("A flag needs a name and a type of 'boolean' or 'string'.");
@@ -1111,10 +1130,15 @@ final class ExtensionApi
     /**
      * Register a keyboard shortcut. Upstream's `registerShortcut()`.
      *
-     * @param callable(\Pig\CodingAgent\Extensions\ExtensionContext): void $handler
+     * @param array{handler:callable(ExtensionContext):void,description?:string} $options
      */
-    public function registerShortcut(string $shortcut, callable $handler, string $description = ''): void
+    public function registerShortcut(string $shortcut, array $options): void
     {
+        $handler = $options['handler'] ?? null;
+        $description = $options['description'] ?? '';
+        if (!is_callable($handler) || !is_string($description)) {
+            throw new InvalidArgumentException('A shortcut needs a callable handler and an optional description.');
+        }
         $this->shortcuts[strtolower($shortcut)] = [
             'key' => $shortcut,
             'handler' => Closure::fromCallable($handler),

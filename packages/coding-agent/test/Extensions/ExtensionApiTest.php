@@ -262,8 +262,8 @@ final class ExtensionApiTest extends TestCase
     public function testAFlagIsDeclaredThenReadOffTheCommandLine(): void
     {
         $api = new ExtensionApi('/work', 'probe.php');
-        $api->registerFlag('probe-on', 'boolean', 'turn the probe on');
-        $api->registerFlag('probe-name', 'string', 'what to call it', 'default-name');
+        $api->registerFlag('probe-on', ['type' => 'boolean', 'description' => 'turn the probe on']);
+        $api->registerFlag('probe-name', ['type' => 'string', 'description' => 'what to call it', 'default' => 'default-name']);
 
         // Before the command line has been read: the defaults.
         $this->assertNull($api->getFlag('probe-on'));
@@ -280,11 +280,11 @@ final class ExtensionApiTest extends TestCase
 
     public function testAFlagTwoExtensionsDeclareIsTheSecondOnesMistake(): void
     {
-        (new ExtensionApi('/work', 'a.php'))->registerFlag('shared');
+        (new ExtensionApi('/work', 'a.php'))->registerFlag('shared', ['type' => 'boolean']);
 
         $this->assertThrows(
             \InvalidArgumentException::class,
-            static fn (): mixed => (new ExtensionApi('/work', 'b.php'))->registerFlag('shared'),
+            static fn (): mixed => (new ExtensionApi('/work', 'b.php'))->registerFlag('shared', ['type' => 'boolean']),
             'already declared',
         );
     }
@@ -318,6 +318,14 @@ final class ExtensionApiTest extends TestCase
         $this->assertSame('Extension title', $session->getSessionName());
 
         $session->dispose();
+    }
+
+    public function testFlagDefaultMustMatchTheDeclaredType(): void
+    {
+        $api = new ExtensionApi('/work', 'probe.php');
+        $this->assertThrows(\InvalidArgumentException::class, fn () => $api->registerFlag('bad', ['type' => 'boolean', 'default' => 'yes']));
+        $api->registerFlag('good', ['type' => 'boolean', 'default' => false]);
+        $this->assertFalse($api->getFlag('good'));
     }
 
     public function testSendUserMessageStartsATurnWhenIdle(): void

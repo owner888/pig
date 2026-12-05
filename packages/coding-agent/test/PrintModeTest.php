@@ -634,9 +634,9 @@ final class PrintModeTest extends TestCase
     {
         $api = new ExtensionApi('.', 'test.php');
         $ran = null;
-        $api->registerCommand('deploy', function (string $arguments) use (&$ran): void {
+        $api->registerCommand('deploy', ['handler' => function (string $arguments) use (&$ran): void {
             $ran = $arguments;
-        });
+        }]);
 
         $this->answers = ['the model should never be asked'];
         $code = $this->execute(['/deploy staging'], extensionRunner: new ExtensionRunner(

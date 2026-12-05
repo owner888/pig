@@ -49,6 +49,21 @@ $pig->registerUsage(
 
 The fetch runs in a fiber and may make network calls. A callback that needs provider auth can accept a `ModelRegistry` parameter, supplied by the current runtime even in the Web shell without a session. Commands use `$ctx->modelRegistry`; neither needs the mutable authentication store. Registering the same id again replaces the source. Only turn on `status` when a refresh every few minutes is acceptable to the provider.
 
+## Send a custom message (`sendMessage`)
+
+Use the upstream message/options shape, not positional type, display and delivery arguments:
+
+```php
+$pig->sendMessage([
+    'customType' => 'review-result',
+    'content' => 'Independent review finished.',
+    'display' => true,
+    'details' => ['passed' => true],
+], ['triggerTurn' => false]);
+```
+
+`content` is text or a list of text/image blocks (absent/null means an empty display-only message); `customType` and boolean `display` are required. `details` never reaches the model. The optional second array contains `triggerTurn` and `deliverAs` (`steer`, `followUp`, `nextTurn`). Idle messages append without starting a turn unless `triggerTurn` is true; streaming messages steer by default, or use the requested delivery mode. `ReplacedSessionContext::sendMessage()` uses the same shape.
+
 ## Send a user message (`sendUserMessage`)
 
 Upstream's `sendUserMessage($content, $options = [])` accepts text or a list of `TextContent` and `ImageContent`. It joins text parts with newlines and uses the same image preparation and input hooks as a submitted prompt. The input source stays `extension`, not a user-entered command.
@@ -168,12 +183,17 @@ use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('hello', function (string $args, ExtensionContext $ctx): void {
-        $name = trim($args) !== '' ? trim($args) : 'world';
-        $ctx->ui->notify("Hello, {$name}!");
-    }, description: 'Display a friendly greeting');
+    $pig->registerCommand('hello', [
+        'description' => 'Display a friendly greeting',
+        'handler' => function (string $args, ExtensionContext $ctx): void {
+            $name = trim($args) !== '' ? trim($args) : 'world';
+            $ctx->ui->notify("Hello, {$name}!");
+        },
+    ]);
 };
 ```
+
+The registration options match upstream. `registerCommand()` accepts optional `description` and `getArgumentCompletions` (a local callable receiving the argument prefix and returning a list of `Pig\Tui\Autocomplete\AutocompleteItem` or null). The PHP terminal invokes it synchronously; do not wait for network or subprocesses. `registerShortcut($key, ['handler' => $callback, 'description' => ...])` registers a key, and `registerFlag($name, ['type' => 'boolean'|'string', 'description' => ..., 'default' => ...])` declares a CLI flag whose optional default must match its type. All three require their options array rather than positional convenience arguments.
 
 Launch pig and run `/hello`. During local development, you can also load an extension on the fly:
 

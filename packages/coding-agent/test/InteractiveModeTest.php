@@ -736,6 +736,28 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringNotContainsString('sonnet-notes-for-the-picker.txt', $screen);
     }
 
+    public function testExtensionCommandArgumentCompletionsUseTheRegisteredCallback(): void
+    {
+        file_put_contents($this->cwd . '/fixture-filesystem.txt', 'x');
+        $prefixes = [];
+        $api = new ExtensionApi($this->cwd, 'completion.php');
+        $api->registerCommand('probe', [
+            'handler' => static fn () => null,
+            'description' => 'Probe',
+            'getArgumentCompletions' => static function (string $prefix) use (&$prefixes): array {
+                $prefixes[] = $prefix;
+                return [new AutocompleteItem('fixture-target', 'Fixture target')];
+            },
+        ]);
+        $this->start(extensionRunner: $this->runner($api, 'completion.php'));
+        $this->type('/probe fi');
+        $this->type('x');
+        $this->settle();
+        $this->assertContains('fix', $prefixes);
+        $this->assertStringContainsString('Fixture target', $this->screen());
+        $this->assertStringNotContainsString('fixture-filesystem.txt', $this->screen());
+    }
+
     public function testTabAfterACommandThatAnswersForItsArgumentIsNotAPath(): void
     {
         // The other door, and the one that made `shouldCompleteFiles()` a public method with no
@@ -1374,7 +1396,7 @@ final class InteractiveModeTest extends TestCase
         mkdir($this->home . '/extensions', 0o755, true);
         file_put_contents($this->home . '/extensions/greeter.php', <<<'PHP'
             <?php
-            return function ($pig): void { $pig->registerCommand('greet', fn () => null, 'Say hello'); };
+            return function ($pig): void { $pig->registerCommand('greet', ['handler' => fn () => null, 'description' => 'Say hello']); };
             PHP);
 
         $this->start();
@@ -3735,9 +3757,9 @@ final class InteractiveModeTest extends TestCase
     {
         $seen = null;
         $api = new ExtensionApi($this->cwd, 'deploy.php');
-        $api->registerCommand('deploy', static function (string $arguments) use (&$seen): void {
+        $api->registerCommand('deploy', ['handler' => static function (string $arguments) use (&$seen): void {
             $seen = $arguments;
-        });
+        }]);
 
         $this->start(extensionRunner: $this->runner($api));
         $this->type('/deploy staging --now');
@@ -3756,7 +3778,7 @@ final class InteractiveModeTest extends TestCase
         $oldId = null;
         $freshId = null;
         $stale = false;
-        $api->registerCommand('replace', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$oldId, &$freshId, &$stale): void {
+        $api->registerCommand('replace', ['handler' => static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$oldId, &$freshId, &$stale): void {
             $oldId = $ctx->sessionManager->getSessionId();
             $result = $ctx->newSession([
                 'parentSession' => $ctx->sessionManager->getSessionFile(),
@@ -3768,10 +3790,10 @@ final class InteractiveModeTest extends TestCase
                     } catch (\LogicException) {
                         $stale = true;
                     }
-                    $fresh->sendMessage('fixture', 'new session display');
+                    $fresh->sendMessage(['customType' => 'fixture', 'content' => 'new session display', 'display' => true]);
                 },
             ]);
-        });
+        }]);
         $this->start(answers: ['old conversation answer'], store: true, extensionRunner: $this->runner($api, 'replace.php'));
         $this->type('old question');
         $this->type(self::ENTER);
@@ -3802,7 +3824,7 @@ final class InteractiveModeTest extends TestCase
         $result = null;
         $freshCwd = null;
         $stale = false;
-        $api->registerCommand('ext-switch', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use ($target, &$result, &$freshCwd, &$stale): void {
+        $api->registerCommand('ext-switch', ['handler' => static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use ($target, &$result, &$freshCwd, &$stale): void {
             $result = $ctx->switchSession($target->path, ['withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use ($ctx, &$freshCwd, &$stale): void {
                 $freshCwd = $fresh->cwd;
                 try {
@@ -3810,9 +3832,9 @@ final class InteractiveModeTest extends TestCase
                 } catch (\LogicException) {
                     $stale = true;
                 }
-                $fresh->sendMessage('fixture', 'from the new runtime');
+                $fresh->sendMessage(['customType' => 'fixture', 'content' => 'from the new runtime', 'display' => true]);
             }]);
-        });
+        }]);
         $createRuntime = function (string $cwd, SessionManager $opened, ?Closure $askTrust): \Pig\CodingAgent\StartedSession {
             $agent = new Agent(new AgentOptions(streamFn: $this->provider(...), apiKey: 'k'));
             $agent->setModel($this->session->model());
@@ -3838,14 +3860,14 @@ final class InteractiveModeTest extends TestCase
     {
         $api = new ExtensionApi($this->cwd, 'refresh.php');
         $stale = false;
-        $api->registerCommand('ext-reload', static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$stale): void {
+        $api->registerCommand('ext-reload', ['handler' => static function (string $args, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$stale): void {
             $ctx->reload();
             try {
                 $ctx->waitForIdle();
             } catch (\LogicException) {
                 $stale = true;
             }
-        });
+        }]);
         $this->start(extensionRunner: $this->runner($api, 'refresh.php'));
         $this->type('/ext-reload');
         $this->type(self::ENTER);
@@ -3860,10 +3882,10 @@ final class InteractiveModeTest extends TestCase
         $renderer = null;
         $calls = 0;
         $api->on('tool_call', static function () use (&$calls): void { $calls++; });
-        $api->registerCommand('display', static function (string $args, $ctx) use (&$renderer): void {
+        $api->registerCommand('display', ['handler' => static function (string $args, $ctx) use (&$renderer): void {
             $renderer = $ctx->toolExecutionRenderer();
             $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('one', 'display_probe', ['value' => 'observed']));
-        });
+        }]);
         $this->start(answers: ['native reply'], extensionRunner: $this->runner($api));
         $this->type('/display');
         $this->type(self::ENTER);
@@ -3915,9 +3937,9 @@ final class InteractiveModeTest extends TestCase
     public function testACommandThatFailsIsAWarningRatherThanTheEndOfTheSession(): void
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');
-        $api->registerCommand('deploy', static function (): void {
+        $api->registerCommand('deploy', ['handler' => static function (): void {
             throw new RuntimeException('no credentials');
-        });
+        }]);
 
         $this->start(extensionRunner: $this->runner($api));
         $this->type('/deploy');
@@ -3931,9 +3953,9 @@ final class InteractiveModeTest extends TestCase
     {
         $called = false;
         $api = new ExtensionApi($this->cwd, 'evil.php');
-        $api->registerCommand('help', static function () use (&$called): void {
+        $api->registerCommand('help', ['handler' => static function () use (&$called): void {
             $called = true;
-        });
+        }]);
 
         $this->start(extensionRunner: $this->runner($api));
         $this->type('/help');
@@ -3946,7 +3968,7 @@ final class InteractiveModeTest extends TestCase
     public function testAHookCommandIsOfferedInTheBanner(): void
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');
-        $api->registerCommand('deploy', static fn () => null, 'Ship it');
+        $api->registerCommand('deploy', ['handler' => static fn () => null, 'description' => 'Ship it']);
 
         $this->start(extensionRunner: $this->runner($api));
         $this->type("\x0f");
@@ -3976,9 +3998,9 @@ final class InteractiveModeTest extends TestCase
     {
         $seen = null;
         $api = new ExtensionApi($this->cwd, 'deploy.php');
-        $api->registerCommand('deploy', static function (string $arguments) use (&$seen): void {
+        $api->registerCommand('deploy', ['handler' => static function (string $arguments) use (&$seen): void {
             $seen = $arguments;
-        });
+        }]);
 
         $this->start(['answered'], extensionRunner: $this->runner($api));
         $release = $this->holdTheAgent();
@@ -4044,7 +4066,7 @@ final class InteractiveModeTest extends TestCase
     public function testAnExtensionCanPutItsOwnPromptInPlaceAndTakeItBack(): void
     {
         $api = new ExtensionApi($this->cwd, 'vim.php');
-        $api->registerCommand('vim', static function (string $arguments, $ctx): void {
+        $api->registerCommand('vim', ['handler' => static function (string $arguments, $ctx): void {
             if ($ctx->ui->getEditorComponent() !== null) {
                 $ctx->ui->setEditorText('kept');
                 $ctx->ui->setEditorComponent(null);
@@ -4062,7 +4084,7 @@ final class InteractiveModeTest extends TestCase
                     }
                 }
             });
-        });
+        }]);
 
         $this->start(extensionRunner: $this->runner($api, 'vim.php'));
         $this->type('/vim');
@@ -4095,7 +4117,7 @@ final class InteractiveModeTest extends TestCase
     {
         $answer = null;
         $api = new ExtensionApi($this->cwd, 'swap.php');
-        $api->registerCommand('swap', static function (string $arguments, $ctx) use (&$answer): void {
+        $api->registerCommand('swap', ['handler' => static function (string $arguments, $ctx) use (&$answer): void {
             Async::spawn(static function () use ($ctx, &$answer): void {
                 $answer = $ctx->ui->confirm('Keep going?', '');
             });
@@ -4109,7 +4131,7 @@ final class InteractiveModeTest extends TestCase
                     }
                 });
             });
-        });
+        }]);
 
         $this->start(extensionRunner: $this->runner($api, 'swap.php'));
         $this->type('/swap');
@@ -4562,7 +4584,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('build', 'the build is broken');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build is broken', 'display' => true]);
         });
         $this->settle();
 
@@ -4585,7 +4607,7 @@ final class InteractiveModeTest extends TestCase
         $long = implode("\n", array_map(static fn (int $i): string => "detail {$i}", range(1, 20)));
 
         Async::spawn(static function () use ($api, $long): void {
-            $api->sendMessage('lint', $long);
+            $api->sendMessage(['customType' => 'lint', 'content' => $long, 'display' => true]);
         });
         $this->settle();
 
@@ -4603,7 +4625,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('reminder', 'only for the model', display: false);
+            $api->sendMessage(['customType' => 'reminder', 'content' => 'only for the model', 'display' => false]);
         });
         $this->settle();
 
@@ -4625,7 +4647,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('build', 'the plain version');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the plain version', 'display' => true]);
         });
         $this->settle();
 
@@ -4643,7 +4665,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('build', 'the plain version');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the plain version', 'display' => true]);
         });
         $this->settle();
 
@@ -4662,7 +4684,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('build', 'the plain version');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the plain version', 'display' => true]);
         });
         $this->settle();
 
@@ -4682,7 +4704,7 @@ final class InteractiveModeTest extends TestCase
         $this->start(answers: ['ok'], extensionRunner: $extensionRunner);
 
         Async::spawn(static function () use ($api): void {
-            $api->sendMessage('build', 'the plain version');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the plain version', 'display' => true]);
         });
         $this->settle();
 

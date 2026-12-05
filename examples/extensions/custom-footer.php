@@ -26,9 +26,7 @@ use Pig\Tui\Width;
 return static function (ExtensionApi $pig): void {
     $enabled = false;
 
-    $pig->registerCommand(
-        'footer',
-        static function (string $args, ExtensionContext $ctx) use (&$enabled): void {
+    $pig->registerCommand('footer', ['handler' => static function (string $args, ExtensionContext $ctx) use (&$enabled): void {
             unset($args);
             $enabled = !$enabled;
 
@@ -74,7 +72,5 @@ return static function (ExtensionApi $pig): void {
                 $ctx->ui->setFooter(null);
                 $ctx->ui->notify('Default footer restored', 'info');
             }
-        },
-        description: 'Toggle custom footer',
-    );
+        }, 'description' => 'Toggle custom footer']);
 };

@@ -180,7 +180,7 @@ PHP);
 use Pig\CodingAgent\Extensions\ExtensionApi;
 return static function (ExtensionApi $pig): void {
     $pig->events()->on('chat', static function ($msg) use ($pig): void {
-        $pig->registerFlag('saw_' . $msg);
+        $pig->registerFlag('saw_' . $msg, ['type' => 'boolean']);
     });
 };
 PHP);
@@ -538,9 +538,9 @@ PHP);
     {
         $api = new ExtensionApi($this->home, 'command.php');
         $seen = [];
-        $api->registerCommand('inspect', static function (string $args, ExtensionContext $ctx) use (&$seen): void {
+        $api->registerCommand('inspect', ['handler' => static function (string $args, ExtensionContext $ctx) use (&$seen): void {
             $seen[] = [$args, $ctx];
-        });
+        }]);
         $runner = new ExtensionRunner([new LoadedExtension('command.php', 'command.php', 'command', $api)], $this->home);
         $agent = new Agent(new AgentOptions());
         $file = new \Pig\CodingAgent\Prompt\ContextFile($this->home . '/AGENTS.md', 'Fixture rules.');
@@ -578,11 +578,11 @@ PHP);
         $entered = new \Pig\Async\Deferred();
         $release = new \Pig\Async\Deferred();
         $finished = false;
-        $api->registerCommand('wait', static function (string $args, ExtensionCommandContext $ctx) use ($entered, &$finished): void {
+        $api->registerCommand('wait', ['handler' => static function (string $args, ExtensionCommandContext $ctx) use ($entered, &$finished): void {
             $entered->complete(null);
             $ctx->waitForIdle();
             $finished = true;
-        });
+        }]);
         $runner = new ExtensionRunner([new LoadedExtension('wait.php', 'wait.php', 'wait', $api)], $this->home);
         $agent = new Agent(new AgentOptions(streamFn: static function () use ($release): AssistantMessageEventStream {
             $stream = new AssistantMessageEventStream();
@@ -693,9 +693,12 @@ PHP);
         $api = new ExtensionApi('/work', 'probe.php');
         $executed = false;
 
-        $api->registerShortcut('ctrl+x', static function () use (&$executed): void {
-            $executed = true;
-        }, 'Custom action');
+        $api->registerShortcut('ctrl+x', [
+            'handler' => static function () use (&$executed): void {
+                $executed = true;
+            },
+            'description' => 'Custom action',
+        ]);
 
         $this->assertArrayHasKey('ctrl+x', $api->shortcuts());
         $this->assertSame('Custom action', $api->shortcuts()['ctrl+x']['description']);

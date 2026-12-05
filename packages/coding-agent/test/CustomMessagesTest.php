@@ -195,7 +195,7 @@ final class CustomMessagesTest extends TestCase
     {
         $api = $this->api();
         $api->on('session_start', static function () use ($api): mixed {
-            $api->sendMessage('build', 'the build is broken');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build is broken', 'display' => true]);
 
             return null;
         });
@@ -218,7 +218,7 @@ final class CustomMessagesTest extends TestCase
         $this->start($extensionRunner, ['answered'], $store);
 
         Async::run(fn () => $this->session->prompt('hi'));
-        $api->sendMessage('note', 'remember this');
+        $api->sendMessage(['customType' => 'note', 'content' => 'remember this', 'display' => true]);
 
         // Re-read from disk: what matters is that a resumed session still has it.
         $reopened = SessionManager::open($store->path);
@@ -235,7 +235,7 @@ final class CustomMessagesTest extends TestCase
         $this->start($extensionRunner, ['I see, I will fix it']);
 
         Async::run(function () use ($api): void {
-            $api->sendMessage('build', 'the build is broken', triggerTurn: true);
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build is broken', 'display' => true], ['triggerTurn' => true]);
         });
         $this->settle();
 
@@ -258,7 +258,7 @@ final class CustomMessagesTest extends TestCase
         // has to have it. It used to go into this session's own list of what is waiting and
         // nowhere else: the model never saw it, and the footer counted it as pending for ever.
         $this->duringTurn = static function () use ($api): void {
-            $api->sendMessage('build', 'the build just broke');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build just broke', 'display' => true]);
         };
 
         Async::run(fn () => $this->session->prompt('hi'));
@@ -283,11 +283,25 @@ final class CustomMessagesTest extends TestCase
         $this->start($extensionRunner, ['never asked for']);
 
         Async::run(function () use ($api): void {
-            $api->sendMessage('build', 'the build is broken');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build is broken', 'display' => true]);
         });
         $this->settle();
 
         $this->assertCount(1, $this->session->messages());
+    }
+
+    public function testTheUpstreamMessageShapeAcceptsDisplayOnlyDetailsAndRejectsInvalidFields(): void
+    {
+        $api = $this->api();
+        $this->start($this->runner($api), []);
+        $api->sendMessage(['customType' => 'display-only', 'display' => true, 'details' => ['fixture' => 1]], ['triggerTurn' => false]);
+        $message = $this->session->messages()[0];
+        $this->assertInstanceOf(CustomMessage::class, $message);
+        $this->assertSame([], $message->content);
+        $this->assertSame(['fixture' => 1], $message->details);
+        $this->assertThrows(InvalidArgumentException::class, fn () => $api->sendMessage(['customType' => 'bad', 'content' => 'missing display']));
+        $this->assertThrows(InvalidArgumentException::class, fn () => $api->sendMessage(['customType' => 'bad', 'display' => true, 'content' => [1]]));
+        $this->assertThrows(InvalidArgumentException::class, fn () => $api->sendMessage(['customType' => 'bad', 'display' => true], ['triggerTurn' => 'yes']));
     }
 
     public function testAnEmptyMessageDoesNotTriggerATurnEither(): void
@@ -297,7 +311,7 @@ final class CustomMessagesTest extends TestCase
         $this->start($extensionRunner, []);
 
         Async::run(function () use ($api): void {
-            $api->sendMessage('quiet', [], triggerTurn: true);
+            $api->sendMessage(['customType' => 'quiet', 'content' => [], 'display' => true], ['triggerTurn' => true]);
         });
         $this->settle();
 
@@ -314,7 +328,7 @@ final class CustomMessagesTest extends TestCase
         $extensionRunner = $this->runner($api);
         $this->start($extensionRunner, ['ok']);
 
-        $api->sendMessage('git', 'on branch main', deliverAs: 'nextTurn');
+        $api->sendMessage(['customType' => 'git', 'content' => 'on branch main', 'display' => true], ['deliverAs' => 'nextTurn']);
         $this->assertSame([], $this->session->messages(), 'nothing yet');
 
         Async::run(fn () => $this->session->prompt('what changed'));
@@ -331,7 +345,7 @@ final class CustomMessagesTest extends TestCase
         $api = $this->api();
         $this->start($this->runner($api), []);
 
-        $this->assertThrows(InvalidArgumentException::class, static fn () => $api->sendMessage('git', 'x', deliverAs: 'later'));
+        $this->assertThrows(InvalidArgumentException::class, static fn () => $api->sendMessage(['customType' => 'git', 'content' => 'x', 'display' => true], ['deliverAs' => 'later']));
     }
 
     public function testAFollowUpIsAnsweredAfterTheTurn(): void
@@ -340,7 +354,7 @@ final class CustomMessagesTest extends TestCase
         $extensionRunner = $this->runner($api);
         $this->start($extensionRunner, ['working on it', 'noted']);
         $this->duringTurn = static function () use ($api): void {
-            $api->sendMessage('build', 'the build just broke', deliverAs: 'followUp');
+            $api->sendMessage(['customType' => 'build', 'content' => 'the build just broke', 'display' => true], ['deliverAs' => 'followUp']);
         };
 
         Async::run(fn () => $this->session->prompt('hi'));
@@ -362,7 +376,7 @@ final class CustomMessagesTest extends TestCase
         $this->start($this->runner($api), ['ok', 'done']);
 
         Async::run(fn () => $this->session->prompt('hello'));
-        Async::run(static fn () => $api->sendMessage('task-done', 'background task finished', triggerTurn: true));
+        Async::run(static fn () => $api->sendMessage(['customType' => 'task-done', 'content' => 'background task finished', 'display' => true], ['triggerTurn' => true]));
         $this->settle();
 
         $this->assertSame([['user', null], ['custom', 'task-done']], $seen);
@@ -383,12 +397,12 @@ final class CustomMessagesTest extends TestCase
         });
         $this->start($this->runner($api), ['handled both']);
 
-        $api->sendMessage('first', 'task one finished', triggerTurn: true);
+        $api->sendMessage(['customType' => 'first', 'content' => 'task one finished', 'display' => true], ['triggerTurn' => true]);
         $this->settle(10);
         $this->assertTrue($started);
         $this->assertFalse($this->session->isIdle(), 'busy while it starts');
 
-        $api->sendMessage('second', 'task two finished', triggerTurn: true);
+        $api->sendMessage(['customType' => 'second', 'content' => 'task two finished', 'display' => true], ['triggerTurn' => true]);
         $release->complete();
         $this->settle();
 
@@ -410,7 +424,7 @@ final class CustomMessagesTest extends TestCase
     {
         $api = $this->api();
         $api->on('before_agent_start', static function () use ($api): mixed {
-            $api->sendMessage('note', 'context from handler', triggerTurn: false);
+            $api->sendMessage(['customType' => 'note', 'content' => 'context from handler', 'display' => true], ['triggerTurn' => false]);
 
             return null;
         });
@@ -435,7 +449,7 @@ final class CustomMessagesTest extends TestCase
         });
         $this->start($this->runner($api), ['should not complete']);
 
-        $api->sendMessage('task-done', 'background task finished', triggerTurn: true);
+        $api->sendMessage(['customType' => 'task-done', 'content' => 'background task finished', 'display' => true], ['triggerTurn' => true]);
         $this->settle(10);
         $this->assertTrue($started);
 
@@ -459,7 +473,7 @@ final class CustomMessagesTest extends TestCase
 
         $error = $this->assertThrows(
             InvalidArgumentException::class,
-            static fn () => $api->sendMessage('build', 'too early'),
+            static fn () => $api->sendMessage(['customType' => 'build', 'content' => 'too early', 'display' => true]),
         );
         $this->assertStringContainsString('needs a session', $error->getMessage());
     }
@@ -471,7 +485,7 @@ final class CustomMessagesTest extends TestCase
         foreach (['', 'has space', "new\nline", '-leading'] as $bad) {
             $this->assertThrows(
                 InvalidArgumentException::class,
-                static fn () => $api->sendMessage($bad, 'x'),
+                static fn () => $api->sendMessage(['customType' => $bad, 'content' => 'x', 'display' => true]),
                 'cannot be a custom type',
             );
         }
@@ -481,9 +495,9 @@ final class CustomMessagesTest extends TestCase
     {
         $api = $this->api();
         $handled = [];
-        $api->registerCommand('probe', static function (string $args, $ctx) use (&$handled): void {
+        $api->registerCommand('probe', ['handler' => static function (string $args, $ctx) use (&$handled): void {
             $handled[] = [$args, $ctx instanceof \Pig\CodingAgent\Extensions\ExtensionCommandContext];
-        });
+        }]);
         $runner = $this->runner($api);
         $this->start($runner, ['literal', 'literal template', 'expanded'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
         $runner->wire($this->session, null);
@@ -502,7 +516,7 @@ final class CustomMessagesTest extends TestCase
     {
         $api = $this->api();
         $commands = 0;
-        $api->registerCommand('probe', static function () use (&$commands): void { $commands++; });
+        $api->registerCommand('probe', ['handler' => static function () use (&$commands): void { $commands++; }]);
         $runner = $this->runner($api);
         $this->start($runner, ['first', 'second', 'third', 'fourth'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
         $runner->wire($this->session, null);
@@ -753,7 +767,7 @@ final class CustomMessagesTest extends TestCase
             },
         );
 
-        $api->sendMessage('build', 'the build is broken');
+        $api->sendMessage(['customType' => 'build', 'content' => 'the build is broken', 'display' => true]);
 
         $this->assertSame(['build'], $sent);
     }

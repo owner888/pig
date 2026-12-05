@@ -57,7 +57,7 @@ final class ProjectTrustGatesTest extends TestCase
     {
         $extension = <<<'PHP'
             <?php
-            return function ($pig): void { $pig->registerCommand('NAME', fn () => null, 'x'); };
+            return function ($pig): void { $pig->registerCommand('NAME', ['handler' => fn () => null, 'description' => 'x']); };
             PHP;
         $this->put('home/extensions/mine.php', str_replace('NAME', 'mine', $extension));
         $this->put('project/.pig/extensions/dot.php', str_replace('NAME', 'dot', $extension));
@@ -75,7 +75,7 @@ final class ProjectTrustGatesTest extends TestCase
     {
         $extension = <<<'PHP'
             <?php
-            return function ($pig): void { $pig->registerCommand('NAME', fn () => null, 'x'); };
+            return function ($pig): void { $pig->registerCommand('NAME', ['handler' => fn () => null, 'description' => 'x']); };
             PHP;
         $this->put('home/extensions/mine.php', str_replace('NAME', 'mine', $extension));
         $this->put('project/.pig/extensions/dot.php', str_replace('NAME', 'dot', $extension));

@@ -1121,7 +1121,7 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\Agent\AgentToolResult;
 use Pig\Ai\TextContent;
 return function (ExtensionApi $pig): void {
-    $pig->registerCommand('bundled_cmd', fn () => null, 'Bundled Command');
+    $pig->registerCommand('bundled_cmd', ['handler' => fn () => null, 'description' => 'Bundled Command']);
     $pig->registerTool(new ToolDefinition(
         name: 'bundled_tool',
         label: 'Bundled Tool',

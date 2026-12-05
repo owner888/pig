@@ -1204,9 +1204,9 @@ final class RpcModeTest extends TestCase
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');
         $seen = null;
-        $api->registerCommand('deploy', static function (string $arguments) use (&$seen): void {
+        $api->registerCommand('deploy', ['handler' => static function (string $arguments) use (&$seen): void {
             $seen = $arguments;
-        });
+        }]);
 
         $this->start(
             answers: ['reviewed'],
@@ -1813,14 +1813,14 @@ final class RpcModeTest extends TestCase
         $api->on('session_before_fork', static function () use (&$cancelFork) {
             return $cancelFork ? new \Pig\CodingAgent\Extensions\Results\SessionBeforeForkResult(cancel: true) : null;
         });
-        $api->registerCommand('ext-tree', static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$jump): void {
+        $api->registerCommand('ext-tree', ['handler' => static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$jump): void {
             $jump = $ctx->navigateTree($id);
-        });
-        $api->registerCommand('ext-fork', static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$fork, &$freshId): void {
+        }]);
+        $api->registerCommand('ext-fork', ['handler' => static function (string $id, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$fork, &$freshId): void {
             $fork = $ctx->fork($id, ['position' => 'before', 'withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use (&$freshId): void {
                 $freshId = $fresh->sessionManager->getSessionId();
             }]);
-        });
+        }]);
         $runner = new ExtensionRunner([new LoadedExtension('session-actions.php', 'session-actions.php', 'session-actions', $api)], $this->cwd);
         $this->start(answers: ['one', 'two'], store: true, extensionRunner: $runner);
         $this->send(['type' => 'prompt', 'message' => 'first']);
@@ -1888,12 +1888,12 @@ final class RpcModeTest extends TestCase
         $api = new ExtensionApi($this->cwd, 'switcher.php');
         $result = null;
         $freshId = null;
-        $api->registerCommand('ext-switch', static function (string $path, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$freshId): void {
+        $api->registerCommand('ext-switch', ['handler' => static function (string $path, \Pig\CodingAgent\Extensions\ExtensionCommandContext $ctx) use (&$result, &$freshId): void {
             $result = $ctx->switchSession($path, ['withSession' => static function (\Pig\CodingAgent\Extensions\ReplacedSessionContext $fresh) use (&$freshId): void {
                 $freshId = $fresh->sessionManager->getSessionId();
-                $fresh->sendMessage('fixture', 'after switch');
+                $fresh->sendMessage(['customType' => 'fixture', 'content' => 'after switch', 'display' => true]);
             }]);
-        });
+        }]);
         $runner = new ExtensionRunner([new LoadedExtension('switcher.php', 'switcher.php', 'switcher', $api)], $this->cwd);
         $this->start(answers: ['one'], store: true, extensionRunner: $runner);
         $this->send(['type' => 'prompt', 'message' => 'first']);

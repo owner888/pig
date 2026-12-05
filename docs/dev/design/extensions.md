@@ -147,6 +147,14 @@ surface asks for: decided by its first caller.
   `streamSimple` speaks for the models of its `api`. Refused by name: custom `images` / `classifiers`
   implementation maps, and an `oauth` that is not an `OauthFlow`.
 
+Upstream main `800bd827` registers commands, shortcuts and flags with options objects. The PHP
+port takes the same fields in options arrays, including `RegisteredCommand::getArgumentCompletions`.
+The terminal feeds the optional callable into its existing `SlashCommand` argument provider; null
+means no results, invalid results and exceptions are reported as extension errors. Unlike the
+upstream Promise-capable callback, pig's input-time completion is synchronous, so the callback
+must return local cached suggestions and not wait for I/O. No second command registry or Web-only
+completion API is introduced. Flag defaults are checked against their declared type as upstream's.
+
 Three things about the move that are not obvious from the diff:
 
 - **`bin/pig` loads the extensions before `--list-models`**, and hands the result to
@@ -181,7 +189,9 @@ message and accounting hooks; the writers have distinct purposes:
 | `appendEntry()` | the session file only | the next run of the same hook | nothing |
 | `appendUsage()` | a usage entry or memory-only accounting | session stats and footer | the actual cost already incurred, no LLM context |
 
-`sendMessage()` makes a `Session\CustomMessage` — an app message like `BashExecutionMessage`, turned
+`sendMessage(message, options)` takes the upstream Pick shape as a PHP array (`customType`,
+`content`, `display`, `details`) with separate `triggerTurn` and `deliverAs` options, then makes
+one `Session\CustomMessage` — an app message like `BashExecutionMessage`, turned
 into a user message by `CodingAgent::toLlm()`. It is what a hook uses to tell the model
 something the model had no way to find out: a build that just failed, a file that changed
 underneath it, a rule about this repository. Its `content` goes to the model **whole** rather

@@ -9,12 +9,16 @@ use Closure;
 /** A slash command a hook added, and what to run when someone types it. */
 final readonly class RegisteredCommand
 {
-    /** @param Closure(string, ExtensionContext): void $handler receives ExtensionCommandContext for user commands */
+    /**
+     * @param Closure(string, ExtensionContext): void $handler receives ExtensionCommandContext for user commands
+     * @param (Closure(string): ?array)|null $getArgumentCompletions returns a local list of AutocompleteItem
+     */
     public function __construct(
         public string $name,
         public string $description,
         public Closure $handler,
         public string $extensionPath = '',
+        public ?Closure $getArgumentCompletions = null,
     ) {
     }
 }

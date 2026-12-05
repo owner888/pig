@@ -1220,9 +1220,7 @@ return static function (ExtensionApi $pig): void {
         }
     };
 
-    $pig->registerCommand(
-        'mcp',
-        static function (string $args, ExtensionContext $ctx) use (&$entries, &$connections, $formatStatus, $describeState, $manage, $loginCommand, $signOut, $ensureDiscoveryActive): void {
+    $pig->registerCommand('mcp', ['handler' => static function (string $args, ExtensionContext $ctx) use (&$entries, &$connections, $formatStatus, $describeState, $manage, $loginCommand, $signOut, $ensureDiscoveryActive): void {
             $parts = preg_split('/\s+/', trim($args), -1, PREG_SPLIT_NO_EMPTY) ?: [];
             $action = $parts[0] ?? null;
             $name = $parts[1] ?? null;
@@ -1339,7 +1337,5 @@ return static function (ExtensionApi $pig): void {
             } catch (\Throwable $error) {
                 $ctx->ui->notify($error->getMessage(), 'error');
             }
-        },
-        'Manage MCP servers: sign in, reconnect, enable or disable, and change exposure — /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]',
-    );
+        }, 'description' => 'Manage MCP servers: sign in, reconnect, enable or disable, and change exposure — /mcp, /mcp login [server], /mcp logout [server], /mcp reconnect [server]']);
 };

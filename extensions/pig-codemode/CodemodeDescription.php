@@ -70,7 +70,7 @@ final class CodemodeDescription
      * of every request against ~300 now.
      */
     private const string INTRO = <<<'TEXT'
-        Run PHP that calls other tools. The input is raw PHP source (no `<?php`, not JSON, no code fence), run as a function body in a sandboxed `php` process: top-level `return` works and `$tools` is in scope. No shell, file system, network or `include`.
+        Run PHP that calls other tools. Raw PHP (no `<?php`, JSON or code fence) in a sandboxed `php` function body: top-level `return` works; `$tools` is in scope. No shell, file system, network or `include`.
         - `$tools->name([...args])` answers a string, or an array if the tool's declaration says so, and throws on failure. An array-returning tool may answer on failure too; check its fields. A result with pictures in it answers `['text' => ..., 'images' => [block, ...]]`; show one with `image($r['images'][0])`. Calls still running when the script ends are cancelled.
         - Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`
         - Text a tool takes as written (`command`, `oldText`, `newText`) goes in a nowdoc, `<<<'TEXT'`: nothing in it is escaped or interpolated, so a shell's `$var` and `'\''` stay as written.

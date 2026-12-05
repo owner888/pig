@@ -490,9 +490,9 @@ final class McpExtensionTest extends TestCase
         return static function (ExtensionApi \$pig): void {
             \$pig->registerMcpServer('reg', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']);
             \$pig->registerMcpServer('fixture', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']);
-            \$pig->registerCommand('unreg', static fn () => \$pig->unregisterMcpServer('reg'));
-            \$pig->registerCommand('rereg', static fn () => \$pig->registerMcpServer('late', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']));
-            \$pig->registerCommand('restore', static fn () => \$pig->registerMcpServer('reg', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct']));
+            \$pig->registerCommand('unreg', ['handler' => static fn () => \$pig->unregisterMcpServer('reg')]);
+            \$pig->registerCommand('rereg', ['handler' => static fn () => \$pig->registerMcpServer('late', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct'])]);
+            \$pig->registerCommand('restore', ['handler' => static fn () => \$pig->registerMcpServer('reg', ['command' => PHP_BINARY, 'args' => [{$fixture}], 'exposure' => 'direct'])]);
         };
         PHP);
 

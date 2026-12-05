@@ -448,7 +448,7 @@ final class RpcClientTest extends TestCase
             mkdir($this->home . '/.pig/extensions', 0o755, true);
         }
         foreach (['kept-out', 'let-in'] as $name) {
-            file_put_contents($this->home . "/.pig/extensions/{$name}.php", "<?php return function (Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void { \$pig->registerCommand('{$name}', static fn () => null); };");
+            file_put_contents($this->home . "/.pig/extensions/{$name}.php", "<?php return function (Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void { \$pig->registerCommand('{$name}', ['handler' => static fn () => null]); };");
         }
         file_put_contents($this->home . '/.pig/settings.json', (string) json_encode(['sandbox' => ['extensions' => ['let-in']]]));
         $this->serveOneTurn('unused');
@@ -500,17 +500,17 @@ final class RpcClientTest extends TestCase
     {
         mkdir($this->home . '/.pig/extensions', 0o755, true);
         foreach (['keep-me', 'leave-me'] as $name) {
-            file_put_contents($this->home . "/.pig/extensions/{$name}.php", "<?php return function (Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void { \$pig->registerCommand('{$name}', static fn () => null); };");
+            file_put_contents($this->home . "/.pig/extensions/{$name}.php", "<?php return function (Pig\\CodingAgent\\Extensions\\ExtensionApi \$pig): void { \$pig->registerCommand('{$name}', ['handler' => static fn () => null]); };");
         }
 
         file_put_contents($this->home . '/.pig/extensions/reload-check.php', <<<'PHP'
         <?php
         return static function ($pig): void {
-            $pig->registerCommand('reload-check', static function ($args, $ctx): void {
+            $pig->registerCommand('reload-check', ['handler' => static function ($args, $ctx): void {
                 $cwd = $ctx->cwd;
                 $ctx->reload();
                 file_put_contents($cwd . '/web-reload-marker', 'done');
-            });
+            }]);
         };
         PHP);
         $commands = function (array $environment): array {
@@ -547,7 +547,7 @@ final class RpcClientTest extends TestCase
     public function testRpcCommandReloadKeepsTheStartupResourceRestrictions(): void
     {
         mkdir($this->home . '/.pig/extensions', 0o755, true);
-        file_put_contents($this->home . '/.pig/extensions/not-allowed.php', '<?php return static function ($pig): void { $pig->registerCommand("not-allowed", static fn () => null); };');
+        file_put_contents($this->home . '/.pig/extensions/not-allowed.php', '<?php return static function ($pig): void { $pig->registerCommand("not-allowed", ["handler" => static fn () => null]); };');
         mkdir($this->cwd . '/.pig/skills/fixture', 0o755, true);
         mkdir($this->cwd . '/.pig/prompts', 0o755, true);
         file_put_contents($this->cwd . '/AGENTS.md', 'Excluded context.');
@@ -557,8 +557,8 @@ final class RpcClientTest extends TestCase
         file_put_contents($extension, <<<'PHP'
         <?php
         return static function ($pig): void {
-            $pig->registerFlag('reload-fixture');
-            $pig->registerCommand('reload-check', static function ($args, $ctx): void {
+            $pig->registerFlag('reload-fixture', ['type' => 'boolean']);
+            $pig->registerCommand('reload-check', ['handler' => static function ($args, $ctx): void {
                 $cwd = $ctx->cwd;
                 $ctx->reload();
                 try {
@@ -566,11 +566,11 @@ final class RpcClientTest extends TestCase
                 } catch (\LogicException) {
                     file_put_contents($cwd . '/reload-stale', 'stale');
                 }
-            });
-            $pig->registerCommand('inspect-policy', static function ($args, $ctx) use ($pig): void {
+            }]);
+            $pig->registerCommand('inspect-policy', ['handler' => static function ($args, $ctx) use ($pig): void {
                 $options = $ctx->getSystemPromptOptions();
                 file_put_contents($ctx->cwd . '/reload-policy.json', json_encode([count($options['contextFiles']), count($options['skills']), $pig->getFlag('reload-fixture')]));
-            });
+            }]);
         };
         PHP);
         $this->serveOneTurn('unused');

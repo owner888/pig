@@ -40,5 +40,5 @@ return function (ExtensionApi $pig): void {
     // for a model by name; the router is asked at startup and after `/login`, as for any provider
     // with a `refreshModels`.
     $pig->registerProvider($extension->provider->provider);
-    $pig->registerCommand('llama', $extension->command(...), 'Manage llama.cpp router models');
+    $pig->registerCommand('llama', ['handler' => $extension->command(...), 'description' => 'Manage llama.cpp router models']);
 };

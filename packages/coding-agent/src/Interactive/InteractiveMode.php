@@ -2389,9 +2389,10 @@ final class InteractiveMode
                     $this->fileCommands,
                 ),
                 ...array_map(
-                    static fn (RegisteredCommand $command): SlashCommand => new SlashCommand(
+                    fn (RegisteredCommand $command): SlashCommand => new SlashCommand(
                         $command->name,
                         $command->description,
+                        $command->getArgumentCompletions === null ? null : fn (string $prefix): array => $this->extensionArgumentCompletions($command, $prefix),
                     ),
                     array_values($this->extensionCommands),
                 ),
@@ -4435,24 +4436,27 @@ final class InteractiveMode
         $this->tui->requestRender();
     }
 
+    /** @return list<AutocompleteItem> local results from an extension's command completer */
+    private function extensionArgumentCompletions(RegisteredCommand $command, string $prefix): array
+    {
+        try {
+            $items = ($command->getArgumentCompletions)($prefix);
+            if ($items === null) {
+                return [];
+            }
+            if (!is_array($items) || !array_is_list($items) || array_filter($items, static fn (mixed $item): bool => !$item instanceof AutocompleteItem) !== []) {
+                throw new \InvalidArgumentException('Command completions must return a list of AutocompleteItem or null.');
+            }
+            return $items;
+        } catch (Throwable $error) {
+            $this->extensionRunner?->emitError(new ExtensionError($command->extensionPath, 'argument_completions', $error->getMessage()));
+            return [];
+        }
+    }
+
     /**
-     * Offer the models there are, newest first.
-     *
-     * Every model rather than the ones an API key exists for: a list that silently hides
-     * what you were looking for teaches nothing, and the missing key is something
-     * `bin/pig` already says plainly when a turn is actually sent.
-     *
-     * @param string $pattern from `/model sonnet` — switches without opening the list
-     */
-    /**
-     * The models `/model <something>` could mean, for the completion list.
-     *
-     * The same list `/model` with nothing after it draws and for the same reason — the models there
-     * is a key for — so the two cannot come to disagree about what is on offer. Matched as a
-     * substring over `provider/id` rather than fuzzily: a completion list is read while typing and
-     * a subsequence match puts `moonshotai/kimi-k2-instruct` under `haiku`, which `--list-models`
-     * documents as the price of fuzzy matching on a *listing* nobody is choosing from with Tab.
-     *
+     * The models `/model <something>` could mean, for the completion list. Match as a substring
+     * over provider/id rather than fuzzily, as the same picker does.
      * @return list<AutocompleteItem>
      */
     private function modelCompletions(string $typed): array

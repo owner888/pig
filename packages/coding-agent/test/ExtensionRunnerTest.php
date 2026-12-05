@@ -591,9 +591,9 @@ final class ExtensionRunnerTest extends TestCase
     public function testCommandsAreCollectedFromEveryHook(): void
     {
         $a = new ExtensionApi('.', 'a.php');
-        $a->registerCommand('deploy', static fn () => null, 'Ship it');
+        $a->registerCommand('deploy', ['handler' => static fn () => null, 'description' => 'Ship it']);
         $b = new ExtensionApi('.', 'b.php');
-        $b->registerCommand('rollback', static fn () => null);
+        $b->registerCommand('rollback', ['handler' => static fn () => null]);
 
         $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', 'a', $a), new LoadedExtension('b.php', 'b.php', 'b', $b)]);
         [$commands, $clashes] = $runner->commands();
@@ -606,9 +606,9 @@ final class ExtensionRunnerTest extends TestCase
     public function testTheFirstHookToRegisterANameKeepsIt(): void
     {
         $a = new ExtensionApi('.', 'a.php');
-        $a->registerCommand('deploy', static fn () => null, 'from a');
+        $a->registerCommand('deploy', ['handler' => static fn () => null, 'description' => 'from a']);
         $b = new ExtensionApi('.', 'b.php');
-        $b->registerCommand('deploy', static fn () => null, 'from b');
+        $b->registerCommand('deploy', ['handler' => static fn () => null, 'description' => 'from b']);
 
         $runner = new ExtensionRunner([new LoadedExtension('a.php', 'a.php', 'a', $a), new LoadedExtension('b.php', 'b.php', 'b', $b)]);
         [$commands, $clashes] = $runner->commands();
@@ -622,10 +622,10 @@ final class ExtensionRunnerTest extends TestCase
     public function testTheSameHookCannotRegisterANameTwice(): void
     {
         $api = new ExtensionApi('.', 'a.php');
-        $api->registerCommand('deploy', static fn () => null);
+        $api->registerCommand('deploy', ['handler' => static fn () => null]);
 
         try {
-            $api->registerCommand('deploy', static fn () => null);
+            $api->registerCommand('deploy', ['handler' => static fn () => null]);
             $this->fail('expected the second registration to be refused');
         } catch (InvalidArgumentException $error) {
             $this->assertStringContainsString('already registered /deploy', $error->getMessage());
@@ -635,7 +635,7 @@ final class ExtensionRunnerTest extends TestCase
     public function testALeadingSlashIsAllowedAndDropped(): void
     {
         $api = new ExtensionApi('.', 'a.php');
-        $api->registerCommand('/deploy', static fn () => null);
+        $api->registerCommand('/deploy', ['handler' => static fn () => null]);
 
         $this->assertSame(['deploy'], array_keys($api->commands()));
     }
@@ -643,7 +643,7 @@ final class ExtensionRunnerTest extends TestCase
     public function testACommandNameWithASpaceIsRefused(): void
     {
         try {
-            (new ExtensionApi('.'))->registerCommand('ship it', static fn () => null);
+            (new ExtensionApi('.'))->registerCommand('ship it', ['handler' => static fn () => null]);
             $this->fail('expected the name to be refused');
         } catch (InvalidArgumentException $error) {
             $this->assertStringContainsString('cannot be a command name', $error->getMessage());

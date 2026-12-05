@@ -51,12 +51,15 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
+- **Breaking:** Align `registerCommand()`, `registerShortcut()` and `registerFlag()` with upstream's options arrays. Command registration accepts `getArgumentCompletions` for local terminal argument suggestions; invalid results are reported through extension errors. Flag defaults must match their declared type. Migrated bundled examples and independent package callers.
+- **Breaking:** Align `sendMessage()` and `ReplacedSessionContext::sendMessage()` with upstream's message object and separate options: `['customType' => ..., 'content' => ..., 'display' => ..., 'details' => ...]` plus `['triggerTurn' => ..., 'deliverAs' => ...]`. Normalize absent/null content to an empty display-only message and keep the existing custom-message persistence and delivery pipeline. Migrated pig-agy and pig-gemini-video callers.
 - **Breaking:** Align `sendUserMessage()` and `ReplacedSessionContext::sendUserMessage()` with upstream's text-or-content-list and options contract. Pass `['deliverAs' => 'steer'|'followUp']` explicitly when streaming, instead of a positional delivery string. `expandPromptTemplates` defaults to false for extension-origin input; opting in dispatches commands and expands skills/templates without granting user-command privileges. Text and images follow the existing input pipeline, and messages sent during `agent_settled` are deferred until that hook returns.
 
 ### Fixed
 
 - Fixed codemode scripts that put a shell's `$var` or `${VAR}` in a `"..."` command failing with only PHP's own error: the error now says PHP read the shell's variable and to use a nowdoc, and the tool description says nowdocs leave `$var` as written.
 - Fixed `pig web` leaving empty space under the prompt after a pinch zoom (such as zooming an image in the preview): the zoom was taken for the iPad's input bar and its lift remembered.
+- Keep the Codemode description below its existing per-request length budget while preserving its execution restrictions.
 
 ## [2.0.67] - 2026-12-04
 

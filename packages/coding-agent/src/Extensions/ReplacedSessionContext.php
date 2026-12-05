@@ -26,10 +26,14 @@ final readonly class ReplacedSessionContext extends ExtensionCommandContext
         $this->api->writesTo(static fn (CustomMessage $message, ?bool $triggerTurn, ?string $deliverAs) => $session->sendHookMessage($message, $triggerTurn, $deliverAs), null);
     }
 
-    public function sendMessage(string $customType, string|array $content, bool $display = true, mixed $details = null, ?bool $triggerTurn = null, ?string $deliverAs = null): void
+    /**
+     * @param array{customType:string,content?:string|list<\Pig\Ai\TextContent|\Pig\Ai\ImageContent>|null,display:bool,details?:mixed} $message
+     * @param array{triggerTurn?:bool,deliverAs?:'steer'|'followUp'|'nextTurn'} $options
+     */
+    public function sendMessage(array $message, array $options = []): void
     {
         $this->currentSession();
-        $this->api->sendMessage($customType, $content, $display, $details, $triggerTurn, $deliverAs);
+        $this->api->sendMessage($message, $options);
     }
 
     /**
