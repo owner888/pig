@@ -1232,7 +1232,7 @@ return static function (ExtensionApi $pig): void {
                     return;
                 }
 
-                $ctx->ui->custom(static function (\Pig\Tui\TUI $tui, \Pig\CodingAgent\Theme\Theme $theme, \Closure $done) use ($manage, $ctx): McpManagerView {
+                $ctx->ui->custom(static function (\Pig\Tui\TUI $tui, \Pig\CodingAgent\Theme\Theme $theme, \Pig\Tui\KeybindingsManager $keybindings, \Closure $done) use ($manage, $ctx): McpManagerView {
                     $view = new McpManagerView($tui);
 
                     Async::spawn(static function () use ($manage, $view, $done, $ctx): void {

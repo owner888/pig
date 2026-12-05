@@ -20,6 +20,8 @@ use Pig\Tui\Components\Spacer;
 use Pig\Tui\Components\Text;
 use Pig\Tui\Component;
 use Pig\Tui\Container;
+use Pig\Tui\OverlayHandle;
+use Pig\Tui\OverlayOptions;
 use Pig\Tui\TUI;
 use LogicException;
 use Pig\Tui\TuiError;
@@ -44,12 +46,9 @@ use Pig\Tui\TuiError;
  * - Every dialog can be escaped. `SelectList` always could; `Input` was given a cancel
  *   handler for this, and the multi-line one gets escape through `CustomEditor` — because an
  *   un-escapable prompt in front of a suspended fiber is a session that has to be killed.
- * - Only one thing in the overlay at a time. A second `confirm()` while the first is open
- *   would take focus from it, leaving the first fiber waiting on a component nobody can
- *   reach. The second is refused with its safe answer instead — and so is a dialog that
- *   arrives while a **picker** is open, which is the same collision from the other side:
- *   there the fiber is fine and it is the person who loses the screen they were on. See
- *   `canAsk()`.
+ * - Inline dialogs stack rather than losing the earlier question. A host picker occupying
+ *   the inline container still refuses another inline dialog (`canAsk()`), so it is not erased.
+ *   Extension overlays use TUI's separate overlay stack and its existing focus restoration.
  */
 final class TerminalUi implements ExtensionUi
 {
@@ -66,6 +65,9 @@ final class TerminalUi implements ExtensionUi
      * @var list<array{component: object, nodes: list<object>, blocked: ?BlockedStatus}>
      */
     private array $dialogs = [];
+
+    /** @var array<int, array{handle:OverlayHandle,blocked:?BlockedStatus,cancel:Closure}> */
+    private array $customOverlays = [];
 
     /**
      * Whether there is room to ask something — and a word about it when there is not.
@@ -316,43 +318,91 @@ final class TerminalUi implements ExtensionUi
      * `ExtensionUi::custom()`.
      */
     #[\Override]
-    public function custom(Closure $factory, ?BlockedStatus $blocked = null): mixed
+    public function custom(Closure $factory, array $options = []): mixed
     {
-        if (!$this->canAsk()) {
+        $overlay = $options['overlay'] ?? false;
+        $blocked = $options['blocked'] ?? null;
+        $overlayOptions = $options['overlayOptions'] ?? null;
+        $onHandle = $options['onHandle'] ?? null;
+        if (!is_bool($overlay) || ($blocked !== null && !$blocked instanceof BlockedStatus)
+            || ($overlayOptions !== null && !$overlayOptions instanceof OverlayOptions && !is_callable($overlayOptions))
+            || ($onHandle !== null && !is_callable($onHandle))) {
+            throw new TuiError('Invalid custom dialog options.');
+        }
+        if (!$overlay && !$this->canAsk()) {
             return null;
         }
 
         $answer = new Deferred();
         $component = null;
-
-        $done = function (mixed $result = null) use ($answer, &$component): void {
-            if ($answer->isComplete()) {
+        $handle = null;
+        $opened = false;
+        $cleaned = false;
+        $cleanup = function () use (&$component, &$handle, &$opened, &$cleaned): void {
+            if ($cleaned || $component === null) {
                 return;
             }
-
-            // Called before the factory returned, nothing is open yet to close.
-            if ($component !== null) {
+            $cleaned = true;
+            if ($handle !== null) {
+                unset($this->customOverlays[spl_object_id($handle)]);
+                $handle->hide();
+                $this->reportBlocked();
+            } elseif ($opened) {
                 $this->close($component);
             }
-
-            $answer->complete($result);
+            if (is_callable([$component, 'dispose'])) {
+                try {
+                    $component->dispose();
+                } catch (\Throwable $error) {
+                    $this->notify('Custom component cleanup failed: ' . $error->getMessage(), 'warning');
+                }
+            }
+        };
+        $done = static function (mixed $result = null) use ($answer, &$opened, $cleanup): void {
+            if (!$answer->isComplete()) {
+                $answer->complete($result);
+                if ($opened) {
+                    $cleanup();
+                }
+            }
         };
 
-        // A throw here leaves nothing behind: nothing is pushed until the component exists.
-        $built = $factory($this->tui, $this->theme(), $done);
-
-        if (!$built instanceof Component) {
-            throw new TuiError('A custom dialog must return a component, got ' . get_debug_type($built));
-        }
-
-        if ($answer->isComplete()) {
+        try {
+            $built = $factory($this->tui, $this->theme(), $this->keybindings, $done);
+            if (!$built instanceof Component) {
+                throw new TuiError('A custom dialog must return a component, got ' . get_debug_type($built));
+            }
+            $component = $built;
+            if (!$answer->isComplete()) {
+                if ($overlay) {
+                    $resolved = is_callable($overlayOptions) ? $overlayOptions() : $overlayOptions;
+                    if ($resolved !== null && !$resolved instanceof OverlayOptions) {
+                        throw new TuiError('Custom overlay options must resolve to OverlayOptions.');
+                    }
+                    $handle = $this->tui->showOverlay($component, $resolved);
+                    $opened = true;
+                    $this->customOverlays[spl_object_id($handle)] = ['handle' => $handle, 'blocked' => $blocked, 'cancel' => $done];
+                    $this->reportBlocked();
+                    if ($onHandle !== null) {
+                        $onHandle($handle);
+                    }
+                } else {
+                    $this->open('', $component, blocked: $blocked);
+                    $opened = true;
+                }
+            }
             return $answer->future->await();
+        } finally {
+            $cleanup();
         }
+    }
 
-        $component = $built;
-        $this->open('', $component, blocked: $blocked);
-
-        return $answer->future->await();
+    /** Close overlays belonging to an extension runtime before replacing it. @internal */
+    public function withdrawCustomOverlays(): void
+    {
+        foreach (array_values($this->customOverlays) as $overlay) {
+            ($overlay['cancel'])(null);
+        }
     }
 
     #[\Override]
@@ -802,7 +852,15 @@ final class TerminalUi implements ExtensionUi
     /** Whether a dialog of this object's is open — upstream's `extensionDialogs.length > 0`. */
     public function hasOpenDialogs(): bool
     {
-        return $this->dialogs !== [];
+        if ($this->dialogs !== []) {
+            return true;
+        }
+        foreach ($this->customOverlays as $overlay) {
+            if ($overlay['handle']->isFocused()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Upstream's `showTopExtensionDialog()`. */
@@ -817,11 +875,27 @@ final class TerminalUi implements ExtensionUi
 
         $this->tui->setFocus($top['component'] ?? $this->prompt());
 
-        if ($this->onBlocked !== null) {
-            ($this->onBlocked)($top['blocked'] ?? null);
-        }
-
+        $this->reportBlocked();
         $this->tui->requestRender();
+    }
+
+    private function reportBlocked(): void
+    {
+        if ($this->onBlocked === null) {
+            return;
+        }
+        $top = $this->dialogs === [] ? null : $this->dialogs[count($this->dialogs) - 1];
+        $blocked = $top['blocked'] ?? null;
+        if ($blocked === null) {
+            // An extension overlay stays blocked until done, including while setHidden() is used.
+            foreach (array_reverse($this->customOverlays) as $overlay) {
+                if ($overlay['blocked'] !== null) {
+                    $blocked = $overlay['blocked'];
+                    break;
+                }
+            }
+        }
+        ($this->onBlocked)($blocked);
     }
 
     #[\Override]

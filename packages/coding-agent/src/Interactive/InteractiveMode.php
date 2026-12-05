@@ -1058,6 +1058,7 @@ final class InteractiveMode
     /** `session_shutdown` and the session disposed — upstream's `runtimeHost.dispose()`. */
     private function releaseSession(): void
     {
+        $this->ui->withdrawCustomOverlays();
         // After the screen on a quit, before the session is let go of, so a hook that wants to
         // write something down still has a session to read. Nothing is drawn any more, so a hook
         // that complains here complains to stderr through whatever it uses itself.
@@ -4745,6 +4746,7 @@ final class InteractiveMode
         // Upstream's `reload()`: what the extensions being replaced put on the prompt goes with them —
         // the wrappers around the completions and the editor itself — and they add it again on
         // `session_start` if they still want it.
+        $this->ui->withdrawCustomOverlays();
         $this->autocompleteWrappers = [];
         $this->setCustomEditorComponent(null);
         $this->ui->setFooter(null);
@@ -7495,6 +7497,7 @@ final class InteractiveMode
      */
     private function rebind(\Pig\CodingAgent\StartedSession $started): void
     {
+        $this->ui->withdrawCustomOverlays();
         $this->session = $started->session;
         $this->cwd = $started->session->cwd();
         $this->settings = $started->session->settings() ?? $this->settings;

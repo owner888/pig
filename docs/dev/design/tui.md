@@ -253,3 +253,20 @@ pig's Markdown lexer keeps no raw text, which upstream's `marked` tokens are re-
 column-0 fence is never inside a list, a quote or indented code. The rows are coloured by `Ansi::toAnsi()` with
 the theme's colour per role, so a `classDef` the author wrote wins over the theme; a link stays only
 on label text, and only where the terminal shows OSC 8 links.
+
+## Extension custom overlays
+
+Upstream main `0c09d43`'s `ui.custom(factory, options)` passes the real TUI, theme, keybindings
+and completion callback. The options are `overlay`, `overlayOptions`, `onHandle` and `blocked`;
+PHP reuses `OverlayOptions`, `OverlayHandle` and `BlockedStatus` value objects. Inline custom
+components stay in the existing dialog stack. Overlay components use `TuiBase::showOverlay()`;
+there is no second compositing or focus implementation. A local callable can resolve overlay
+options once when the component opens, as upstream does.
+
+`TerminalUi` owns the outstanding custom overlays and their idempotent completion/cleanup.
+A hidden overlay still reports blocked status until done; when another inline dialog opens, the
+existing focus restoration in `TuiBase` applies. Closing a component removes its own handle, not
+the topmost unrelated overlay. Optional `dispose()` runs once. Reload, runtime replacement and
+quit withdraw the outstanding extension overlays and resolve their waiting callbacks. RPC and
+NoUi cannot draw a terminal component and still return null. `ExtensionUiTest` exercises the real
+overlay compositor's output and handle state, not merely the inline container.

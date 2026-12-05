@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Extensions;
 
 use Closure;
-use Pig\CodingAgent\Interactive\BlockedStatus;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\Themes;
 
@@ -50,7 +49,7 @@ final readonly class NoUi implements ExtensionUi
 
     /** The factory is never called: there is no screen to put what it would build on. */
     #[\Override]
-    public function custom(Closure $factory, ?BlockedStatus $blocked = null): mixed
+    public function custom(Closure $factory, array $options = []): mixed
     {
         return null;
     }

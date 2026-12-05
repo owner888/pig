@@ -115,14 +115,14 @@ Regular mode leaves mouse input to the terminal because the terminal owns scroll
 
 ## Use custom screens and overlays
 
-`$ctx->ui->custom($factory)` temporarily gives one component control of the interactive area and returns once that component calls the supplied completion callback. The factory receives the TUI, the current theme, and `$done`:
+`$ctx->ui->custom($factory, $options = [])` temporarily gives one component control of the interactive area and returns once that component calls the supplied completion callback. The factory receives the TUI, current theme, keybindings manager and `$done`, in upstream's order:
 
 ```php
 use Pig\CodingAgent\Theme\Themes;
 use Pig\Tui\Components\SelectItem;
 use Pig\Tui\Components\SelectList;
 
-$count = $ctx->ui->custom(function ($tui, $theme, $done) {
+$count = $ctx->ui->custom(function ($tui, $theme, $keybindings, $done) {
     $list = new SelectList([new SelectItem('1', 'One'), new SelectItem('2', 'Two')], 8, Themes::getSelectListTheme());
     $list->setSelectHandler(fn ($item) => $done((int) $item->value));
     $list->setCancelHandler(fn () => $done(null));
@@ -133,7 +133,7 @@ $count = $ctx->ui->custom(function ($tui, $theme, $done) {
 
 A component that never calls `$done()` parks the turn: it has the keys while it is open, so always give the user a way out, usually Escape. Without a UI (print, JSON, or RPC mode), `custom()` returns `null`.
 
-To draw above existing content, call `$tui->showOverlay($component, new OverlayOptions(...))`. The options control size, anchor, offsets, margins, and responsive visibility. The returned `OverlayHandle` can `focus()`, `unfocus()`, `hide()`, or temporarily hide and show the overlay with `setHidden()`.
+Use the same `custom()` call with `['overlay' => true, 'overlayOptions' => new OverlayOptions(...), 'onHandle' => $callback]` to draw above existing content. `overlayOptions` may also be a local callable returning `OverlayOptions`. The options control size, anchor, offsets, margins, and responsive visibility. `onHandle` receives the existing `OverlayHandle`, which can `focus()`, `unfocus()`, `hide()`, or temporarily hide/show the overlay with `setHidden()`. Hiding is not completion: call `$done()` to finish. Optional `blocked` accepts a `BlockedStatus`; an overlay stays blocked until done even while hidden. The host removes its overlays on runtime reload/replacement. Low-level TUI code can still call `$tui->showOverlay()` directly.
 
 Focused overlays retain input ownership across ordinary renders. If another component should receive input while an overlay remains visible, explicitly release or redirect focus through the handle.
 

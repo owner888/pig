@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test\Extensions;
 
 use Closure;
-use Pig\CodingAgent\Interactive\BlockedStatus;
 use Pig\CodingAgent\Extensions\ExtensionUi;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\Themes;
@@ -64,7 +63,7 @@ final class NoticingUi implements ExtensionUi
     }
 
     #[\Override]
-    public function custom(Closure $factory, ?BlockedStatus $blocked = null): mixed
+    public function custom(Closure $factory, array $options = []): mixed
     {
         return null;
     }

@@ -23,7 +23,6 @@ use Pig\Tui\Components\Spacer;
 use Pig\Tui\Container;
 use Pig\Tui\Focusable;
 use Pig\Tui\InputHandler;
-use Pig\Tui\Keybindings;
 use Pig\Tui\KeybindingsManager;
 use Pig\Tui\Style;
 use Pig\Tui\TUI;
@@ -390,8 +389,8 @@ final class LlamaView implements LlamaUi, Component, InputHandler, Focusable, Ca
      */
     public static function showLlamaUi(ExtensionContext $ctx, Closure $run): void
     {
-        $ctx->ui->custom(static function (TUI $tui, mixed $theme, Closure $done) use ($ctx, $run): LlamaView {
-            $view = new self($tui, Keybindings::getKeybindings());
+        $ctx->ui->custom(static function (TUI $tui, mixed $theme, KeybindingsManager $keybindings, Closure $done) use ($ctx, $run): LlamaView {
+            $view = new self($tui, $keybindings);
             Async::spawn(static function () use ($view, $run, $done, $ctx): void {
                 try {
                     $run($view);

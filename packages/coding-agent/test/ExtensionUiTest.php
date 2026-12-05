@@ -614,7 +614,7 @@ final class ExtensionUiTest extends TestCase
         $answer = null;
 
         Async::spawn(function () use (&$answer): void {
-            $answer = $this->ui->custom(function (TUI $tui, Theme $theme, callable $done) {
+            $answer = $this->ui->custom(function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $done) {
                 $list = new SelectList(
                     [new SelectItem('7', 'seven'), new SelectItem('8', 'eight')],
                     4,
@@ -639,6 +639,107 @@ final class ExtensionUiTest extends TestCase
         $this->assertSame(8, $answer);
     }
 
+    public function testCustomOverlayReceivesKeybindingsAndHandleAndStaysBlockedWhileHidden(): void
+    {
+        $reported = [];
+        $keys = new \Pig\CodingAgent\Keybindings();
+        $ui = new TerminalUi($this->tui, $this->chat, $this->overlay, fn () => $this->editor,
+            new FooterComponent(new AgentSession(new Agent(new AgentOptions()), sys_get_temp_dir()), sys_get_temp_dir()),
+            keybindings: $keys,
+            onBlocked: static function (?BlockedStatus $blocked) use (&$reported): void { $reported[] = $blocked; },
+        );
+        $state = (object) ['disposed' => 0];
+        $done = $handle = null;
+        $answer = 'waiting';
+        $blocked = new BlockedStatus('question', 'Overlay waiting');
+        Async::spawn(function () use ($ui, $keys, $state, $blocked, &$done, &$handle, &$answer): void {
+            $answer = $ui->custom(function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $finish) use ($keys, $state, &$done): \Pig\Tui\Component {
+                $this->assertSame($keys, $keybindings);
+                $done = $finish;
+                return new class($state) implements \Pig\Tui\Component {
+                    public function __construct(private readonly object $state) {}
+                    public function render(int $width): array { return ['fixture overlay']; }
+                    public function invalidate(): void {}
+                    public function dispose(): void { $this->state->disposed++; }
+                };
+            }, [
+                'overlay' => true,
+                'overlayOptions' => static fn () => new \Pig\Tui\OverlayOptions(width: 24),
+                'onHandle' => static function (\Pig\Tui\OverlayHandle $opened) use (&$handle): void { $handle = $opened; },
+                'blocked' => $blocked,
+            ]);
+        });
+        $this->settle();
+        $this->assertStringContainsString('fixture overlay', Ansi::strip($this->terminal->output()));
+        $this->assertInstanceOf(\Pig\Tui\OverlayHandle::class, $handle);
+        $this->assertTrue($handle->isFocused());
+        $this->assertSame([$blocked], $reported);
+        $this->terminal->clearWrites();
+        $handle->setHidden(true);
+        $this->settle();
+        $this->assertTrue($handle->isHidden());
+        $this->assertNull($handle->getBounds());
+        $this->assertStringNotContainsString('fixture overlay', Ansi::strip($this->terminal->output()));
+        $this->assertSame([$blocked], $reported, 'hidden is not done');
+        $handle->setHidden(false);
+        $this->settle();
+        $this->assertTrue($handle->isFocused());
+        $done('finished');
+        $done('ignored');
+        $this->settle();
+        $this->assertSame('finished', $answer);
+        $this->assertSame(1, $state->disposed);
+        $this->assertSame([$blocked, null], $reported);
+        $this->assertSame($this->editor, $this->tui->getFocusedComponent());
+    }
+
+    public function testInlineConfirmRestoresFocusToTheCustomOverlayItCovered(): void
+    {
+        $handle = null;
+        $answer = 'waiting';
+        Async::spawn(function () use (&$handle, &$answer): void {
+            $answer = $this->ui->custom(static function ($tui, $theme, $keys, $done): SelectList {
+                $list = new SelectList([new SelectItem('chosen', 'Overlay choice')], 2, Themes::getSelectListTheme());
+                $list->setSelectHandler(static fn (SelectItem $item) => $done($item->value));
+                return $list;
+            }, [
+                'overlay' => true,
+                'onHandle' => static function (\Pig\Tui\OverlayHandle $opened) use (&$handle): void { $handle = $opened; },
+            ]);
+        });
+        $this->settle();
+        $this->assertTrue($handle->isFocused());
+        $confirmed = null;
+        Async::spawn(function () use (&$confirmed): void { $confirmed = $this->ui->confirm('Confirm explicitly?', ''); });
+        $this->settle();
+        $this->assertFalse($handle->isFocused());
+        $this->type("\r");
+        $this->settle();
+        $this->assertTrue($confirmed);
+        $this->assertTrue($handle->isFocused());
+        $this->type("\r");
+        $this->settle();
+        $this->assertSame('chosen', $answer);
+    }
+
+    public function testWithdrawingCustomOverlaysResolvesTheirWaitingFactories(): void
+    {
+        $result = 'waiting';
+        Async::spawn(function () use (&$result): void {
+            $result = $this->ui->custom(static fn () => new Text('temporary overlay', 0, 0), [
+                'overlay' => true, 'overlayOptions' => new \Pig\Tui\OverlayOptions(nonCapturing: true),
+            ]);
+        });
+        $this->settle();
+        $this->assertStringContainsString('temporary overlay', Ansi::strip($this->terminal->output()));
+        $this->assertSame($this->editor, $this->tui->getFocusedComponent());
+        $this->terminal->clearWrites();
+        $this->ui->withdrawCustomOverlays();
+        $this->settle();
+        $this->assertNull($result);
+        $this->assertStringNotContainsString('temporary overlay', Ansi::strip($this->terminal->output()));
+    }
+
     /** Upstream's `custom(..., { blocked })`: reported while it is on screen, and only when asked. */
     public function testACustomDialogReportsBlockedOnlyWhenItSaysSo(): void
     {
@@ -656,7 +757,7 @@ final class ExtensionUiTest extends TestCase
                 $reported[] = $blocked;
             },
         );
-        $list = static function (TUI $tui, Theme $theme, callable $done): SelectList {
+        $list = static function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $done): SelectList {
             $list = new SelectList([new SelectItem('a', 'only')], 2, Themes::getSelectListTheme());
             $list->setSelectHandler(static fn () => $done('a'));
 
@@ -671,7 +772,7 @@ final class ExtensionUiTest extends TestCase
 
         $reported = [];
         $asked = new BlockedStatus('question', 'Pick one');
-        Async::spawn(static fn (): mixed => $ui->custom($list, $asked));
+        Async::spawn(static fn (): mixed => $ui->custom($list, ['blocked' => $asked]));
         $this->settle();
         $this->assertSame([$asked], $reported);
         $this->type("\r");
@@ -730,7 +831,7 @@ final class ExtensionUiTest extends TestCase
     public function testACustomDialogIsTakenDownWhenItIsDone(): void
     {
         Async::spawn(function (): void {
-            $this->ui->custom(function (TUI $tui, Theme $theme, callable $done) {
+            $this->ui->custom(function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $done) {
                 $list = new SelectList([new SelectItem('a', 'only')], 2, Themes::getSelectListTheme());
                 $list->setSelectHandler(static fn () => $done('a'));
 
@@ -754,7 +855,7 @@ final class ExtensionUiTest extends TestCase
         $answer = 'not asked yet';
 
         Async::spawn(function () use (&$answer): void {
-            $answer = $this->ui->custom(function (TUI $tui, Theme $theme, callable $done) {
+            $answer = $this->ui->custom(function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $done) {
                 $list = new SelectList([new SelectItem('a', 'only')], 2, Themes::getSelectListTheme());
                 $list->setSelectHandler(static function () use ($done): void {
                     $done('first');
@@ -913,7 +1014,7 @@ final class ExtensionUiTest extends TestCase
         $finish = null;
 
         Async::spawn(function () use (&$custom, &$finish): void {
-            $custom = $this->ui->custom(static function (TUI $tui, Theme $theme, callable $done) use (&$finish) {
+            $custom = $this->ui->custom(static function (TUI $tui, Theme $theme, \Pig\CodingAgent\Keybindings $keybindings, callable $done) use (&$finish) {
                 $finish = $done;
 
                 return new Text('custom form');

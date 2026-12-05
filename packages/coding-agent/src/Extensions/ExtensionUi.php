@@ -85,11 +85,11 @@ interface ExtensionUi
      * Draw something pig has no dialog for, and wait for it to finish.
      *
      * The escape hatch, for a hook that wants a progress bar, a diff, a two-column picker
-     * — anything the four above are the wrong shape for. `$factory` is given the screen,
-     * the current theme, and a `done()` to call with the answer; it returns the component to show.
+     * — anything the four above are the wrong shape for. `$factory` receives the screen,
+     * the current theme, keybindings and a `done()` to call with the answer; it returns the component to show.
      *
      * ```php
-     * $count = $ctx->ui->custom(function ($tui, $theme, $done) {
+     * $count = $ctx->ui->custom(function ($tui, $theme, $keybindings, $done) {
      *     $list = new SelectList([...], 8, Themes::getSelectListTheme());
      *     $list->setSelectHandler(fn ($item) => $done((int) $item->value));
      *     $list->setCancelHandler(fn () => $done(null));
@@ -104,14 +104,16 @@ interface ExtensionUi
      * changed their mind — usually escape, which is what every other dialog here uses.
      *
      * A component is not reported as waiting for the person, because `custom()` also hosts
-     * loaders and other things that ask nothing. One that waits for an answer passes $blocked
-     * (`new BlockedStatus('question', 'Pick a color')`), and a terminal that shows program
-     * status (OSC 7501) shows pig as blocked while it is on screen.
+     * loaders and other things that ask nothing. An options `blocked` value (`BlockedStatus`)
+     * reports waiting status; overlays keep it until done, even while hidden. `overlay: true`
+     * uses the TUI's existing overlay handle, with optional static or callable `overlayOptions`
+     * and `onHandle` for visibility/focus control.
      *
-     * @param Closure(\Pig\Tui\TUI, Theme, Closure(mixed): void): \Pig\Tui\Component $factory
+     * @param Closure(\Pig\Tui\TUI, Theme, \Pig\CodingAgent\Keybindings, Closure(mixed):void):\Pig\Tui\Component $factory
+     * @param array{overlay?:bool,overlayOptions?:\Pig\Tui\OverlayOptions|Closure,onHandle?:callable(\Pig\Tui\OverlayHandle):void,blocked?:BlockedStatus} $options
      * @return mixed whatever was passed to `done()`, or null when there is no UI
      */
-    public function custom(Closure $factory, ?BlockedStatus $blocked = null): mixed;
+    public function custom(Closure $factory, array $options = []): mixed;
 
     /** Put a line in the transcript. @param 'info'|'warning'|'error' $level */
     public function notify(string $message, string $level = 'info'): void;

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Extensions;
 
 use Closure;
-use Pig\CodingAgent\Interactive\BlockedStatus;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\Events\UiPromptEndEvent;
 use Pig\CodingAgent\Extensions\Events\UiPromptStartEvent;
@@ -59,9 +58,9 @@ final class PromptingUi implements ExtensionUi
     }
 
     #[\Override]
-    public function custom(Closure $factory, ?BlockedStatus $blocked = null): mixed
+    public function custom(Closure $factory, array $options = []): mixed
     {
-        return $this->prompting('custom', null, fn (): mixed => $this->ui->custom($factory, $blocked));
+        return $this->prompting('custom', null, fn (): mixed => $this->ui->custom($factory, $options));
     }
 
     /**
