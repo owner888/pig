@@ -33,9 +33,12 @@ use Pig\Tui\Ansi;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\LoadedExtension;
+use Pig\CodingAgent\Extensions\UsageRecord;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\Compaction;
 use Pig\CodingAgent\Session\CustomMessage;
+use Pig\CodingAgent\Session\EntryAppendedEvent;
+use Pig\CodingAgent\Session\UsageEntry;
 use Pig\CodingAgent\Session\SessionEntries;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\Test\AssertsThrows;
@@ -566,6 +569,63 @@ final class CustomMessagesTest extends TestCase
         $api->appendEntry('permissions', ['level' => 'full']);
 
         $this->assertSame([], SessionManager::listFor($this->cwd));
+    }
+
+    public function testExtensionUsageIsCountedAndPersistedOutsideModelContext(): void
+    {
+        $store = SessionManager::create($this->cwd);
+        $api = $this->api();
+        $runner = $this->runner($api);
+        $this->start($runner, ['answered'], $store);
+        $runner->wire($this->session, null);
+        $events = [];
+        $this->session->subscribe(static function ($event) use (&$events): void {
+            if ($event instanceof EntryAppendedEvent && $event->entry->message instanceof UsageEntry) {
+                $events[] = $event->entry->message;
+            }
+        });
+        $usage = new Usage(input: 23, output: 7, cost: new \Pig\Ai\Cost(total: 0.125));
+        $api->appendUsage(new UsageRecord('subagent', 'lab', 'side-model', $usage, 'fixture run'));
+        $this->assertSame([], $this->session->messages());
+        $this->assertCount(1, $events);
+        $this->assertSame(23, $this->session->stats()->input);
+        $this->assertSame(0.125, $this->session->stats()->cost);
+        Async::run(fn () => $this->session->prompt('hi'));
+        $reopened = SessionManager::open($store->path);
+        $entries = array_values(array_filter($reopened->everyMessage(), static fn (mixed $entry): bool => $entry instanceof UsageEntry));
+        $this->assertCount(1, $entries);
+        $this->assertSame(['subagent', 'lab', 'side-model', 'fixture run'], [$entries[0]->kind, $entries[0]->provider, $entries[0]->model, $entries[0]->note]);
+        $this->assertCount(2, $reopened->messages());
+        $this->assertSame([], array_filter($this->requests[0], static fn (mixed $entry): bool => $entry instanceof UsageEntry));
+        $runner->invalidate();
+        $this->assertThrows(\LogicException::class, fn () => $api->appendUsage(new UsageRecord('subagent', 'lab', 'side-model', $usage)), 'no longer active');
+    }
+
+    public function testExtensionUsageInAMemorySessionCountsButDoesNotPersistAndANewSessionClearsIt(): void
+    {
+        $api = $this->api();
+        $runner = $this->runner($api);
+        $this->start($runner, []);
+        $runner->wire($this->session, null);
+        $api->appendUsage(new UsageRecord('subagent', 'lab', 'side-model', new Usage(input: 9, output: 3)));
+        $this->assertSame(12, $this->session->stats()->totalTokens());
+        $this->assertSame([], $this->session->messages());
+        $this->assertSame([], SessionManager::listFor($this->cwd));
+        Async::run(fn () => $this->session->startNew());
+        $this->assertSame(0, $this->session->stats()->totalTokens());
+    }
+
+    public function testUsageWriterIsIndependentAndRequiresInitialization(): void
+    {
+        $api = $this->api();
+        $record = new UsageRecord('subagent', 'lab', 'side-model', new Usage(input: 1));
+        $this->assertThrows(InvalidArgumentException::class, fn () => $api->appendUsage($record), 'needs a session');
+        $received = [];
+        $runner = $this->runner($api);
+        $runner->initialize(getModel: static fn () => null, usage: static function (UsageRecord $record) use (&$received): void { $received[] = $record; });
+        $api->appendUsage($record);
+        $this->assertSame([$record], $received);
+        $this->assertThrows(InvalidArgumentException::class, fn () => $api->appendEntry('unwired'), 'needs a session');
     }
 
     // ---- the export ------------------------------------------------------------------

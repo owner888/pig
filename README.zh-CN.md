@@ -307,6 +307,7 @@ pig vless stop
 | **命令行参数** | `registerFlag('name', 'boolean'|'string', 说明, 默认值)` 声明 `--name`；handler 里用 `getFlag()` 读。 |
 | **会话** | `getSettings()`、`isIncognito()`、`artifactsDirectory()`、`$ctx->model`、`setModel()`、`getThinkingLevel()`、`setThinkingLevel()`、`sendUserMessage(text, 'steer'|'followUp')`、`sendMessage()`、`setLabel()`、`getCommands()`、`exec()`。 |
 | **Web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` 在 `pig web` 侧边栏或页头放一个面板（用户可以自己挪位置）：`render` 返回区块（文字、带按钮的列表、进度条、卡片、延迟加载的段落），由页面按自己的主题画出来；按钮的 `action` 会拿到一个 `$ui`，和 `$ctx->ui` 一样可以 `confirm`、`select`、`input`、`notify`。 |
+| **扩展实际模型用量** | 上游 `appendUsage(new UsageRecord(kind, provider, model, usage, note))` 将独立模型消耗计入会话和底栏，不进入大模型上下文。 |
 | **套餐用量** | `registerUsage(id, title, fn (ModelRegistry) => UsageReport, status: bool)` 报告订阅的额度——一组组进度条，每根是剩余比例和重置时间——由 pig 统一绘制，每个扩展都一样：终端的 `/usage`、`status: true` 时底部状态栏的一行，以及 `pig web` 的「用量」面板。 |
 
 ---

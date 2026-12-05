@@ -100,6 +100,7 @@ use Pig\CodingAgent\VirtualModelRegistry;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
+use Pig\CodingAgent\Extensions\UsageRecord;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\ModelChoice;
 use Pig\CodingAgent\ModelResolver;
@@ -306,6 +307,9 @@ final class AgentSession
 
     /** When that in-memory session began, for its header. */
     private int $memoryCreatedAt;
+
+    /** @var list<UsageEntry> extension usage for a session without a persistent store */
+    private array $memoryUsage = [];
 
     /** Whether this is a private session (`goIncognito()`). */
     private bool $incognito = false;
@@ -682,6 +686,7 @@ final class AgentSession
         if ($this->store !== null) {
             $this->memoryId = $this->store->id;
             $this->memoryCreatedAt = $this->store->createdAt();
+            $this->memoryUsage = array_values(array_filter($this->store->everyMessage(), static fn (mixed $entry): bool => $entry instanceof UsageEntry));
             $this->writeTo(null);
         }
     }
@@ -786,6 +791,9 @@ final class AgentSession
         $this->cacheWarmer?->cancel();
         $this->closeSessionResources();
         $this->store = $store;
+        if ($store !== null) {
+            $this->memoryUsage = [];
+        }
         $this->agent->sessionId = $this->sessionId();
         $this->extensionRunner?->setStore($store);
     }
@@ -3040,6 +3048,18 @@ final class AgentSession
         $this->announceAppendedEntry();
     }
 
+    /** Model-attributed usage, outside LLM context, counted even in a non-persistent session. */
+    public function appendHookUsage(UsageRecord $record): void
+    {
+        if ($this->store === null) {
+            $this->memoryUsage[] = new UsageEntry($record->kind, $record->provider, $record->model, $record->usage, $record->note);
+
+            return;
+        }
+        $this->store->appendUsage($record->kind, $record->provider, $record->model, $record->usage, $record->note);
+        $this->announceAppendedEntry();
+    }
+
     /**
      * Cut in while the agent is working.
      *
@@ -3487,6 +3507,7 @@ final class AgentSession
             $this->agent->sessionId = $this->memoryId;
         }
 
+        $this->memoryUsage = [];
         // Upstream's `_refreshFinalizedContext()` reads the new, empty file: nothing, not even the
         // prompt — `reset()` alone keeps the replayed prompt and tool baseline. The next prompt
         // declares both again, so the new file starts with them as the old one did.
@@ -3566,6 +3587,8 @@ final class AgentSession
         // to the file pig started with — two files, neither of them what happened.
         if ($previous !== null) {
             $this->writeTo($opened);
+        } else {
+            $this->memoryUsage = array_values(array_filter($opened->everyMessage(), static fn (mixed $entry): bool => $entry instanceof UsageEntry));
         }
 
         $this->restore($opened->messages());
@@ -5434,6 +5457,12 @@ final class AgentSession
 
     // ---- what it has cost ---------------------------------------------------------
 
+    /** Accounting entries, not the conversation shown to the model. @internal */
+    public function accountingMessages(): array
+    {
+        return $this->store?->everyMessage() ?? [...$this->messages(), ...$this->memoryUsage];
+    }
+
     public function stats(): SessionStats
     {
         $users = $assistants = $results = $calls = 0;
@@ -5475,14 +5504,14 @@ final class AgentSession
         // neither compacting nor walking away is a refund. Upstream's footer sums the file too;
         // its own `/session` sums the messages, which is two answers to one question in one tool.
         //
-        // With no file there is nothing else to count, and then the two questions share an answer.
+        // With no file, the extension's explicitly appended usage is kept in memory only.
         //
         // A tool result's `usage` is what the tool itself spent on models (a codemode script's
         // classifier calls) and was paid for the same way; upstream's cost breakdown books it
         // under "Tools/summaries". A `usage` entry — a cache-warming refresh, pig's or pi's — is
         // money that bought no message, and upstream's `getSessionStats()` adds it the same way.
         // So is a summary's.
-        foreach ($this->store?->everyMessage() ?? $this->messages() as $message) {
+        foreach ($this->accountingMessages() as $message) {
             $usage = match (true) {
                 $message instanceof AssistantMessage => $message->usage,
                 $message instanceof ToolResultMessage => $message->usage,

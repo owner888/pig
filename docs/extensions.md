@@ -49,6 +49,19 @@ $pig->registerUsage(
 
 The fetch runs in a fiber and may make network calls. A callback that needs provider auth can accept a `ModelRegistry` parameter, supplied by the current runtime even in the Web shell without a session. Commands use `$ctx->modelRegistry`; neither needs the mutable authentication store. Registering the same id again replaces the source. Only turn on `status` when a refresh every few minutes is acceptable to the provider.
 
+## Record usage from an extension (`appendUsage`)
+
+Upstream's `appendUsage()` records model usage that the session's own messages do not carry, for example a subagent's independent call. Pass a `UsageRecord` containing `kind`, `provider`, `model`, a `Pig\Ai\Usage` and optional `note`:
+
+```php
+$pig->appendUsage(new \Pig\CodingAgent\Extensions\UsageRecord(
+    kind: 'subagent', provider: $model->provider, model: $model->id,
+    usage: $response->usage, note: 'Independent review',
+));
+```
+
+It counts in session totals, footer and `/session` accounting, and is never sent to the model. A stored session appends a normal `usage` entry and emits the existing RPC `entry_appended` event; a session without storage counts it only in memory until replaced or closed. Call it from an initialized runtime, not the extension factory. Do not append usage already carried by a native assistant/tool result, or it will be counted twice. This is separate from `registerUsage()`, which reports subscription limits.
+
 ---
 
 ## Core-managed provider accounts (`registerProvider`)

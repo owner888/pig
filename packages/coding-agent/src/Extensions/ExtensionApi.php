@@ -132,6 +132,8 @@ final class ExtensionApi
 
     private ?Closure $note = null;
 
+    private ?Closure $appendUsage = null;
+
     private ?Closure $setSessionName = null;
 
     private ?Closure $getSessionName = null;
@@ -305,6 +307,15 @@ final class ExtensionApi
         $store?->persist();
     }
 
+    /** Upstream's appendUsage(): account for a model call outside the conversation. */
+    public function appendUsage(UsageRecord $record): void
+    {
+        if ($this->appendUsage === null) {
+            throw new InvalidArgumentException('appendUsage() needs a session — call it from a handler, not while the extension file is being read.');
+        }
+        ($this->appendUsage)($record);
+    }
+
     /**
      * Draw this extension's own messages your own way.
      *
@@ -413,12 +424,14 @@ final class ExtensionApi
      *
      * @param Closure(CustomMessage, ?bool, ?string): void|null $send
      * @param Closure(string, mixed): void|null     $note
+     * @param Closure(UsageRecord): void|null $usage
      * @internal called by `ExtensionRunner::initialize()`
      */
-    public function writesTo(?Closure $send, ?Closure $note): void
+    public function writesTo(?Closure $send, ?Closure $note, ?Closure $usage = null): void
     {
         $this->send = $send ?? $this->send;
         $this->note = $note ?? $this->note;
+        $this->appendUsage = $usage ?? $this->appendUsage;
     }
 
     /** @internal */

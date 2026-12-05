@@ -45,6 +45,10 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ## Unreleased
 
+### Added
+
+- Port upstream's `ExtensionApi::appendUsage(UsageRecord)` for independent subagent/model calls. The existing `usage` session entry and RPC `entry_appended` event account for it without sending it to the model; non-persistent sessions count it in memory only. Session stats and the footer use the same accounting records.
+
 ### Fixed
 
 - Fixed codemode scripts that put a shell's `$var` or `${VAR}` in a `"..."` command failing with only PHP's own error: the error now says PHP read the shell's variable and to use a nowdoc, and the tool description says nowdocs leave `$var` as written.

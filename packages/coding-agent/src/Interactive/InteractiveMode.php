@@ -813,7 +813,7 @@ final class InteractiveMode
         // Upstream's `renderSessionItems()`: a miss is not written down, unlike a warming refresh,
         // so it is worked out again from the file and drawn after the message that paid for it.
         $misses = $this->settings->notices()['cacheMisses']
-            ? CacheStats::collect($this->session->store()?->everyMessage() ?? $this->session->messages())
+            ? CacheStats::collect($this->session->accountingMessages())
             : null;
 
         foreach ($this->session->messages() as $message) {
@@ -4338,7 +4338,7 @@ final class InteractiveMode
         // Upstream's per-model cost lines under the total: what each physical model the session
         // reached cost — a virtual model's requests under the models it routed them to. "A single
         // entry repeats the total, unless it names a model other than the selected one."
-        $breakdown = \Pig\CodingAgent\UsageCostBreakdown::of($this->session->store()?->everyMessage() ?? $this->session->messages());
+        $breakdown = \Pig\CodingAgent\UsageCostBreakdown::of($this->session->accountingMessages());
         $selected = $this->session->model();
         $selectedKey = $selected === null ? null : "{$selected->provider}/{$selected->id}";
 
@@ -4350,7 +4350,7 @@ final class InteractiveMode
 
         // Upstream's "Cache Re-billed" line, under the cost: what was in the previous request's
         // prompt and billed again rather than read from the cache.
-        $waste = CacheStats::waste($this->session->store()?->everyMessage() ?? $this->session->messages());
+        $waste = CacheStats::waste($this->session->accountingMessages());
 
         if ($waste['missedTokens'] > 0) {
             $detail = number_format($waste['missedTokens']) . ' tokens, ' . ($waste['missCount'] === 1 ? '1 miss' : "{$waste['missCount']} misses");
@@ -9028,7 +9028,7 @@ final class InteractiveMode
             return;
         }
 
-        $miss = CacheStats::detect($this->session->store()?->everyMessage() ?? $this->session->messages(), $message);
+        $miss = CacheStats::detect($this->session->accountingMessages(), $message);
 
         if ($miss !== null) {
             $this->addCacheMissNotice($miss);

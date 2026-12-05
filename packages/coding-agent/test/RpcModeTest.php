@@ -2383,6 +2383,21 @@ final class RpcModeTest extends TestCase
         $this->assertSame($this->session->store()?->leaf(), $appended[0]['entry']['id']);
     }
 
+    public function testExtensionUsageAppearsInRpcAccountingWithoutAConversationMessage(): void
+    {
+        $api = new ExtensionApi('.', 'usage-fixture.php');
+        $this->start(store: true, extensionRunner: $this->extensionRunner([], [$api]));
+        $api->appendUsage(new \Pig\CodingAgent\Extensions\UsageRecord('subagent', 'lab', 'side-model', new Usage(input: 15, output: 5)));
+        $appended = $this->of('entry_appended');
+        $this->assertCount(1, $appended);
+        $this->assertSame('usage', $appended[0]['entry']['type']);
+        $this->assertSame('subagent', $appended[0]['entry']['kind']);
+        $stats = $this->data(['type' => 'get_session_stats']);
+        $this->assertSame(20, $stats['tokens']['total']);
+        $this->assertSame(0, $stats['assistantMessages']);
+        $this->assertSame([], $this->data(['type' => 'get_messages'])['messages']);
+    }
+
     public function testNewSessionStartsUnpersistedAndPersistsAfterFirstTurn(): void
     {
         $this->start(answers: ['first reply'], store: true);

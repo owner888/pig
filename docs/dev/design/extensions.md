@@ -172,13 +172,14 @@ answer and not pig's).
 
 ## A hook with something to say
 
-`sendMessage()`, `appendEntry()` and `registerMessageRenderer()` are the rest of upstream's
-hook API, and the first two are opposites that are easy to confuse:
+`sendMessage()`, `appendEntry()`, `appendUsage()` and `registerMessageRenderer()` are upstream's
+message and accounting hooks; the writers have distinct purposes:
 
 | | Where it goes | Who sees it | What it costs |
 |---|---|---|---|
 | `sendMessage()` | the conversation | the model, and a person unless `display: false` | context, like any message |
 | `appendEntry()` | the session file only | the next run of the same hook | nothing |
+| `appendUsage()` | a usage entry or memory-only accounting | session stats and footer | the actual cost already incurred, no LLM context |
 
 `sendMessage()` makes a `Session\CustomMessage` — an app message like `BashExecutionMessage`, turned
 into a user message by `CodingAgent::toLlm()`. It is what a hook uses to tell the model
@@ -191,6 +192,15 @@ which is how a hook gets a screenshot into a conversation.
 is *not*: outside the tree. Every message has a parent, because going back to an earlier point
 is what the tree is for, and a note about the session is not a point in the conversation anyone
 could go back to. Upstream reads these with a flat scan; so does `customEntries()`.
+
+Upstream main `800bd827`'s `appendUsage(UsageRecord)` uses the existing `SessionManager::appendUsage()`
+and `AgentSession::announceAppendedEntry()` when there is a store. `UsageRecord` is the five-field
+port of upstream's Pick type, not a second usage report or a conversation message. The runner wires
+its callback independently of the other writers and refuses an invalidated runtime. Upstream's
+session manager is always present, while pig's no-session/private mode has no store; the latter
+keeps only these accounted entries in `memoryUsage` until the next session. `accountingMessages()`
+is the common host view for stats and the TUI cost breakdown, never the LLM conversation. There is
+no file or persisted-entry event in the memory-only case.
 
 Five things worth keeping straight:
 

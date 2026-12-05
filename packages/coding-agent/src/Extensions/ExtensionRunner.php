@@ -168,6 +168,7 @@ final class ExtensionRunner
      * @param ExtensionUi|null                     $ui   the terminal's, when there is one
      * @param Closure(CustomMessage, ?bool, ?string): void|null $send `$pig->sendMessage()`: the message, `triggerTurn`, `deliverAs`
      * @param Closure(string, mixed): void|null     $note `$pig->appendEntry()`
+     * @param Closure(UsageRecord): void|null      $usage `$pig->appendUsage()`
      */
     /**
      * `initialize()` over a session: the closures every mode hands over are the same,
@@ -196,6 +197,12 @@ final class ExtensionRunner
             },
             setSessionName: static fn (string $name) => $session->setSessionName($name),
             getSessionName: static fn () => $session->getSessionName(),
+            usage: function (UsageRecord $record) use ($session): void {
+                if ($this->invalidated) {
+                    throw new \LogicException('The extension runtime is no longer active.');
+                }
+                $session->appendHookUsage($record);
+            },
         );
     }
 
@@ -210,6 +217,7 @@ final class ExtensionRunner
         ?Closure $note = null,
         ?Closure $setSessionName = null,
         ?Closure $getSessionName = null,
+        ?Closure $usage = null,
     ): void {
         $this->getModel = $getModel;
         $this->isIdle = $isIdle;
@@ -243,7 +251,7 @@ final class ExtensionRunner
         // and what a hook would then read is `sendMessage() needs a session — call it from a
         // handler`, which is an explanation of something that did not happen.
         foreach ($this->extensions as $extension) {
-            $extension->api->writesTo($send, $note);
+            $extension->api->writesTo($send, $note, $usage);
             $extension->api->bindSessionNames(
                 $setSessionName ?? fn (string $name) => $this->store?->setSessionName($name),
                 $getSessionName ?? fn () => $this->store?->sessionName(),
