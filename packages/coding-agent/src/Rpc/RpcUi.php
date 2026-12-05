@@ -110,20 +110,24 @@ final class RpcUi implements ExtensionUi
     }
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function select(string $title, array $options, array $opts = []): ?string
     {
+        $timeout = $opts['timeout'] ?? null;
         return self::text($this->ask(
             ['method' => 'select', 'title' => $title, 'options' => $options, ...self::timeout($timeout)],
-            timeout: $timeout,
+            $opts['signal'] ?? null,
+            $timeout,
         ));
     }
 
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
+    public function confirm(string $title, string $message, array $opts = []): bool
     {
+        $timeout = $opts['timeout'] ?? null;
         $reply = $this->ask(
             ['method' => 'confirm', 'title' => $title, 'message' => $message, ...self::timeout($timeout)],
-            timeout: $timeout,
+            $opts['signal'] ?? null,
+            $timeout,
         );
 
         // Cancelled, unanswerable, or answered with anything but a yes: all false, which is
@@ -132,14 +136,15 @@ final class RpcUi implements ExtensionUi
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function input(string $title, string $placeholder = '', array $opts = []): ?string
     {
+        $timeout = $opts['timeout'] ?? null;
         return self::text($this->ask([
             'method' => 'input',
             'title' => $title,
             'placeholder' => $placeholder,
             ...self::timeout($timeout),
-        ], $signal, $timeout));
+        ], $opts['signal'] ?? null, $timeout));
     }
 
     #[\Override]

@@ -311,12 +311,14 @@ $pig->on('tool_call', function ($event, $ctx) {
 
 #### Program Status Kind
 
-While a dialog waits, terminals that support program status (OSC 7501) show pig as blocked, with the first line of the title as the message. `confirm()` reports `'permission'`, `select()` and `input()` report `'question'`. Pass `blockedKind` when the dialog asks for something else, for example a select that approves an action:
+While a dialog waits, terminals that support program status (OSC 7501) show pig as blocked, with the first line of the title as the message. `confirm()` reports `'permission'`, `select()` and `input()` report `'question'`. `select(title, choices, opts)`, `confirm(title, message, opts)` and `input(title, placeholder, opts)` share upstream's optional `ExtensionUIDialogOptions` array: `signal` dismisses the dialog, `timeout` (milliseconds; omitted or zero waits indefinitely) counts down, and `blockedKind` overrides the default. Cancellation returns null for select/input and false for confirm; a late reply cannot approve a dismissed dialog. For example:
 
 ```php
-$choice = $ctx->ui->select('Deploy to production?', ['Deploy', 'Deploy and tag', 'Cancel'],
-    blockedKind: 'permission', // 'permission' | 'question' | 'auth'
-);
+$choice = $ctx->ui->select('Choose an action', ['Continue', 'Cancel'], [
+    'blockedKind' => 'permission', // 'permission' | 'question' | 'auth'
+    'timeout' => 30000,
+    'signal' => $ctx->signal,
+]);
 ```
 
 ### 3. Task Settlement Notification (`agent_settled`)
@@ -381,7 +383,7 @@ $pig->registerWebPanel(
     },
     action: function (string $action, array $data, array $ctx, HookUi $ui): ?string {
         // Handle button actions; can ask the user via $ui (confirm, select, input...)
-        if ($action === 'delete' && !$ui->confirm('Are you sure?')) {
+        if ($action === 'delete' && !$ui->confirm('Are you sure?', '')) {
             return null;
         }
         return 'Success!';

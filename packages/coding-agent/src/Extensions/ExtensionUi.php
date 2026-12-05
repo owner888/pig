@@ -35,42 +35,41 @@ interface ExtensionUi
     /**
      * Offer a list and wait for a choice.
      *
-     * `$timeout` is upstream's `ExtensionUIDialogOptions.timeout`, in milliseconds: the dialog
+     * `opts.timeout` is upstream's `ExtensionUIDialogOptions.timeout`, in milliseconds: the dialog
      * closes by itself when it runs out, answering as escape would — null here, false for
      * `confirm()`, null for `input()` — and the terminal counts it down in the title.
      *
-     * `$blockedKind` is upstream's `ExtensionUIDialogOptions.blockedKind`: "What the dialog waits for,
+     * `opts.blockedKind` is upstream's `ExtensionUIDialogOptions.blockedKind`: "What the dialog waits for,
      * reported as blocked program status (OSC 7501) with the first line of the title. Defaults to
      * `"permission"` for `confirm()` and `"question"` for `select()` and `input()`."
      *
      * @param list<string> $options
-     * @param int|null $timeout milliseconds to wait for an answer; null or 0 waits for ever
-     * @param 'permission'|'question'|'auth'|null $blockedKind
+     * @param array{signal?:\Pig\Async\AbortSignal,timeout?:int,blockedKind?:'permission'|'question'|'auth'} $opts
      * @return string|null null when it was cancelled, timed out, or when there is no UI
      */
-    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string;
+    public function select(string $title, array $options, array $opts = []): ?string;
 
     /**
      * Ask a yes-or-no question.
      *
      * False when cancelled, and false when there is no UI — which for a `tool_call` guard
      * means a tool nobody could approve is a tool that does not run. That is upstream's
-     * choice and the safe direction. False when `$timeout` (milliseconds) runs out, likewise.
+     * choice and the safe direction. False when the signal aborts or the timeout runs out, likewise.
      *
-     * @param 'permission'|'question'|'auth'|null $blockedKind as `select()`'s; `"permission"` when null
+     * @param array{signal?:\Pig\Async\AbortSignal,timeout?:int,blockedKind?:'permission'|'question'|'auth'} $opts
      */
-    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool;
+    public function confirm(string $title, string $message, array $opts = []): bool;
 
     /**
      * Ask for a line of text. Null when cancelled, or when there is no UI.
      *
-     * `$signal` closes the dialog from outside, answering null — upstream's `{ signal }`, for a
+     * `opts.signal` closes the dialog from outside, answering null — upstream's `{ signal }`, for a
      * prompt raced against something else that may answer first (the MCP sign-in's pasted redirect
      * URL against the browser callback).
      *
-     * @param 'permission'|'question'|'auth'|null $blockedKind as `select()`'s; `"question"` when null
+     * @param array{signal?:\Pig\Async\AbortSignal,timeout?:int,blockedKind?:'permission'|'question'|'auth'} $opts
      */
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string;
+    public function input(string $title, string $placeholder = '', array $opts = []): ?string;
 
     /**
      * Ask for something longer, in a real editor.

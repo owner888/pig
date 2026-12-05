@@ -144,7 +144,7 @@ final class TerminalUi implements ExtensionUi
     }
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function select(string $title, array $options, array $opts = []): ?string
     {
         // The empty check first: a hook offering nothing to choose from is its own mistake
         // and does not need a line about the screen being busy.
@@ -154,7 +154,7 @@ final class TerminalUi implements ExtensionUi
 
         $items = array_map(static fn (string $option): SelectItem => new SelectItem($option), $options);
 
-        return $this->ask($title, new SelectList($items, 8, Themes::getSelectListTheme()), ProgramStatusReporter::dialogBlockedStatus($blockedKind ?? 'question', $title), $timeout);
+        return $this->ask($title, new SelectList($items, 8, Themes::getSelectListTheme()), ProgramStatusReporter::dialogBlockedStatus($opts['blockedKind'] ?? 'question', $title), $opts['timeout'] ?? null, $opts['signal'] ?? null);
     }
 
     /**
@@ -164,7 +164,7 @@ final class TerminalUi implements ExtensionUi
      * because escape then means the same thing here as everywhere else.
      */
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
+    public function confirm(string $title, string $message, array $opts = []): bool
     {
         if (!$this->canAsk()) {
             return false;
@@ -179,14 +179,18 @@ final class TerminalUi implements ExtensionUi
         return $this->ask(
             trim($message) === '' ? $title : $title . ' — ' . $message,
             $list,
-            ProgramStatusReporter::dialogBlockedStatus($blockedKind ?? 'permission', $title),
-            $timeout,
+            ProgramStatusReporter::dialogBlockedStatus($opts['blockedKind'] ?? 'permission', $title),
+            $opts['timeout'] ?? null,
+            $opts['signal'] ?? null,
         ) === 'yes';
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function input(string $title, string $placeholder = '', array $opts = []): ?string
     {
+        $signal = $opts['signal'] ?? null;
+        $timeout = $opts['timeout'] ?? null;
+        $blockedKind = $opts['blockedKind'] ?? null;
         if (!$this->canAsk() || $signal?->aborted() === true) {
             return null;
         }
@@ -648,8 +652,11 @@ final class TerminalUi implements ExtensionUi
      *
      * @return string|null the chosen value, or null on escape
      */
-    private function ask(string $title, SelectList $list, ?BlockedStatus $blocked = null, ?int $timeout = null): ?string
+    private function ask(string $title, SelectList $list, ?BlockedStatus $blocked = null, ?int $timeout = null, ?\Pig\Async\AbortSignal $signal = null): ?string
     {
+        if ($signal?->aborted() === true) {
+            return null;
+        }
         $answer = new Deferred();
 
         $cancel = function () use ($answer, $list): void {
@@ -666,6 +673,7 @@ final class TerminalUi implements ExtensionUi
         });
 
         $list->setCancelHandler($cancel);
+        $listener = $signal?->onAbort($cancel);
 
         $this->open($heading, $list, 'enter to choose, esc to cancel', $blocked ?? new BlockedStatus('question', $title));
 
@@ -673,6 +681,9 @@ final class TerminalUi implements ExtensionUi
             $value = $answer->future->await();
         } finally {
             $stopCountdown();
+            if ($signal !== null && $listener !== null) {
+                $signal->removeListener($listener);
+            }
         }
 
         return is_string($value) ? $value : null;

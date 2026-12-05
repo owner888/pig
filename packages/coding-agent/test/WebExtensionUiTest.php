@@ -53,6 +53,28 @@ final class WebExtensionUiTest extends TestCase
         $this->assertCount(2, $sent);
     }
 
+    public function testRpcSelectAndConfirmRespectDialogSignalOptions(): void
+    {
+        $sent = [];
+        $ui = new RpcUi(static function (array $line) use (&$sent): void { $sent[] = $line; });
+        foreach (['select', 'confirm'] as $kind) {
+            $controller = new \Pig\Async\AbortController();
+            $answer = Async::run(static function () use ($ui, $kind, $controller): mixed {
+                Async::spawn(static function () use ($controller): void {
+                    Async::delay(0.02);
+                    $controller->abort('fixture cancelled');
+                });
+                $opts = ['signal' => $controller->signal, 'timeout' => 1000];
+                return $kind === 'select' ? $ui->select('Pick', ['yes'], $opts) : $ui->confirm('Confirm', 'really?', $opts);
+            });
+            $this->assertSame($kind === 'select' ? null : false, $answer);
+            $this->assertFalse($ui->isWaiting());
+            $this->assertSame($kind, end($sent)['method']);
+            $ui->answer(['id' => end($sent)['id'], 'confirmed' => true, 'value' => 'yes']);
+            $this->assertFalse($ui->isWaiting(), 'a late reply cannot revive a cancelled request');
+        }
+    }
+
     public function testThePageKeepsWhatTheTerminalWouldDraw(): void
     {
         $node = trim((string) shell_exec('command -v node'));
@@ -90,7 +112,7 @@ final class WebExtensionUiTest extends TestCase
         }
 
         // Two dialogs, asked and left unanswered: only the request each sends matters here.
-        Async::spawn(static fn () => $ui->select('Pick one', ['a', 'b'], 1500));
+        Async::spawn(static fn () => $ui->select('Pick one', ['a', 'b'], ['timeout' => 1500]));
         Async::spawn(static fn () => $ui->confirm('Sure?', 'really'));
         Loop::get()->delay(0.0, static fn () => null);
         Loop::get()->tick();

@@ -26,20 +26,21 @@ final class NoticingUi implements ExtensionUi
     public ?\Pig\Async\Deferred $inputReleased = null;
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function select(string $title, array $options, array $opts = []): ?string
     {
         return null;
     }
 
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
+    public function confirm(string $title, string $message, array $opts = []): bool
     {
         return false;
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?\Pig\Async\AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function input(string $title, string $placeholder = '', array $opts = []): ?string
     {
+        $signal = $opts['signal'] ?? null;
         if ($this->inputAnswer !== null) {
             return $this->inputAnswer;
         }

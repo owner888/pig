@@ -6,7 +6,6 @@ namespace Pig\CodingAgent\Extensions;
 
 use Closure;
 use Pig\CodingAgent\Interactive\BlockedStatus;
-use Pig\Async\AbortSignal;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\Events\UiPromptEndEvent;
 use Pig\CodingAgent\Extensions\Events\UiPromptStartEvent;
@@ -36,21 +35,21 @@ final class PromptingUi implements ExtensionUi
     }
 
     #[\Override]
-    public function select(string $title, array $options, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function select(string $title, array $options, array $opts = []): ?string
     {
-        return $this->prompting('select', $title, fn (): ?string => $this->ui->select($title, $options, $timeout, $blockedKind));
+        return $this->prompting('select', $title, fn (): ?string => $this->ui->select($title, $options, $opts));
     }
 
     #[\Override]
-    public function confirm(string $title, string $message, ?int $timeout = null, ?string $blockedKind = null): bool
+    public function confirm(string $title, string $message, array $opts = []): bool
     {
-        return $this->prompting('confirm', $title, fn (): bool => $this->ui->confirm($title, $message, $timeout, $blockedKind));
+        return $this->prompting('confirm', $title, fn (): bool => $this->ui->confirm($title, $message, $opts));
     }
 
     #[\Override]
-    public function input(string $title, string $placeholder = '', ?AbortSignal $signal = null, ?int $timeout = null, ?string $blockedKind = null): ?string
+    public function input(string $title, string $placeholder = '', array $opts = []): ?string
     {
-        return $this->prompting('input', $title, fn (): ?string => $this->ui->input($title, $placeholder, $signal, $timeout, $blockedKind));
+        return $this->prompting('input', $title, fn (): ?string => $this->ui->input($title, $placeholder, $opts));
     }
 
     #[\Override]

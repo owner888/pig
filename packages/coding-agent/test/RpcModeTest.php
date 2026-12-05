@@ -2208,7 +2208,7 @@ final class RpcModeTest extends TestCase
         $answers = [];
         $extensionRunner = $this->extensionRunner(['session_start' => static function (mixed $event, mixed $ctx) use (&$answers): mixed {
             Async::spawn(static function () use ($ctx, &$answers): void {
-                $answers[] = $ctx->ui->confirm('quick?', 'or not', 80);
+                $answers[] = $ctx->ui->confirm('quick?', 'or not', ['timeout' => 80]);
             });
 
             return null;

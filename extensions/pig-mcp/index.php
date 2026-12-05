@@ -958,7 +958,7 @@ return static function (ExtensionApi $pig): void {
             'promptForRedirectUrl' => static fn (\Pig\Async\AbortSignal $signal): ?string => $ctx->ui->input(
                 "Waiting for sign-in to \"{$name}\". If the browser cannot reach this machine, paste the URL it was redirected to.",
                 'http://127.0.0.1:.../callback?code=...',
-                $signal,
+                ['signal' => $signal],
             ),
         ]);
 

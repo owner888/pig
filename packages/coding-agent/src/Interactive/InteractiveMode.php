@@ -6340,7 +6340,7 @@ final class InteractiveMode
                     $enteredId = $this->ui->input(
                         'Enter provider ID (e.g. my-gateway)',
                         'my-gateway',
-                        $controller->signal,
+                        ['signal' => $controller->signal],
                     );
 
                     if ($enteredId === null || trim($enteredId) === '') {
@@ -6361,7 +6361,7 @@ final class InteractiveMode
                 $urlPlaceholder = $existingBaseUrl ?? 'https://api.example.com/v1';
 
                 // Step 1: Base URL
-                $baseUrl = $this->ui->input($urlPrompt, $urlPlaceholder, $controller->signal);
+                $baseUrl = $this->ui->input($urlPrompt, $urlPlaceholder, ['signal' => $controller->signal]);
 
                 if ($baseUrl === null) {
                     $this->say('Setup cancelled.');
@@ -6394,7 +6394,7 @@ final class InteractiveMode
                 $apiKey = $this->ui->input(
                     $keyPrompt,
                     $keyPlaceholder,
-                    $controller->signal,
+                    ['signal' => $controller->signal],
                 );
 
                 if ($apiKey === null) {
@@ -6917,7 +6917,7 @@ final class InteractiveMode
                     // the flow's own, for a box that races a browser callback and has to close
                     // when the callback wins.
                     fn (string $message, string $placeholder, bool $allowEmpty, ?AbortSignal $closing = null): ?string
-                        => $this->ui->input($message, $placeholder, $closing),
+                        => $this->ui->input($message, $placeholder, ['signal' => $closing]),
                     function (string $note): void {
                         $this->say($note);
                     },
@@ -6976,7 +6976,7 @@ final class InteractiveMode
                     $id,
                     $apiKeyAuth,
                     fn (string $message, string $placeholder, bool $allowEmpty, ?AbortSignal $closing = null): ?string
-                        => $this->ui->input($message, $placeholder, $closing),
+                        => $this->ui->input($message, $placeholder, ['signal' => $closing]),
                     $controller->signal,
                 );
 
@@ -7458,7 +7458,7 @@ final class InteractiveMode
             $askTrust = function (array $choices) use ($cwd): ?\Pig\CodingAgent\TrustChoice {
                 $labels = array_map(static fn (\Pig\CodingAgent\TrustChoice $choice): string => $choice->label, $choices);
                 // Upstream's `{ blockedKind: "permission" }` (642a705e): trusting a folder lets it run code.
-                $answer = $this->ui->select(ProjectTrust::prompt($cwd), $labels, blockedKind: 'permission');
+                $answer = $this->ui->select(ProjectTrust::prompt($cwd), $labels, ['blockedKind' => 'permission']);
 
                 foreach ($choices as $choice) {
                     if ($choice->label === $answer) {

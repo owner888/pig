@@ -325,7 +325,7 @@ final class ExtensionUiTest extends TestCase
         $answer = 'unanswered';
 
         Async::spawn(function () use (&$answer): void {
-            $answer = $this->ui->confirm('Run this?', 'rm -rf build', 2000);
+            $answer = $this->ui->confirm('Run this?', 'rm -rf build', ['timeout' => 2000]);
         });
 
         // Upstream's `CountdownTimer`: the seconds left in the title, one fewer each second.
@@ -346,7 +346,7 @@ final class ExtensionUiTest extends TestCase
         $answer = null;
 
         Async::spawn(function () use (&$answer): void {
-            $answer = $this->ui->select('Which?', ['a', 'b'], 5000);
+            $answer = $this->ui->select('Which?', ['a', 'b'], ['timeout' => 5000]);
         });
 
         $this->settleWithoutTimers();
@@ -697,7 +697,7 @@ final class ExtensionUiTest extends TestCase
             },
         );
 
-        Async::spawn(static fn (): ?string => $ui->select("Deploy to production?\nfrom main", ['Deploy', 'Cancel'], blockedKind: 'permission'));
+        Async::spawn(static fn (): ?string => $ui->select("Deploy to production?\nfrom main", ['Deploy', 'Cancel'], ['blockedKind' => 'permission']));
         $this->settle();
         $this->type("\r");
         $this->settle();
@@ -705,7 +705,7 @@ final class ExtensionUiTest extends TestCase
         $this->settle();
         $this->type("\r");
         $this->settle();
-        Async::spawn(static fn (): bool => $ui->confirm('Log in?', 'to Acme', blockedKind: 'auth'));
+        Async::spawn(static fn (): bool => $ui->confirm('Log in?', 'to Acme', ['blockedKind' => 'auth']));
         $this->settle();
         $this->type("\r");
         $this->settle();
@@ -713,7 +713,7 @@ final class ExtensionUiTest extends TestCase
         $this->settle();
         $this->type("\r");
         $this->settle();
-        Async::spawn(static fn (): ?string => $ui->input('Token', blockedKind: 'auth'));
+        Async::spawn(static fn (): ?string => $ui->input('Token', opts: ['blockedKind' => 'auth']));
         $this->settle();
         $this->type("\r");
         $this->settle();
@@ -857,6 +857,26 @@ final class ExtensionUiTest extends TestCase
         $this->assertSame('back to the prompt', $this->editor->text());
     }
 
+    public function testSelectAndConfirmBothDismissOnTheirOptionSignal(): void
+    {
+        foreach (['select', 'confirm'] as $kind) {
+            $abort = new \Pig\Async\AbortController();
+            $answer = 'not answered';
+            Async::spawn(function () use ($kind, $abort, &$answer): void {
+                $opts = ['signal' => $abort->signal];
+                $answer = $kind === 'select'
+                    ? $this->ui->select('Signal choice?', ['a', 'b'], $opts)
+                    : $this->ui->confirm('Signal choice?', 'Confirm explicitly', $opts);
+            });
+            $this->settle();
+            $this->assertStringContainsString('Signal choice?', $this->screen());
+            $abort->abort();
+            $this->settle();
+            $this->assertSame($kind === 'select' ? null : false, $answer);
+            $this->assertStringNotContainsString('Signal choice?', $this->screen());
+        }
+    }
+
     public function testAHiddenDialogWhoseSignalAbortsIsTakenOutAndTheVisibleOneStays(): void
     {
         $abort = new \Pig\Async\AbortController();
@@ -864,7 +884,7 @@ final class ExtensionUiTest extends TestCase
         $second = 'not answered';
 
         Async::spawn(function () use (&$first, $abort): void {
-            $first = $this->ui->input('First?', signal: $abort->signal);
+            $first = $this->ui->input('First?', opts: ['signal' => $abort->signal]);
         });
         $this->settle();
 

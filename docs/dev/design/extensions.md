@@ -503,9 +503,11 @@ and the dialogs. Four things decided on the way:
   constant registered with Google; this one listens on whatever is free, because the redirect URI
   is registered with each MCP server's authorization server at sign-in, and matches a callback to
   the sign-in waiting for it by `state`. Two servers for two different facts.
-- **The pasted-URL prompt races the callback**, which is why `ExtensionUi::input()` grew a `$signal`:
+- **The pasted-URL prompt races the callback**, which is why the dialog needs `opts.signal`:
   without one the dialog stays open after the browser already answered, and in the first live run
-  it did. `NoticingUi` parks on the signal for the same reason — a test UI whose `input()` answers
+  it did. The upstream dialog options array now applies to select, confirm and input alike;
+  a cancelled confirmation is false and a late RPC reply is ignored. `NoticingUi` parks on the
+  signal for the same reason — a test UI whose `input()` answers
   null at once would read as "the person cancelled" before the browser got a turn.
 - **A 401 is `needs-auth` only for a server that *uses* OAuth** — an HTTP server with no
   `Authorization` header of its own. One *with* a header that answers 401 has a wrong header, and
