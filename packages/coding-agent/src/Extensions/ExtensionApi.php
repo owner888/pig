@@ -1071,23 +1071,16 @@ final class ExtensionApi
      * Put a *user* message into the conversation, as if typed. Upstream's `sendUserMessage()`.
      *
      * Different from `sendMessage()`, which is an extension's own message under its own type: this is
-     * the person's voice, and reaches the model as a user turn. `steer` cuts in after the tool
-     * that is running; `followUp` waits for the turn to end; with the agent idle either one
-     * starts a turn.
+     * the person's voice, and reaches the model as a user turn. Streaming requires an explicit
+     * delivery mode; prompt commands and templates are literal unless expansion is requested.
      *
-     * @param 'steer'|'followUp' $deliverAs
+     * @param string|list<\Pig\Ai\TextContent|\Pig\Ai\ImageContent> $content
+     * @param array{deliverAs?: 'steer'|'followUp', expandPromptTemplates?: bool} $options
      */
-    public function sendUserMessage(string $text, string $deliverAs = 'followUp'): void
+    public function sendUserMessage(string|array $content, array $options = []): void
     {
         $session = $this->session() ?? throw new \LogicException('sendUserMessage() needs a session — call it from a handler.');
-
-        if (!$session->isStreaming()) {
-            $session->prompt($text, source: 'extension');
-
-            return;
-        }
-
-        $deliverAs === 'steer' ? $session->steer($text, source: 'extension') : $session->followUp($text, source: 'extension');
+        $session->sendUserMessage($content, $options);
     }
 
     /** Name a point in the conversation, or clear the name with null. Upstream's `setLabel()`. */

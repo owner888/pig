@@ -32,9 +32,13 @@ final readonly class ReplacedSessionContext extends ExtensionCommandContext
         $this->api->sendMessage($customType, $content, $display, $details, $triggerTurn, $deliverAs);
     }
 
-    public function sendUserMessage(string $text, string $deliverAs = 'followUp'): void
+    /**
+     * @param string|list<\Pig\Ai\TextContent|\Pig\Ai\ImageContent> $content
+     * @param array{deliverAs?: 'steer'|'followUp', expandPromptTemplates?: bool} $options
+     */
+    public function sendUserMessage(string|array $content, array $options = []): void
     {
         $this->currentSession();
-        $this->api->sendUserMessage($text, $deliverAs);
+        $this->api->sendUserMessage($content, $options);
     }
 }

@@ -2485,10 +2485,9 @@ final class AgentSession
      * there, and pig takes the half with the reason attached, as it does elsewhere when
      * upstream disagrees with itself.
      *
-     * There is no `expandSlashCommands: false` here. Upstream declares that option and nothing
-     * in either tree passes it, so it would be a branch existing for a caller that does not
-     * exist; a caller that ever needs to send a line beginning with a slash verbatim is what
-     * decides its shape.
+     * Upstream's `expandPromptTemplates` is true for submitted prompts and false by default
+     * for `sendUserMessage()`. Literal extension input still reaches input hooks, but neither
+     * dispatches commands nor expands skills/templates, including while queued.
      *
      * `$streamingBehavior` and `$preflightResult` are upstream's `PromptOptions` of the same names.
      * While a prompt is in progress, `steer` or `followUp` queues this one the way `steer()` and
@@ -2507,6 +2506,7 @@ final class AgentSession
      * @param list<ImageContent> $images
      * @param 'steer'|'followUp'|null $streamingBehavior
      * @param (Closure('handled'|'queued'|'started'|'duplicate'): void)|null $preflightResult
+     * @param bool $expandPromptTemplates dispatch slash commands and expand skills/templates; user input defaults true
      * @throws AgentError if the agent is already working and no `$streamingBehavior` was given, or
      *                    there is no model
      */
@@ -2517,14 +2517,20 @@ final class AgentSession
         ?string $streamingBehavior = null,
         ?Closure $preflightResult = null,
         ?string $requestId = null,
+        bool $expandPromptTemplates = true,
     ): void {
+        if ($this->emittingSettled) {
+            $this->deferredSettledActions[] = fn () => $this->prompt($text, $images, $source, $streamingBehavior, $preflightResult, $requestId, $expandPromptTemplates);
+
+            return;
+        }
         if ($requestId !== null) {
-            $this->promptOnce($requestId, $preflightResult, fn (Closure $accepted) => $this->prompt($text, $images, $source, $streamingBehavior, $accepted));
+            $this->promptOnce($requestId, $preflightResult, fn (Closure $accepted) => $this->prompt($text, $images, $source, $streamingBehavior, $accepted, expandPromptTemplates: $expandPromptTemplates));
 
             return;
         }
 
-        if ($this->runHookCommand($text, $source)) {
+        if ($expandPromptTemplates && $this->runHookCommand($text, $source)) {
             if ($preflightResult !== null) {
                 $preflightResult('handled');
             }
@@ -2534,7 +2540,7 @@ final class AgentSession
 
         if ($streamingBehavior !== null && $this->isStreaming()) {
             self::assertStreamingBehavior($streamingBehavior);
-            $disposition = $this->queueUserInput($text, $images, $streamingBehavior, $source);
+            $disposition = $this->queueUserInput($text, $images, $streamingBehavior, $source, $expandPromptTemplates);
 
             if ($preflightResult !== null) {
                 $preflightResult($disposition);
@@ -2598,7 +2604,7 @@ final class AgentSession
             }
 
             self::assertStreamingBehavior($streamingBehavior);
-            $disposition = $this->queuePrompt($text, $images, $streamingBehavior);
+            $disposition = $this->queuePrompt($text, $images, $streamingBehavior, $expandPromptTemplates);
 
             if ($preflightResult !== null) {
                 $preflightResult($disposition);
@@ -2607,7 +2613,9 @@ final class AgentSession
             return;
         }
 
-        $text = $this->expandFileCommand($text);
+        if ($expandPromptTemplates) {
+            $text = $this->expandFileCommand($text);
+        }
 
         // Returns when the prompt has settled — after its retries, its summary and whatever was
         // queued behind it — so `bin/pig -p` exits with the answer and not with the 503 before it.
@@ -3086,8 +3094,9 @@ final class AgentSession
 
     /**
      * Upstream's `_queueUserInput()`, the one body of `steer()` and `followUp()`: a hook's command
-     * is refused (it is code, not a message, and has nothing to wait behind — `prompt()` runs it),
-     * the `input` handlers see what was typed, and what is left is queued.
+     * is refused when expansion is enabled (it is code, not a message, and has nothing to wait
+     * behind — `prompt()` runs it). Literal extension input skips that dispatch and expansion;
+     * the `input` handlers still see the original content and what is left is queued.
      *
      * @param list<ImageContent> $images
      * @param 'steer'|'followUp' $behavior
@@ -3095,9 +3104,9 @@ final class AgentSession
      *         handler consumed it, `queued` otherwise — including after a handler transformed it
      * @throws AgentError for a hook's command
      */
-    private function queueUserInput(string $text, array $images, string $behavior, string $source): string
+    private function queueUserInput(string $text, array $images, string $behavior, string $source, bool $expandPromptTemplates = true): string
     {
-        if (str_starts_with($text, '/')) {
+        if ($expandPromptTemplates && str_starts_with($text, '/')) {
             $this->throwIfHookCommand($text);
         }
 
@@ -3109,7 +3118,7 @@ final class AgentSession
 
         [$text, $images] = $input;
 
-        return $this->queuePrompt($text, $images, $behavior);
+        return $this->queuePrompt($text, $images, $behavior, $expandPromptTemplates);
     }
 
     /** @throws AgentError for a `$streamingBehavior` that is neither steer nor followUp */
@@ -3127,14 +3136,14 @@ final class AgentSession
      * @param list<ImageContent> $images
      * @return 'queued'
      */
-    private function queuePrompt(string $text, array $images, string $behavior): string
+    private function queuePrompt(string $text, array $images, string $behavior, bool $expandPromptTemplates = true): string
     {
         // Upstream #11782: a queued message's images get the resize an idle prompt's do, and the
         // hints after its text — sent at full size they could be over a provider's limit, and they
         // were saved and replayed that way. Upstream rewrites the message in place when it is
         // delivered (`message_start`); a `UserMessage` here is immutable and `ImageProcess` is
         // synchronous anyway, so it is done as the message is queued, with the model in use then.
-        $body = $this->expandFileCommand($text);
+        $body = $expandPromptTemplates ? $this->expandFileCommand($text) : $text;
 
         if ($images !== []) {
             [$images, $hints] = $this->normalizePromptImages($images);
@@ -3213,6 +3222,40 @@ final class AgentSession
     public function followUp(string $text, array $images = [], string $source = 'interactive'): string
     {
         return $this->queueUserInput($text, $images, 'followUp', $source);
+    }
+
+    /**
+     * Upstream's sendUserMessage(): normalize text and images into the normal prompt preflight.
+     * @param string|list<TextContent|ImageContent> $content
+     * @param array{deliverAs?: 'steer'|'followUp', expandPromptTemplates?: bool} $options
+     */
+    public function sendUserMessage(string|array $content, array $options = []): void
+    {
+        $images = [];
+        if (is_string($content)) {
+            $text = $content;
+        } else {
+            if (!array_is_list($content)) {
+                throw new \InvalidArgumentException('sendUserMessage() content must be a list.');
+            }
+            $parts = [];
+            foreach ($content as $part) {
+                if ($part instanceof TextContent) {
+                    $parts[] = $part->text;
+                } elseif ($part instanceof ImageContent) {
+                    $images[] = $part;
+                } else {
+                    throw new \InvalidArgumentException('sendUserMessage() content must contain text or images.');
+                }
+            }
+            $text = implode("\n", $parts);
+        }
+        $delivery = $options['deliverAs'] ?? null;
+        if ($delivery !== null) {
+            self::assertStreamingBehavior($delivery);
+        }
+        $this->prompt($text, $images, source: 'extension', streamingBehavior: $delivery,
+            expandPromptTemplates: $options['expandPromptTemplates'] ?? false);
     }
 
     /** @return list<string> everything waiting, steering first */

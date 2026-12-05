@@ -789,9 +789,10 @@ Four things decided on the way, and the first is the one to remember:
 - **The queue keeps the line as it was typed and the agent gets the expansion.** `clearQueue()`
   hands that list back to the editor, and putting a forty-line stored prompt in front of somebody
   who typed `/review foo.php` is not putting their text back.
-- **There is no `expandSlashCommands: false`.** Upstream declares the option and nothing in either
-  tree passes it — a branch for a caller that does not exist, which is the standard the whole
-  `rpc-types.ts` note is held to.
+- **Expansion follows the caller.** There was no caller for `expandSlashCommands: false` in the
+  older port. Upstream's `sendUserMessage()` now explicitly defaults `expandPromptTemplates` to
+  false; the prompt and both queued routes preserve that choice, while submitted user prompts
+  retain their default expansion. The input hook still sees the unexpanded text.
 
 And the harness had the gap this file has now named twice: `InteractiveModeTest` handed the file
 commands to the **mode** and not to the **session**, exactly as it once handed the settings to one

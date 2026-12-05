@@ -49,6 +49,18 @@ $pig->registerUsage(
 
 The fetch runs in a fiber and may make network calls. A callback that needs provider auth can accept a `ModelRegistry` parameter, supplied by the current runtime even in the Web shell without a session. Commands use `$ctx->modelRegistry`; neither needs the mutable authentication store. Registering the same id again replaces the source. Only turn on `status` when a refresh every few minutes is acceptable to the provider.
 
+## Send a user message (`sendUserMessage`)
+
+Upstream's `sendUserMessage($content, $options = [])` accepts text or a list of `TextContent` and `ImageContent`. It joins text parts with newlines and uses the same image preparation and input hooks as a submitted prompt. The input source stays `extension`, not a user-entered command.
+
+```php
+$pig->sendUserMessage([new \Pig\Ai\TextContent('Review this image'), $image], [
+    'deliverAs' => 'followUp',
+]);
+```
+
+When streaming, explicitly choose `deliverAs: 'steer'` or `'followUp'`; an unspecified delivery mode is refused. Idle messages start a turn. `expandPromptTemplates` defaults to `false`: slash commands and skill/prompt template text are literal unless `['expandPromptTemplates' => true]` is passed. If enabled, an extension-origin slash command still gets ordinary event context, not user-command privileges. A message sent during `agent_settled` starts after that hook returns. `ReplacedSessionContext::sendUserMessage()` takes the same content and options.
+
 ## Record usage from an extension (`appendUsage`)
 
 Upstream's `appendUsage()` records model usage that the session's own messages do not carry, for example a subagent's independent call. Pass a `UsageRecord` containing `kind`, `provider`, `model`, a `Pig\Ai\Usage` and optional `note`:

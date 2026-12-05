@@ -188,6 +188,14 @@ underneath it, a rule about this repository. Its `content` goes to the model **w
 than through `toText()`, because it is the only one of these whose content may be images —
 which is how a hook gets a screenshot into a conversation.
 
+`sendUserMessage(content, options)` now follows upstream main `800bd827`: string or text/image
+content, text parts joined with newlines, images passed to the normal prompt pipeline. The optional
+`deliverAs` is required while streaming (no implicit follow-up); `expandPromptTemplates` defaults
+to false for extension input. The same flag reaches command dispatch, file/skill expansion and the
+queue branches. Source remains `extension`, so expanding a slash command never gains a
+user-command context. `prompt()` also defers a user message sent during `agent_settled` until the
+settled hook returns, rather than recursively starting a run inside the event.
+
 `appendEntry()` makes a `Session\CustomEntry`, and the interesting thing about it is where it
 is *not*: outside the tree. Every message has a parent, because going back to an earlier point
 is what the tree is for, and a note about the session is not a point in the conversation anyone

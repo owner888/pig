@@ -49,6 +49,10 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 - Port upstream's `ExtensionApi::appendUsage(UsageRecord)` for independent subagent/model calls. The existing `usage` session entry and RPC `entry_appended` event account for it without sending it to the model; non-persistent sessions count it in memory only. Session stats and the footer use the same accounting records.
 
+### Changed
+
+- **Breaking:** Align `sendUserMessage()` and `ReplacedSessionContext::sendUserMessage()` with upstream's text-or-content-list and options contract. Pass `['deliverAs' => 'steer'|'followUp']` explicitly when streaming, instead of a positional delivery string. `expandPromptTemplates` defaults to false for extension-origin input; opting in dispatches commands and expands skills/templates without granting user-command privileges. Text and images follow the existing input pipeline, and messages sent during `agent_settled` are deferred until that hook returns.
+
 ### Fixed
 
 - Fixed codemode scripts that put a shell's `$var` or `${VAR}` in a `"..."` command failing with only PHP's own error: the error now says PHP read the shell's variable and to use a nowdoc, and the tool description says nowdocs leave `$var` as written.

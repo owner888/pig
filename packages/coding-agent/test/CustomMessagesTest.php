@@ -477,6 +477,47 @@ final class CustomMessagesTest extends TestCase
         }
     }
 
+    public function testSendUserMessageIsLiteralUnlessPromptExpansionIsRequested(): void
+    {
+        $api = $this->api();
+        $handled = [];
+        $api->registerCommand('probe', static function (string $args, $ctx) use (&$handled): void {
+            $handled[] = [$args, $ctx instanceof \Pig\CodingAgent\Extensions\ExtensionCommandContext];
+        });
+        $runner = $this->runner($api);
+        $this->start($runner, ['literal', 'literal template', 'expanded'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
+        $runner->wire($this->session, null);
+        Async::run(function () use ($api): void {
+            $api->sendUserMessage('/probe value');
+            $api->sendUserMessage('/probe value', ['expandPromptTemplates' => true]);
+            $api->sendUserMessage('/review file');
+            $api->sendUserMessage('/review file', ['expandPromptTemplates' => true]);
+        });
+        $this->assertSame([['value', false]], $handled, 'extension-origin commands keep ordinary event context');
+        $users = array_values(array_filter($this->session->messages(), static fn (mixed $message): bool => $message instanceof UserMessage));
+        $this->assertSame(['/probe value', '/review file', 'Review file'], array_map(static fn (UserMessage $message): string => $message->content[0]->text, $users));
+    }
+
+    public function testQueuedExtensionMessagesRequireDeliveryAndPreserveLiteralInput(): void
+    {
+        $api = $this->api();
+        $commands = 0;
+        $api->registerCommand('probe', static function () use (&$commands): void { $commands++; });
+        $runner = $this->runner($api);
+        $this->start($runner, ['first', 'second', 'third', 'fourth'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
+        $runner->wire($this->session, null);
+        $this->duringTurn = function () use ($api): void {
+            $this->assertThrows(\Pig\Agent\AgentError::class, fn () => $api->sendUserMessage('missing delivery'), 'Specify streamingBehavior');
+            $api->sendUserMessage('/probe literal', ['deliverAs' => 'followUp']);
+            $api->sendUserMessage('/review literal', ['deliverAs' => 'followUp']);
+            $api->sendUserMessage('/review expanded', ['deliverAs' => 'followUp', 'expandPromptTemplates' => true]);
+        };
+        Async::run(fn () => $this->session->prompt('hi'));
+        $users = array_values(array_filter($this->session->messages(), static fn (mixed $message): bool => $message instanceof UserMessage));
+        $this->assertSame(['hi', '/probe literal', '/review literal', 'Review expanded'], array_map(static fn (UserMessage $message): string => $message->content[0]->text, $users));
+        $this->assertSame(0, $commands);
+    }
+
     // ---- writing it down instead -----------------------------------------------------
 
     public function testAnEntryIsInTheFileAndNotInTheConversation(): void
@@ -733,7 +774,7 @@ final class CustomMessagesTest extends TestCase
     }
 
     /** @param list<string> $answers */
-    private function start(ExtensionRunner $extensionRunner, array $answers, ?SessionManager $store = null): void
+    private function start(ExtensionRunner $extensionRunner, array $answers, ?SessionManager $store = null, array $fileCommands = []): void
     {
         $this->answers = $answers;
 
@@ -750,7 +791,7 @@ final class CustomMessagesTest extends TestCase
         ));
         $agent->setTools([]);
 
-        $this->session = new AgentSession($agent, $this->cwd, $store, null, $extensionRunner);
+        $this->session = new AgentSession($agent, $this->cwd, $store, null, $extensionRunner, fileCommands: $fileCommands);
 
         // What a mode does. Nothing else here has a UI, and none of these tests needs one.
         $session = $this->session;

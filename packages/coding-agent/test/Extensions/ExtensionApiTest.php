@@ -338,6 +338,29 @@ final class ExtensionApiTest extends TestCase
         $session->dispose();
     }
 
+    public function testSendUserMessageNormalizesTextAndImagesLikeUpstream(): void
+    {
+        $api = new ExtensionApi('/work', 'probe.php');
+        $seen = [];
+        $api->on('input', static function ($event) use (&$seen): \Pig\CodingAgent\Extensions\Results\InputEventResult {
+            $seen[] = [$event->source, $event->text, count($event->images)];
+            return \Pig\CodingAgent\Extensions\Results\InputEventResult::continue();
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work');
+        $session = $this->session($runner);
+        $runner->wire($session, null);
+        $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+        Async::run(static fn () => $api->sendUserMessage([
+            new \Pig\Ai\TextContent('first'), new \Pig\Ai\ImageContent($png, 'image/png'), new \Pig\Ai\TextContent('second'),
+        ]));
+        $message = $session->messages()[0];
+        $this->assertInstanceOf(UserMessage::class, $message);
+        $this->assertSame("first\nsecond", $message->content[0]->text);
+        $this->assertInstanceOf(\Pig\Ai\ImageContent::class, $message->content[1]);
+        $this->assertSame([['extension', "first\nsecond", 1]], $seen);
+        $session->dispose();
+    }
+
     // ---- helpers ------------------------------------------------------------------------
 
     private function session(ExtensionRunner $extensionRunner): AgentSession

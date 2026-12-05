@@ -124,7 +124,7 @@ final class AgentSettledTest extends TestCase
                 }
 
                 $sent = true;
-                $pig->sendUserMessage('and another thing');
+                $pig->sendUserMessage('and another thing', ['deliverAs' => 'followUp']);
             });
         });
 
@@ -133,6 +133,28 @@ final class AgentSettledTest extends TestCase
 
         $this->assertSame('second', self::textOf($session->messages()[count($session->messages()) - 1]));
         $this->assertSettledOnceAtTheEnd();
+    }
+
+    public function testAUserMessageSentDuringSettledStartsAfterThatHookReturns(): void
+    {
+        $sent = false;
+        $order = [];
+        $session = $this->start(['first', 'second'], static function (ExtensionApi $pig) use (&$sent, &$order): void {
+            $pig->on('agent_settled', static function () use ($pig, &$sent, &$order): void {
+                if ($sent) {
+                    $order[] = 'second settled';
+                    return;
+                }
+                $sent = true;
+                $order[] = 'first settled entered';
+                $pig->sendUserMessage('new user message');
+                $order[] = 'first settled returned';
+            });
+        });
+        Async::run(static fn () => $session->prompt('hi'));
+        self::settle();
+        $this->assertSame(['first settled entered', 'first settled returned', 'second settled'], $order);
+        $this->assertSame('second', self::textOf($session->messages()[count($session->messages()) - 1]));
     }
 
     // ---- (b) queued while the run was ending ----------------------------------------------
