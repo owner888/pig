@@ -368,6 +368,12 @@ final class CodemodeSandbox
             $result['error']['stack'] = ($result['error']['stack'] ?? '') . "\n" . $hint;
         }
 
+        // `Undefined variable $rc` for a shell's `$rc` PHP read in a "..." command (`ShellVariableInString`).
+        if (($result['ok'] ?? false) === false && ($hint = ShellVariableInString::hint((string) ($result['error']['message'] ?? ''), $code)) !== null) {
+            $result['error']['message'] .= "\n" . $hint;
+            $result['error']['stack'] = ($result['error']['stack'] ?? '') . "\n" . $hint;
+        }
+
         return $result;
     }
 

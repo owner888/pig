@@ -23,6 +23,7 @@ Extensions, hooks, MCP, codemode, skills, prompt templates, the bundled extensio
 - [The Antigravity accounts panel said "no accounts" while the conversation used one](#the-antigravity-accounts-panel-said-no-accounts-while-the-conversation-used-one)
 - [A screenshot went out as 30,000 tokens of base64 because a codemode script returned it](#a-screenshot-went-out-as-30000-tokens-of-base64-because-a-codemode-script-returned-it)
 - [Antigravity and video understanding left pig for packages of their own](#antigravity-and-video-understanding-left-pig-for-packages-of-their-own)
+- [A shell's `$rc` in a codemode `"..."` command was read as PHP's](#a-shells-rc-in-a-codemode--command-was-read-as-phps)
 
 ## A hook's message was the one long thing in the transcript ctrl+o could not fold
 
@@ -661,3 +662,19 @@ their explicit files. A manually constructed RPC session without a plan refuses 
 Tests: `RpcClientTest::testRpcCommandReloadKeepsTheStartupResourceRestrictions`,
 `testTheExtensionsAWebPageLeftUntickedAreNotLoaded`, and
 `ExtensionContextTest::testReloadPlanKeepsItsAllowlistDisabledNamesAndProjectTrust`.
+
+## A shell's `$rc` in a codemode `"..."` command was read as PHP's
+
+**Symptom**: a script ran `$tools->bash(["command" => "...; rc=$?; tail ...; exit $rc"])` and failed
+at once with `Undefined variable $rc`; no tool was called.
+
+**Cause**: a shell command needs `'` for its own quoting, so the model wrote it in `"..."`, and PHP
+interpolates `$name` there (`$?` survived only because `?` is no name). Upstream runs JavaScript,
+whose template literals read only `${...}`. The warning being an error is what caught it: left a
+warning, `exit $rc` became `exit ` and a failing run would have reported success.
+
+**Rule**: the description's nowdoc line names `$var` as well as `'\''`, and an undefined variable
+read bare inside `"..."` or a heredoc gets `ShellVariableInString`'s hint after PHP's message.
+
+**Tests**: `CodemodeTest::testAShellVariableInADoubleQuotedCommandIsNamedAsPhpsOwn`,
+`testAVariableReadOnPurposeGetsNoShellVariableHint`.

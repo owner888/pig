@@ -159,6 +159,71 @@ JS;
         $this->assertStringContainsString('WebViewport: passed', implode("\n", $out));
     }
 
+    /** The mistake from a real run: pinch-zooming an image in the lightbox, the prompt still focused. */
+    public function testAPinchZoomIsNotTakenForTheIpadsBar(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not available to run the browser module');
+        }
+
+        $viewportUrl = 'file://' . realpath(dirname(__DIR__) . '/src/Web/assets/js/viewport.js');
+        $script = <<<JS
+const props = new Map();
+const vvListeners = {};
+const stored = [];
+const vv = {
+  height: 800,
+  offsetTop: 0,
+  scale: 1,
+  addEventListener(type, fn) { vvListeners[type] = fn; },
+};
+const input = { getBoundingClientRect: () => ({ bottom: 780 }) };
+
+globalThis.localStorage = { getItem: () => "0", setItem(k, v) { stored.push(v); } };
+globalThis.window = {
+  innerHeight: 800,
+  scrollY: 0,
+  visualViewport: vv,
+  scrollTo() {},
+};
+globalThis.document = {
+  activeElement: input,
+  documentElement: {
+    style: {
+      setProperty(k, v) { props.set(k, v); },
+      getPropertyValue(k) { return props.get(k) || ""; },
+    },
+  },
+  getElementById: () => input,
+  addEventListener() {},
+};
+
+await import({$this->jsString($viewportUrl)});
+
+// Zoomed to 1.1: the visible height is 727, 73px short, which the bar's rule would lift the prompt for.
+vv.scale = 1.1;
+vv.height = 727;
+vvListeners.resize();
+vv.scale = 1;
+vv.height = 800;
+vvListeners.resize();
+if (stored.length !== 0 || props.get("--bar-lift") !== "0px" || props.get("--app-height") !== "800px") {
+  console.error("a pinch zoom moved the page", stored, Object.fromEntries(props));
+  process.exit(1);
+}
+
+console.log("WebPinchZoom: passed");
+JS;
+
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script) . ' 2>&1', $out, $code);
+
+        $this->assertSame(0, $code, implode("\n", $out));
+        $this->assertStringContainsString('WebPinchZoom: passed', implode("\n", $out));
+    }
+
     private function jsString(string $value): string
     {
         return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);

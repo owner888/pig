@@ -50,6 +50,10 @@ function overlap(covered) {
 }
 
 function fit() {
+  // A pinch zoom (a Mac trackpad; `user-scalable=no` does not stop it) shrinks the visual viewport
+  // by `scale`, and is neither a keyboard nor a bar: measured as one with the prompt focused, its
+  // lift was kept for good, empty space under the prompt once zoomed back out.
+  if (vv.scale > 1) return;
   // The screen's height. Not `innerHeight` alone: as the bar comes up Safari reports, for a frame,
   // `innerHeight` shrunk to what is visible *and* the visible part panned down by the bar's height
   // (measured: inner=770 vv=770@68, then inner=838 vv=770@0). Taking that

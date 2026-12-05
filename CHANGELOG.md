@@ -43,6 +43,13 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Fixed codemode scripts that put a shell's `$var` in a `"..."` command failing with only `Undefined variable`: the error now says PHP read the shell's variable and to use a nowdoc, and the tool description says nowdocs leave `$var` as written.
+- Fixed `pig web` leaving empty space under the prompt after a pinch zoom (such as zooming an image in the preview): the zoom was taken for the iPad's input bar and its lift remembered.
+
 ## [2.0.67] - 2026-12-04
 
 ### Added

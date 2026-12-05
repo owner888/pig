@@ -24,6 +24,7 @@ The page, the WebSocket, tabs, login, the terminal drawer, the service. Moved ou
 - [Non-image files could not be picked or dragged into the web UI](#non-image-files-could-not-be-picked-or-dragged-into-the-web-ui)
 - [`pig web restart` reset a `0.0.0.0` daemon back to `127.0.0.1`](#pig-web-restart-reset-a-0000-daemon-back-to-127001)
 - [Over a lossy tunnel, `get_messages: no answer in 30s` looped forever](#over-a-lossy-tunnel-get_messages-no-answer-in-30s-looped-forever)
+- [A pinch zoom left empty space under the prompt for good](#a-pinch-zoom-left-empty-space-under-the-prompt-for-good)
 
 ## A failed LLM send in Web mode showed no error at all (the error was swallowed)
 
@@ -478,3 +479,17 @@ subscription whose pushes show nothing.
 Regression tests: `WebModeTest::testASystemNotifyIsPushedOnlyWhileNoPageIsLookedAt`,
 `ScheduleManagerTest::testARunIsToldOnceWhenItIsDoneFailsOrWaitsForAnAnswer`, `Web\Push\*Test`.
 
+## A pinch zoom left empty space under the prompt for good
+
+**Symptom**: on a Mac, after pinch-zooming an image in the lightbox and closing it, the prompt and
+its selectors sat ~100px above the bottom of the page, and stayed there after a reload.
+
+**Cause**: a pinch zoom shrinks `visualViewport.height` by `scale` (`user-scalable=no` does not stop
+a trackpad). The prompt kept focus under the lightbox, so `viewport.js` read the shrink as the iPad's
+floating input bar and raised the prompt by it — and kept that lift in `localStorage`
+(`pig_bar_lift`), which is the rule for the bar.
+
+**Rule**: `fit()` does nothing while `vv.scale > 1`; a zoom is neither a keyboard nor a bar. A lift
+already stored by one stays until `pig_bar_lift` is removed from that browser's storage.
+
+**Test**: `WebAutoFocusTest::testAPinchZoomIsNotTakenForTheIpadsBar`.

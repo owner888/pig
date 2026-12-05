@@ -13,6 +13,7 @@ use Pig\Codemode\Declarations;
 use Pig\Codemode\Identifier;
 use Pig\Codemode\QuoteInString;
 use Pig\Codemode\ShellPromptVariable;
+use Pig\Codemode\ShellVariableInString;
 use Pig\Codemode\UnclosedHeredoc;
 use Pig\Codemode\CodemodeSandbox;
 use Pig\Codemode\DisabledFunction;
@@ -681,6 +682,38 @@ final class CodemodeTest extends TestCase
             "Line 2: the string ends at the ' before s — a ' inside a '...' string closes it. Put text that holds quotes in a nowdoc (<<<'TEXT' on its own line, the text, then TEXT), which takes it exactly as written.",
             QuoteInString::hint("<?php\n\$y = 1;\n\$s = 'it's';"),
             'counted after the <?php the sandbox takes off',
+        );
+    }
+
+    /**
+     * The mistake from a real run: a shell's `rc=$?; ...; exit $rc` in a "..." command. PHP read
+     * `$rc` as its own; left a warning, `exit ` would have reported a failing run as passed.
+     */
+    public function testAShellVariableInADoubleQuotedCommandIsNamedAsPhpsOwn(): void
+    {
+        $code = <<<'SCRIPT'
+            text($tools->bash(["command" => "./gradlew test > /tmp/gate.log 2>&1; rc=$?; tail -15 /tmp/gate.log; exit $rc", "timeout" => 180]));
+            SCRIPT;
+        $result = $this->script($code, [['name' => 'bash', 'execute' => static fn (): string => 'ran']]);
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('Undefined variable $rc', $result['error']['stack'], "PHP's own words stay");
+        $this->assertStringContainsString('Line 1: PHP read $rc inside "..." or a heredoc as its own variable;', $result['error']['stack']);
+    }
+
+    public function testAVariableReadOnPurposeGetsNoShellVariableHint(): void
+    {
+        $message = 'Undefined variable $rc';
+
+        $this->assertNull(ShellVariableInString::hint($message, "\$c = <<<'SH'\nexit \$rc\nSH;"), 'a nowdoc takes it as written');
+        $this->assertNull(ShellVariableInString::hint($message, "\$c = \"exit {\$rc}\";"), '{$x} is PHP on purpose');
+        $this->assertNull(ShellVariableInString::hint($message, "\$c = 'exit ' . \$rc;"), 'outside a string');
+        $this->assertNull(ShellVariableInString::hint('Undefined variable $x', "\$c = \"exit \$rc\";"), 'another variable');
+        $this->assertNull(ShellVariableInString::hint('Call to undefined function f()', "\$c = \"exit \$rc\";"));
+        $this->assertSame(
+            "Line 3: PHP read \$rc inside \"...\" or a heredoc as its own variable; a shell's \$rc goes in a nowdoc (<<<'TEXT' on its own line, the text, then TEXT).",
+            ShellVariableInString::hint($message, "<?php\n\$a = 1;\n\$c = <<<SH\nexit \$rc\nSH;"),
+            'a heredoc interpolates too; counted after the <?php the sandbox takes off',
         );
     }
 
