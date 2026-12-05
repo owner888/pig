@@ -72,6 +72,14 @@ final class McpTools
         $title = $tool['title'] ?? ($tool['annotations']['title'] ?? null);
         $description = trim((string) ($tool['description'] ?? ''));
         $parameters = self::parameters(is_array($tool['inputSchema'] ?? null) ? $tool['inputSchema'] : []);
+        // Upstream's toToolAnnotations(): copy the four boolean hints, not arbitrary server metadata.
+        $annotations = [];
+        $reported = is_array($tool['annotations'] ?? null) ? $tool['annotations'] : [];
+        foreach (ToolDefinition::ANNOTATION_HINTS as $hint) {
+            if (is_bool($reported[$hint] ?? null)) {
+                $annotations[$hint] = $reported[$hint];
+            }
+        }
 
         return new ToolDefinition(
             name: $name,
@@ -101,6 +109,7 @@ final class McpTools
             exposure: self::toToolExposure($exposure),
             namespace: $namespace,
             outputSchema: self::callToolResultSchema($tool),
+            annotations: $annotations === [] ? null : $annotations,
         );
     }
 

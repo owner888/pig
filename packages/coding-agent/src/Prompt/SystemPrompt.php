@@ -324,22 +324,19 @@ DOCS;
         // The shells' own `promptGuidelines`, which upstream gives while they expose the session's
         // variables — always, for the built-ins.
         if ($has('bash') || $has('powershell')) {
-            $guidelines[] = \Pig\CodingAgent\Tools\BashTool::SESSION_ENVIRONMENT_GUIDELINE;
+            array_push($guidelines, ...ToolSet::promptGuidelines('bash'));
         }
 
         if ($has('read') && $has('edit')) {
-            $guidelines[] = 'Use read to examine files before editing. You must use this tool instead of cat or sed.';
+            array_push($guidelines, ...ToolSet::promptGuidelines('read'));
         }
 
         if ($has('edit')) {
-            // Upstream's `editToolSystemPromptContribution.guidelines`, as tightened in 705d047.
-            $guidelines[] = 'Use edit for targeted changes. Batch changes to one file in a single call.';
-            $guidelines[] = 'Each edits[].oldText must exactly and uniquely match the original file. Keep matches short '
-                . 'and non-overlapping; merge nearby changes without including large unchanged regions.';
+            array_push($guidelines, ...ToolSet::promptGuidelines('edit'));
         }
 
         if ($has('write')) {
-            $guidelines[] = 'Use write only for new files or complete rewrites';
+            array_push($guidelines, ...ToolSet::promptGuidelines('write'));
         }
 
         if ($has('edit') || $has('write')) {

@@ -116,6 +116,14 @@ final class CustomToolsTest extends TestCase
         }
     }
 
+    public function testToolAnnotationsRejectNonBooleanHints(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('invalid annotation');
+        new ToolDefinition('wc', 'Count', 'Counts', ['type' => 'object'], static fn () => null,
+            annotations: ['readOnlyHint' => 'true']);
+    }
+
     // ---- the factory, as an extension's -----------------------------------------------
 
     public function testTheToolGetsTheWorkingDirectoryAndItsFactoryCanRunThings(): void
@@ -314,7 +322,10 @@ final class CustomToolsTest extends TestCase
             : null);
 
         $extensionRunner = new ExtensionRunner([new LoadedExtension('guard.php', 'guard.php', 'guard', $api)], '.');
-        $set = new CustomToolSet([new RegisteredTool('a.php', 'a.php', $this->tool('wc'))]);
+        $definition = new ToolDefinition('wc', 'Count', 'Counts', ['type' => 'object'],
+            static fn () => new AgentToolResult([new TextContent('ran')]),
+            annotations: ['readOnlyHint' => true, 'idempotentHint' => true]);
+        $set = new CustomToolSet([new RegisteredTool('a.php', 'a.php', $definition)]);
 
         $agent = CodingAgent::create(
             $this->model(),
@@ -328,6 +339,7 @@ final class CustomToolsTest extends TestCase
         $tool = $agent->state->tools[0];
 
         $this->assertInstanceOf(ExtensionGuardedTool::class, $tool);
+        $this->assertSame(\Pig\Agent\ToolReplay::Unsafe, \Pig\Agent\ToolReplay::of($tool), 'annotations do not declare replay safety');
 
         try {
             $tool->execute('1', []);

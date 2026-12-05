@@ -63,6 +63,9 @@ final readonly class ToolDefinition
      */
     public const array EXPOSURES = ['direct', 'model-only', 'codemode', 'deferred', 'hidden'];
 
+    /** Upstream's ToolAnnotations: unverified hints, never authorization or replay policy. */
+    public const array ANNOTATION_HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'];
+
     /**
      * @param array<string, mixed> $parameters JSON Schema for the arguments object
      * @param Closure(string, array<string, mixed>, ?\Pig\Async\AbortSignal, ?Closure, \Pig\CodingAgent\Extensions\ExtensionToolContext): \Pig\Agent\AgentToolResult $execute
@@ -134,7 +137,14 @@ final readonly class ToolDefinition
         public ?Closure $prepareArguments = null,
         /** @var 'default'|'self' The standard shell, or framing supplied by the renderer. */
         public string $renderShell = 'default',
+        /** @var array{readOnlyHint?:bool,destructiveHint?:bool,idempotentHint?:bool,openWorldHint?:bool}|null */
+        public ?array $annotations = null,
     ) {
+        foreach ($annotations ?? [] as $hint => $value) {
+            if (!in_array($hint, self::ANNOTATION_HINTS, true) || !is_bool($value)) {
+                throw new InvalidArgumentException("The tool '{$name}' has an invalid annotation '{$hint}': expected a boolean hint.");
+            }
+        }
         if (!in_array($renderShell, ['default', 'self'], true)) {
             throw new InvalidArgumentException("The tool '{$name}' has an invalid renderShell: '{$renderShell}'.");
         }

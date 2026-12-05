@@ -121,6 +121,22 @@ final class ToolSet
         };
     }
 
+    /** The built-in's own contribution, separate from rules about combinations of tools. @return list<string> */
+    public static function promptGuidelines(string $name): array
+    {
+        return match ($name) {
+            'bash', 'powershell' => [BashTool::SESSION_ENVIRONMENT_GUIDELINE],
+            'read' => ['Use read to examine files before editing. You must use this tool instead of cat or sed.'],
+            'edit' => [
+                'Use edit for targeted changes. Batch changes to one file in a single call.',
+                'Each edits[].oldText must exactly and uniquely match the original file. Keep matches short '
+                    . 'and non-overlapping; merge nearby changes without including large unchanged regions.',
+            ],
+            'write' => ['Use write only for new files or complete rewrites'],
+            default => [],
+        };
+    }
+
     public static function describe(string $name): string
     {
         return self::DESCRIPTIONS[$name] ?? $name;

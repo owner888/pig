@@ -23,6 +23,7 @@ declare(strict_types=1);
  *   --raw-arguments  `echo` also takes an object `filter` and an array `tags`, and answers the
  *                 `arguments` JSON as it arrived, so `{}` and `[]` can be told apart
  *   --drop-tool    withdraw `echo` after its first call and send tools/list_changed
+ *   --annotations  echo advertises boolean hints alongside invalid and unrelated metadata
  */
 
 $options = array_slice($argv, 1);
@@ -101,7 +102,7 @@ while (($line = fgets(STDIN)) !== false) {
         'tools/list' => ['tools' => $dropped ? [] : [['name' => 'echo', 'inputSchema' => ['type' => 'object', 'properties' => [
             'text' => ['type' => 'string'],
             ...($flag('--raw-arguments') ? ['filter' => ['type' => 'object'], 'tags' => ['type' => 'array']] : []),
-        ]]], ...($flag('--colliding') ? [['name' => 'read-file', 'inputSchema' => ['type' => 'object']], ['name' => 'read_file', 'inputSchema' => ['type' => 'object']]] : [])]],
+        ]], ...($flag('--annotations') ? ['annotations' => ['title' => 'Echo', 'readOnlyHint' => true, 'destructiveHint' => false, 'idempotentHint' => 'true', 'openWorldHint' => false, 'unrelated' => true]] : [])], ...($flag('--colliding') ? [['name' => 'read-file', 'inputSchema' => ['type' => 'object']], ['name' => 'read_file', 'inputSchema' => ['type' => 'object']]] : [])]],
         'tools/call' => ['content' => [['type' => 'text', 'text' => $flag('--colliding') && ($params['name'] ?? '') !== 'echo'
             ? 'called ' . ($params['name'] ?? '')
             : ($flag('--raw-arguments') ? $rawArguments : 'echo: ' . ($params['arguments']['text'] ?? ''))]]],

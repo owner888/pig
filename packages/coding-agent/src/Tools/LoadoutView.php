@@ -19,6 +19,7 @@ final readonly class LoadoutView
      * @param list<AgentTool> $registered every registered tool
      * @param Closure(string): string $exposure
      * @param Closure(string): ?array<string, mixed> $namespace
+     * @param Closure(string): list<string> $promptGuidelines
      */
     public function __construct(
         public array $declared,
@@ -26,18 +27,25 @@ final readonly class LoadoutView
         public array $registered,
         private Closure $exposure,
         private Closure $namespace,
+        private Closure $promptGuidelines,
     ) {
     }
 
     /** @return 'direct'|'model-only'|'codemode'|'deferred'|'hidden' upstream's `getExposure()` */
-    public function exposure(string $name): string
+    public function getExposure(string $name): string
     {
         return ($this->exposure)($name);
     }
 
     /** @return array<string, mixed>|null upstream's `getNamespace()` */
-    public function namespace(string $name): ?array
+    public function getNamespace(string $name): ?array
     {
         return ($this->namespace)($name);
+    }
+
+    /** @return list<string> upstream's getPromptGuidelines() for the registered definition */
+    public function getPromptGuidelines(string $name): array
+    {
+        return ($this->promptGuidelines)($name);
     }
 }

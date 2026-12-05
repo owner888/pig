@@ -443,7 +443,7 @@ for what the config file means. Two things are pig's own and both are consequenc
   server's exposure (`codemode` → `deferred`), pig-tool-search searches `getAllTools()` for the
   inactive `codemode`/`deferred` ones and loads the matches with `setActiveTools()`, and
   `prepareLoadout` receives a `LoadoutView` (upstream's `ToolLoadout` interface: declared, callable,
-  registered, `exposure()`, `namespace()`). A load is recorded in the transcript, so it survives
+  registered, `getExposure()`, `getNamespace()`, `getPromptGuidelines()`). A load is recorded in the transcript, so it survives
   `/tree` and resume. Until this, pig kept deferred tools unregistered in a static
   `DeferredTools` list and codemode-only ones in a static `Registry`; both are gone. pig's own
   addition is the `toolExposure` setting (`Settings::toolExposure()`, `ToolLoadout::useToolExposure()`),
@@ -635,6 +635,23 @@ the resolved `defaultTools` list with its `+name` modifiers. So `--tools read,co
 **`ToolDefinition::$replay` is pi-durable's `replay`, not upstream coding-agent's** — the default
 `ToolReplay::Unsafe` answers a call a stopped process left half done `interrupted`; `Safe` runs it
 again on `continueRun()` ([session.md](session.md#carrying-on-a-run-that-stopped-inside-a-tool-call)).
+
+**`ToolDefinition::$annotations`** follows upstream main `0c09d43`: the four optional boolean
+MCP hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Local declarations
+validate them; the MCP adapter copies only known boolean fields, preserving explicit false values.
+`getAllTools()` carries them from the current declaration (including inactive tools), along with
+its prompt guidelines. A custom replacement of a built-in has only one metadata row. Hints never
+change tool exposure, guards, execution, or replay policy; absent hints are not inferred.
+
+`LoadoutView` uses the upstream getter names and returns the registered tool's normalized
+`getPromptGuidelines()` even when inactive. Built-in contributions come from `ToolSet::promptGuidelines()`;
+`SystemPrompt` uses those same strings under its existing conditional rules, not a parallel table.
+Full upstream `SourceInfo` provenance remains a separate registry/resource-loading migration.
+
+Upstream's `executionMode` depends on its parallel tool batch scheduler. pig's `AgentLoop` still
+runs the batch in order, observes steering between calls, and recovers one interrupted call from
+its durable journal. The parallel scheduler is not ported here; exposing an ignored per-tool mode
+would misrepresent the execution contract. Metadata does not change scheduling.
 
 **A tool with something to say in the system prompt can say it now.** Upstream's `promptSnippet`
 and `promptGuidelines` were not ported — the paragraph on custom tools above says "the system

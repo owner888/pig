@@ -908,7 +908,7 @@ PHP));
             ],
         ]);
 
-        $descriptions = ($codemode->prepareLoadout)(new \Pig\CodingAgent\Tools\LoadoutView([$process, $entries, $count, $refs], [$process, $entries, $count, $refs], [$process, $entries, $count, $refs], static fn (): string => 'direct', static fn (): ?array => null))['descriptions'];
+        $descriptions = ($codemode->prepareLoadout)(new \Pig\CodingAgent\Tools\LoadoutView([$process, $entries, $count, $refs], [$process, $entries, $count, $refs], [$process, $entries, $count, $refs], static fn (): string => 'direct', static fn (): ?array => null, static fn (): array => []))['descriptions'];
         $this->assertSame('refs tool' . "\n\nCodemode: `\$tools->refs([...])` resolves to `{ structuredContent?: { rows, next? }, kind: \"table\" }`.", $descriptions['refs']);
 
         $this->assertSame('process tool' . "\n\nCodemode: `\$tools->process([...])` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`.", $descriptions['process']);

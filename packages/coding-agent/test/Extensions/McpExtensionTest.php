@@ -379,7 +379,7 @@ final class McpExtensionTest extends TestCase
     public function testTheExtensionConnectsAtSessionStartAndTheToolsReachTheAgent(): void
     {
         file_put_contents($this->home . '/mcp.json', json_encode(['mcpServers' => [
-            'fixture' => ['command' => PHP_BINARY, 'args' => [self::fixtureServer()], 'exposure' => 'direct'],
+            'fixture' => ['command' => PHP_BINARY, 'args' => [self::fixtureServer(), '--annotations'], 'exposure' => 'direct'],
             'broken' => ['command' => PHP_BINARY, 'args' => [self::fixtureServer(), '--exit-on', 'initialize']],
         ]]));
 
@@ -418,6 +418,8 @@ final class McpExtensionTest extends TestCase
         // The tool runs through the connection.
         $tool = $set->find('mcp__fixture__echo');
         $this->assertNotNull($tool);
+        $this->assertSame(['readOnlyHint' => true, 'destructiveHint' => false, 'openWorldHint' => false], $tool->annotations);
+        $this->assertSame(\Pig\Agent\ToolReplay::Unsafe, $tool->replay);
         $result = Async::run(static fn () => ($tool->execute)('1', ['text' => 'round trip'], null, null, new \Pig\CodingAgent\Extensions\ExtensionContext('.')));
         $this->assertSame('echo: round trip', $result->content[0]->text);
 

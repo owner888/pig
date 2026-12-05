@@ -439,6 +439,10 @@ final class ToolLoadout
                 $this->built($this->names())[0],
                 $this->exposure(...),
                 fn (string $name): ?array => $this->customTools->find($name)?->namespace,
+                fn (string $name): array => array_values(array_unique(array_filter(
+                    array_map('trim', $this->promptGuidelines($name)),
+                    static fn (string $line): bool => $line !== '',
+                ))),
             );
             $changes = ($one->tool->prepareLoadout)($view);
 
@@ -639,19 +643,31 @@ final class ToolLoadout
         $this->apply();
     }
 
+    /** @return list<string> The tool's own contribution, even while inactive. */
+    private function promptGuidelines(string $name): array
+    {
+        return $this->customTools->find($name)?->promptGuidelines
+            ?? (in_array($name, $this->builtIn, true) ? ToolSet::promptGuidelines($name) : []);
+    }
+
     /**
      * Name, description and schema of every registered tool. Upstream's `getAllTools()`.
      *
-     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>}>
+     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: Closure}>
      */
     public function describe(): array
     {
         $active = $this->activeNames();
-        $tools = [...ToolSet::create($this->cwd, $this->builtIn), ...$this->customTools->agentTools()];
+        // A custom declaration replaces a built-in of the same name in built(). Describe that
+        // same definition rather than showing two contradictory sets of metadata.
+        $builtIn = array_values(array_diff($this->builtIn, $this->customTools->names()));
+        $tools = [...ToolSet::create($this->cwd, $builtIn), ...$this->customTools->agentTools()];
 
         return array_map(function (AgentTool $tool) use ($active): array {
-            $reaches = $tool instanceof WrappedCustomTool ? $tool->inner()->reachesTools : null;
-            $namespace = $tool instanceof WrappedCustomTool ? $tool->inner()->namespace : null;
+            $custom = $tool instanceof WrappedCustomTool ? $tool->inner() : null;
+            $reaches = $custom?->reachesTools;
+            $namespace = $custom?->namespace;
+            $annotations = $custom?->annotations;
 
             return [
                 'name' => $tool->definition()->name,
@@ -661,6 +677,8 @@ final class ToolLoadout
                 'exposure' => $this->exposure($tool->definition()->name),
                 // Upstream's `...(definition.namespace ? { namespace } : {})` and the same for `reachesTools`.
                 ...($namespace === null ? [] : ['namespace' => $namespace]),
+                ...($annotations === null ? [] : ['annotations' => $annotations]),
+                'promptGuidelines' => $this->promptGuidelines($tool->definition()->name),
                 ...($reaches === null ? [] : ['reachesTools' => $reaches]),
             ];
         }, $tools);

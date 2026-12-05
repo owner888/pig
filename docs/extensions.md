@@ -280,6 +280,12 @@ Pass `defaultActive: false` to register a tool inactive, as `codemode` is: it st
 
 While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->isPartial` is true.
 
+### Tool metadata
+
+A `ToolDefinition` may declare `annotations: ['readOnlyHint' => true, 'openWorldHint' => false]`. The four optional boolean hints are `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, with upstream's MCP meanings. `getAllTools()` returns the declared hints, if any, and `promptGuidelines`, even for inactive tools. MCP adapters copy only valid boolean hints. They are unverified metadata: they do not authorize a call, change exposure, or make it safe to replay after interruption.
+
+`prepareLoadout` receives the registered/declared/callable lists and upstream's `getExposure($name)`, `getNamespace($name)` and `getPromptGuidelines($name)` queries. The last returns normalized guidelines for that particular registered tool. Tools in a model batch still execute sequentially in pig; upstream's parallel `executionMode` override is not yet supported.
+
 ### Custom rendering
 
 Tool declarations and `registerToolRenderer()` resolvers support `renderShell: 'default'` (the normal colored card) or `'self'` (the renderer supplies its own framing, with no host background or padding). The callback signatures follow upstream:

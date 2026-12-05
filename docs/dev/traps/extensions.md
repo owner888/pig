@@ -698,3 +698,18 @@ replaying a stored call keeps the ID but constructs fresh render state.
 **Tests**: `ToolExecutionTest::testRendererOverrideWorksWithoutACustomToolDeclaration`,
 `testRenderContextsShareStateAndReuseEachSlotsComponent`, and
 `InteractiveModeTest::testDurableToolRenderContextHasTheSameIdOnLiveAndHistoricalRows`.
+
+## A replaced built-in still appeared beside its replacement in tool metadata
+
+**Symptom**: `getAllTools()` returned two rows with the same name after a custom definition
+replaced a built-in. The description or annotations a reader saw depended on which row it chose.
+
+**Cause**: `ToolLoadout::built()` excluded shadowed built-ins, but `describe()` constructed the
+builtin list independently, without that exclusion.
+
+**Rule**: metadata describes the same registered definition as execution; an inactive or hidden
+replacement is still the definition, not grounds for bringing the underlying built-in back.
+Annotations are unverified hints, not permission or replay decisions.
+
+**Tests**: `ExtensionContextTest::testGetAllToolsReturnsCurrentDeclaredAnnotationsWithoutActivatingTools`
+and `CustomToolsTest::testAHookGuardsACustomToolToo`.

@@ -600,9 +600,10 @@ final class ExtensionApi
 
     /**
      * Every registered tool, active or not, with its description, schema and exposure — and
-     * `namespace` and `reachesTools` for one that declares them. Upstream's `getAllTools()`.
+     * `namespace`, `annotations`, `promptGuidelines` and `reachesTools` from custom declarations.
+     * Annotations are unverified hints, never permission or replay policy. Upstream's `getAllTools()`.
      *
-     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, reachesTools?: \Closure(array<string, mixed>): ('all'|list<string>)}>
+     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: \Closure(array<string, mixed>): ('all'|list<string>)}>
      */
     public function getAllTools(): array
     {

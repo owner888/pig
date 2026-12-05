@@ -446,6 +446,72 @@ PHP);
         $this->assertSame(['read', 'bash', 'tool_a', 'tool_b'], $session->activeTools());
     }
 
+    public function testGetAllToolsReturnsCurrentDeclaredAnnotationsWithoutActivatingTools(): void
+    {
+        $agent = new Agent(new AgentOptions());
+        $api = new ExtensionApi($this->home, 'fixture.php');
+        $loaded = new LoadedExtension('fixture.php', 'fixture.php', 'fixture', $api);
+        $runner = new ExtensionRunner([$loaded]);
+        $api->registerTool(new ToolDefinition('read', 'Fixture read', 'Replacement read', ['type' => 'object'],
+            static fn () => new AgentToolResult([]),
+            promptGuidelines: ['Fixture guideline'], defaultActive: false,
+            annotations: ['readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => false]));
+        $set = new CustomToolSet([new RegisteredTool('fixture.php', 'fixture.php', $api->tools()[0])]);
+        $set->adopt($loaded);
+        $loadout = new ToolLoadout($agent, $this->home, ['read', 'bash'], $set, $runner);
+        $loadout->apply();
+        $session = new AgentSession($agent, $this->home, null, null, $runner, loadout: $loadout);
+        $runner->wire($session, null);
+        $rows = $api->getAllTools();
+        $this->assertCount(2, $rows, 'a replacement tool must not also describe the built-in');
+        $byName = array_column($rows, null, 'name');
+        $this->assertSame('Replacement read', $byName['read']['description']);
+        $this->assertSame(['readOnlyHint' => false, 'destructiveHint' => true, 'openWorldHint' => false], $byName['read']['annotations']);
+        $this->assertSame(['Fixture guideline'], $byName['read']['promptGuidelines']);
+        $this->assertFalse($byName['read']['active']);
+        $this->assertArrayNotHasKey('annotations', $byName['bash']);
+        $this->assertSame(ToolSet::promptGuidelines('bash'), $byName['bash']['promptGuidelines']);
+        $this->assertSame(['bash'], $api->getActiveTools());
+        // Returned arrays are snapshots, not a way to modify the registered declaration.
+        $byName['read']['annotations']['readOnlyHint'] = true;
+        $this->assertFalse(array_column($api->getAllTools(), null, 'name')['read']['annotations']['readOnlyHint']);
+        $api->registerTool(new ToolDefinition('read', 'Fixture read', 'Replaced again', ['type' => 'object'],
+            static fn () => new AgentToolResult([]), exposure: 'hidden'));
+        $row = array_column($api->getAllTools(), null, 'name')['read'];
+        $this->assertSame('hidden', $row['exposure']);
+        $this->assertFalse($row['active']);
+        $this->assertArrayNotHasKey('annotations', $row);
+        $session->dispose();
+    }
+
+    public function testPrepareLoadoutReceivesTheUpstreamMetadataQueries(): void
+    {
+        $agent = new Agent(new AgentOptions());
+        $runner = new ExtensionRunner();
+        $seen = null;
+        $namespace = ['name' => 'fixture', 'description' => 'Fixture tools'];
+        $customTools = new CustomToolSet([
+            new RegisteredTool('a.php', 'a.php', new ToolDefinition('fixture', 'Fixture', 'Fixture tool', ['type' => 'object'],
+                static fn () => new AgentToolResult([]), promptGuidelines: ['  Fixture rule ', '', 'Fixture rule'],
+                exposure: 'hidden', namespace: $namespace)),
+            new RegisteredTool('b.php', 'b.php', new ToolDefinition('inspect', 'Inspect', 'Inspect metadata', ['type' => 'object'],
+                static fn () => new AgentToolResult([]), prepareLoadout: static function (\Pig\CodingAgent\Tools\LoadoutView $view) use (&$seen): array {
+                    $seen = $view;
+                    return [];
+                })),
+        ]);
+        $loadout = new ToolLoadout($agent, $this->home, ['read'], $customTools, $runner);
+        $loadout->apply();
+        $this->assertInstanceOf(\Pig\CodingAgent\Tools\LoadoutView::class, $seen);
+        $this->assertSame('hidden', $seen->getExposure('fixture'));
+        $this->assertSame($namespace, $seen->getNamespace('fixture'));
+        $this->assertSame(['Fixture rule'], $seen->getPromptGuidelines('fixture'));
+        $this->assertSame(ToolSet::promptGuidelines('read'), $seen->getPromptGuidelines('read'));
+        $this->assertSame([], $seen->getPromptGuidelines('unknown'));
+        $this->assertSame(['read', 'inspect'], array_map(static fn ($tool) => $tool->definition()->name, $seen->declared));
+        $this->assertSame(['read', 'inspect'], array_map(static fn ($tool) => $tool->definition()->name, $seen->callable));
+    }
+
     public function testToolExecutionRendererIsAbsentWithoutAnInteractiveHost(): void
     {
         $this->assertNull((new ExtensionContext('.'))->toolExecutionRenderer());

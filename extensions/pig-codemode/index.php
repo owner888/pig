@@ -111,8 +111,8 @@ return static function (ExtensionApi $pig): void {
 
             $out[$definition->name] = [
                 'definition' => $definition,
-                'exposure' => $info[$definition->name]['exposure'] ?? $view?->exposure($definition->name) ?? 'direct',
-                'namespace' => $ctx === null ? $view?->namespace($definition->name) : ($info[$definition->name]['namespace'] ?? null),
+                'exposure' => $info[$definition->name]['exposure'] ?? $view?->getExposure($definition->name) ?? 'direct',
+                'namespace' => $ctx === null ? $view?->getNamespace($definition->name) : ($info[$definition->name]['namespace'] ?? null),
             ];
         }
 
@@ -1277,7 +1277,7 @@ return static function (ExtensionApi $pig): void {
 
             if ($mode() === 'on') {
                 $descriptions[$name] = $describeScriptCall($tool);
-            } elseif ($loadout->exposure($name) === 'direct') {
+            } elseif ($loadout->getExposure($name) === 'direct') {
                 $hidden[] = $name;
             }
         }
