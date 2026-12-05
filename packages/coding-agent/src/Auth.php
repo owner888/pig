@@ -837,10 +837,8 @@ final class Auth
             }
         }
 
-        // An extension's sign-in first, then the built-in enum: the registry is what knows how
-        // to turn a stored credential into a key for a provider that did not ship with pig.
-        $flow = ProviderRegistry::oauthFor($provider);
-        $named = $flow ?? OauthProvider::tryFrom($provider);
+        // Resolve the actual sign-in through the same registry as the Provider read view.
+        $named = ProviderRegistry::oauthFor($provider);
         $credentials = $named === null ? null : $this->credentials($provider);
 
         if ($named !== null && $credentials !== null) {
@@ -967,19 +965,19 @@ final class Auth
     }
 
     /**
-     * Every sign-in on offer: the built-in four, then whatever the loaded extensions brought.
+     * Every effective sign-in on offer, one per provider. An extension override replaces the native row.
      *
      * @return list<OauthProvider|OauthFlow>
      */
     public static function signIns(): array
     {
-        return [...OauthProvider::cases(), ...ProviderRegistry::oauthFlows()];
+        return ProviderRegistry::oauthFlows();
     }
 
     /** One sign-in by its id — `anthropic`, or an extension's — or null. */
     public static function signIn(string $id): OauthProvider|OauthFlow|null
     {
-        return ProviderRegistry::oauthFor($id) ?? OauthProvider::tryFrom($id);
+        return ProviderRegistry::oauthFor($id);
     }
 
     /**
@@ -1083,7 +1081,7 @@ final class Auth
     public function freshCredentials(OauthProvider|string $provider, int $minValidityMs = 0): ?OauthCredentials
     {
         $id = $provider instanceof OauthProvider ? $provider->value : $provider;
-        $flow = ProviderRegistry::oauthFor($id) ?? OauthProvider::tryFrom($id);
+        $flow = ProviderRegistry::oauthFor($id);
         $credentials = $flow === null ? null : $this->credentials($id);
 
         return $credentials === null || $flow === null ? null : $this->fresh($flow, $credentials, $minValidityMs);

@@ -394,7 +394,7 @@ final class ProviderConfig
             return $name;
         }
 
-        return ProviderRegistry::get($id)->name ?? $oauth?->label() ?? $id;
+        return ProviderRegistry::effective($id)?->name ?? $oauth?->label() ?? $id;
     }
 
     /**

@@ -2022,3 +2022,20 @@ request-auth preparation. The physical model's output budget also limits the req
 record credential values in diagnostics or fixtures; the regression uses synthetic providers only.
 
 **Test**: `ModelRegistryTest::testVirtualDirectRequestsDoNotForwardTheVirtualProvidersAuthToAnotherProvider`.
+
+## The registered Provider's original models are not its current catalogue
+
+**Symptom**: a Provider query using only the extension's registration would miss native providers,
+image/classifier-only providers and refreshed/replaced model rows. Independently constructed login
+lists could show duplicate OAuth rows for one provider override.
+
+**Rule**: `ProviderRegistry::effective()` reads the actual current catalogue of every type and the
+same native/extension sign-in capabilities used by the host's login lists. Keep `get()` as the
+original extension registration identity for ownership and refresh. Do not register the read view
+as a side effect of reading it. Native request authentication and transport remain the existing
+authoritative paths; a login adapter is not a substitute for request-scoped auth. OAuth overrides
+resolve by provider ID, and a flow claiming a different provider is refused.
+
+**Tests**: `ModelRegistryTest::testGetProviderReturnsTheActualBuiltinAndModelOnlyProviderCapabilities`,
+`testProviderReadViewTracksCatalogueReplacementWithoutChangingRegistrationIdentity`,
+`testNativeOAuthOverrideIsOneActualSignInAndRestoresTheNativeFlowWhenRemoved`.

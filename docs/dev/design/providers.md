@@ -148,10 +148,16 @@ Things decided here:
   request-auth and `stream()`/`complete()` methods use the existing provider transport. The common
   preparation also applies provider headers, environment and base-URL overrides to classifier and
   image requests. Explicit caller auth is kept separate from the stored provider auth.
-  `getProvider()` is deferred: built-in providers are presently static catalogue/protocol entries,
-  not the registered `Provider` objects an extension brings, and returning a partial pretend
-  provider would be a second answer. The duplicate registration/introspection operations on
-  upstream's compatibility registry are not added here; registration remains `ExtensionApi`'s.
+  `getProvider()` returns `ProviderRegistry::effective()`: a readonly Provider from the actual
+  current catalogue of chat, image and classifier rows, native OAuth enum or extension flow,
+  existing API-key sign-in adapter, protocol and refresh capabilities. It does not cache the
+  registration's initial model list. `ProviderRegistry::get()` is the original extension
+  registration for ownership and refresh, not that read view. Native transport remains the
+  model's `Api` and native catalogue refresh remains `ModelRefresh`; no pretend stream/refresh
+  callback is synthesized. CLI and TUI login metadata share the effective view, while request
+  auth still uses the existing `Auth` resolver (native ambient headers, per-request env and stored
+  commands are not replaced by a login adapter). The duplicate registration operations on
+  upstream's compatibility registry are not added; registration remains `ExtensionApi`'s.
 - **Nothing throws and nothing is all-or-nothing.** A bad line loses only itself: the good
   models in the same file still load, the built-ins are untouched, pig still starts, and every
   problem names the file, the provider and the model. That is `Settings`' rule — a file that is

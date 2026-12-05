@@ -7,11 +7,9 @@ namespace Pig\CodingAgent\Cli;
 use Closure;
 use Pig\Ai\BuiltinProviders;
 use Pig\Ai\Extension\ApiKeyAuth;
-use Pig\Ai\Extension\EnvApiKeyAuth;
 use Pig\Ai\Extension\OauthFlow;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\Models;
-use Pig\Ai\Stream;
 use Pig\Ai\Utils\Oauth\OauthProvider;
 use Pig\Ai\Utils\Oauth\TrustedUrl;
 use Pig\Async\AbortController;
@@ -230,8 +228,8 @@ final class AuthLogin
     }
 
     /**
-     * Every provider there is a way into here, with its account sign-in and its API key sign-in —
-     * the rows `/login` lists, without the extensions, which are not loaded for this command.
+     * Every provider there is a way into here, with its account sign-in and its API key sign-in.
+     * Shared by the CLI and terminal login list; the effective Provider owns their metadata.
      *
      * @return list<array{id: string, name: string, oauth: OauthProvider|OauthFlow|null, apiKey: ?ApiKeyAuth}>
      */
@@ -250,21 +248,18 @@ final class AuthLogin
         foreach ([...BuiltinProviders::apiKeyIds(), ...Models::providers()] as $id) {
             $ids[$id] = true;
         }
+        foreach ([\Pig\Ai\ModelType::Image, \Pig\Ai\ModelType::Classifier] as $type) {
+            foreach (Models::allOfType($type) as $model) {
+                $ids[$model->provider] = true;
+            }
+        }
 
         $providers = [];
 
         foreach (array_keys($ids) as $id) {
             $id = (string) $id;
-            $oauth = Auth::signIn($id);
-            $name = BuiltinProviders::has($id)
-                ? BuiltinProviders::name($id)
-                : (ProviderRegistry::get($id)?->name ?? ($oauth instanceof OauthFlow ? $oauth->label() : ucwords(str_replace(['-', '_'], ' ', $id))));
-            // A provider pig has no table row for (`models.json`'s) takes its environment's key, as
-            // `/login` offers it; a built-in one configured only from the environment takes none.
-            $apiKey = ProviderRegistry::apiKeyAuthFor($id)
-                ?? BuiltinProviders::apiKeyAuth($id)
-                ?? (BuiltinProviders::has($id) || $oauth !== null ? null : new EnvApiKeyAuth("{$name} API key", Stream::envApiKeyNames($id)));
-            $providers[] = ['id' => $id, 'name' => $name, 'oauth' => $oauth, 'apiKey' => $apiKey];
+            $provider = ProviderRegistry::effective($id) ?? throw new \LogicException("Missing provider {$id} in the catalogue.");
+            $providers[] = ['id' => $id, 'name' => $provider->name, 'oauth' => $provider->oauth, 'apiKey' => $provider->apiKeyAuth];
         }
 
         return $providers;

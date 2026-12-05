@@ -70,6 +70,64 @@ final class ModelRegistryTest extends TestCase
         $this->assertSame([], $registry->getAvailableOfType('chat', 'zzreg'), 'no key for it');
     }
 
+    public function testGetProviderReturnsTheActualBuiltinAndModelOnlyProviderCapabilities(): void
+    {
+        $registry = new ModelRegistry(Auth::inMemory());
+        $anthropic = $registry->getProvider('anthropic');
+        $this->assertInstanceOf(\Pig\Ai\Extension\Provider::class, $anthropic);
+        $this->assertSame('Anthropic', $anthropic->name);
+        $this->assertSame(\Pig\Ai\Utils\Oauth\OauthProvider::Anthropic, $anthropic->oauth);
+        $this->assertSame('Anthropic API key', $anthropic->apiKeyAuth?->name());
+        $this->assertSame($registry->getModelsOfType('chat', 'anthropic'), $anthropic->models);
+        $this->assertSame(\Pig\Ai\Stream::envApiKeyNames('anthropic'), $anthropic->envKeys);
+        $this->assertNull($anthropic->api, 'native models retain their actual protocol API');
+        $typesafe = $registry->getProvider('typesafe');
+        $this->assertNotEmpty($typesafe->classifiers);
+        $this->assertSame($registry->getModelsOfType('classifier', 'typesafe'), $typesafe->classifiers);
+        $google = $registry->getProvider('google');
+        $this->assertSame($registry->getModelsOfType('image', 'google'), $google->images);
+        $this->assertSame(['m'], array_map(static fn (Model $model) => $model->id, $registry->getProvider('zzreg')->models));
+        $this->assertNull($registry->getProvider('fixture-nobody'));
+    }
+
+    public function testProviderReadViewTracksCatalogueReplacementWithoutChangingRegistrationIdentity(): void
+    {
+        $old = new Model('first', 'First', Api::OpenAiCompletions, 'fixture-provider', 'http://127.0.0.1:1', 1000, 100);
+        $new = new Model('second', 'Second', Api::OpenAiCompletions, 'fixture-provider', 'http://127.0.0.1:1', 2000, 200);
+        $definition = new \Pig\Ai\Extension\Provider('fixture-provider', 'Fixture Provider', [$old], replacesModels: true);
+        \Pig\Ai\Extension\ProviderRegistry::register($definition);
+        $registry = new ModelRegistry(Auth::inMemory());
+        $before = $registry->getProvider('fixture-provider');
+        $this->assertSame([$old], $before->models);
+        Models::replaceProvider('fixture-provider', [$new]);
+        $after = $registry->getProvider('fixture-provider');
+        $this->assertSame([$new], $after->models);
+        $this->assertSame([$old], $before->models, 'previous read views are snapshots');
+        $this->assertSame($definition, \Pig\Ai\Extension\ProviderRegistry::get('fixture-provider'), 'ownership is the original registration');
+        $this->assertSame('Fixture Provider', $after->name);
+        \Pig\Ai\Extension\ProviderRegistry::unregister('fixture-provider');
+        $this->assertNull($registry->getProvider('fixture-provider'));
+    }
+
+    public function testNativeOAuthOverrideIsOneActualSignInAndRestoresTheNativeFlowWhenRemoved(): void
+    {
+        $flow = $this->createStub(\Pig\Ai\Extension\OauthFlow::class);
+        $flow->method('id')->willReturn('anthropic');
+        $flow->method('label')->willReturn('Fixture sign-in');
+        $definition = new \Pig\Ai\Extension\Provider('anthropic', 'Fixture Anthropic', [], oauth: $flow);
+        \Pig\Ai\Extension\ProviderRegistry::register($definition);
+        $registry = new ModelRegistry(Auth::inMemory());
+        $this->assertSame($flow, $registry->getProvider('anthropic')->oauth);
+        $this->assertSame($flow, Auth::signIn('anthropic'));
+        $ids = array_map(static fn ($oauth) => $oauth instanceof \Pig\Ai\Utils\Oauth\OauthProvider ? $oauth->value : $oauth->id(), Auth::signIns());
+        $this->assertCount(1, array_keys($ids, 'anthropic', true));
+        $row = \Pig\CodingAgent\Cli\AuthLogin::find('anthropic');
+        $this->assertSame('Fixture Anthropic', $row['name']);
+        $this->assertSame($flow, $row['oauth']);
+        \Pig\Ai\Extension\ProviderRegistry::unregister('anthropic');
+        $this->assertSame(\Pig\Ai\Utils\Oauth\OauthProvider::Anthropic, $registry->getProvider('anthropic')->oauth);
+    }
+
     public function testAvailabilityAndProviderAuthAreTheRunsCredentials(): void
     {
         $auth = Auth::inMemory();

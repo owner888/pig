@@ -158,6 +158,13 @@ final class ProviderRegistryTest extends TestCase
         $this->assertSame('high', $api->streamedWith?->level);
     }
 
+    public function testAProviderCannotClaimAnotherProvidersNativeOAuthFlow(): void
+    {
+        $this->assertThrows(\InvalidArgumentException::class,
+            static fn (): Provider => new Provider('fixture', 'Fixture', [], oauth: \Pig\Ai\Utils\Oauth\OauthProvider::Anthropic),
+            'OAuth sign-in must belong to this provider');
+    }
+
     public function testAProviderWhoseModelsNameAnotherProviderIsRefused(): void
     {
         $this->assertThrows(

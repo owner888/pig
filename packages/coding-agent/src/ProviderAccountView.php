@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent;
 
-use Pig\Ai\BuiltinProviders;
 use Pig\Ai\Extension\ProviderRegistry;
 
 /** The same provider and expiry labels in terminal and Web account management. @internal */
@@ -12,7 +11,7 @@ final class ProviderAccountView
 {
     public static function name(string $provider): string
     {
-        return ProviderRegistry::get($provider)?->name ?? (BuiltinProviders::has($provider) ? BuiltinProviders::name($provider) : $provider);
+        return ProviderRegistry::effective($provider)?->name ?? $provider;
     }
 
     public static function expiry(int $expires, int $now, bool $zh = false): string

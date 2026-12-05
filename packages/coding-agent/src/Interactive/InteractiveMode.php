@@ -25,7 +25,6 @@ use Pig\Ai\AssistantMessage;
 use Pig\Ai\Model;
 use Pig\Ai\BuiltinProviders;
 use Pig\Ai\Extension\ApiKeyAuth;
-use Pig\Ai\Extension\EnvApiKeyAuth;
 use Pig\Ai\Http\HttpClient;
 use Pig\Ai\Http\Request;
 use Pig\Ai\Models;
@@ -56,6 +55,7 @@ use Pig\CodingAgent\TrustChoice;
 use Pig\CodingAgent\Doctor\Doctor;
 use Pig\CodingAgent\Changelog;
 use Pig\CodingAgent\Cli\UpdateCheck;
+use Pig\CodingAgent\Cli\AuthLogin;
 use Pig\CodingAgent\Config;
 use Pig\CodingAgent\Cli\SessionList;
 use Pig\CodingAgent\ModelChoice;
@@ -6103,63 +6103,22 @@ final class InteractiveMode
     {
         $options = [];
 
-        if ($authType !== 'api_key') {
-            foreach (Auth::signIns() as $flow) {
-                $id = $flow instanceof OauthProvider ? $flow->value : $flow->id();
-                $name = $flow instanceof OauthProvider ? BuiltinProviders::name($id) : $flow->label();
-                $options[] = new AuthSelectorProvider($id, $name, 'oauth', $this->authStatus($id), $flow->isSubscription(), $flow, $flow->label());
+        foreach (AuthLogin::providers() as $provider) {
+            $id = $provider['id'];
+            $oauth = $provider['oauth'];
+            $apiKey = $provider['apiKey'];
+            if ($authType !== 'api_key' && $oauth !== null) {
+                $name = $oauth instanceof OauthProvider ? $provider['name'] : $oauth->label();
+                $options[] = new AuthSelectorProvider($id, $name, 'oauth', $this->authStatus($id), $oauth->isSubscription(), $oauth, $oauth->label());
+            }
+            if ($authType !== 'oauth' && ($apiKey !== null || $oauth === null)) {
+                // A null API-key adapter with no OAuth sign-in is an ambient-auth row.
+                $registered = ProviderRegistry::get($id);
+                $options[] = new AuthSelectorProvider($id, $provider['name'], 'api_key', $this->authStatus($id),
+                    $oauth?->isSubscription() ?? false, $registered?->apiKeyAuth !== null ? $registered : $id, $apiKey?->name() ?? '');
             }
         }
-
         if ($authType !== 'oauth') {
-            $extensions = [];
-
-            foreach (ProviderRegistry::apiKeyProviders() as $provider) {
-                \assert($provider->apiKeyAuth !== null);
-                $extensions[$provider->id] = true;
-                $options[] = new AuthSelectorProvider(
-                    $provider->id,
-                    $provider->name,
-                    'api_key',
-                    $this->authStatus($provider->id),
-                    Auth::signIn($provider->id)?->isSubscription() ?? false,
-                    $provider,
-                    $provider->apiKeyAuth->name(),
-                );
-            }
-
-            foreach (BuiltinProviders::apiKeyIds() as $id) {
-                if (!isset($extensions[$id])) {
-                    $extensions[$id] = true;
-                    $options[] = new AuthSelectorProvider(
-                        $id,
-                        BuiltinProviders::name($id),
-                        'api_key',
-                        $this->authStatus($id),
-                        Auth::signIn($id)?->isSubscription() ?? false,
-                        $id,
-                        BuiltinProviders::apiKeyAuth($id)?->name() ?? '',
-                    );
-                }
-            }
-
-            foreach (Models::providers() as $id) {
-                if (!isset($extensions[$id]) && Auth::signIn($id) === null) {
-                    $extensions[$id] = true;
-                    $name = BuiltinProviders::has($id) ? BuiltinProviders::name($id) : ucwords(str_replace(['-', '_'], ' ', $id));
-                    $auth = BuiltinProviders::apiKeyAuth($id) ?? new EnvApiKeyAuth("{$name} API key", Stream::envApiKeyNames($id));
-                    $options[] = new AuthSelectorProvider(
-                        $id,
-                        $name,
-                        'api_key',
-                        $this->authStatus($id),
-                        false,
-                        $id,
-                        $auth->name(),
-                    );
-                }
-            }
-
             $options[] = new AuthSelectorProvider(
                 '+custom',
                 '+ Add custom provider (OpenAI compatible)...',
@@ -6289,9 +6248,7 @@ final class InteractiveMode
             return;
         }
 
-        $apiKeyAuth = $option->sign instanceof ExtensionProvider
-            ? $option->sign->apiKeyAuth
-            : (BuiltinProviders::apiKeyAuth($option->id) ?? (BuiltinProviders::has($option->id) ? null : new EnvApiKeyAuth("{$option->name} API key", Stream::envApiKeyNames($option->id))));
+        $apiKeyAuth = ProviderRegistry::effective($option->id)?->apiKeyAuth;
 
         if ($apiKeyAuth !== null) {
             // If it is a custom provider that has NO models defined yet, launch the setup wizard to discover them
@@ -6789,7 +6746,7 @@ final class InteractiveMode
             }
 
             $flow = Auth::signIn($id);
-            $name = ProviderRegistry::get($id)?->name ?? (BuiltinProviders::has($id) ? BuiltinProviders::name($id) : ($flow instanceof OauthFlow ? $flow->label() : $id));
+            $name = ProviderRegistry::effective($id)?->name ?? ($flow instanceof OauthFlow ? $flow->label() : $id);
             $options[] = new AuthSelectorProvider($id, $name, $kind, ['type' => $kind, 'source' => 'stored credential'], $flow?->isSubscription() ?? false);
         }
 
@@ -6936,7 +6893,7 @@ final class InteractiveMode
                     $onBack === null ? $this->say('Signing in was cancelled.') : $onBack();
                 } else {
                     $id = $provider instanceof OauthProvider ? $provider->value : $provider->id();
-                    $name = $provider instanceof OauthProvider ? BuiltinProviders::name($id) : $provider->label();
+                    $name = ProviderRegistry::effective($id)?->name ?? $provider->label();
                     $this->completeProviderAuthentication($id, "Logged in to {$name}");
                 }
             } catch (Throwable $problem) {

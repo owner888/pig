@@ -117,7 +117,7 @@ surface asks for: decided by its first caller.
 
 - **`Pig\Ai\Extension\Provider`** is one object for what a built-in provider spreads across four
   classes: id, name, models, a `StreamApi` (or null for a protocol pig already has), an
-  `OauthFlow` (or null for a key), the environment variables that carry its key, and `resold` —
+  `OauthFlow` or native `OauthProvider` enum (or null for a key), the environment variables that carry its key, and `resold` —
   `Models::RESOLD`'s dynamic half, so `claude-sonnet-4-6` bare stays Anthropic's.
 - **`ProviderRegistry`** is static for `Models::register()`'s reason, and each of the four core
   classes asks it when its own table comes up empty: `Models::isResold()` and
@@ -127,6 +127,10 @@ surface asks for: decided by its first caller.
   **Still no `default` in `Stream::start()`**: `Api::Extension` is one named arm, and the registry
   refuses by name — `No extension provides the protocol for antigravity/gemini-3.8-flash. Is its
   extension loaded?` — where "No API key" would send somebody to the wrong file.
+  `ProviderRegistry::effective()` now composes the actual current model rows and these same
+  capabilities for `ModelRegistry::getProvider()` and the shared login metadata. The raw
+  registration is still the ownership identity; a refreshed model list does not revoke it.
+  No second writable registry or authentication store is exposed.
 - The former `Auth::useSecondStore()` seam has been removed. `Provider(managedAccounts: true)`
   returns a provider-scoped `ProviderAccountAccess` from registration; core owns the inactive store
   and explicit account operations. `Auth::login()` takes `OauthProvider|OauthFlow` and stores under

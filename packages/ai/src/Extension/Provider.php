@@ -8,16 +8,17 @@ use Closure;
 use Pig\Ai\ClassifierModel;
 use Pig\Ai\ImageModel;
 use Pig\Ai\Model;
+use Pig\Ai\Utils\Oauth\OauthProvider;
 
 /**
- * A provider an extension registers — upstream's `registerProvider(provider: Provider)`.
+ * A provider definition, also the effective read view returned by the model registry.
  *
- * Everything a built-in provider is spread across `Models`, `Api`, `Stream` and
- * `Utils\Oauth\OauthProvider`, in one object: the models it sells, the protocol they speak (or null
+ * The actual catalogue, protocol dispatch and sign-in capabilities, in one object: the models it sells, the protocol they speak (or null
  * for one pig already has — `Model::$api` names it), the image generation and classification its
  * image and classifier models use when pig has neither (upstream's `generateImages()` / `classify()`),
- * the sign-in (or null for a key), and which environment variables carry that key. `ProviderRegistry::register()` takes one of these and
- * the four core classes ask the registry when their own tables come up empty.
+ * the sign-in (native enum or extension flow), and which environment variables carry that key.
+ * Native protocol dispatch remains on each model's API. `refreshModels` is an extension's
+ * optional catalogue callback; the host's ModelRefresh handles built-in catalogues.
  *
  * `resold` is `Models::RESOLD`'s dynamic half: a provider that serves other providers' models
  * under their own ids (`claude-sonnet-4-6` through a Google deployment) says so, and a bare id on
@@ -65,7 +66,7 @@ final readonly class Provider
         public string $name,
         public array $models,
         public ?StreamApi $api = null,
-        public ?OauthFlow $oauth = null,
+        public OauthProvider|OauthFlow|null $oauth = null,
         public array $envKeys = [],
         public bool $resold = false,
         public ?ApiKeyAuth $apiKeyAuth = null,
@@ -80,8 +81,11 @@ final readonly class Provider
         if ($id === '' || $name === '') {
             throw new \InvalidArgumentException('A provider needs an id and a name.');
         }
-        if ($managedAccounts && $oauth === null) {
-            throw new \InvalidArgumentException('Managed accounts require OAuth sign-in.');
+        if (($oauth instanceof OauthProvider && $oauth->value !== $id) || ($oauth instanceof OauthFlow && $oauth->id() !== $id)) {
+            throw new \InvalidArgumentException('OAuth sign-in must belong to this provider.');
+        }
+        if ($managedAccounts && !$oauth instanceof OauthFlow) {
+            throw new \InvalidArgumentException('Managed accounts require an extension OAuth sign-in with stable account identity.');
         }
 
         foreach ($models as $model) {

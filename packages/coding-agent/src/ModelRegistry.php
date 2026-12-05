@@ -7,12 +7,12 @@ namespace Pig\CodingAgent;
 use Pig\Agent\ThinkingLevel;
 use Pig\Ai\AssistantImages;
 use Pig\Ai\AssistantMessage;
-use Pig\Ai\BuiltinProviders;
 use Pig\Ai\ClassifierContext;
 use Pig\Ai\ClassifierModel;
 use Pig\Ai\ClassifierOptions;
 use Pig\Ai\Context;
 use Pig\Ai\Extension\AuthResult;
+use Pig\Ai\Extension\Provider;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\ImageModel;
 use Pig\Ai\ImagesContext;
@@ -187,9 +187,15 @@ final class ModelRegistry
         }
     }
 
+    /** The effective Provider, including current models of every type and actual sign-in capabilities. */
+    public function getProvider(string $provider): ?Provider
+    {
+        return ProviderRegistry::effective($provider);
+    }
+
     public function getProviderDisplayName(string $provider): string
     {
-        return ProviderRegistry::get($provider)?->name ?? BuiltinProviders::name($provider);
+        return $this->getProvider($provider)?->name ?? $provider;
     }
 
     /** Full provider-specific options, with request-time auth. Virtual requests use streamSimple. */
