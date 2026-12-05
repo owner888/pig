@@ -70,7 +70,8 @@ use Pig\Tui\Keybindings as TuiKeybindings;
 use Pig\Tui\Keys;
 use Pig\Tui\Images\TerminalImage;
 use Pig\CodingAgent\Extensions\CustomToolSet;
-use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
+use Pig\CodingAgent\Extensions\EntryRenderOptions;
+use Pig\CodingAgent\Extensions\MessageRenderOptions;
 use Pig\CodingAgent\Extensions\ExtensionDiscovery;
 use Pig\Ai\Extension\ProviderRegistry;
 use Pig\CodingAgent\Version;
@@ -631,7 +632,7 @@ final class InteractiveMode
             Loop::get()->defer(fn () => $this->quit());
         });
 
-        $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions());
+        $extensionRunner?->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions(), fn () => $this->tui->requestRender());
 
         $customTools?->withContext(fn (string $id, ?AbortSignal $signal) => $extensionRunner?->toolContext($id, $signal) ?? new ExtensionToolContext($id, $signal, ['cwd' => $cwd, 'ui' => $this->ui, 'hasUi' => true]));
 
@@ -900,6 +901,7 @@ final class InteractiveMode
             }
 
             if ($message instanceof ToolResultMessage && isset($tools[$message->toolCallId])) {
+                $tools[$message->toolCallId]->markExecutionStarted();
                 $tools[$message->toolCallId]->updateResult(
                     new AgentToolResult($message->content, $message->details),
                     $message->isError,
@@ -924,7 +926,7 @@ final class InteractiveMode
                 if (isset($entryRenderers[$entry->customType])) {
                     $comp = ($entryRenderers[$entry->customType])(
                         $entry,
-                        new \Pig\CodingAgent\Extensions\ToolRenderResultOptions($this->expanded, false),
+                        new EntryRenderOptions($this->expanded),
                         Themes::theme(),
                     );
                     if ($comp instanceof \Pig\Tui\Component) {
@@ -4777,7 +4779,7 @@ final class InteractiveMode
 
 
         $session = $this->session;
-        $extensionRunner->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions());
+        $extensionRunner->wire($session, $this->ui, $this->extensionToolExecutionRenderer(...), $this->commandActions(), fn () => $this->tui->requestRender());
 
         $extensionRunner->onError($this->sayExtensionError(...));
         $this->messageRenderers = $extensionRunner->renderers();
@@ -9224,7 +9226,7 @@ final class InteractiveMode
 
         if ($renderer !== null) {
             try {
-                $drawn = $renderer($message, new ToolRenderResultOptions($this->expanded, outputPad: $this->outputPad), Themes::theme());
+                $drawn = $renderer($message, new MessageRenderOptions($this->expanded, outputPad: $this->outputPad), Themes::theme());
             } catch (Throwable $problem) {
                 $this->sayWarning("The renderer for '{$message->customType}' failed: {$problem->getMessage()}");
                 $drawn = null;
@@ -9251,10 +9253,10 @@ final class InteractiveMode
 
     private function addTool(string $id, string $name, array $arguments): ToolExecutionComponent
     {
-        return $this->tools[$id] = $this->createToolComponent($name, $arguments);
+        return $this->tools[$id] = $this->createToolComponent($id, $name, $arguments);
     }
 
-    private function createToolComponent(string $name, array $arguments): ToolExecutionComponent
+    private function createToolComponent(string $id, string $name, array $arguments): ToolExecutionComponent
     {
         // A custom tool may draw its own call and result, so the declaration is looked up
         // rather than the name being enough. Null for every built-in, which is all of them
@@ -9274,6 +9276,8 @@ final class InteractiveMode
             outputPad: $this->outputPad,
             imageWidthCells: $this->settings->imageWidthCells(),
             expandKey: $this->keybindings->keyText('app.tools.expand'),
+            toolCallId: $id,
+            requestRender: fn () => $this->tui->requestRender(),
         );
         $tool->setExpanded($this->expanded);
         $this->chat->addChild($tool);

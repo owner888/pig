@@ -680,3 +680,21 @@ does a shell's `${HOME}` there, whose deprecation (thrown in the sandbox) tells 
 
 **Tests**: `CodemodeTest::testAShellVariableInADoubleQuotedCommandIsNamedAsPhpsOwn`,
 `testAVariableReadOnPurposeGetsNoShellVariableHint`, `testAShellBraceVariableInADoubleQuotedCommandIsNamedAsPhpsOwn`.
+
+## Renderer overrides resolved correctly and then disappeared
+
+**Symptom**: a `registerToolRenderer()` resolver chose a custom view for a tool without a custom
+`ToolDefinition`, but the transcript still drew the default view.
+
+**Cause**: `ToolExecutionComponent::drawCustom()` resolved the callback through the onion chain,
+then `drawnBy()` rejected it unless the custom tool definition itself had that callback.
+The two checks tested different facts.
+
+**Rule**: resolve once, call a resolved renderer, and let its actual result or exception select
+fallback. Renderer state and previous components belong to the row, not to the definition or
+resolver. The event's scoped ID must reach that row in both the native and standalone lifecycles;
+replaying a stored call keeps the ID but constructs fresh render state.
+
+**Tests**: `ToolExecutionTest::testRendererOverrideWorksWithoutACustomToolDeclaration`,
+`testRenderContextsShareStateAndReuseEachSlotsComponent`, and
+`InteractiveModeTest::testDurableToolRenderContextHasTheSameIdOnLiveAndHistoricalRows`.

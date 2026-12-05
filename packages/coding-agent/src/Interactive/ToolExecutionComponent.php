@@ -12,6 +12,7 @@ use Pig\Ai\TextContent;
 use Pig\Ai\Utils\Utf8;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\ToolDefinition;
+use Pig\CodingAgent\Extensions\ToolRenderContext;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Theme\CodeHighlighter;
 use Pig\CodingAgent\Theme\Highlight;
@@ -140,6 +141,14 @@ final class ToolExecutionComponent extends Container
     /** Upstream's `context.argsComplete`: the message holding the call has ended. */
     private bool $argsComplete = false;
 
+    private bool $executionStarted = false;
+    private bool $redrawPending = false;
+    private readonly string $toolCallId;
+    private readonly \stdClass $rendererState;
+    private ?Component $callRendererComponent = null;
+    private ?Component $resultRendererComponent = null;
+    private readonly Container|Box $customShell;
+
     /**
      * @param array<string, mixed>          $arguments still arriving, so any of them may be missing
      * @param ToolDefinition|null               $custom    the declaration, when this is a tool
@@ -163,7 +172,7 @@ final class ToolExecutionComponent extends Container
         private readonly int $bashLines = self::BASH_LINES,
         private bool $showImages = true,
         private readonly ?string $cwd = null,
-        /** @var array{renderCall?: Closure, renderResult?: Closure}|null */
+        /** @var array{renderShell?: 'default'|'self', renderCall?: Closure, renderResult?: Closure}|null */
         private readonly ?array $toolRenderers = null,
         private ?float $startedAt = null,
         /** Upstream's `options.outputPad`: the blank column either side of the box. */
@@ -172,7 +181,11 @@ final class ToolExecutionComponent extends Container
         private int $imageWidthCells = 60,
         /** `keyText("app.tools.expand")`, for the `ctrl+o to expand` hints. */
         private readonly string $expandKey = 'ctrl+o',
+        ?string $toolCallId = null,
+        private readonly ?Closure $requestRender = null,
     ) {
+        $this->toolCallId = $toolCallId ?? bin2hex(random_bytes(12));
+        $this->rendererState = new \stdClass();
         $this->addChild(new Spacer(1));
 
         $this->box = new Box($outputPad, 1, static fn (string $text): string => Themes::theme()->bg('toolPendingBg', $text));
@@ -187,7 +200,8 @@ final class ToolExecutionComponent extends Container
         // bash is the one tool whose output has to be cut at render width rather than by
         // newlines, so it is the one that needs a box with a component inside it — and a
         // custom tool hands back components too, so it needs the same.
-        $this->addChild($this->tool === 'bash' || $this->drawsItself() ? $this->box : $this->body);
+        $this->customShell = $this->usesSelfShell() ? new Container() : $this->box;
+        $this->addChild($this->drawsItself() ? $this->customShell : ($this->tool === 'bash' ? $this->box : $this->body));
 
         $this->images = new Container();
         $this->addChild($this->images);
@@ -208,22 +222,57 @@ final class ToolExecutionComponent extends Container
         int $outputPad = 1,
         int $imageWidthCells = 60,
         string $expandKey = 'ctrl+o',
+        ?string $toolCallId = null,
+        ?Closure $requestRender = null,
     ): self {
         $base = $custom === null ? null : static fn (): array => array_filter([
+            'renderShell' => $custom->renderShell,
             'renderCall' => $custom->renderCall,
             'renderResult' => $custom->renderResult,
         ]);
         return new self($tool, $arguments, $custom, $onError,
             showImages: $showImages, cwd: $cwd,
             toolRenderers: $runner?->resolveToolRenderers($tool, $base),
-            startedAt: $startedAt, outputPad: $outputPad, imageWidthCells: $imageWidthCells, expandKey: $expandKey);
+            startedAt: $startedAt, outputPad: $outputPad, imageWidthCells: $imageWidthCells, expandKey: $expandKey,
+            toolCallId: $toolCallId, requestRender: $requestRender);
     }
 
     /** @param array<string, mixed> $arguments */
     public function updateArgs(array $arguments): void
     {
         $this->arguments = $arguments;
-        $this->draw();
+        if ($this->drawsItself()) {
+            $this->scheduleRedraw();
+        } else {
+            $this->draw();
+        }
+    }
+
+    public function markExecutionStarted(): void
+    {
+        if (!$this->executionStarted) {
+            $this->executionStarted = true;
+            $this->argsComplete = true;
+            $this->draw();
+        }
+    }
+
+    private function scheduleRedraw(): void
+    {
+        $this->redrawPending = true;
+        if ($this->requestRender !== null) {
+            ($this->requestRender)();
+        }
+    }
+
+    #[\Override]
+    public function render(int $width): array
+    {
+        if ($this->redrawPending) {
+            $this->invalidate();
+        }
+        $lines = parent::render($width);
+        return $this->usesSelfShell() && $lines === [''] ? [] : $lines;
     }
 
     /**
@@ -242,7 +291,7 @@ final class ToolExecutionComponent extends Container
             $this->argsComplete = true;
 
             // A streamed write was highlighted line by line; whole, it is highlighted as a file.
-            if ($this->tool === 'write') {
+            if ($this->tool === 'write' || $this->drawsItself()) {
                 $this->draw();
             }
         }
@@ -323,6 +372,7 @@ final class ToolExecutionComponent extends Container
 
     private function draw(): void
     {
+        $this->redrawPending = false;
         $this->drawImages();
 
         $backgroundToken = match (true) {
@@ -334,7 +384,7 @@ final class ToolExecutionComponent extends Container
 
         if ($this->drawsItself()) {
             $this->box->setBackground($background);
-            $this->box->clear();
+            $this->customShell->clear();
             $this->drawCustom();
 
             return;
@@ -419,17 +469,17 @@ final class ToolExecutionComponent extends Container
         return $this->showImages && TerminalImage::getCapabilities()->images !== null;
     }
 
-    /** Whether this tool brought at least one renderer of its own. */
+    private function usesSelfShell(): bool
+    {
+        return ($this->toolRenderers['renderShell'] ?? $this->custom?->renderShell) === 'self';
+    }
+
+    /** Whether this tool brought a custom renderer or shell. */
     private function drawsItself(): bool
     {
-        // `!==` binds tighter than `??`: without the parentheses this read `a ?? ((false || b) ?? false)`,
-        // reaching `b` outside any `??` and warning on the `[]` a tool with no renderers resolves to.
-        if ($this->toolRenderers !== null && (($this->toolRenderers['renderCall'] ?? null) !== null || ($this->toolRenderers['renderResult'] ?? null) !== null)) {
-            return true;
-        }
-
-        return $this->custom !== null
-            && ($this->custom->renderCall !== null || $this->custom->renderResult !== null);
+        return $this->usesSelfShell()
+            || ($this->toolRenderers['renderCall'] ?? $this->custom?->renderCall) !== null
+            || ($this->toolRenderers['renderResult'] ?? $this->custom?->renderResult) !== null;
     }
 
     // ---- a tool that draws itself ------------------------------------------------------
@@ -443,31 +493,32 @@ final class ToolExecutionComponent extends Container
     private function drawCustom(): void
     {
         $renderCall = $this->toolRenderers['renderCall'] ?? $this->custom?->renderCall;
-        $heading = $renderCall === null ? null : $this->drawnBy(
+        $this->callRendererComponent = $renderCall === null ? null : $this->drawnBy(
             'renderCall',
-            fn (): mixed => $renderCall($this->arguments, Themes::theme(), $this->renderOptions()),
+            fn (): mixed => $renderCall($this->arguments, Themes::theme(), $this->renderContext($this->callRendererComponent)),
         );
 
         // Upstream's `createCallFallback()`: the name and its arguments.
-        $this->box->addChild($heading ?? new Text($this->callWithArgs(), 0, 0));
+        $this->customShell->addChild($this->callRendererComponent ?? new Text($this->callWithArgs(), 0, 0));
 
         if ($this->result === null) {
             return;
         }
 
         $renderResult = $this->toolRenderers['renderResult'] ?? $this->custom?->renderResult;
-        $body = $renderResult === null ? null : $this->drawnBy(
+        $this->resultRendererComponent = $renderResult === null ? null : $this->drawnBy(
             'renderResult',
             fn (): mixed => $renderResult(
                 $this->result,
-                $this->renderOptions(),
+                new ToolRenderResultOptions($this->expanded, $this->partial),
                 Themes::theme(),
+                $this->renderContext($this->resultRendererComponent),
             ),
         );
 
         // Straight under the heading, as upstream adds it: a renderer that wants a gap draws one.
-        if ($body !== null) {
-            $this->box->addChild($body);
+        if ($this->resultRendererComponent !== null) {
+            $this->customShell->addChild($this->resultRendererComponent);
 
             return;
         }
@@ -476,13 +527,21 @@ final class ToolExecutionComponent extends Container
         $fallback = $this->resultFallback();
 
         if ($fallback !== '') {
-            $this->box->addChild(new Text($fallback, 0, 0));
+            $this->customShell->addChild(new Text($fallback, 0, 0));
         }
     }
 
-    private function renderOptions(): ToolRenderResultOptions
+    private function renderContext(?Component $last): ToolRenderContext
     {
-        return new ToolRenderResultOptions($this->expanded, $this->partial, $this->failed, $this->timerText(), $this->durationMs, $this->outputPad);
+        $cwd = $this->cwd ?? getcwd();
+        if ($cwd === false) {
+            throw new \RuntimeException('Cannot resolve tool renderer working directory.');
+        }
+        return new ToolRenderContext(
+            $this->arguments, $this->toolCallId, $this->scheduleRedraw(...), $last, $this->rendererState,
+            $cwd, $this->executionStarted, $this->argsComplete, $this->partial, $this->expanded,
+            $this->showImages, $this->failed, $this->durationMs, $this->outputPad, $this->timerText(),
+        );
     }
 
     /**
@@ -516,10 +575,6 @@ final class ToolExecutionComponent extends Container
      */
     private function drawnBy(string $which, Closure $call): ?Component
     {
-        if ($this->custom?->{$which} === null) {
-            return null;
-        }
-
         try {
             $drawn = $call();
         } catch (Throwable $error) {

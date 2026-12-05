@@ -245,7 +245,7 @@ Five things worth keeping straight:
   mode has wired anything up, and a message that silently goes nowhere is a hook that appears
   to work.
 
-`registerMessageRenderer()` is the same shape as a custom tool's `renderResult` and behaves the
+`registerMessageRenderer()` takes `(message, MessageRenderOptions, theme)` and behaves the
 same way: null means "draw it normally" and is not a complaint, a throw or a non-component
 falls back **and says so**. One renderer per type, last registration wins, and a later hook
 wins a clash — unlike a command clash, which is worth complaining about, two hooks claiming one
@@ -356,7 +356,22 @@ things about them:
   fraction is drawn by the default result as `[███░░░░░░░] <first line>` (`Pig\Tui\ProgressBar`)
   and by `pig web`'s card as a bar under its header (`ToolExecutionComponent`'s `drawProgress()`), because
   `pig web` never runs `renderResult`: a bar drawn there is a bar only the terminal sees. A
-  renderer that wants the bar returns null while `$options->partial` (pig-web-search does).
+  renderer that wants the bar returns null while `$options->isPartial` (pig-web-search does).
+
+Upstream main `0c09d43` defines `ToolRenderContext` separately from `ToolRenderResultOptions`
+(`expanded`, `isPartial`). The call renderer receives the context as its third argument, the
+result renderer as its fourth. Each row owns one mutable `stdClass` state object and two previous
+component slots; fallback components are not passed back as the renderer's own component.
+`context.invalidate` schedules a row redraw and requests a frame through the existing TUI reference.
+Argument deltas are coalesced at that same frame boundary. `renderShell: 'self'` chooses a plain
+container rather than the colored box, without a second composition/mouse dispatch implementation.
+Resolver-provided renderers work without a custom declaration; the former `drawnBy()` check for a
+custom definition discarded those overrides. The event's scoped call ID flows through live and
+persistent display rows. Historical native cards can pass their saved ID to the existing factory;
+old records without one get a local ID. Replaying a result sets the rendering state, not execution.
+The tool context keeps pig's existing timer label in addition to upstream fields. Message and
+entry options are now their respective upstream types. `RenderKeybindingHints` is shared by all
+three contexts that need shortcut text.
 
 The tool-card lifecycle is shared by both modes through `ToolExecutionRenderer` (`start`, `update`,
 `finish`). The input is the existing `ToolExecution*Event` classes, not a second view model with

@@ -14,6 +14,7 @@ use Pig\Ai\TextContent;
 use Pig\CodingAgent\Interactive\ToolExecutionComponent;
 use Pig\CodingAgent\Tools\EditDiff;
 use Pig\CodingAgent\Extensions\ToolDefinition;
+use Pig\CodingAgent\Extensions\ToolRenderContext;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\Tui\Ansi;
 use Pig\Tui\Component;
@@ -899,7 +900,7 @@ final class ToolExecutionTest extends TestCase
         $seen = [];
         $tool = $this->custom(
             renderResult: static function (AgentToolResult $result, ToolRenderResultOptions $options) use (&$seen): Component {
-                $seen[] = [$options->expanded, $options->partial];
+                $seen[] = [$options->expanded, $options->isPartial];
 
                 return new Text('drawn', 0, 0);
             },
@@ -918,8 +919,8 @@ final class ToolExecutionTest extends TestCase
         // Upstream #10557: `context.outputPad`, for a renderer that lays out its own lines.
         $pads = [];
         $tool = $this->custom(
-            renderResult: static function (AgentToolResult $result, ToolRenderResultOptions $options) use (&$pads): Component {
-                $pads[] = $options->outputPad;
+            renderResult: static function (AgentToolResult $result, ToolRenderResultOptions $options, Theme $theme, ToolRenderContext $context) use (&$pads): Component {
+                $pads[] = $context->outputPad;
 
                 return new Text('drawn', 0, 0);
             },
@@ -930,6 +931,103 @@ final class ToolExecutionTest extends TestCase
 
         $this->assertSame(1, $pads[0]);
         $this->assertSame(0, end($pads));
+    }
+
+    public function testRenderContextsShareStateAndReuseEachSlotsComponent(): void
+    {
+        $calls = [];
+        $results = [];
+        $frames = 0;
+        $definition = new ToolDefinition('fixture', 'Fixture', 'Fixture renderer', ['type' => 'object'],
+            execute: static fn () => throw new \LogicException('Rendering never executes a tool'),
+            renderCall: static function (array $args, Theme $theme, ToolRenderContext $context) use (&$calls): Component {
+                $calls[] = $context;
+                $context->state->title = $args['title'];
+                $component = $context->lastComponent ?? new Text('', 0, 0);
+                $component->setText($context->state->title);
+                return $component;
+            },
+            renderResult: static function (AgentToolResult $result, ToolRenderResultOptions $options, Theme $theme, ToolRenderContext $context) use (&$results): Component {
+                $results[] = $context;
+                $component = $context->lastComponent ?? new Text('', 0, 0);
+                $component->setText($context->state->title . ': ' . ($context->state->suffix ?? 'result'));
+                return $component;
+            },
+            renderShell: 'self',
+        );
+        $tool = new ToolExecutionComponent('fixture', ['title' => 'initial'], $definition,
+            cwd: '/project', toolCallId: 'call-1', requestRender: static function () use (&$frames): void { $frames++; });
+        $this->assertNull($calls[0]->lastComponent);
+        $this->assertFalse($calls[0]->argsComplete);
+        $this->assertFalse($calls[0]->executionStarted);
+        $tool->updateArgs(['title' => 'intermediate']);
+        $tool->updateArgs(['title' => 'final']);
+        $this->assertCount(1, $calls, 'streamed args coalesce until a frame');
+        $this->assertStringContainsString('final', $this->text($tool));
+        $this->assertCount(2, $calls);
+        $callComponent = $calls[1]->lastComponent;
+        $this->assertInstanceOf(Text::class, $callComponent);
+        $tool->setArgsComplete();
+        $this->assertTrue(end($calls)->argsComplete);
+        $this->assertFalse(end($calls)->executionStarted);
+        $tool->markExecutionStarted();
+        $tool->updateResult($this->said('partial'), partial: true);
+        $this->assertTrue($results[0]->executionStarted);
+        $this->assertTrue($results[0]->isPartial);
+        $this->assertNull($results[0]->lastComponent);
+        $this->assertSame($calls[0]->state, $results[0]->state);
+        $tool->setExpanded(true);
+        $tool->setShowImages(false);
+        $tool->setOutputPad(4);
+        $tool->updateResult($this->said('failed'), failed: true, durationMs: 123);
+        $last = end($results);
+        $this->assertSame('call-1', $last->toolCallId);
+        $this->assertSame('/project', $last->cwd);
+        $this->assertSame(['title' => 'final'], $last->args);
+        $this->assertSame(123, $last->durationMs);
+        $this->assertSame(4, $last->outputPad);
+        $this->assertTrue($last->expanded);
+        $this->assertTrue($last->isError);
+        $this->assertFalse($last->isPartial);
+        $this->assertFalse($last->showImages);
+        $this->assertSame($callComponent, end($calls)->lastComponent);
+        $this->assertNotSame($callComponent, $last->lastComponent);
+        $this->assertSame($results[1]->lastComponent, $last->lastComponent);
+        $this->assertStringNotContainsString(Themes::theme()->getBgAnsi('toolErrorBg'), $this->raw($tool));
+        $this->assertSame('final', rtrim($tool->render(60)[1]), 'self shell has no host padding');
+        $last->state->suffix = 'redrawn';
+        $before = $frames;
+        ($last->invalidate)();
+        $this->assertSame($before + 1, $frames);
+        $this->assertStringContainsString('final: redrawn', $this->text($tool));
+        $other = new ToolExecutionComponent('fixture', ['title' => 'other'], $definition, toolCallId: 'call-2');
+        $this->assertNotSame($last->state, end($calls)->state);
+        $this->assertNull(end($calls)->lastComponent);
+    }
+
+    public function testSelfShellWithAnEmptyComponentDoesNotLeaveABlankCard(): void
+    {
+        $tool = new ToolExecutionComponent('fixture', [], toolRenderers: [
+            'renderShell' => 'self',
+            'renderCall' => static fn () => new \Pig\Tui\Container(),
+            'renderResult' => static fn () => new \Pig\Tui\Container(),
+        ]);
+        $this->assertSame([], $tool->render(60));
+        $tool->updateResult($this->said('no visible body'));
+        $this->assertSame([], $tool->render(60));
+    }
+
+    public function testRendererOverrideWorksWithoutACustomToolDeclaration(): void
+    {
+        $tool = new ToolExecutionComponent('fixture', [], toolRenderers: [
+            'renderShell' => 'self',
+            'renderCall' => static fn () => new Text('overridden call', 0, 0),
+            'renderResult' => static fn () => new Text('overridden result', 0, 0),
+        ]);
+        $tool->updateResult($this->said('raw result'));
+        $this->assertStringContainsString('overridden call', $this->text($tool));
+        $this->assertStringContainsString('overridden result', $this->text($tool));
+        $this->assertStringNotContainsString('raw result', $this->text($tool));
     }
 
     /** A picture that silently turns into plain text is a bug nobody reports. */

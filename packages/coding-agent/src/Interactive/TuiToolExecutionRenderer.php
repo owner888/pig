@@ -25,7 +25,7 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
 
     /**
      * A standalone operation owns its pending cards, not the native model turn.
-     * @param Closure(string, array): ToolExecutionComponent $create
+     * @param Closure(string, string, array): ToolExecutionComponent $create
      * @param Closure(): void $refresh
      */
     public static function standalone(Closure $create, Closure $refresh): self
@@ -36,7 +36,7 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
                 return $cards[$id] ?? null;
             },
             function (string $id, string $name, array $args) use (&$cards, $create): ToolExecutionComponent {
-                return $cards[$id] = $create($name, $args);
+                return $cards[$id] = $create($id, $name, $args);
             },
             function (string $id) use (&$cards): void {
                 unset($cards[$id]);
@@ -49,10 +49,15 @@ final readonly class TuiToolExecutionRenderer implements ToolExecutionRenderer
     public function start(ToolExecutionStartEvent $event): void
     {
         // Nested calls are rendered by the parent's existing tool renderer.
-        if ($event->parentToolCallId === null && ($this->find)($event->toolCallId) === null) {
-            ($this->create)($event->toolCallId, $event->toolName, $event->arguments);
-            ($this->refresh)();
+        if ($event->parentToolCallId !== null) {
+            return;
         }
+        $card = ($this->find)($event->toolCallId);
+        if ($card === null) {
+            $card = ($this->create)($event->toolCallId, $event->toolName, $event->arguments);
+        }
+        $card->markExecutionStarted();
+        ($this->refresh)();
     }
 
     #[\Override]

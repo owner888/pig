@@ -31,6 +31,7 @@ use Pig\Codemode\CodemodeSandbox;
 use Pig\Codemode\Source;
 use Pig\Codemode\SourceError;
 use Pig\CodingAgent\Extensions\ToolDefinition;
+use Pig\CodingAgent\Extensions\ToolRenderContext;
 use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionToolContext;
@@ -1122,7 +1123,7 @@ return static function (ExtensionApi $pig): void {
         return $component;
     })();
 
-    $renderCall = static function (array $args, Theme $theme, ?ToolRenderResultOptions $options = null) use ($codePreviewLines, $scriptHighlighter, $preview): \Pig\Tui\Component {
+    $renderCall = static function (array $args, Theme $theme, ToolRenderContext $context) use ($codePreviewLines, $scriptHighlighter, $preview): \Pig\Tui\Component {
         $code = $args['code'] ?? '';
         $title = $theme->fg('toolTitle', \Pig\Tui\Style::bold('codemode'));
 
@@ -1135,13 +1136,13 @@ return static function (ExtensionApi $pig): void {
 
         if ($code !== '') {
             $highlighted = implode("\n", $scriptHighlighter->highlight(str_replace("\t", '    ', rtrim(str_replace("\r", '', $code))), 'php'));
-            $component->addChild(($options?->expanded ?? false) ? new Text($highlighted, 0, 0) : $preview($highlighted, $codePreviewLines, $theme));
+            $component->addChild($context->expanded ? new Text($highlighted, 0, 0) : $preview($highlighted, $codePreviewLines, $theme));
         }
 
         return $component;
     };
 
-    $renderResult = static function (AgentToolResult $result, ToolRenderResultOptions $options, Theme $theme) use ($callPreviewCount, $outputPreviewLines, $expandKey, $formatCost, $preview): \Pig\Tui\Component {
+    $renderResult = static function (AgentToolResult $result, ToolRenderResultOptions $options, Theme $theme, ToolRenderContext $context) use ($callPreviewCount, $outputPreviewLines, $expandKey, $formatCost, $preview): \Pig\Tui\Component {
         // Each part with a blank line above it, as upstream's `Spacer(1)` before each.
         $component = new \Pig\Tui\Container();
         $sections = [];
@@ -1191,7 +1192,7 @@ return static function (ExtensionApi $pig): void {
             $sections[] = implode("\n", $lines);
         }
 
-        if (!$options->partial) {
+        if (!$options->isPartial) {
             $texts = [];
 
             foreach ($result->content as $index => $block) {
@@ -1206,7 +1207,7 @@ return static function (ExtensionApi $pig): void {
             $output = trim(implode("\n", $texts));
 
             if ($output !== '') {
-                $colour = $options->isError ? 'error' : 'toolOutput';
+                $colour = $context->isError ? 'error' : 'toolOutput';
                 $styled = implode("\n", array_map(static fn (string $l): string => $theme->fg($colour, $l), explode("\n", str_replace("\t", '    ', $output))));
 
                 if ($options->expanded) {
@@ -1224,8 +1225,8 @@ return static function (ExtensionApi $pig): void {
             }
         }
 
-        if ($options->timer !== null) {
-            $sections[] = $theme->fg('muted', $options->timer);
+        if ($context->timer !== null) {
+            $sections[] = $theme->fg('muted', $context->timer);
         }
 
         foreach ($sections as $section) {

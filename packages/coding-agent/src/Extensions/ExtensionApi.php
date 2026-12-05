@@ -18,7 +18,6 @@ use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Interactive\MarkdownTransform;
 use Pig\CodingAgent\Interactive\ToolExecutionComponent;
 use Pig\CodingAgent\Extensions\ToolDefinition;
-use Pig\CodingAgent\Extensions\ToolRenderResultOptions;
 use Pig\CodingAgent\Extensions\ExecResult;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Extensions\RegisteredCommand;
@@ -329,14 +328,14 @@ final class ExtensionApi
      *
      * The renderer is handed the message, whether the transcript is expanded, and the
      * theme, and returns a `Pig\Tui\Component` — or null for "draw it normally", which
-     * is not a failure. Same shape as a custom tool's `renderResult`, and the same reason:
+     * is not a failure. The same reason as a custom tool renderer:
      * a message whose content is a table should not be squeezed through formatting meant
      * for prose.
      *
      * One per type, last registration wins, because two renderers for one message is a
      * question with no answer.
      *
-     * @param callable(CustomMessage, ToolRenderResultOptions, Theme): mixed $renderer
+     * @param callable(CustomMessage, MessageRenderOptions, Theme): mixed $renderer
      */
     public function registerMessageRenderer(string $customType, callable $renderer): void
     {
@@ -347,17 +346,20 @@ final class ExtensionApi
      * Construct a native card for a custom historical message layout, without executing the tool.
      * Live external events use ExtensionContext::toolExecutionRenderer() instead.
      */
-    public function createToolExecutionComponent(string $name, array $arguments, int $outputPad = 1): ToolExecutionComponent
+    public function createToolExecutionComponent(string $name, array $arguments, int $outputPad = 1, ?string $toolCallId = null): ToolExecutionComponent
     {
         $ctx = $this->contextNow();
         $session = $this->session() ?? throw new InvalidArgumentException('Tool rendering needs a session');
+        $runner = $session->extensionRunner();
         return ToolExecutionComponent::create(
-            $name, $arguments, $session->getToolDefinition($name), $session->extensionRunner(),
+            $name, $arguments, $session->getToolDefinition($name), $runner,
             static fn (string $problem) => $ctx->ui->notify("tool {$name}: {$problem}", 'warning'),
             showImages: $session->settings()?->showImages() ?? true,
             cwd: $session->cwd(), startedAt: microtime(true), outputPad: $outputPad,
             imageWidthCells: $session->settings()?->imageWidthCells() ?? 60,
-            expandKey: (new ToolRenderResultOptions(outputPad: $outputPad))->keyText('app.tools.expand'),
+            expandKey: (new MessageRenderOptions(outputPad: $outputPad))->keyText('app.tools.expand'),
+            toolCallId: $toolCallId,
+            requestRender: $runner === null ? null : $runner->requestRender(...),
         );
     }
 
@@ -374,7 +376,7 @@ final class ExtensionApi
      * Draw this extension's custom session entries in the transcript.
      * Upstream's `registerEntryRenderer`. Custom entries do not participate in LLM context.
      *
-     * @param callable(CustomEntry, ToolRenderResultOptions, Theme): mixed $renderer
+     * @param callable(CustomEntry, EntryRenderOptions, Theme): mixed $renderer
      */
     public function registerEntryRenderer(string $customType, callable $renderer): void
     {
@@ -1196,7 +1198,7 @@ final class ExtensionApi
     /**
      * Choose how calls to a tool are drawn. Upstream's `registerToolRenderer()`.
      *
-     * The resolver is `fn (string $toolName, Closure $next): ?array{renderCall?: Closure, renderResult?: Closure}`.
+     * The resolver is `fn (string $toolName, Closure $next): ?array{renderShell?: 'default'|'self', renderCall?: Closure, renderResult?: Closure}`.
      * Resolvers run in extension load order as an onion chain.
      */
     public function registerToolRenderer(callable $resolver): void

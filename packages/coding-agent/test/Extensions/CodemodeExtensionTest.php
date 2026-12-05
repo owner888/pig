@@ -296,7 +296,7 @@ final class CodemodeExtensionTest extends TestCase
         $this->setUpGlobalTheme();
         $started = $this->start();
         $codemode = $started->customTools->find('codemode');
-        $theme = \Pig\CodingAgent\Theme\Themes::theme();
+        $card = new \Pig\CodingAgent\Interactive\ToolExecutionComponent('codemode', [], $codemode, outputPad: 0);
 
         $result = new AgentToolResult(
             [new TextContent("Script completed\nWall time 0.1 seconds\nOutput:\n"), new TextContent(str_repeat('{"k":"v"},', 30))],
@@ -304,19 +304,22 @@ final class CodemodeExtensionTest extends TestCase
         );
         $strip = static fn (array $lines): array => array_values(array_filter(array_map(static fn (string $l): string => rtrim(\Pig\Tui\Ansi::strip($l)), $lines), static fn (string $l): bool => $l !== ''));
 
-        $collapsed = $strip(($codemode->renderResult)($result, new \Pig\CodingAgent\Extensions\ToolRenderResultOptions(expanded: false), $theme)->render(40));
+        $card->updateResult($result);
+        $collapsed = array_slice($strip($card->render(40)), 1);
         // 300 characters of one line at width 40 are eight rows; five are kept, three hidden.
         $this->assertCount(7, $collapsed, 'five rows of output, the hint, the file');
         $this->assertSame(40, mb_strlen($collapsed[0]));
         $this->assertStringContainsString('... (3 more lines,', $collapsed[5]);
         $this->assertSame('Full output: /tmp/full.txt', $collapsed[6]);
 
-        $expanded = $strip(($codemode->renderResult)($result, new \Pig\CodingAgent\Extensions\ToolRenderResultOptions(expanded: true), $theme)->render(40));
+        $card->setExpanded(true);
+        $expanded = array_slice($strip($card->render(40)), 1);
         $this->assertCount(8, $expanded, 'everything, no hint, no file line');
         $this->assertStringNotContainsString('Full output', implode("\n", $expanded));
 
         // The call's script preview is cut the same way: ten rows of code, the rest counted.
-        $call = $strip(($codemode->renderCall)(['code' => implode("\n", array_fill(0, 14, '$x = 1;'))], $theme, new \Pig\CodingAgent\Extensions\ToolRenderResultOptions(expanded: false))->render(40));
+        $callCard = new \Pig\CodingAgent\Interactive\ToolExecutionComponent('codemode', ['code' => implode("\n", array_fill(0, 14, '$x = 1;'))], $codemode, outputPad: 0);
+        $call = $strip($callCard->render(40));
         $this->assertSame('codemode', $call[0]);
         $this->assertCount(12, $call, 'the title, ten lines of code, the hint');
         $this->assertStringContainsString('... (4 more lines,', $call[11]);

@@ -138,7 +138,7 @@ $pig->registerExternalAgent(new \Pig\CodingAgent\Extensions\ExternalAgentChoice(
 
 ## Reuse native tool cards (`createToolExecutionComponent`)
 
-An extension displaying a tool that actually ran in the current pig session can ask pig for the same `ToolExecutionComponent` used by the native transcript. It resolves the real registered tool definition and renderer chain, including custom `renderCall`/`renderResult`, using the current session settings. Creating the component never executes the tool.
+An extension displaying a tool that actually ran in the current pig session can ask pig for the same `ToolExecutionComponent` used by the native transcript. It resolves the real registered tool definition and renderer chain, including custom `renderCall`/`renderResult`, using the current session settings. Creating the component never executes the tool. `createToolExecutionComponent($name, $arguments, $outputPad = 1, $toolCallId = null)` accepts the recorded call ID for historical render contexts; without it the component owns a local ID.
 
 ```php
 $card = $pig->createToolExecutionComponent($toolName, $actualArguments, $options->outputPad);
@@ -278,7 +278,18 @@ To withdraw a registered tool, register the same name again with `exposure: 'hid
 
 Pass `defaultActive: false` to register a tool inactive, as `codemode` is: it stays off until `--tools`, `defaultTools` or `setActiveTools()` names it. Returning `new AgentToolResult(..., terminate: true)` from `execute` ends the agent loop after the tool batch completes (when every call in the batch returned `terminate: true`), without making another model call.
 
-While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->partial` is true.
+While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->isPartial` is true.
+
+### Custom rendering
+
+Tool declarations and `registerToolRenderer()` resolvers support `renderShell: 'default'` (the normal colored card) or `'self'` (the renderer supplies its own framing, with no host background or padding). The callback signatures follow upstream:
+
+- `renderCall($args, $theme, ToolRenderContext $context)`
+- `renderResult($result, ToolRenderResultOptions $options, $theme, ToolRenderContext $context)`
+
+Both return a TUI component, or `null` to keep the normal fallback. `ToolRenderResultOptions` contains only `expanded` and `isPartial`. The context carries `args`, `toolCallId`, `cwd`, `executionStarted`, `argsComplete`, `isPartial`, `expanded`, `showImages`, `isError`, `durationMs`, `outputPad`, and pig's existing `timer` label. `durationMs` is null until a recorded final duration is available. The mutable `$context->state` object is shared between both slots for this row alone; `$context->lastComponent` is the last component returned by the current slot, or null. Update and return that component to reuse it. Call `($context->invalidate)()` to request a redraw of this row. `keyText()` and `keyHint()` use the current keybindings. Streamed arguments are applied together on the next render. Web uses its native card presentation, not PHP TUI callbacks.
+
+Message and entry renderer callbacks now receive `MessageRenderOptions` (`expanded`, `outputPad`) and `EntryRenderOptions` (`expanded`), respectively, with the same keybinding hints. All these rendering types live in `Pig\CodingAgent\Extensions`.
 
 ### 2. Guard Dangerous Operations (`tool_call`)
 

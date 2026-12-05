@@ -103,6 +103,7 @@ final class ExtensionRunner
 
     /** @var Closure(): ToolExecutionRenderer|null */
     private ?Closure $toolExecutionRenderer = null;
+    private ?Closure $requestRender = null;
 
     /** @var array<string, Closure> session operations owned by the current mode */
     private array $commandActions = [];
@@ -176,9 +177,10 @@ final class ExtensionRunner
      * Written once here after the fifth copy; what each mode still does for itself is
      * `onError()`, since where a broken hook is reported is the thing that differs.
      */
-    public function wire(AgentSession $session, ?ExtensionUi $ui, ?Closure $toolExecutionRenderer = null, array $commandActions = []): void
+    public function wire(AgentSession $session, ?ExtensionUi $ui, ?Closure $toolExecutionRenderer = null, array $commandActions = [], ?Closure $requestRender = null): void
     {
         $this->toolExecutionRenderer = $toolExecutionRenderer;
+        $this->requestRender = $requestRender;
         $this->commandActions = $commandActions;
         $this->initialize(
             getModel: static fn () => $session->model(),
@@ -328,11 +330,19 @@ final class ExtensionRunner
         return $shortcuts;
     }
 
+    /** Request a frame for a historical native card, while its runtime is active. @internal */
+    public function requestRender(): void
+    {
+        if (!$this->invalidated && $this->requestRender !== null) {
+            ($this->requestRender)();
+        }
+    }
+
     /**
      * Resolve custom tool renderers through the registered resolvers onion chain.
      * Upstream's `resolveToolRenderers()`.
      *
-     * @return array{renderCall?: Closure, renderResult?: Closure}|null
+     * @return array{renderShell?: 'default'|'self', renderCall?: Closure, renderResult?: Closure}|null
      */
     public function resolveToolRenderers(string $toolName, ?Closure $base = null): ?array
     {

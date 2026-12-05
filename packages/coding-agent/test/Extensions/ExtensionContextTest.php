@@ -815,7 +815,7 @@ PHP);
         \Pig\Tui\Keybindings::setKeybindings(\Pig\CodingAgent\Keybindings::load($home)->tuiKeybindings());
 
         try {
-            $options = new \Pig\CodingAgent\Extensions\ToolRenderResultOptions();
+            $options = new \Pig\CodingAgent\Extensions\MessageRenderOptions();
             $this->assertSame('ctrl+e', $options->keyText('app.tools.expand'));
             $this->assertSame('ctrl+e to expand', \Pig\Tui\Ansi::strip($options->keyHint('app.tools.expand', 'to expand')));
         } finally {

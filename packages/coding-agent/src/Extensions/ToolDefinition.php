@@ -66,10 +66,10 @@ final readonly class ToolDefinition
     /**
      * @param array<string, mixed> $parameters JSON Schema for the arguments object
      * @param Closure(string, array<string, mixed>, ?\Pig\Async\AbortSignal, ?Closure, \Pig\CodingAgent\Extensions\ExtensionToolContext): \Pig\Agent\AgentToolResult $execute
-     * @param Closure(array<string, mixed>, \Pig\CodingAgent\Theme\Theme, ToolRenderResultOptions): \Pig\Tui\Component|null $renderCall
+     * @param Closure(array<string, mixed>, \Pig\CodingAgent\Theme\Theme, ToolRenderContext): \Pig\Tui\Component|null $renderCall
      *        the heading line, in place of the tool's name — given the arguments, which are
      *        still arriving and may be half a JSON object
-     * @param Closure(\Pig\Agent\AgentToolResult, ToolRenderResultOptions, \Pig\CodingAgent\Theme\Theme): \Pig\Tui\Component|null $renderResult
+     * @param Closure(\Pig\Agent\AgentToolResult, ToolRenderResultOptions, \Pig\CodingAgent\Theme\Theme, ToolRenderContext): \Pig\Tui\Component|null $renderResult
      *        what came back, in place of its text
      * @param string|null $promptSnippet one line for the system prompt's "Available tools" list —
      *        upstream's `promptSnippet`. Without one the tool reaches the model as a definition only,
@@ -132,7 +132,13 @@ final readonly class ToolDefinition
         public ?array $namespace = null,
         public ?array $outputSchema = null,
         public ?Closure $prepareArguments = null,
+        /** @var 'default'|'self' The standard shell, or framing supplied by the renderer. */
+        public string $renderShell = 'default',
     ) {
+        if (!in_array($renderShell, ['default', 'self'], true)) {
+            throw new InvalidArgumentException("The tool '{$name}' has an invalid renderShell: '{$renderShell}'.");
+        }
+
         // Checked here rather than left to the provider: a tool with no description is
         // one the model will never choose, and a tool with a name the API rejects fails
         // the whole request rather than itself. The loader turns these into a complaint

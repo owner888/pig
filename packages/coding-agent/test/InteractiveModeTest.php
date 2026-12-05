@@ -3934,6 +3934,47 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('durable argument', $this->screen());
     }
 
+    public function testDurableToolRenderContextHasTheSameIdOnLiveAndHistoricalRows(): void
+    {
+        $contexts = [];
+        $api = new ExtensionApi($this->cwd, 'render.php');
+        $api->registerToolRenderer(static function (string $name, Closure $next) use (&$contexts): ?array {
+            return $name !== 'display_probe' ? $next() : [
+                'renderShell' => 'self',
+                'renderResult' => static function ($result, $options, $theme, \Pig\CodingAgent\Extensions\ToolRenderContext $context) use (&$contexts) {
+                    $contexts[] = $context;
+                    return new \Pig\Tui\Components\Text('context ' . $context->toolCallId . ': ' . ($context->state->text ?? 'stored result'), 0, 0);
+                },
+            ];
+        });
+        $runner = $this->runner($api);
+        $this->start(extensionRunner: $runner, store: true);
+        $renderer = $runner->context()->toolExecutionRenderer(persist: true);
+        $renderer->start(new \Pig\Agent\ToolExecutionStartEvent('fixture-id', 'display_probe', ['value' => 'display arg']));
+        $renderer->finish(new \Pig\Agent\ToolExecutionEndEvent('fixture-id', 'display_probe', new \Pig\Agent\AgentToolResult([new TextContent('raw')]), false, durationMs: 12));
+        $this->settle();
+        $this->assertStringContainsString('fixture-id: stored result', $this->screen());
+        $live = end($contexts);
+        $this->assertStringEndsWith(':fixture-id', $live->toolCallId);
+        $this->assertTrue($live->executionStarted);
+        $this->assertTrue($live->argsComplete);
+        $this->assertSame(12, $live->durationMs);
+        $path = $this->session->store()->path;
+        $this->mode->stop();
+        $this->start(resume: $path, extensionRunner: $this->runner($api));
+        $this->assertStringContainsString('fixture-id: stored result', $this->screen());
+        $replayed = end($contexts);
+        $this->assertSame($live->toolCallId, $replayed->toolCallId);
+        $this->assertSame($live->args, $replayed->args);
+        $this->assertNotSame($live->state, $replayed->state);
+        $this->assertSame(12, $replayed->durationMs);
+        $replayed->state->text = 'redrawn historical result';
+        ($replayed->invalidate)();
+        $this->settle();
+        $this->assertStringContainsString('redrawn historical result', $this->screenText());
+        $this->assertSame([], \Pig\CodingAgent\CodingAgent::toLlm($this->session->messages()));
+    }
+
     public function testACommandThatFailsIsAWarningRatherThanTheEndOfTheSession(): void
     {
         $api = new ExtensionApi($this->cwd, 'deploy.php');
