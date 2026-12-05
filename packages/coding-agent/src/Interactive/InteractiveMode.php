@@ -4452,7 +4452,7 @@ final class InteractiveMode
             }
             return $items;
         } catch (Throwable $error) {
-            $this->extensionRunner?->emitError(new ExtensionError($command->extensionPath, 'argument_completions', $error->getMessage()));
+            $this->extensionRunner?->emitError(new ExtensionError($command->sourceInfo['path'], 'argument_completions', $error->getMessage()));
             return [];
         }
     }

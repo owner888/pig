@@ -124,6 +124,14 @@ final class CustomToolsTest extends TestCase
             annotations: ['readOnlyHint' => 'true']);
     }
 
+    public function testNamespaceAliasesMustBeAListOfNonEmptyStrings(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('namespace aliases');
+        new ToolDefinition('wc', 'Count', 'Counts', ['type' => 'object'], static fn () => null,
+            namespace: ['name' => 'fixture', 'aliases' => ['']]);
+    }
+
     // ---- the factory, as an extension's -----------------------------------------------
 
     public function testTheToolGetsTheWorkingDirectoryAndItsFactoryCanRunThings(): void

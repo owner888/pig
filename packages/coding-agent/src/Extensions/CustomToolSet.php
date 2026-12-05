@@ -87,7 +87,7 @@ final class CustomToolSet
             ));
 
             foreach ($api->tools() as $tool) {
-                $this->all[] = new RegisteredTool($extension->path, $extension->resolved, $tool);
+                $this->all[] = new RegisteredTool($extension->path, $extension->resolved, $tool, $extension->sourceInfo);
             }
 
             $this->tools = $this->filtered($this->all);

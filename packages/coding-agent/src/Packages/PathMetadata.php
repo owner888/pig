@@ -38,6 +38,19 @@ final readonly class PathMetadata
         return new self($this->source, $this->scope, $this->origin, $this->baseDir, $this->packageRoot, $changelogPath);
     }
 
+    /** @return array{path:string,source:string,scope:string,origin:string,baseDir?:string,changelogPath?:string} Upstream's SourceInfo */
+    public function sourceInfo(string $path): array
+    {
+        return [
+            'path' => $path,
+            'source' => $this->source,
+            'scope' => $this->scope,
+            'origin' => $this->origin,
+            ...($this->baseDir === null ? [] : ['baseDir' => $this->baseDir]),
+            ...($this->changelogPath === null ? [] : ['changelogPath' => $this->changelogPath]),
+        ];
+    }
+
     /**
      * Upstream's `getSourcePackageKey()`: one package in one scope, as the key its last-seen
      * changelog version is kept under in the settings.

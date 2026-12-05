@@ -646,7 +646,15 @@ change tool exposure, guards, execution, or replay policy; absent hints are not 
 `LoadoutView` uses the upstream getter names and returns the registered tool's normalized
 `getPromptGuidelines()` even when inactive. Built-in contributions come from `ToolSet::promptGuidelines()`;
 `SystemPrompt` uses those same strings under its existing conditional rules, not a parallel table.
-Full upstream `SourceInfo` provenance remains a separate registry/resource-loading migration.
+`PathMetadata` already carries the upstream provenance fields. The extension loader preserves
+it in `ResolvedResource` through discovery, package resolution, temporary `-e` resources and reload,
+then projects it to upstream `SourceInfo` on loaded extensions, registered tools and commands.
+`describe()` reads the registered declaration directly, not an execution wrapper. Built-ins have
+synthetic `builtin:<name>` paths; direct SDK declarations have SDK provenance. The command uses
+`sourceInfo['path']` instead of a second `extensionPath` field. No path-prefix guess is used for
+extension commands in RPC. Skill/template command provenance remains their existing root-label
+projection; it is a separate resource migration. `ToolDefinition.namespace.aliases` was already
+used by MCP and the namespace lookup code; declarations now validate the alias list.
 
 Upstream's `executionMode` depends on its parallel tool batch scheduler. pig's `AgentLoop` still
 runs the batch in order, observes steering between calls, and recovers one interrupted call from

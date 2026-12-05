@@ -550,7 +550,7 @@ final class ExtensionRunner
                     $clashes[] = new ExtensionError(
                         $extension->path,
                         'register_command',
-                        "/{$name} was already registered by {$commands[$name]->extensionPath}",
+                        "/{$name} was already registered by {$commands[$name]->sourceInfo['path']}",
                     );
 
                     continue;

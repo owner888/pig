@@ -11,6 +11,8 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionLoader;
 use Pig\CodingAgent\Extensions\ExtensionContext;
+use Pig\CodingAgent\Packages\PathMetadata;
+use Pig\CodingAgent\Packages\ResolvedResource;
 
 final class ExtensionLoaderTest extends TestCase
 {
@@ -103,6 +105,10 @@ PHP);
         $bundled = $loaded[$names[0] === 'bundled' ? 0 : 1];
         $this->assertCount(1, $bundled->api->tools());
         $this->assertSame('sample_tool', $bundled->api->tools()[0]->name);
+        $this->assertSame(['path' => $dirExt . '/index.php', 'source' => 'auto', 'scope' => 'project', 'origin' => 'top-level', 'baseDir' => $this->cwd . '/.pig'], $bundled->sourceInfo);
+        $single = $loaded[$names[0] === 'single' ? 0 : 1];
+        $this->assertSame(['path' => $fileExt, 'source' => 'auto', 'scope' => 'user', 'origin' => 'top-level', 'baseDir' => $this->homeDir], $single->sourceInfo);
+        $this->assertSame($single->sourceInfo, $single->api->commands()['greet']->sourceInfo);
     }
 
     /**
@@ -235,6 +241,7 @@ PHP);
         $this->assertSame([], $errors);
         $this->assertCount(1, $loaded);
         $this->assertSame('outside', $loaded[0]->name);
+        $this->assertSame(['path' => $custom, 'source' => 'cli', 'scope' => 'temporary', 'origin' => 'top-level', 'baseDir' => $this->cwd], $loaded[0]->sourceInfo);
     }
 
     public function testAComposerPackagesExtensionGetsTheSharedProjectsAutoloader(): void
@@ -258,11 +265,14 @@ PHP);
         [$loaded, $errors] = ExtensionLoader::load(
             $this->cwd,
             home: $this->homeDir,
-            packageExtensions: fn (): array => ["{$root}/vendor/acme/tools/extensions/tools.php"],
+            packageExtensions: fn (): array => [new ResolvedResource("{$root}/vendor/acme/tools/extensions/tools.php", true, new PathMetadata('composer:acme/tools', 'user', 'package', "{$root}/vendor/acme/tools"))],
         );
 
         $this->assertSame([], $errors);
         $this->assertContains('tools', array_map(static fn (object $e): string => $e->name, $loaded));
+        $this->assertSame('composer:acme/tools', $loaded[0]->sourceInfo['source']);
+        $this->assertSame('package', $loaded[0]->sourceInfo['origin']);
+        $this->assertSame("{$root}/vendor/acme/tools", $loaded[0]->sourceInfo['baseDir']);
     }
 
     public function testNoExtensionsStillLoadsTheOnesNamedOnTheCommandLine(): void
@@ -283,7 +293,7 @@ PHP;
             configured: [$this->tempDir . '/named.php'],
             cliPaths: [$this->tempDir . '/named.php'],
             home: $this->homeDir,
-            packageExtensions: fn (): array => [$this->homeDir . '/extensions/discovered.php'],
+            packageExtensions: fn (): array => [new ResolvedResource($this->homeDir . '/extensions/discovered.php', true, new PathMetadata('fixture', 'user', 'package'))],
             discover: false,
         );
 
@@ -308,7 +318,7 @@ PHP;
             $this->cwd,
             configured: [$this->tempDir . '/configured.php'],
             home: $this->homeDir,
-            packageExtensions: fn (): array => [$this->tempDir . '/packaged.php'],
+            packageExtensions: fn (): array => [new ResolvedResource($this->tempDir . '/packaged.php', true, new PathMetadata('fixture', 'user', 'package'))],
             only: ['allowed', 'packaged'],
         );
 

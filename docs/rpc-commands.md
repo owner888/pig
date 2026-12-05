@@ -827,13 +827,14 @@ Each command has:
   - `"prompt"`: Loaded from a prompt template `.md` file
   - `"skill"`: Loaded from a skill directory (name is prefixed with `skill:`)
 - `sourceInfo`: Metadata for the resource that registered the command:
-  - `path`: Absolute path to the resource
-  - `source`: How pig discovered it, such as `"local"`, `"auto"`, or `"cli"`
+  - `path`: Resource path, or a synthetic path such as `builtin:mcp`
+  - `source`: Discovery kind (`"local"`, `"auto"`, `"cli"`, `"builtin"`, `"sdk"`) or the configured package source
   - `scope`: `"user"`, `"project"`, or `"temporary"`
   - `origin`: `"top-level"` for a directly loaded resource or `"package"` for a package resource
-  - `baseDir`: Package base directory, when applicable
+  - `baseDir`: Resource base directory, when known
+  - `changelogPath`: Package changelog path, when present
 
-**Note**: Built-in TUI commands (`/settings`, `/hotkeys`, etc.) are not included. They are handled only in interactive mode and would not execute if sent via `prompt`. pig approximates `sourceInfo` for some resources.
+**Note**: Built-in TUI commands (`/settings`, `/hotkeys`, etc.) are not included. They are handled only in interactive mode and would not execute if sent via `prompt`. Extension commands carry actual loader provenance, including package and temporary sources. Prompt templates and skills still use their existing root-label approximation.
 
 ## Tree navigation
 

@@ -713,3 +713,28 @@ Annotations are unverified hints, not permission or replay decisions.
 
 **Tests**: `ExtensionContextTest::testGetAllToolsReturnsCurrentDeclaredAnnotationsWithoutActivatingTools`
 and `CustomToolsTest::testAHookGuardsACustomToolToo`.
+
+## Extension package provenance vanished at the loader boundary
+
+**Symptom**: RPC guessed an extension command's scope from a path prefix, losing the package
+source and scope (including a temporary extension outside the project). Registered tool reports
+had no source metadata at all. A temporary directory package also lost the normal `index.php`
+entry-file resolution used for configured packages.
+
+**Cause**: the package resolver already knew the answer in `PathMetadata`, but startup and reload
+handed `enabled('extensions')` (just path strings) to the loader. The temporary list bypassed the
+package entry-file conversion as well.
+
+**Rule**: retain enabled `ResolvedResource` records through extension loading, including the CLI
+and reload paths. Project trust, name exclusions and real-path deduplication remain the same
+filters; metadata follows the accepted resource, not a guessed path prefix. Late registrations
+inherit the owner extension's provenance. Only explicit synthetic SDK/built-in entries use
+synthetic sources. The post-trust CLI callback must read the replaced settings by reference:
+its old arrow function captured the pre-trust settings object, so configured project entries
+never made it into the second phase. The effective settings list now retains which scope supplied
+it, and project-scoped entries are deferred until trust.
+
+**Tests**: `CodingAgentSessionTest::testPackageSourceInfoSurvivesRegistrationAndReload`,
+`ExtensionLoaderTest::testLoadsFileAndDirectoryExtensions`,
+`testAComposerPackagesExtensionGetsTheSharedProjectsAutoloader` and
+`RpcClientTest::testProjectConfiguredExtensionProvenanceIsOnlyLoadedAfterTrust`.

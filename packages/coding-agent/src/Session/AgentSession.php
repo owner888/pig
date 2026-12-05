@@ -1599,7 +1599,7 @@ final class AgentSession
     /**
      * Every registered tool, active or not. Upstream's `getAllTools()`.
      *
-     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: Closure}>
+     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, sourceInfo: array<string,mixed>, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: Closure}>
      */
     public function allTools(): array
     {
@@ -1609,6 +1609,7 @@ final class AgentSession
             'parameters' => $tool->definition()->parameters,
             'active' => true,
             'exposure' => 'direct',
+            'sourceInfo' => (new \Pig\CodingAgent\Packages\PathMetadata('sdk', 'temporary', 'top-level'))->sourceInfo('<sdk:' . $tool->definition()->name . '>'),
         ], $this->agent->state->tools);
     }
 
@@ -2756,7 +2757,7 @@ final class AgentSession
                 : $this->extensionRunner->context();
             ($command->handler)(trim(substr($text, strlen($name) + 1)), $context);
         } catch (Throwable $error) {
-            $this->extensionRunner->emitError(new ExtensionError($command->extensionPath, "/{$name}", $error->getMessage()));
+            $this->extensionRunner->emitError(new ExtensionError($command->sourceInfo['path'], "/{$name}", $error->getMessage()));
         }
 
         return true;

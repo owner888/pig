@@ -1137,12 +1137,62 @@ PHP);
         $this->assertContains('bundled_tool', $started->customTools->names());
         [$commands] = $started->extensionRunner->commands();
         $this->assertArrayHasKey('bundled_cmd', $commands);
+        $metadata = array_column($started->session->allTools(), null, 'name');
+        $this->assertSame($commands['bundled_cmd']->sourceInfo, $metadata['bundled_tool']['sourceInfo']);
+        $this->assertSame('project', $metadata['bundled_tool']['sourceInfo']['scope']);
+        $this->assertSame(['path' => 'builtin:read', 'source' => 'builtin', 'scope' => 'temporary', 'origin' => 'top-level'], $metadata['read']['sourceInfo']);
 
         // Disabling withExtensions
         $disabled = $this->start(['withExtensions' => false]);
         $this->assertNotContains('bundled_tool', $disabled->customTools->names());
         [$disabledCommands] = $disabled->extensionRunner->commands();
         $this->assertArrayNotHasKey('bundled_cmd', $disabledCommands);
+    }
+
+    public function testPackageSourceInfoSurvivesRegistrationAndReload(): void
+    {
+        $root = $this->cwd . '/fixture-package';
+        $temporary = $this->cwd . '/temporary-extension';
+        mkdir($root . '/extensions', 0755, true);
+        mkdir($temporary, 0755, true);
+        $entry = $root . '/extensions/fixture.php';
+        $changelog = $root . '/CHANGELOG.md';
+        file_put_contents($changelog, "# Changelog\n");
+        file_put_contents($root . '/composer.json', json_encode(['name' => 'acme/fixture', 'extra' => ['pig' => ['extensions' => ['extensions/fixture.php']]]]));
+        file_put_contents($entry, <<<'PHP'
+<?php
+return static function ($pig): void {
+    $pig->registerCommand('fixture_command', ['handler' => static fn () => null]);
+    $pig->registerTool(new \Pig\CodingAgent\Extensions\ToolDefinition('fixture_tool', 'Fixture', 'Fixture tool', ['type' => 'object'], static fn () => new \Pig\Agent\AgentToolResult([])));
+};
+PHP);
+        file_put_contents($temporary . '/index.php', <<<'PHP'
+<?php
+return static function ($pig): void {
+    $pig->registerCommand('temporary_command', ['handler' => static fn () => null]);
+};
+PHP);
+        $this->writeSettings(['packages' => [$root]]);
+        $manager = new \Pig\CodingAgent\Packages\PackageManager($this->cwd, Settings::load($this->cwd, $this->home));
+        $packages = $manager->resolve();
+        $cli = $manager->resolveExtensionSources([$temporary], temporary: true)->enabledResources('extensions');
+        $started = $this->start(['packageResources' => $packages, 'extensionPaths' => $cli]);
+        $expected = ['path' => $entry, 'source' => $root, 'scope' => 'user', 'origin' => 'package', 'baseDir' => $root, 'changelogPath' => $changelog];
+        $expectedTemporary = ['path' => $temporary . '/index.php', 'source' => $temporary, 'scope' => 'temporary', 'origin' => 'package', 'baseDir' => $temporary];
+        $this->assertSame($expected, array_column($started->session->allTools(), null, 'name')['fixture_tool']['sourceInfo']);
+        $this->assertSame($expected, $started->extensionRunner->command('fixture_command')->sourceInfo);
+        $this->assertSame($expectedTemporary, $started->extensionRunner->command('temporary_command')->sourceInfo);
+        $extension = array_values(array_filter($started->extensions, static fn ($e) => $e->name === 'fixture'))[0];
+        $extension->api->registerTool(new \Pig\CodingAgent\Extensions\ToolDefinition('late_fixture', 'Late', 'Late fixture', ['type' => 'object'], static fn () => new \Pig\Agent\AgentToolResult([])));
+        $this->assertSame($expected, array_column($started->session->allTools(), null, 'name')['late_fixture']['sourceInfo']);
+        $reloaded = Async::run(fn () => $started->session->reloadPlan()->prepare($started->session, $started->customTools));
+        $reloaded['runner']->wire($started->session, null);
+        \Pig\CodingAgent\Extensions\ReloadPlan::applyTools($started->session, $reloaded);
+        $this->assertSame($expected, array_column($started->session->allTools(), null, 'name')['fixture_tool']['sourceInfo']);
+        $this->assertSame($expected, $reloaded['runner']->command('fixture_command')->sourceInfo);
+        $this->assertSame($expectedTemporary, $reloaded['runner']->command('temporary_command')->sourceInfo);
+        $this->assertArrayNotHasKey('late_fixture', array_column($started->session->allTools(), null, 'name'));
+        $started->session->dispose();
     }
 
     // ---- `--tools` with patterns, `--exclude-tools`, `--no-mcp` ---------------------------------

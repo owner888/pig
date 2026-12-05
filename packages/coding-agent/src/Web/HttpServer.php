@@ -315,11 +315,11 @@ final class HttpServer
         // a child loads them: a language pack is a package, and `/api/locales` is the shell's.
         [, $problems] = ExtensionLoader::load(
             $this->cwd,
-            $settings?->extensions() ?? [],
+            $settings?->extensionResources($this->cwd) ?? [],
             auth: $this->auth,
             packageExtensions: function () use ($settings): array {
                 try {
-                    return $settings === null ? [] : (new PackageManager($this->cwd, $settings))->resolve(static fn (): string => 'skip')->enabled('extensions');
+                    return $settings === null ? [] : (new PackageManager($this->cwd, $settings))->resolve(static fn (): string => 'skip')->enabledResources('extensions');
                 } catch (PackageError $error) {
                     fwrite(STDERR, "packages: {$error->getMessage()}\n");
 

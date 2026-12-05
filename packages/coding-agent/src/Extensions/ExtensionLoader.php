@@ -9,6 +9,8 @@ use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Config;
 use Pig\CodingAgent\Extensions\DeclaredSymbols;
 use Pig\CodingAgent\Packages\PackageManager;
+use Pig\CodingAgent\Packages\PathMetadata;
+use Pig\CodingAgent\Packages\ResolvedResource;
 use Pig\CodingAgent\Timings;
 use Pig\CodingAgent\Tools\Paths;
 use Throwable;
@@ -32,18 +34,18 @@ use Throwable;
 final class ExtensionLoader
 {
     /**
-     * @param list<string> $configured extra paths from settings — the person's, since a project's
-     *                                 settings wait for trust like its extensions do
-     * @param list<string> $cliPaths    explicit paths passed on the command line
+     * @param list<string|ResolvedResource> $configured extra paths or resolved settings entries;
+     *        project-scoped resources wait for trust like the project folders
+     * @param list<string|ResolvedResource> $cliPaths explicit paths or resolved temporary package resources
      * @param bool|Closure(list<LoadedExtension>): bool $projectTrusted whether the project roots
      *        may be loaded; a closure is asked once everything else has loaded and is handed it —
      *        upstream's `resolveProjectTrust({extensionsResult})`, which is how `project_trust`
      *        reaches the extensions that can answer it. Two phases of one load rather than
      *        upstream's two loads, because a factory run twice is an MCP server connected twice.
      * @param list<string> $disabled    extension names (their directory or file name) not to load
-     * @param (Closure(): list<string>)|null $projectConfigured the project's own `extensions`
+     * @param (Closure(): list<string|ResolvedResource>)|null $projectConfigured the project's own `extensions`
      *        setting, asked only once it is trusted
-     * @param (Closure(bool): list<string>)|null $packageExtensions the extensions the configured
+     * @param (Closure(bool): list<ResolvedResource>)|null $packageExtensions the extensions the configured
      *        packages provide (`PackageManager::resolve()`), asked once trust is decided and
      *        loaded last — a package's resource ranks after every local one, as upstream ranks it
      * @param bool $discover false is upstream's `--no-extensions`: only `$cliPaths` load — nothing
@@ -76,11 +78,26 @@ final class ExtensionLoader
         $home ??= Config::home();
         $cwd = rtrim($cwd, '/');
 
-        $paths = $discover ? self::discover($home . '/extensions') : [];
-        $homeFolder = $paths;
-
-        foreach ([...($discover ? $configured : []), ...$cliPaths] as $path) {
-            $paths[] = Paths::resolve($path, $cwd);
+        $resources = static fn (array $paths, PathMetadata $metadata): array => array_map(
+            static fn (string $path): ResolvedResource => new ResolvedResource($path, true, $metadata), $paths,
+        );
+        $homeFolder = $discover ? $resources(self::discover($home . '/extensions'), new PathMetadata('auto', 'user', 'top-level', $home)) : [];
+        $paths = $homeFolder;
+        $projectEntries = [];
+        foreach ($discover ? $configured : [] as $path) {
+            $resource = $path instanceof ResolvedResource ? $path : new ResolvedResource(Paths::resolve($path, $cwd), true, new PathMetadata('local', 'user', 'top-level', $cwd));
+            if ($resource->metadata->scope === 'project' && $projectTrusted !== true) {
+                $projectEntries[] = $resource;
+            } else {
+                $paths[] = $resource;
+            }
+        }
+        foreach ($cliPaths as $path) {
+            if ($path instanceof ResolvedResource) {
+                $paths = [...$paths, ...self::entryFiles([$path])];
+            } else {
+                $paths[] = new ResolvedResource(Paths::resolve($path, $cwd), true, new PathMetadata('cli', 'temporary', 'top-level', $cwd));
+            }
         }
 
         $extensions = [];
@@ -89,7 +106,11 @@ final class ExtensionLoader
         $events = new EventBus();
 
         $loadAll = static function (array $paths) use (&$extensions, &$errors, &$seen, $events, $cwd, $auth, $disabled, $only): void {
-            foreach ($paths as $path) {
+            foreach ($paths as $resource) {
+                if (!$resource->enabled) {
+                    continue;
+                }
+                $path = $resource->path;
                 $real = realpath($path) ?: $path;
 
                 if (isset($seen[$real])) {
@@ -117,7 +138,7 @@ final class ExtensionLoader
 
                 $seen[$real] = true;
 
-                [$loaded, $error] = self::one($path, $real, $cwd, $auth, $events);
+                [$loaded, $error] = self::one($path, $real, $cwd, $auth, $events, $resource->metadata);
 
                 if ($error !== null) {
                     $errors[] = $error;
@@ -136,14 +157,16 @@ final class ExtensionLoader
         // project, whose `extensions/` holds every extension the person's folder has a copy of.
         // Found from the files alone, so nothing of an untrusted project runs to find it.
         $projectFolders = $discover && $projectTrusted !== false
-            ? [...self::discover($cwd . '/.pig/extensions'), ...self::inProjectFolder($cwd)]
+            ? [...$resources(self::discover($cwd . '/.pig/extensions'), new PathMetadata('auto', 'project', 'top-level', $cwd . '/.pig')),
+                ...$resources(self::inProjectFolder($cwd), new PathMetadata('auto', 'project', 'top-level', $cwd))]
             : [];
         // Only the person's folder is held back: a path the settings or the command line name is
         // asked for by name, and loads first as it always did.
-        $projectNames = array_flip(array_map(self::nameOf(...), $projectFolders));
-        $heldBack = array_values(array_filter($homeFolder, static fn (string $path): bool => isset($projectNames[self::nameOf($path)])));
+        $projectNames = array_flip(array_map(static fn (ResolvedResource $r): string => self::nameOf($r->path), $projectFolders));
+        $heldBack = array_values(array_filter($homeFolder, static fn (ResolvedResource $r): bool => isset($projectNames[self::nameOf($r->path)])));
 
-        $loadAll(array_values(array_filter($paths, static fn (string $path): bool => !in_array($path, $heldBack, true))));
+        $heldBackPaths = array_map(static fn (ResolvedResource $r): string => $r->path, $heldBack);
+        $loadAll(array_values(array_filter($paths, static fn (ResolvedResource $r): bool => !in_array($r->path, $heldBackPaths, true))));
 
         if ($projectTrusted instanceof Closure) {
             $projectTrusted = $projectTrusted(array_values($extensions));
@@ -156,10 +179,10 @@ final class ExtensionLoader
         // Both project roots only for a project somebody said yes to — see `ProjectTrust`. An
         // extension is `require`d into this process, which is the whole reason the question exists.
         if ($projectTrusted) {
-            $project = $projectFolders;
+            $project = [...$projectFolders, ...$projectEntries];
 
             foreach ($projectConfigured === null ? [] : $projectConfigured() as $path) {
-                $project[] = Paths::resolve($path, $cwd);
+                $project[] = $path instanceof ResolvedResource ? $path : new ResolvedResource(Paths::resolve($path, $cwd), true, new PathMetadata('local', 'project', 'top-level', $cwd));
             }
 
             $loadAll($project);
@@ -167,13 +190,13 @@ final class ExtensionLoader
 
         // What was held back for a project copy that did not come — the project untrusted, or its
         // copy failing to load.
-        $loadAll(array_values(array_filter($heldBack, static fn (string $path): bool => !isset($extensions[self::nameOf($path)]))));
+        $loadAll(array_values(array_filter($heldBack, static fn (ResolvedResource $r): bool => !isset($extensions[self::nameOf($r->path)]))));
 
         if ($packageExtensions !== null) {
             $loadAll(self::entryFiles($packageExtensions($projectTrusted)));
         }
 
-        $loadAll($builtins);
+        $loadAll($resources($builtins, new PathMetadata('builtin', 'temporary', 'top-level')));
 
         return [self::omitReplaced(array_values($extensions), $errors), $errors];
     }
@@ -237,20 +260,21 @@ final class ExtensionLoader
      * A package may name a directory as one extension (a local path with none of the package
      * shapes, as `-e ./dir` does); its entry is the `index.php` inside, as upstream's is `index.ts`.
      *
-     * @param list<string> $paths
-     * @return list<string>
+     * @param list<ResolvedResource> $paths
+     * @return list<ResolvedResource>
      */
     private static function entryFiles(array $paths): array
     {
         $files = [];
 
-        foreach ($paths as $path) {
+        foreach ($paths as $resource) {
+            $path = $resource->path;
             if (is_dir($path)) {
                 if (is_file("{$path}/index.php")) {
-                    $files[] = "{$path}/index.php";
+                    $files[] = new ResolvedResource("{$path}/index.php", $resource->enabled, $resource->metadata);
                 }
             } else {
-                $files[] = $path;
+                $files[] = $resource;
             }
         }
 
@@ -369,14 +393,18 @@ final class ExtensionLoader
      *
      * @return array{0: LoadedExtension|null, 1: ExtensionError|null}
      */
-    private static function one(string $path, string $resolved, string $cwd, ?Auth $auth, EventBus $events): array
+    private static function one(string $path, string $resolved, string $cwd, ?Auth $auth, EventBus $events, PathMetadata $metadata): array
     {
         if (!is_readable($path)) {
             return [null, new ExtensionError($path, 'load', 'not a readable file')];
         }
 
         $name = self::nameOf($path);
-        $api = new ExtensionApi($cwd, $path, $auth, events: $events);
+        $builtin = BuiltinExtensions::nameOf($resolved);
+        $sourceInfo = $builtin === null
+            ? $metadata->sourceInfo($path)
+            : (new PathMetadata('builtin', 'temporary', 'top-level'))->sourceInfo(BuiltinExtensions::PREFIX . $builtin);
+        $api = new ExtensionApi($cwd, $path, $auth, events: $events, sourceInfo: $sourceInfo);
         $note = null;
 
         // A file that declares a class or a function cannot be `require`d twice, so on a reload it
@@ -461,7 +489,7 @@ final class ExtensionLoader
 
         Timings::time("{$label} factory", 'extensions');
 
-        return [new LoadedExtension($path, $resolved, $name, $api), $note];
+        return [new LoadedExtension($path, $resolved, $name, $api, $sourceInfo), $note];
     }
 
     /**

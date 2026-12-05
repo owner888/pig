@@ -107,7 +107,7 @@ final readonly class ToolDefinition
      *        others are activated by naming them (`--tools`, `defaultTools`, `setActiveTools()`) or,
      *        `codemode` and `deferred` ones, by `tool_search`. The `toolExposure` setting overrides it
      *        except for an explicitly `hidden` definition (`ToolLoadout::exposure()`).
-     * @param array{name: string, description?: ?string, instructions?: ?string}|null $namespace upstream's
+     * @param array{name: string, aliases?: list<string>, description?: ?string, instructions?: ?string}|null $namespace upstream's
      *        `ToolDefinition.namespace`, "group the tool belongs to, for example its MCP server" —
      *        what `tool_search` reads beside the tool's own description
      * @param array<string, mixed>|null $outputSchema upstream's `ToolDefinition.outputSchema`: "JSON
@@ -143,6 +143,19 @@ final readonly class ToolDefinition
         foreach ($annotations ?? [] as $hint => $value) {
             if (!in_array($hint, self::ANNOTATION_HINTS, true) || !is_bool($value)) {
                 throw new InvalidArgumentException("The tool '{$name}' has an invalid annotation '{$hint}': expected a boolean hint.");
+            }
+        }
+        if ($namespace !== null) {
+            if (!is_string($namespace['name'] ?? null) || trim($namespace['name']) === '') {
+                throw new InvalidArgumentException("The tool '{$name}' needs a named namespace.");
+            }
+            if (array_key_exists('aliases', $namespace) && (!is_array($namespace['aliases']) || !array_is_list($namespace['aliases']))) {
+                throw new InvalidArgumentException("The tool '{$name}' needs a list of namespace aliases.");
+            }
+            foreach ($namespace['aliases'] ?? [] as $alias) {
+                if (!is_string($alias) || trim($alias) === '') {
+                    throw new InvalidArgumentException("The tool '{$name}' needs non-empty string namespace aliases.");
+                }
             }
         }
         if (!in_array($renderShell, ['default', 'self'], true)) {

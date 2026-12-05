@@ -25,6 +25,7 @@ use Pig\CodingAgent\McpServerRegistry;
 use Pig\CodingAgent\McpServers;
 use Pig\CodingAgent\ModelRegistry;
 use Pig\CodingAgent\ModelRouteRequest;
+use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\RegisteredMcpServer;
 use Pig\CodingAgent\Session\CustomMessage;
 use Pig\CodingAgent\Settings;
@@ -187,6 +188,8 @@ final class ExtensionApi
     private array $toolRenderers = [];
 
     private readonly EventBus $events;
+    /** @var array<string,mixed> Loader-supplied provenance, not extension registration options. */
+    private readonly array $sourceInfo;
 
     /**
      * @param string      $cwd  the working directory the extension was loaded for
@@ -197,7 +200,9 @@ final class ExtensionApi
         private readonly string $path = '',
         private readonly ?Auth $auth = null,
         ?EventBus $events = null,
+        ?array $sourceInfo = null,
     ) {
+        $this->sourceInfo = $sourceInfo ?? (new PathMetadata('sdk', 'temporary', 'top-level'))->sourceInfo($path);
         // Its own view of the shared bus, so a handler that throws is reported as this extension's.
         $this->events = ($events ?? new EventBus())->forExtension($path);
     }
@@ -502,7 +507,7 @@ final class ExtensionApi
             $name,
             $description,
             Closure::fromCallable($handler),
-            $this->path,
+            $this->sourceInfo,
             $completions === null ? null : Closure::fromCallable($completions),
         );
     }
@@ -600,10 +605,10 @@ final class ExtensionApi
 
     /**
      * Every registered tool, active or not, with its description, schema and exposure — and
-     * `namespace`, `annotations`, `promptGuidelines` and `reachesTools` from custom declarations.
+     * Includes `sourceInfo` and each tool's declared `namespace`, `annotations`, `promptGuidelines` and `reachesTools`.
      * Annotations are unverified hints, never permission or replay policy. Upstream's `getAllTools()`.
      *
-     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: \Closure(array<string, mixed>): ('all'|list<string>)}>
+     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, sourceInfo: array<string,mixed>, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: \Closure(array<string, mixed>): ('all'|list<string>)}>
      */
     public function getAllTools(): array
     {

@@ -284,6 +284,8 @@ While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextCo
 
 A `ToolDefinition` may declare `annotations: ['readOnlyHint' => true, 'openWorldHint' => false]`. The four optional boolean hints are `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`, with upstream's MCP meanings. `getAllTools()` returns the declared hints, if any, and `promptGuidelines`, even for inactive tools. MCP adapters copy only valid boolean hints. They are unverified metadata: they do not authorize a call, change exposure, or make it safe to replay after interruption.
 
+`getAllTools()` and registered commands carry upstream-shaped `sourceInfo`: `path`, `source`, `scope`, `origin`, and optional `baseDir` and `changelogPath`. These come from the actual extension loader or the built-in/SDK synthetic source; package and temporary extension metadata survive reload and late registration. `RegisteredCommand.extensionPath` is replaced by `sourceInfo['path']`. A namespace may specify `name`, `aliases` (a list of non-empty strings), `description` and `instructions`. Aliases name the same namespace, not additional tool declarations.
+
 `prepareLoadout` receives the registered/declared/callable lists and upstream's `getExposure($name)`, `getNamespace($name)` and `getPromptGuidelines($name)` queries. The last returns normalized guidelines for that particular registered tool. Tools in a model batch still execute sequentially in pig; upstream's parallel `executionMode` override is not yet supported.
 
 ### Custom rendering

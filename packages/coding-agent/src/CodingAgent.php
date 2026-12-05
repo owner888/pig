@@ -34,6 +34,7 @@ use Pig\CodingAgent\Prompt\ContextFile;
 use Pig\CodingAgent\Prompt\ContextFiles;
 use Pig\CodingAgent\Prompt\Skill;
 use Pig\CodingAgent\Packages\PackageManager;
+use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Packages\ResolvedPaths;
 use Pig\CodingAgent\Packages\ResolvedResource;
 use Pig\CodingAgent\Prompt\SystemPromptFiles;
@@ -302,12 +303,12 @@ final class CodingAgent
             !$withExtensions => [[], []],
             default => ExtensionLoader::load(
                 $cwd,
-                $settings->extensions(),
+                $settings->extensionResources($cwd),
                 $cliExtensions,
                 auth: $auth,
                 projectTrusted: $projectTrusted,
                 disabled: array_values(array_unique([...$disabledExtensions, ...$settings->disabledExtensions()])),
-                packageExtensions: static fn (): array => $packageResources?->enabled('extensions') ?? [],
+                packageExtensions: static fn (): array => $packageResources?->enabledResources('extensions') ?? [],
                 // A Docker or SSH account's: only what the admin let such accounts have.
                 only: \Pig\CodingAgent\Tools\ToolSet::operations() !== null ? Settings::sandboxExtensions() : null,
             ),
@@ -562,7 +563,7 @@ final class CodingAgent
 
         foreach ($loadedExtensions as $ext) {
             foreach ($ext->api->tools() as $tool) {
-                $loadedTools[] = new RegisteredTool($ext->path, $ext->resolved, $tool);
+                $loadedTools[] = new RegisteredTool($ext->path, $ext->resolved, $tool, $ext->sourceInfo);
             }
         }
 
@@ -657,7 +658,13 @@ final class CodingAgent
             $cwd, $settings, $auth, $projectTrusted,
             discoverExtensions: $withExtensions && !$explicitPreload,
             cliPaths: $explicitPreload
-                ? array_map(static fn (LoadedExtension $extension): string => $extension->path, $loadedExtensions)
+                ? array_map(static function (LoadedExtension $extension): ResolvedResource {
+                    $info = $extension->sourceInfo;
+                    return new ResolvedResource($extension->path, true, new PathMetadata(
+                        $info['source'], $info['scope'], $info['origin'], $info['baseDir'] ?? null,
+                        changelogPath: $info['changelogPath'] ?? null,
+                    ));
+                }, $loadedExtensions)
                 : ($withExtensions || $preloadedExtensions !== null ? $cliExtensions : []),
             disabled: array_values(array_unique([...$disabledExtensions, ...$settings->disabledExtensions()])),
             builtins: $reloadBuiltinPaths ?? [],

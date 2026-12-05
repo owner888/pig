@@ -10,10 +10,11 @@ use Pig\Agent\AgentTool;
 use Pig\Ai\SystemMessage;
 use Pig\Ai\Utils\Text;
 use Pig\CodingAgent\Extensions\CustomToolSet;
+use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ToolDefinition;
-use Pig\CodingAgent\Extensions\WrappedCustomTool;
 use Pig\CodingAgent\Extensions\ExtensionGuardedTool;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
+use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Prompt\ContextFile;
 use Pig\CodingAgent\Prompt\ContextFiles;
 use Pig\CodingAgent\Prompt\Skill;
@@ -653,7 +654,7 @@ final class ToolLoadout
     /**
      * Name, description and schema of every registered tool. Upstream's `getAllTools()`.
      *
-     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: Closure}>
+     * @return list<array{name: string, description: string, parameters: array<string, mixed>, active: bool, exposure: string, sourceInfo: array<string,mixed>, namespace?: array<string, mixed>, annotations?: array<string,bool>, promptGuidelines?: list<string>, reachesTools?: Closure}>
      */
     public function describe(): array
     {
@@ -661,24 +662,28 @@ final class ToolLoadout
         // A custom declaration replaces a built-in of the same name in built(). Describe that
         // same definition rather than showing two contradictory sets of metadata.
         $builtIn = array_values(array_diff($this->builtIn, $this->customTools->names()));
-        $tools = [...ToolSet::create($this->cwd, $builtIn), ...$this->customTools->agentTools()];
+        $tools = [...ToolSet::create($this->cwd, $builtIn), ...$this->customTools->loaded()];
 
-        return array_map(function (AgentTool $tool) use ($active): array {
-            $custom = $tool instanceof WrappedCustomTool ? $tool->inner() : null;
+        return array_map(function (AgentTool|RegisteredTool $tool) use ($active): array {
+            $custom = $tool instanceof RegisteredTool ? $tool->tool : null;
+            $definition = $custom ?? $tool->definition();
             $reaches = $custom?->reachesTools;
             $namespace = $custom?->namespace;
             $annotations = $custom?->annotations;
+            $sourceInfo = $tool instanceof RegisteredTool ? $tool->sourceInfo
+                : (new PathMetadata('builtin', 'temporary', 'top-level'))->sourceInfo('builtin:' . $definition->name);
 
             return [
-                'name' => $tool->definition()->name,
-                'description' => $tool->definition()->description,
-                'parameters' => $tool->definition()->parameters,
-                'active' => in_array($tool->definition()->name, $active, true),
-                'exposure' => $this->exposure($tool->definition()->name),
+                'name' => $definition->name,
+                'description' => $definition->description,
+                'parameters' => $definition->parameters,
+                'active' => in_array($definition->name, $active, true),
+                'exposure' => $this->exposure($definition->name),
                 // Upstream's `...(definition.namespace ? { namespace } : {})` and the same for `reachesTools`.
                 ...($namespace === null ? [] : ['namespace' => $namespace]),
                 ...($annotations === null ? [] : ['annotations' => $annotations]),
-                'promptGuidelines' => $this->promptGuidelines($tool->definition()->name),
+                'promptGuidelines' => $this->promptGuidelines($definition->name),
+                'sourceInfo' => $sourceInfo,
                 ...($reaches === null ? [] : ['reachesTools' => $reaches]),
             ];
         }, $tools);

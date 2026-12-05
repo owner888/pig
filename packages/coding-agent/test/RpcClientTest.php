@@ -544,6 +544,30 @@ final class RpcClientTest extends TestCase
         $this->assertNotContains('mcp', $chosen);
     }
 
+    public function testProjectConfiguredExtensionProvenanceIsOnlyLoadedAfterTrust(): void
+    {
+        if (!is_dir($this->cwd . '/.pig')) {
+            mkdir($this->cwd . '/.pig', 0755, true);
+        }
+        $path = $this->cwd . '/configured-fixture.php';
+        file_put_contents($path, '<?php return static function ($pig): void { $pig->registerCommand("configured-fixture", ["handler" => static fn () => null]); };');
+        file_put_contents($this->cwd . '/.pig/settings.json', json_encode(['extensions' => [$path]]));
+        $commands = function (string $trust): array {
+            $client = $this->client([$trust], withExtensions: true);
+            return Async::run(static function () use ($client): array {
+                $client->start();
+                try {
+                    return array_column($client->getCommands(), null, 'name');
+                } finally {
+                    $client->stop();
+                }
+            });
+        };
+        $this->assertArrayNotHasKey('configured-fixture', $commands('--no-approve'));
+        $allowed = $commands('--approve');
+        $this->assertSame(['path' => $path, 'source' => 'local', 'scope' => 'project', 'origin' => 'top-level', 'baseDir' => realpath($this->cwd)], $allowed['configured-fixture']['sourceInfo']);
+    }
+
     public function testRpcCommandReloadKeepsTheStartupResourceRestrictions(): void
     {
         mkdir($this->home . '/.pig/extensions', 0o755, true);

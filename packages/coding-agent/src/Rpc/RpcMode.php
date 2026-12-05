@@ -1335,11 +1335,8 @@ final class RpcMode
      * rest) are not here, as upstream's are not: they are the screen's, and a `prompt` would send
      * them to the model as text.
      *
-     * `sourceInfo` is upstream's shape. pig keeps less provenance than upstream's `SourceInfo` — a
-     * template or a skill knows the root it was found under, a hook its path — so `source`,
-     * `scope` and `origin` are read off that: `user` and `project` roots are `local` at that
-     * scope, a package's is `package`, and a path given on the command line or by an extension is
-     * `temporary`. See `sourceInfo()`.
+     * Extension commands carry the loader's actual SourceInfo. Templates and skills still keep
+     * their root labels; their existing projection into SourceInfo is in sourceInfo().
      *
      * @return list<array<string, mixed>>
      */
@@ -1352,10 +1349,7 @@ final class RpcMode
                 'name' => (string) $name,
                 ...($command->description === '' ? [] : ['description' => $command->description]),
                 'source' => 'extension',
-                'sourceInfo' => $this->sourceInfo(
-                    $command->extensionPath,
-                    str_starts_with($command->extensionPath, rtrim($this->cwd, '/') . '/') ? 'project' : 'user',
-                ),
+                'sourceInfo' => $command->sourceInfo,
             ];
         }
 
@@ -1397,13 +1391,7 @@ final class RpcMode
             default => [$root, 'temporary', 'top-level'],
         };
 
-        return [
-            'path' => $path,
-            'source' => $source,
-            'scope' => $scope,
-            'origin' => $origin,
-            ...($baseDir === null ? [] : ['baseDir' => $baseDir]),
-        ];
+        return (new \Pig\CodingAgent\Packages\PathMetadata($source, $scope, $origin, $baseDir))->sourceInfo($path);
     }
 
     /**

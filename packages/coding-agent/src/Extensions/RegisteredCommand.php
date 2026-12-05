@@ -17,7 +17,8 @@ final readonly class RegisteredCommand
         public string $name,
         public string $description,
         public Closure $handler,
-        public string $extensionPath = '',
+        /** @var array<string,mixed> Upstream's SourceInfo. */
+        public array $sourceInfo,
         public ?Closure $getArgumentCompletions = null,
     ) {
     }

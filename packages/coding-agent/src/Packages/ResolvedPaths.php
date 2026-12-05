@@ -78,18 +78,16 @@ final readonly class ResolvedPaths
         };
     }
 
+    /** @return list<ResolvedResource> Enabled resources with their original provenance. */
+    public function enabledResources(string $type): array
+    {
+        return array_values(array_filter($this->of($type), static fn (ResolvedResource $resource): bool => $resource->enabled));
+    }
+
     /** The enabled paths of one type, in precedence order — what a loader usually wants. */
     public function enabled(string $type): array
     {
-        $paths = [];
-
-        foreach ($this->of($type) as $resource) {
-            if ($resource->enabled) {
-                $paths[] = $resource->path;
-            }
-        }
-
-        return $paths;
+        return array_map(static fn (ResolvedResource $resource): string => $resource->path, $this->enabledResources($type));
     }
 
     /**

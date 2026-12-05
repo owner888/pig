@@ -163,7 +163,9 @@ class per command would need the same checks to construct itself. Typing `RpcCli
 `array<string, mixed>` returns would help a PHP host, and is not done because no defect has been
 traced to their absence.
 
-Not done yet: `get_commands`' `sourceInfo` keeps less provenance than upstream's `SourceInfo`.
+`get_commands` returns extension command provenance from the loader's actual `SourceInfo`, as
+upstream does. Prompt templates and skills still keep less provenance and project their root
+labels into the same shape. `get_system_prompt` includes each registered tool's source metadata.
 
 `SessionCodec::encodeContent()` and `plain()` went from private to public for `RpcEvents`.
 Widening it was the cheaper of two bad options: a second content encoder living in `Rpc\` is

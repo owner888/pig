@@ -79,12 +79,12 @@ final readonly class ReloadPlan
         ExtensionApi::useSettings($this->settings);
         [$extensions, $extensionProblems] = ExtensionLoader::load(
             $this->cwd,
-            $this->settings->extensions(),
+            $this->settings->extensionResources($this->cwd),
             $this->cliPaths,
             auth: $this->auth,
             projectTrusted: $this->projectTrusted,
             disabled: $disabled,
-            packageExtensions: static fn (): array => $packages?->enabled('extensions') ?? [],
+            packageExtensions: static fn (): array => $packages?->enabledResources('extensions') ?? [],
             discover: $this->discoverExtensions,
             builtins: array_values(array_intersect($this->builtins, $this->settings->builtinExtensions())),
             only: $this->only,
@@ -94,7 +94,7 @@ final readonly class ReloadPlan
         $loadedTools = [];
         foreach ($extensions as $extension) {
             foreach ($extension->api->tools() as $tool) {
-                $loadedTools[] = new RegisteredTool($extension->path, $extension->resolved, $tool);
+                $loadedTools[] = new RegisteredTool($extension->path, $extension->resolved, $tool, $extension->sourceInfo);
             }
         }
         $tools = new CustomToolSet($loadedTools);

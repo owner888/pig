@@ -1620,6 +1620,18 @@ final class Settings
             : [];
     }
 
+    /** @return list<\Pig\CodingAgent\Packages\ResolvedResource> The effective configured extension list, with its settings scope. */
+    public function extensionResources(string $cwd): array
+    {
+        // Settings::merge() replaces lists. If a trusted project's extensions key supplied
+        // the effective list, do not mislabel it as a user setting just because it loads first.
+        $scope = array_key_exists('extensions', $this->project) ? 'project' : 'user';
+        $metadata = new \Pig\CodingAgent\Packages\PathMetadata('local', $scope, 'top-level', $cwd);
+        return array_map(static fn (string $path): \Pig\CodingAgent\Packages\ResolvedResource => new \Pig\CodingAgent\Packages\ResolvedResource(
+            \Pig\CodingAgent\Tools\Paths::resolve($path, $cwd), true, $metadata,
+        ), $this->extensions());
+    }
+
     /**
      * One file's `extensions` entries as written, switches and all: `user`, or `project` — empty
      * for a project nobody trusted, whose file is never read.
