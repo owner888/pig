@@ -64,7 +64,7 @@ pig update --models      # 刷新并重新对齐模型目录
 里 argv 形式的 `selfUpdateCommand`，比如 `["mise", "use", "-g", "composer:{packageName}@{version}"]`。
 会填入 `{packageName}`、`{version}`（最新版本）和 `{installSpec}`（`{packageName}:{version}`）。
 
-**升级到 2.0.67：** 扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 中的迁移说明。迁移 Antigravity 旧账号前须停止其他会话及旧扩展，再显式执行 `/antigravity.accounts migrate`，通过 `/accounts` 统一管理。pig-agy 的新模型缓存及独立思考选择器需要匹配的核心与扩展版本。
+**升级到 2.0.68：** 对齐上游的扩展 API 存在不兼容变更。请使用 `pig update --all` 同时更新核心和已安装的包。自定义扩展需参照 [CHANGELOG.md](CHANGELOG.md) 和[扩展文档](https://pigagent.dev/docs/latest/extensions)中的签名及行为迁移说明。迁移 Antigravity 旧账号前须停止其他会话及旧扩展，再显式执行 `/antigravity.accounts migrate`，通过 `/accounts` 统一管理。pig-agy 的新模型缓存及独立思考选择器需要匹配的核心与扩展版本。
 
 ### 包管理
 
@@ -305,9 +305,9 @@ pig vless stop
 | **工具、命令、渲染器** | `registerTool()`（上游 `execute(id, params, signal, onUpdate, ctx)` 及可选 `prepareArguments`；以 `hidden` 暴露级别重新注册即可撤回工具）、`registerCommand(name, options)`、`registerShortcut(key, options)`、`registerMessageRenderer()`、`registerLocale()`。 |
 | **事件** | `on('…')`：会话生命周期、agent 循环、工具调用与结果、`context`，以及与上游一致的 provider 事件——`before_provider_request`（替换请求 payload）、`before_provider_headers`（原地改 header）、`after_provider_response`（状态码与 header）、`provider_stream_event`（每个原始流事件）——还有 `model_select`、`thinking_level_select`。 |
 | **命令行参数** | `registerFlag('name', ['type' => 'boolean'|'string', 'description' => ..., 'default' => ...])` 声明 `--name`；handler 里用 `getFlag()` 读。 |
-| **会话** | `getSettings()`、`isIncognito()`、`artifactsDirectory()`、`$ctx->model`、`setModel()`、`getThinkingLevel()`、`setThinkingLevel()`、`sendUserMessage(content, ['deliverAs' => 'steer'|'followUp', 'expandPromptTemplates' => bool])`、`sendMessage(message, options)`、`setLabel()`、`getCommands()`、`exec(command, args, options)`、`$ctx->compact(options)`。 |
+| **会话** | `getSettings()`（独立的有效设置快照）、`isIncognito()`、`artifactsDirectory()`、`$ctx->model`、`setModel()`、`getThinkingLevel()`、`setThinkingLevel()`、`sendUserMessage(content, ['deliverAs' => 'steer'|'followUp', 'expandPromptTemplates' => bool])`、`sendMessage(message, options)`、`setLabel()`、`getCommands()`（含来源的命令元数据）、`exec(command, args, options)`、`$ctx->compact(options)`。 |
 | **Web UI** | `registerWebPanel(id, title, render, action, icon, commands, placement, label)` 在 `pig web` 侧边栏或页头放一个面板（用户可以自己挪位置）：`render` 返回区块（文字、带按钮的列表、进度条、卡片、延迟加载的段落），由页面按自己的主题画出来；按钮的 `action` 会拿到一个 `$ui`，和 `$ctx->ui` 一样可以 `confirm`、`select`、`input`、`notify`。 |
-| **模型注册表** | `$ctx->modelRegistry` 解析请求认证、提供 Provider 状态及配置诊断，并支持 `stream()`、`streamSimple()`、`complete()`、`classify()` 和 `generateImages()`，不暴露可修改的认证存储。 |
+| **模型注册表** | `$ctx->modelRegistry` 解析请求认证，提供当前只读 `getProvider()` 视图、Provider 状态及配置诊断，并支持 `stream()`、`streamSimple()`、`complete()`、`classify()` 和 `generateImages()`，不暴露可修改的认证存储。 |
 | **扩展实际模型用量** | 上游 `appendUsage(new UsageRecord(kind, provider, model, usage, note))` 将独立模型消耗计入会话和底栏，不进入大模型上下文。 |
 | **套餐用量** | `registerUsage(id, title, fn (ModelRegistry) => UsageReport, status: bool)` 报告订阅的额度——一组组进度条，每根是剩余比例和重置时间——由 pig 统一绘制，每个扩展都一样：终端的 `/usage`、`status: true` 时底部状态栏的一行，以及 `pig web` 的「用量」面板。 |
 

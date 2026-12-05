@@ -40,6 +40,22 @@ Nothing is committed, tagged or pushed until the developer has reviewed the chan
 3. **Bump the patch version and tag it**: every release raises the version (`v0.2.3` → `v0.2.4`)
    and gets a new tag of its own; an existing tag is never overwritten (`git tag -f`, `git push -f`).
 
+## Coordinated extension compatibility
+
+A breaking extension API change must be released with matching independent packages. Check each
+package's real remote `main` and tags (`git ls-remote`), not only `git describe`: installed git
+packages can have shallow history and incomplete local tags, and their update mechanism can reset
+an unpushed main to the remote. Verify the reviewed compatibility commits are still ancestors of
+the local tip; recover a reset from the existing commit/reflog without discarding unrelated work.
+Run the packages' fixture suites against the candidate core checkout, including web-search's
+separate browser integration gate when relevant. Record the actual latest remote version before
+choosing the next tag. Do not publish a breaking core tag ahead of its compatible packages.
+
+Keep catalogue regeneration in its own reviewed commit. Release documentation must tell users to
+update core and packages together (`pig update --all`). The website repository is shared: stage
+only pig's documentation and changelog. A preflight check may prepare and verify an uncommitted
+catalogue or docs change; it does not authorize a push, tag or release.
+
 ## CHANGELOG format
 
 It matches upstream pi's exactly: `## [x.y.z] - YYYY-MM-DD` (e.g. `## [0.87.1] - 2026-09-22`), and
