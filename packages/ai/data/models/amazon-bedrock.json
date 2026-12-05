@@ -3227,8 +3227,8 @@
             "cacheRead": 0.5,
             "cacheWrite": 0.0
         },
-        "contextWindow": 500000,
-        "maxTokens": 500000,
+        "contextWindow": 524288,
+        "maxTokens": 524288,
         "compat": {
             "supportsStrictMode": true
         },
@@ -7053,8 +7053,8 @@
             "cacheRead": 0.55,
             "cacheWrite": 0.0
         },
-        "contextWindow": 500000,
-        "maxTokens": 500000,
+        "contextWindow": 524288,
+        "maxTokens": 524288,
         "compat": {
             "supportsStrictMode": true
         },

@@ -3408,6 +3408,49 @@
     },
     {
         "type": "chat",
+        "id": "subq-savant-1.4-free",
+        "name": "SubQ Savant 1.4 Free",
+        "api": "openai-responses",
+        "provider": "opencode",
+        "baseUrl": "https://opencode.ai/inference/openai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 4194304,
+        "maxTokens": 4194304,
+        "compat": {
+            "sessionAffinityFormat": "openai-nosession"
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "tidepool-alpha-free",
         "name": "Tidepool Alpha Free",
         "api": "openai-completions",
@@ -3439,6 +3482,49 @@
             "supportsDeveloperRole": false,
             "maxTokensField": "max_tokens",
             "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
+        "id": "tinsel-alpha-free",
+        "name": "Tinsel Alpha Free",
+        "api": "openai-responses",
+        "provider": "opencode",
+        "baseUrl": "https://opencode.ai/inference/openai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": null,
+            "medium": null,
+            "high": null,
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 524288,
+        "compat": {
+            "sessionAffinityFormat": "openai-nosession"
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
         }
     },
     {

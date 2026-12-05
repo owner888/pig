@@ -20,9 +20,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.9,
-            "output": 2.7,
-            "cacheRead": 0.027,
+            "input": 0.8,
+            "output": 2.5,
+            "cacheRead": 0.03,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -749,9 +749,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.082,
+            "output": 0.12,
+            "cacheRead": 0.074,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -819,9 +819,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.89,
-            "cacheRead": 0.035,
+            "input": 0.101,
+            "output": 0.755,
+            "cacheRead": 0.091,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -883,7 +883,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": "low",
             "medium": "medium",
@@ -964,6 +964,50 @@
     },
     {
         "type": "chat",
+        "id": "Qwen/Qwen4-35B-A3B",
+        "name": "Qwen4 35B-A3B",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.04,
+            "output": 0.3,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "RadixArk/DaisyRose-27B",
         "name": "DaisyRose-27B",
         "api": "openai-completions",
@@ -971,7 +1015,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": "low",
             "medium": "medium",
@@ -1098,7 +1142,7 @@
         "cost": {
             "input": 0.14,
             "output": 0.28,
-            "cacheRead": 0.003,
+            "cacheRead": 0.0028,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1266,6 +1310,15 @@
         "provider": "huggingface",
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": null,
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
         "input": [
             "text"
         ],
@@ -1291,9 +1344,9 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
-            "low": null,
+            "low": "low",
             "medium": null,
             "high": "high",
             "xhigh": null,
@@ -1324,7 +1377,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": "low",
             "medium": null,
@@ -1368,12 +1421,12 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": null,
             "medium": null,
             "high": "high",
-            "xhigh": null,
+            "xhigh": "xhigh",
             "max": null
         },
         "input": [
@@ -1401,7 +1454,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": "low",
             "medium": null,
@@ -1439,7 +1492,7 @@
             "low": "low",
             "medium": null,
             "high": "high",
-            "xhigh": "xhigh",
+            "xhigh": null,
             "max": "max"
         },
         "input": [
@@ -1447,7 +1500,7 @@
             "image"
         ],
         "cost": {
-            "input": 0.0505,
+            "input": 0.0503,
             "output": 0.48,
             "cacheRead": 0.018,
             "cacheWrite": 0.0
@@ -1478,7 +1531,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
+            "off": "none",
             "minimal": null,
             "low": "low",
             "medium": null,
@@ -1491,9 +1544,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.02,
-            "output": 0.2,
-            "cacheRead": 0.001,
+            "input": 0.051,
+            "output": 0.25,
+            "cacheRead": 0.0021,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1631,9 +1684,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.066,
-            "output": 0.238,
-            "cacheRead": 0.033,
+            "input": 0.0675,
+            "output": 0.225,
+            "cacheRead": 0.0375,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -2684,13 +2737,13 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
+            "off": "none",
+            "minimal": "minimal",
             "low": "low",
             "medium": "medium",
             "high": "high",
             "xhigh": null,
-            "max": null
+            "max": "max"
         },
         "input": [
             "text",
@@ -2772,7 +2825,7 @@
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
         "thinkingLevelMap": {
-            "off": "none",
+            "off": null,
             "minimal": "minimal",
             "low": "low",
             "medium": "medium",
@@ -2815,6 +2868,15 @@
         "provider": "huggingface",
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": "minimal",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
         "input": [
             "text",
             "image"
@@ -2946,13 +3008,22 @@
         "provider": "huggingface",
         "baseUrl": "https://router.huggingface.co/v1",
         "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": null,
+            "medium": null,
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
         "input": [
             "text"
         ],
         "cost": {
-            "input": 0.0069,
-            "output": 2.61,
-            "cacheRead": 0.0,
+            "input": 0.5625,
+            "output": 1.8,
+            "cacheRead": 0.105,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,

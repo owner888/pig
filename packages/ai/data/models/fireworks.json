@@ -1271,6 +1271,53 @@
     },
     {
         "type": "chat",
+        "id": "accounts/fireworks/routers/glm-5p3-flash-us",
+        "name": "GLM 5.3 Flash (US)",
+        "api": "openai-completions",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.225,
+            "output": 0.75,
+            "cacheRead": 0.045,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048573,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "accounts/fireworks/routers/glm-5p3-flex",
         "name": "GLM 5.3 Flex",
         "api": "openai-completions",

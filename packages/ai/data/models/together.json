@@ -688,40 +688,6 @@
     },
     {
         "type": "chat",
-        "id": "reflection/Beam-1.0-501B-A23B",
-        "name": "Beam 1.0 501B A23B",
-        "api": "openai-completions",
-        "provider": "together",
-        "baseUrl": "https://api.together.ai/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "minimal": null,
-            "low": null,
-            "medium": null
-        },
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.4,
-            "output": 1.2,
-            "cacheRead": 0.04,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1048576,
-        "maxTokens": 131072,
-        "compat": {
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "supportsReasoningEffort": false,
-            "maxTokensField": "max_tokens",
-            "supportsStrictMode": false,
-            "thinkingFormat": "together",
-            "supportsLongCacheRetention": false
-        }
-    },
-    {
-        "type": "chat",
         "id": "ricursive-ai/Ripple-65B-Preview",
         "name": "Ripple 65B Preview",
         "api": "openai-completions",

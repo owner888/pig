@@ -9697,6 +9697,40 @@
     },
     {
         "type": "chat",
+        "id": "stealth/tinsel-alpha",
+        "name": "Tinsel Alpha",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "stepfun/step-3.7-flash",
         "name": "Step 3.7 Flash",
         "api": "anthropic-messages",
@@ -10633,7 +10667,7 @@
         "cost": {
             "input": 1.4,
             "output": 4.4,
-            "cacheRead": 0.14,
+            "cacheRead": 0.18,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
