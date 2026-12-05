@@ -1267,7 +1267,7 @@ final class RpcMode
         $encoded = [];
 
         foreach ($entries as $entry) {
-            $line = SessionEntries::encode($entry->message, $entry->id, $entry->parentId);
+            $line = SessionEntries::encode($entry->message, $entry->id, $entry->parentId, $entry->timestamp);
 
             if ($line !== null) {
                 $encoded[] = $line;
@@ -1299,7 +1299,7 @@ final class RpcMode
 
         foreach ($nodes as $node) {
             $id = (string) $node['id'];
-            $entry = SessionEntries::encode($node['message'], $id, $store->entry($id)['parent'] ?? null);
+            $entry = SessionEntries::encode($node['message'], $id, $store->entry($id)['parent'] ?? null, $store->entry($id)['timestamp'] ?? null);
 
             if ($entry === null) {
                 continue;
@@ -1361,7 +1361,7 @@ final class RpcMode
 
         $store = $this->session->store();
         $summaryId = $jump->summary === null ? null : $store?->entryOf($jump->summary);
-        $summaryEntry = $summaryId === null ? null : SessionEntries::encode($jump->summary, $summaryId, $store?->entry($summaryId)['parent'] ?? null);
+        $summaryEntry = $summaryId === null ? null : SessionEntries::encode($jump->summary, $summaryId, $store?->entry($summaryId)['parent'] ?? null, $store?->entry($summaryId)['timestamp'] ?? null);
 
         return [
             'cancelled' => $jump->cancelled,

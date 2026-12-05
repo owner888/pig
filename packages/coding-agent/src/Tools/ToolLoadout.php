@@ -312,7 +312,7 @@ final class ToolLoadout
      */
     public function apply(): void
     {
-        $active = $this->activeNames();
+        $active = $this->selectActiveNames();
         [$tools, $builtIn] = $this->built($active);
         $declared = $this->prepared($tools, $active);
         $this->agent->setTools($declared);
@@ -384,13 +384,25 @@ final class ToolLoadout
         $customNames = array_map(static fn (AgentTool $tool): string => $tool->definition()->name, $custom);
         $builtIn = array_values(array_filter($builtIn, static fn (string $name): bool => !in_array($name, $customNames, true)));
 
-        $tools = ExtensionGuardedTool::wrap([...ToolSet::create($this->cwd, $builtIn, $this->toolOptions !== null ? ($this->toolOptions)() : []), ...$custom], $this->extensionRunner);
+        $byName = [];
+        foreach ([...ToolSet::create($this->cwd, $builtIn, $this->toolOptions !== null ? ($this->toolOptions)() : []), ...$custom] as $tool) {
+            // One executable definition per name; custom registrations use the same first
+            // definition as CustomToolSet::find(), including a replacement of a built-in.
+            $byName[$tool->definition()->name] ??= $tool;
+        }
+        $ordered = [];
+        foreach (array_unique($names) as $name) {
+            if (isset($byName[$name])) {
+                $ordered[] = $byName[$name];
+            }
+        }
+        $tools = ExtensionGuardedTool::wrap($ordered, $this->extensionRunner);
 
         if ($this->resultImages !== null) {
             $tools = array_map(fn (AgentTool $tool): AgentTool => new ResultImagesTool($tool, $this->resultImages), $tools);
         }
 
-        return [$tools, $builtIn];
+        return [$tools, array_values(array_intersect($names, $builtIn))];
     }
 
     /**
@@ -429,8 +441,9 @@ final class ToolLoadout
         $hidden = [];
         $view = null;
 
-        foreach ($this->customTools->loaded() as $one) {
-            if ($one->tool->prepareLoadout === null || !in_array($one->tool->name, $active, true)) {
+        foreach ($active as $name) {
+            $definition = $this->customTools->find($name);
+            if ($definition?->prepareLoadout === null) {
                 continue;
             }
 
@@ -445,7 +458,7 @@ final class ToolLoadout
                     static fn (string $line): bool => $line !== '',
                 ))),
             );
-            $changes = ($one->tool->prepareLoadout)($view);
+            $changes = ($definition->prepareLoadout)($view);
 
             foreach ($changes['descriptions'] ?? [] as $name => $description) {
                 $descriptions[$name] = $description;
@@ -590,24 +603,32 @@ final class ToolLoadout
     /** Every registered tool's name, active or not. Upstream's `getAllTools()`, by name. @return list<string> */
     public function names(): array
     {
-        return [...$this->builtIn, ...$this->customTools->names()];
+        return array_values(array_unique([...$this->builtIn, ...$this->customTools->names()]));
+    }
+
+    /** @return list<string> The applied logical active set, before hiding declarations on the wire. */
+    public function activeNames(): array
+    {
+        return $this->promptOptions['selectedTools'] ?? [];
     }
 
     /**
-     * What the model is offered now. With no narrowed set, every registered tool that is active
-     * by default (`isActivatedByDefault()`).
-     *
+     * Resolve the next selection. Existing active names keep their order; newly selected names
+     * append in registry/request order, as upstream's `_applyToolLoadout()` does.
      * @return list<string>
      */
-    public function activeNames(): array
+    private function selectActiveNames(): array
     {
         // Upstream's `_applyToolLoadout()`: a `hidden` tool is never active, whoever names it, and
         // nor is one that is not activatable (`isActivatable()`).
         $visible = array_values(array_filter($this->names(), fn (string $name): bool => $this->exposure($name) !== 'hidden' && $this->isActivatable($name)));
 
-        return $this->active === null
+        $selected = $this->active === null
             ? array_values(array_filter($visible, $this->isActivatedByDefault(...)))
-            : array_values(array_filter($visible, fn (string $name): bool => in_array($name, $this->active, true)));
+            : array_values(array_intersect($this->active, $visible));
+        // Upstream #11495: an unchanged set in a different order is not a prompt change.
+        $previous = $this->activeNames();
+        return array_values(array_unique([...array_intersect($previous, $selected), ...$selected]));
     }
 
     /**
@@ -640,7 +661,9 @@ final class ToolLoadout
     public function setActive(array $names): void
     {
         $known = $this->names();
-        $this->active = array_values(array_unique(array_filter($names, static fn (string $name): bool => in_array($name, $known, true))));
+        $this->active = array_values(array_unique(array_filter($names, fn (string $name): bool =>
+            in_array($name, $known, true) && $this->exposure($name) !== 'hidden' && $this->isActivatable($name),
+        )));
         $this->apply();
     }
 
@@ -662,7 +685,11 @@ final class ToolLoadout
         // A custom declaration replaces a built-in of the same name in built(). Describe that
         // same definition rather than showing two contradictory sets of metadata.
         $builtIn = array_values(array_diff($this->builtIn, $this->customTools->names()));
-        $tools = [...ToolSet::create($this->cwd, $builtIn), ...$this->customTools->loaded()];
+        $customByName = [];
+        foreach ($this->customTools->loaded() as $registration) {
+            $customByName[$registration->tool->name] ??= $registration;
+        }
+        $tools = [...ToolSet::create($this->cwd, $builtIn), ...array_values($customByName)];
 
         return array_map(function (AgentTool|RegisteredTool $tool) use ($active): array {
             $custom = $tool instanceof RegisteredTool ? $tool->tool : null;

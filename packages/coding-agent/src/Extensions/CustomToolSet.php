@@ -130,12 +130,14 @@ final class CustomToolSet
     {
         $snippets = [];
         $guidelines = [];
+        $seen = [];
 
         foreach ($this->tools as $one) {
-            if ($names !== null && !in_array($one->tool->name, $names, true)) {
+            if (isset($seen[$one->tool->name]) || ($names !== null && !in_array($one->tool->name, $names, true))) {
                 continue;
             }
 
+            $seen[$one->tool->name] = true;
             if ($one->tool->promptSnippet !== null) {
                 $snippets[$one->tool->name] = $one->tool->promptSnippet;
             }

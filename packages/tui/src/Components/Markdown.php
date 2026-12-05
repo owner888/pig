@@ -113,6 +113,8 @@ final class Markdown implements Component
         private readonly ?DefaultTextStyle $defaultStyle = null,
         /** Render supported LaTeX math expressions as Unicode text — upstream's `renderLatex` option. */
         private readonly bool $renderLatex = true,
+        /** @var \Closure(string,int):string|null Transform the raw source with its actual content width. */
+        private readonly ?\Closure $transform = null,
     ) {
         // Not a default parameter: a theme is made of closures, and a default value has
         // to be a constant expression.
@@ -187,11 +189,13 @@ final class Markdown implements Component
             return $this->cachedLines;
         }
 
-        if (trim($this->text) === '') {
+        $contentWidth = max(1, $width - $this->paddingX * 2);
+        $text = $this->transform === null ? $this->text : ($this->transform)($this->text, $contentWidth);
+        if (trim($text) === '') {
             $this->blocks = [];
             $lines = [];
         } else {
-            $lines = $this->lines($width);
+            $lines = $this->lines($width, $contentWidth, $text);
         }
 
         $this->cachedText = $this->text;
@@ -202,10 +206,9 @@ final class Markdown implements Component
     }
 
     /** @return list<string> */
-    private function lines(int $width): array
+    private function lines(int $width, int $contentWidth, string $text): array
     {
-        $contentWidth = max(1, $width - $this->paddingX * 2);
-        $tokens = $this->tokens();
+        $tokens = $this->tokens($text);
         $blank = $this->pad('', $width);
         $lines = array_fill(0, $this->paddingY, $blank);
         $previous = $this->blocks;
@@ -280,10 +283,8 @@ final class Markdown implements Component
     }
 
     /** @return list<array{0: BlockToken, 1: string}> each top-level block and its source */
-    private function tokens(): array
+    private function tokens(string $text): array
     {
-        $text = $this->text;
-
         if (isset(self::$tokens[$text])) {
             $tokens = self::$tokens[$text];
             // To the end: the most recently used are the last to go.

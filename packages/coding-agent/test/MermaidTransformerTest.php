@@ -50,16 +50,16 @@ final class MermaidTransformerTest extends TestCase
         $mode = 'final';
         $transform = MermaidTransformer::create(static function () use (&$mode): string {
             return $mode;
-        }, static fn (): int => 80);
+        });
 
-        $this->assertSame(self::FLOW, $transform(self::FLOW, ['role' => 'assistant', 'isStreaming' => true]), 'final waits for the end');
-        $this->assertNotSame(self::FLOW, $transform(self::FLOW, ['role' => 'assistant', 'isStreaming' => false]));
+        $this->assertSame(self::FLOW, $transform(self::FLOW, ['messageType' => 'assistant', 'isStreaming' => true, 'availableWidth' => 80]), 'final waits for the end');
+        $this->assertNotSame(self::FLOW, $transform(self::FLOW, ['messageType' => 'assistant', 'isStreaming' => false, 'availableWidth' => 80]));
 
         $mode = 'streaming';
-        $this->assertNotSame(self::FLOW, $transform(self::FLOW, ['role' => 'assistant', 'isStreaming' => true]));
+        $this->assertNotSame(self::FLOW, $transform(self::FLOW, ['messageType' => 'assistant', 'isStreaming' => true, 'availableWidth' => 80]));
 
         $mode = 'off';
-        $this->assertSame(self::FLOW, $transform(self::FLOW, ['role' => 'user', 'isStreaming' => false]));
+        $this->assertSame(self::FLOW, $transform(self::FLOW, ['messageType' => 'user', 'isStreaming' => false, 'availableWidth' => 80]));
     }
 
     public function testWhatCannotBeDrawnOrDoesNotFitIsLeftAsWritten(): void

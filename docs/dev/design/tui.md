@@ -248,11 +248,25 @@ One more difference, in the flowchart grammar: pig takes spaces around a node's 
 `MermaidTransformer` is upstream's `components/mermaid.ts`: first among the Markdown transformers
 (`InteractiveMode::markdownTransformers()`), each row a code span joined by hard breaks, the block
 left as written when `markdown.mermaid` is `off`, while streaming under `final`, when it cannot be
-drawn, or when it is wider than the terminal less the padding. **Top level is a fence at column 0**:
+drawn, or when it is wider than the actual Markdown content width. **Top level is a fence at column 0**:
 pig's Markdown lexer keeps no raw text, which upstream's `marked` tokens are re-joined from, and a
 column-0 fence is never inside a list, a quote or indented code. The rows are coloured by `Ansi::toAnsi()` with
 the theme's colour per role, so a `classDef` the author wrote wins over the theme; a link stays only
 on label text, and only where the terminal shows OSC 8 links.
+
+`Markdown`'s optional transform is applied in `render()`, after its own padding and after any
+parent box padding. Its raw text and render-width cache remain the same cache; tokens use the
+transformed source. `MarkdownTransform::create()` supplies upstream's `messageType`, `isStreaming`,
+`availableWidth` and optional persisted entry metadata, with no `role` alias. Assistant streaming
+is explicit in message start/update/end, because PHP `AssistantMessage.stopReason` is never null.
+The final unchanged text invalidates the previous streaming render once. A summary/skill prefix
+is added after the transform, so the extension never sees pig's header.
+
+Session entries retain their exact on-disk ISO timestamp. `SessionManager` remembers source IDs
+by object identity (a weak map), including the actual clones produced by context edits and
+compaction projection. Replay uses that provenance, not text or timestamp matching; ambiguous,
+unwritten or synthetic-ID messages get no invented metadata. Live components have no replay
+metadata. RPC entry serialization also preserves the stored timestamp.
 
 ## Extension custom overlays
 

@@ -9,9 +9,8 @@ namespace Pig\CodingAgent\Session;
  *
  * Upstream's `SessionEntry`. pig keeps an entry's *content* as the object it decodes to —
  * a message, a `CompactionEntry`, a `ModelChangeEntry`, a `LabelEntry` — rather than as a tagged
- * record with a `type`, so the type here is the class of `$message`. What this adds is the two
- * facts the content alone does not carry and an extension reading a branch needs: which entry it
- * is (`firstKeptEntryId` names one) and which one came before it.
+ * record with a `type`, so the type here is the class of `$message`. It carries the entry ID,
+ * parent ID and exact persisted timestamp, distinct from the payload's message timestamp.
  *
  * Handed to hooks as `session_before_compact`'s `branchEntries` and `session_before_tree`'s
  * `preparation->entriesToSummarize`, and taken by `Compaction::prepareCompaction()` and
@@ -29,6 +28,8 @@ final readonly class SessionEntry
         public string $id,
         public ?string $parentId,
         public mixed $message,
+        /** Exact persisted ISO timestamp; null for fixtures or legacy entries without one. */
+        public ?string $timestamp = null,
     ) {
     }
 }

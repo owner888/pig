@@ -6,7 +6,7 @@ Extensions execute directly inside the pig process with the same permissions. Th
 
 ### 8. Transform Markdown Before It Is Drawn (`registerMarkdownTransformer`)
 
-A transformer rewrites Markdown just before the terminal draws it; the session and the model still see the original. It is handed the Markdown and `['messageType' => …, 'isStreaming' => …]` and returns Markdown. By default it runs on the transcript's user, assistant and thinking text; `messageTypes` lists the surfaces instead: `user`, `assistant`, `assistant-thinking`, `custom` (custom messages without a renderer, expanded skill blocks), `summary` (expanded branch and compaction summaries) and `changelog` (What's New, `/changelog`, Extension Updates).
+A transformer rewrites Markdown just before the terminal draws it; the session and the model still see the original. It receives the source Markdown and a context array (`messageType`, `isStreaming`, `availableWidth`, optional `messageId` and `timestamp`) and returns Markdown. `availableWidth` is the actual content width after all component padding. When rendering a persisted entry, `messageId` and the exact ISO entry `timestamp` identify its source; they are absent for live messages without replay metadata. Use `messageType`, not the removed `role` alias. By default it runs on the transcript's user, assistant and thinking text; `messageTypes` lists the surfaces instead: `user`, `assistant`, `assistant-thinking`, `custom` (custom messages without a renderer, expanded skill blocks), `summary` (expanded branch and compaction summaries) and `changelog` (What's New, `/changelog`, Extension Updates).
 
 ```php
 // Show :warning: shortcodes in changelogs as a symbol.
@@ -16,7 +16,7 @@ $pig->registerMarkdownTransformer(
 );
 ```
 
-An extension has one transformer; registering again replaces it. One that throws is skipped and the next runs on what came before. It runs on every redraw, streaming updates included, so keep it cheap.
+An extension has one transformer; registering again replaces it. One that throws is skipped and the next runs on what came before. It runs when the source, width, streaming state or renderer is invalidated; unchanged frames reuse the rendered result. Keep it cheap. Headers of expanded skill blocks and summaries are not passed to the transformer.
 
 ### 9. Report a Plan's Usage (`registerUsage`)
 
@@ -278,7 +278,9 @@ To withdraw a registered tool, register the same name again with `exposure: 'hid
 
 Pass `defaultActive: false` to register a tool inactive, as `codemode` is: it stays off until `--tools`, `defaultTools` or `setActiveTools()` names it. Returning `new AgentToolResult(..., terminate: true)` from `execute` ends the agent loop after the tool batch completes (when every call in the batch returned `terminate: true`), without making another model call.
 
-While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->isPartial` is true.
+A tool may return `new AgentToolResult($content, $details, isError: true)` instead of throwing. The failed outcome keeps the original content blocks, details, usage and structured content. A `tool_result` hook receives `isError`, `structuredContent` and `usage` and may replace a returned result's content/details/structured content/usage; replacing content alone drops stale structured content. pig deliberately does not allow a result hook to turn an actual failure into success. Exceptions remain supported, and pre-aborted nested calls do not reach guards.
+
+While it runs, a tool reports through `$onUpdate(new AgentToolResult([new TextContent('Fetched 2/4 URLs...')], ['progress' => 0.5]))`: a `progress` from 0 to 1 in `details` is drawn as a bar with the text's first line, `[█████░░░░░] Fetched 2/4 URLs...` in the terminal and a bar under the tool's card in `pig web`. A tool with its own `renderResult` gets the bar by returning `null` while `$options->isPartial` is true. Retained progress callbacks invoked after execution settles are ignored, including during result hooks.
 
 ### Tool metadata
 
@@ -288,7 +290,7 @@ A `ToolDefinition` may declare `annotations: ['readOnlyHint' => true, 'openWorld
 
 `Skill` and `PromptTemplate` now use `sourceInfo` instead of their old `source` label. Direct construction takes the metadata array; the display label is derived from it. Package, project, user, CLI and `resources_discover` paths retain their source through directory expansion and reload (`extension:<name>` for contributed resources). `Skill.baseDir` remains the skill file's directory, while `sourceInfo.baseDir` is the resource source's base directory. `Theme.sourceInfo` is available on loaded themes (optional for in-memory themes); `getAllThemes()` still lists names and file paths. Theme selection respects the resolved resource order and disabled patterns, also for package themes selected at CLI startup.
 
-`prepareLoadout` receives the registered/declared/callable lists and upstream's `getExposure($name)`, `getNamespace($name)` and `getPromptGuidelines($name)` queries. The last returns normalized guidelines for that particular registered tool. Tools in a model batch still execute sequentially in pig; upstream's parallel `executionMode` override is not yet supported.
+`prepareLoadout` receives the registered/declared/callable lists and upstream's `getExposure($name)`, `getNamespace($name)` and `getPromptGuidelines($name)` queries. The last returns normalized guidelines for that particular registered tool. `getActiveTools()` returns the applied logical active set, as upstream does before request projection: tools whose declarations are suppressed by `prepareLoadout.hiddenDeclarations` remain selected. They are not offered as direct model calls in pig, and their callable exposure is unchanged. `exposure: 'hidden'` is different and cannot be activated. `setActiveTools()` keeps the order of still-selected names and appends newly selected ones; reordering an unchanged set has no effect. Tools in a model batch still execute sequentially in pig; upstream's parallel `executionMode` override is not yet supported.
 
 ### Custom rendering
 

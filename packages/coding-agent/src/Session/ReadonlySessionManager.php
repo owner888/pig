@@ -51,7 +51,7 @@ final readonly class ReadonlySessionManager
     {
         $entry = $this->manager->entry($id);
 
-        return $entry === null ? null : new SessionEntry($id, $entry['parent'], $entry['message']);
+        return $entry === null ? null : new SessionEntry($id, $entry['parent'], $entry['message'], $entry['timestamp']);
     }
 
     public function getLabel(string $id): ?string

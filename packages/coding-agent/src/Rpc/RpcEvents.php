@@ -146,7 +146,7 @@ final class RpcEvents
 
             $event instanceof EntryAppendedEvent => [
                 'type' => 'entry_appended',
-                'entry' => SessionEntries::encode($event->entry->message, $event->entry->id, $event->entry->parentId),
+                'entry' => SessionEntries::encode($event->entry->message, $event->entry->id, $event->entry->parentId, $event->entry->timestamp),
             ],
 
             $event instanceof ThinkingLevelChangedEvent => [
@@ -330,6 +330,7 @@ final class RpcEvents
             'content' => SessionCodec::encodeContent($result->content),
             'details' => SessionCodec::plain($result->details),
             ...($result->usage === null ? [] : ['usage' => MessageJson::encodeUsage($result->usage)]),
+            ...($result->isError === null ? [] : ['isError' => $result->isError]),
         ];
     }
 

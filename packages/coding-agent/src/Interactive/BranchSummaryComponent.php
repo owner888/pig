@@ -42,8 +42,11 @@ final class BranchSummaryComponent extends Container
         /** `keyText("app.tools.expand")`, for the collapsed line. */
         private readonly string $expandKey = 'ctrl+o',
         /** @var list<\Closure(string, array<string, mixed>): mixed> the Markdown transformers, run on the summary as `summary` */
-        private readonly array $transformers = [],
+        array $transformers = [],
+        ?string $messageId = null,
+        ?string $timestamp = null,
     ) {
+        $transform = MarkdownTransform::create($transformers, 'summary', messageId: $messageId, timestamp: $timestamp);
         $this->box = new Box($outputPad, 1, static fn (string $text): string => Themes::theme()->bg('customMessageBg', $text));
         $this->label = new Text('', 0, 0);
         $this->detail = new Text('', 0, 0);
@@ -53,6 +56,7 @@ final class BranchSummaryComponent extends Container
             0,
             Themes::getMarkdownTheme(),
             new DefaultTextStyle(colour: static fn (string $text): string => Themes::theme()->fg('customMessageText', $text)),
+            transform: static fn (string $text, int $width): string => "**Branch Summary**\n\n" . $transform($text, $width),
         );
 
         $this->addChild(new Spacer(1));
@@ -89,7 +93,7 @@ final class BranchSummaryComponent extends Container
         $this->box->addChild(new Spacer(1));
 
         if ($expanded) {
-            $this->body->setText("**Branch Summary**\n\n" . MarkdownTransform::apply($this->transformers, $this->summary->summary, 'summary'));
+            $this->body->setText($this->summary->summary);
             $this->box->addChild($this->body);
 
             return;

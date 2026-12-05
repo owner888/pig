@@ -699,7 +699,7 @@ final class AgentLoop
                 // the tool or running it — and so without the extension guards an extension wraps
                 // around `execute()`, which would ask permission for a call that will not run.
                 if ($signal?->aborted() === true) {
-                    $result = new AgentToolResult([new TextContent('Operation aborted')]);
+                    $result = new AgentToolResult([new TextContent('Operation aborted')], isError: true);
                     $isError = true;
                 // `resume()`'s call that may have been running when the process stopped: not run again
                 // unless its tool says so, and answered with what it had printed and that it stopped.
@@ -707,7 +707,7 @@ final class AgentLoop
                     $result = new AgentToolResult([
                         ...($soFar->content ?? []),
                         new TextContent("Tool {$toolCall->name} was interrupted and may have partially run"),
-                    ], $soFar?->details);
+                    ], $soFar?->details, isError: true);
                     $isError = true;
                 } else {
                     if ($tool === null) {
@@ -717,7 +717,8 @@ final class AgentLoop
                     $arguments = ToolArguments::validate($tool->definition(), ToolArguments::prepare($tool, $toolCall));
 
                     $startedAt = hrtime(true);
-                    $result = $tool->execute(
+                    $result = ToolExecution::run(
+                        $tool,
                         $toolCall->id,
                         $arguments,
                         $signal,
@@ -731,15 +732,14 @@ final class AgentLoop
                         },
                     );
                     $durationMs = self::elapsedMs($startedAt);
+                    $isError = $result->isError === true;
                 }
             } catch (Throwable $error) {
                 $durationMs = $startedAt === null ? null : self::elapsedMs($startedAt);
                 // A failing tool is something the model can read and work around, not
                 // something that ends the run. An `AgentError` may carry what the UI should
                 // still be shown of the failure.
-                $result = $error instanceof AgentError
-                    ? new AgentToolResult([new TextContent($error->getMessage())], $error->details, $error->usage, $error->structuredContent)
-                    : new AgentToolResult([new TextContent($error->getMessage())]);
+                $result = AgentToolResult::fromThrowable($error);
                 $isError = true;
             }
 
@@ -767,7 +767,7 @@ final class AgentLoop
                 $allTerminated = false;
                 $results[] = self::toolResult(
                     $skipped,
-                    new AgentToolResult([new TextContent('Skipped due to queued user message.')]),
+                    new AgentToolResult([new TextContent('Skipped due to queued user message.')], isError: true),
                     true,
                     $emit,
                     announce: true,
@@ -796,7 +796,7 @@ final class AgentLoop
             $toolCall,
             new AgentToolResult([new TextContent(
                 "Tool call \"{$toolCall->name}\" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.",
-            )]),
+            )], isError: true),
             true,
             $emit,
             announce: true,

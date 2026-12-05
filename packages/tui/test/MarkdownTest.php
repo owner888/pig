@@ -646,6 +646,23 @@ final class MarkdownTest extends TestCase
         $this->assertStringContainsString('Other', implode('', $markdown->render(40)));
     }
 
+    public function testTransformUsesTheActualContentWidthAndRawTextAcrossRenders(): void
+    {
+        $widths = [];
+        $markdown = new Markdown('source', 2, 0, transform: static function (string $text, int $width) use (&$widths): string {
+            $widths[] = $width;
+            return $text . ' width=' . $width;
+        });
+        $this->assertStringContainsString('source width=36', implode('', $markdown->render(40)));
+        $markdown->render(40);
+        $this->assertSame([36], $widths);
+        $markdown->setPaddingX(3);
+        $this->assertStringContainsString('source width=34', implode('', $markdown->render(40)));
+        $this->assertStringContainsString('source width=20', implode('', $markdown->render(26)));
+        $this->assertSame([36, 34, 20], $widths);
+        $this->assertSame('source', $markdown->text());
+    }
+
     // ---- LaTeX math (upstream's `markdown.test.ts`, "LaTeX math") ----------------------
 
     /** @return list<string> */

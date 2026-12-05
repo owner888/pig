@@ -42,7 +42,7 @@ final readonly class ExtensionToolContext extends ExtensionContext
         if ($this->session === null) {
             return new AgentToolCallOutcome(
                 new ToolCall("{$this->callerId}/?", $name, $arguments),
-                new AgentToolResult([new TextContent('Nested tool calls need a session.')]),
+                new AgentToolResult([new TextContent('Nested tool calls need a session.')], isError: true),
                 true,
             );
         }

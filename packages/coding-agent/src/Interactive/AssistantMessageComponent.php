@@ -88,6 +88,9 @@ final class AssistantMessageComponent extends Container
         ?string $hiddenThinkingLabel = null,
         /** Upstream's `outputPad`: the blank column either side of the text. */
         private int $outputPad = 1,
+        private readonly ?string $messageId = null,
+        private readonly ?string $timestamp = null,
+        private bool $isStreaming = false,
     ) {
         $this->hiddenThinkingLabel = $hiddenThinkingLabel;
         $this->content = new Container();
@@ -149,9 +152,20 @@ final class AssistantMessageComponent extends Container
         }
     }
 
-    public function update(AssistantMessage $message): void
+    public function update(AssistantMessage $message, ?bool $isStreaming = null): void
     {
+        $isStreaming ??= $this->isStreaming;
+        $streamingChanged = $this->isStreaming !== $isStreaming;
+        $this->isStreaming = $isStreaming;
         $this->lastMessage = $message;
+        if ($streamingChanged) {
+            // A final delta can have identical text: the transform context itself changed.
+            foreach ($this->built as [, $child]) {
+                if ($child instanceof Markdown) {
+                    $child->invalidate();
+                }
+            }
+        }
         $this->slot = 0;
         $this->hasToolCalls = false;
         foreach ($message->content as $block) {
@@ -167,11 +181,7 @@ final class AssistantMessageComponent extends Container
             if ($block instanceof TextContent && trim($block->text) !== '') {
                 // paddingY = 0: a tool execution follows immediately after, and a blank
                 // line between the sentence and the tool it describes reads as a gap.
-                $saidText = trim($block->text);
-                $isStreaming = $message->stopReason === null;
-                $saidText = MarkdownTransform::apply($this->transformers, $saidText, 'assistant', $isStreaming);
-
-                $parts = self::extractInlineThinking($saidText);
+                $parts = self::extractInlineThinking(trim($block->text));
                 foreach ($parts as $part) {
                     $partText = trim($part['text']);
                     if ($partText === '') {
@@ -184,7 +194,9 @@ final class AssistantMessageComponent extends Container
                         continue;
                     }
 
-                    $said = $this->keepVisible('said', fn (): Component => new Markdown('', $this->outputPad, 0, Themes::getMarkdownTheme()));
+                    $said = $this->keepVisible('said', fn (): Component => new Markdown('', $this->outputPad, 0, Themes::getMarkdownTheme(),
+                        transform: MarkdownTransform::create($this->transformers, 'assistant', fn (): bool => $this->isStreaming, $this->messageId, $this->timestamp),
+                    ));
 
                     if ($said instanceof Markdown) {
                         $said->setText($partText);
@@ -275,10 +287,11 @@ final class AssistantMessageComponent extends Container
             0,
             Themes::getMarkdownTheme(),
             new DefaultTextStyle(colour: static fn (string $text): string => Themes::theme()->fg('thinkingText', $text), italic: true),
+            transform: MarkdownTransform::create($this->transformers, 'assistant-thinking', fn (): bool => $this->isStreaming, $this->messageId, $this->timestamp),
         ));
 
         if ($thought instanceof Markdown) {
-            $thought->setText(MarkdownTransform::apply($this->transformers, $thinking, 'assistant-thinking', $this->lastMessage?->stopReason === null));
+            $thought->setText($thinking);
         }
 
         // Only above something: a thought that ends the message leaves no hole under it.

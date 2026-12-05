@@ -229,6 +229,57 @@ final class AgentLoopTest extends TestCase
         $this->assertInstanceOf(AssistantMessage::class, $messages[3]);
     }
 
+    public function testReturnedToolFailureKeepsItsBlocksDetailsAndUsageAndIgnoresLateUpdates(): void
+    {
+        $retained = null;
+        $usage = new Usage(input: 4, output: 2);
+        $tool = new ScriptedTool('read', static function (array $args, ?Closure $update) use (&$retained, $usage): AgentToolResult {
+            $retained = $update;
+            $update(new AgentToolResult([new TextContent('working')]));
+            return new AgentToolResult([new TextContent('partial failure'), new \Pig\Ai\ImageContent('AAAA', 'image/png')],
+                ['diagnostic' => 'fixture'], $usage, ['machine' => 'fixture'], isError: true);
+        });
+        [$events, $messages] = $this->drive(
+            [$this->wantsTool('read', ['path' => '/tmp/a']), $this->answer('handled')],
+            [new UserMessage('go')], tools: [$tool],
+            getSteeringMessages: static function () use (&$retained): array {
+                $retained?->__invoke(new AgentToolResult([new TextContent('late update')]));
+                return [];
+            },
+        );
+        $result = $messages[2];
+        $this->assertInstanceOf(ToolResultMessage::class, $result);
+        $this->assertTrue($result->isError);
+        $this->assertSame('partial failure', $result->content[0]->text);
+        $this->assertInstanceOf(\Pig\Ai\ImageContent::class, $result->content[1]);
+        $this->assertSame(['diagnostic' => 'fixture'], $result->details);
+        $this->assertSame($usage, $result->usage);
+        $this->assertCount(1, array_keys($events, 'ToolExecutionUpdateEvent', true));
+        $this->assertCount(1, array_keys($events, 'ToolExecutionEndEvent', true));
+        $this->assertInstanceOf(AssistantMessage::class, $messages[3]);
+    }
+
+    public function testExecutionWaitsForAcceptedProgressBeforeReturningTheFinalResult(): void
+    {
+        $events = [];
+        Async::run(static function () use (&$events): void {
+            $started = new \Pig\Async\Deferred();
+            $tool = new ScriptedTool('fixture', static function (array $args, Closure $update) use ($started): AgentToolResult {
+                Async::spawn(static fn () => $update(new AgentToolResult([new TextContent('progress')])));
+                $started->future->await();
+                return new AgentToolResult([new TextContent('done')]);
+            });
+            \Pig\Agent\ToolExecution::run($tool, 'fixture', [], null, static function () use (&$events, $started): void {
+                $events[] = 'update started';
+                $started->complete(null);
+                Async::delay(0.001);
+                $events[] = 'update finished';
+            });
+            $events[] = 'final result';
+        });
+        $this->assertSame(['update started', 'update finished', 'final result'], $events);
+    }
+
     public function testAToolThatIsNotThereIsReportedTheSameWay(): void
     {
         [, $messages] = $this->drive(

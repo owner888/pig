@@ -755,3 +755,21 @@ quant needs no default initialization write because it already merges defaults i
 **Tests**: `SettingsTest::testSnapshotPreservesBothScopesButHasNoPersistentPaths`,
 `testSnapshotDoesNotShareNestedReferencesWithAnInMemoryCaller`, and
 `ExtensionApiTest::testTheSettingsAndTheSessionAreReachableOnceWired`.
+
+## Active tool order was registry order rather than applied selection order
+
+**Symptom**: activating a previously inactive name that appeared earlier in the registry moved
+existing tools in the provider-visible order. A rejected hidden name could be remembered in the
+requested selection and become selected if its definition was later registered as deferred.
+Duplicate registrations could describe a different definition from the one the runtime used.
+
+**Rule**: `ToolLoadout::activeNames()` is the last applied logical selection. Rebuild selection
+in retained-name order and append newly selected eligible names (upstream #11495). Suppressed
+`prepareLoadout` declarations remain selected, as upstream does before wire projection, but
+pig still excludes them from its native execution list. Reject hidden/non-activatable names
+instead of storing them as latent requests. Use the same winning definition for execution,
+metadata and prompt contributions. Pending restore state remains separate.
+
+**Tests**: `ExtensionContextTest::testSetActiveToolsNarrowsTheOfferedToolsAndPreservesRegisteredSet`,
+`testDuplicateCustomRegistrationsUseTheSameWinningDefinitionForPromptAndExecution`, and
+`ToolExposureTest::testARejectedHiddenNameDoesNotBecomeSelectedWhenItIsLaterRegisteredDeferred`.

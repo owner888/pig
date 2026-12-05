@@ -116,7 +116,7 @@ final class ToolSearchExtensionTest extends TestCase
             self::tool('secret_issue', 'Get an issue nobody may see.', 'hidden'),
         ]);
         $session->setActiveTools([...$session->activeTools(), 'tool_search']);
-        $this->assertSame(['read', 'tool_search', 'weather'], $session->activeTools(), 'only a direct or model-only tool is activated by registering it');
+        $this->assertSame(['read', 'weather', 'tool_search'], $session->activeTools(), 'newly activated tools append to the existing set');
 
         // A direct tool is not a candidate, even when it matches.
         $none = self::search($set, ['query' => 'weather forecast']);
@@ -126,7 +126,7 @@ final class ToolSearchExtensionTest extends TestCase
         $found = self::search($set, ['query' => 'issue']);
         $this->assertSame("Loaded 1 tool. They are available from your next call:\n- gh_get_issue: Get a GitHub issue by number.", $found->content[0]->text, 'a hidden tool is never found');
         $this->assertSame(['loaded' => ['gh_get_issue']], $found->details);
-        $this->assertSame(['read', 'tool_search', 'gh_get_issue', 'weather'], $session->activeTools());
+        $this->assertSame(['read', 'weather', 'tool_search', 'gh_get_issue'], $session->activeTools());
 
         // An active one is not found again; the namespace is searched too, and only the first line is shown.
         $this->assertSame('No matching tools found.', self::search($set, ['query' => 'issue'])->content[0]->text);

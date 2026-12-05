@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Pig\Agent;
 
+use Pig\Ai\TextContent;
 use Pig\Ai\Usage;
+use Throwable;
 
 /**
  * What a tool produced.
@@ -34,6 +36,16 @@ final readonly class AgentToolResult
         public ?Usage $usage = null,
         public mixed $structuredContent = null,
         public ?bool $terminate = null,
+        /** Upstream's non-throwing failure result; content and details remain intact. */
+        public ?bool $isError = null,
     ) {
+    }
+
+    /** The same failed-result shape used by native and nested call finalization. */
+    public static function fromThrowable(Throwable $error): self
+    {
+        return $error instanceof AgentError
+            ? new self([new TextContent($error->getMessage())], $error->details, $error->usage, $error->structuredContent, isError: true)
+            : new self([new TextContent($error->getMessage())], isError: true);
     }
 }

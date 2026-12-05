@@ -11,7 +11,7 @@ use Pig\Agent\AgentToolResult;
 use Pig\Agent\PreparesArguments;
 use Pig\Agent\ReplayableTool;
 use Pig\Agent\ToolReplay;
-use Pig\Ai\TextContent;
+use Pig\Agent\ToolExecution;
 use Pig\Ai\Tool;
 use Pig\Async\AbortSignal;
 use Pig\CodingAgent\Extensions\Events\ToolCallEvent;
@@ -98,37 +98,32 @@ final readonly class ExtensionGuardedTool implements AgentTool, ReplayableTool, 
         $arguments = $this->guard($name, $toolCallId, $arguments, $parentToolCallId);
 
         try {
-            $result = $this->tool->execute($toolCallId, $arguments, $signal, $onUpdate);
+            $result = ToolExecution::run($this->tool, $toolCallId, $arguments, $signal, $onUpdate);
         } catch (Throwable $error) {
             // Failures are shown to the hooks too — a hook that counts what goes wrong
             // cannot do it from the successes — and then rethrown unchanged, because the
             // loop is what decides what a failed tool means.
-            $this->announce($name, $toolCallId, $arguments, [new TextContent($error->getMessage())], null, true, $parentToolCallId);
+            $this->announce($name, $toolCallId, $arguments, AgentToolResult::fromThrowable($error), $parentToolCallId);
 
             throw $error;
         }
 
-        $answer = $this->announce($name, $toolCallId, $arguments, $result->content, $result->details, false, $parentToolCallId);
+        $answer = $this->announce($name, $toolCallId, $arguments, $result, $parentToolCallId);
 
         if ($answer === null) {
             return $result;
         }
 
-        // `isError` is not on AgentToolResult — the loop decides that from whether
-        // execute() threw — so a hook that sets it has to raise it the same way.
-        if ($answer->isError === true) {
-            throw new AgentError(self::text($answer->content ?? $result->content));
-        }
-
-        // Upstream's `afterResult.structuredContent ?? (afterResult.content ? undefined :
-        // result.structuredContent)`: a hook that replaced the content drops the structured
-        // result, which may no longer describe it. A hook here cannot supply one of its own.
+        // Upstream's afterResult structured-content rule: replacing the model-facing content
+        // drops stale structured data unless the hook supplies its replacement. Keep pig's
+        // deliberate rule that a result hook cannot erase an actual failure.
         return new AgentToolResult(
             $answer->content ?? $result->content,
             $answer->details ?? $result->details,
-            $result->usage,
-            $answer->content === null ? $result->structuredContent : null,
+            $answer->usage ?? $result->usage,
+            $answer->structuredContent ?? ($answer->content === null ? $result->structuredContent : null),
             $result->terminate,
+            isError: $result->isError === true ? true : ($answer->isError ?? $result->isError),
         );
     }
 
@@ -168,16 +163,13 @@ final readonly class ExtensionGuardedTool implements AgentTool, ReplayableTool, 
     }
 
     /**
-     * @param array<string, mixed>      $arguments
-     * @param list<\Pig\Ai\UserContent> $content
+     * @param array<string, mixed> $arguments
      */
     private function announce(
         string $name,
         string $toolCallId,
         array $arguments,
-        array $content,
-        mixed $details,
-        bool $isError,
+        AgentToolResult $result,
         ?string $parentToolCallId = null,
     ): ?Results\ToolResultEventResult {
         if (!$this->extensionRunner->hasHandlers('tool_result')) {
@@ -185,21 +177,8 @@ final readonly class ExtensionGuardedTool implements AgentTool, ReplayableTool, 
         }
 
         return $this->extensionRunner->emitToolResult(
-            new ToolResultEvent($name, $toolCallId, $arguments, $content, $details, $isError, $parentToolCallId),
+            new ToolResultEvent($name, $toolCallId, $arguments, $result->content, $result->details,
+                $result->isError === true, $parentToolCallId, $result->structuredContent, $result->usage),
         );
-    }
-
-    /** @param list<\Pig\Ai\UserContent> $content */
-    private static function text(array $content): string
-    {
-        $parts = [];
-
-        foreach ($content as $piece) {
-            if ($piece instanceof TextContent) {
-                $parts[] = $piece->text;
-            }
-        }
-
-        return $parts === [] ? 'Tool failed' : implode("\n", $parts);
     }
 }

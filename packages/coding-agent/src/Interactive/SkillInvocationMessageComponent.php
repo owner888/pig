@@ -34,6 +34,8 @@ final class SkillInvocationMessageComponent extends Container
         int $outputPad = 1,
         /** @var list<\Closure(string, array<string, mixed>): mixed> the Markdown transformers, run on the content as `custom` */
         private readonly array $transformers = [],
+        private readonly ?string $messageId = null,
+        private readonly ?string $timestamp = null,
     ) {
         $this->box = new Box($outputPad, 1, static fn (string $text): string => Themes::theme()->bg('customMessageBg', $text));
         $this->addChild(new Spacer(1));
@@ -75,12 +77,14 @@ final class SkillInvocationMessageComponent extends Container
             $this->box->addChild(new Text($label, 0, 0));
 
             $header = "**{$this->skillBlock->name}**\n\n";
+            $transform = MarkdownTransform::create($this->transformers, 'custom', messageId: $this->messageId, timestamp: $this->timestamp);
             $this->box->addChild(new Markdown(
-                $header . MarkdownTransform::apply($this->transformers, $this->skillBlock->content, 'custom'),
+                $this->skillBlock->content,
                 0,
                 0,
                 Themes::getMarkdownTheme(),
                 new DefaultTextStyle(colour: static fn (string $text): string => Themes::theme()->fg('customMessageText', $text)),
+                transform: static fn (string $text, int $width): string => $header . $transform($text, $width),
             ));
         } else {
             $line = Themes::theme()->fg('customMessageLabel', Style::bold('[skill]') . ' ')

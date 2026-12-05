@@ -910,3 +910,24 @@ calls `setsid()` in the child before exec, detaching `/dev/tty`.
   `ENXIO`) and leads its own process group (`Process::killTree()` signals `-$pid` too).
 - Tests: `BashToolTest::testACommandHasNoControllingTerminalToCorruptTheTuiScreen`.
 
+## A tool's final result discarded its flags or was followed by retained progress
+
+**Symptom**: an MCP failure with image content became only exception text; normalization of a
+result's images dropped termination metadata; a retained update callback could draw progress after
+its tool had returned (including while a result hook ran).
+
+**Cause**: failure was inferred only from exceptions, wrappers reconstructed incomplete result
+objects, and raw execute callbacks had no lifetime boundary.
+
+**Rule**: returned `AgentToolResult.isError` is read by native and nested finalization; preserve all
+result fields when rebuilding content. `ToolExecution::run()` closes each raw callback when the
+execute returns or throws, and drains accepted in-flight updates before finalization, outside
+its `finally` (a force-closed fiber cannot await there). A pre-aborted call never asks permission.
+An actual failure cannot be cleared by a result hook; a thrown error remains the same exception.
+
+**Tests**: `AgentLoopTest::testReturnedToolFailureKeepsItsBlocksDetailsAndUsageAndIgnoresLateUpdates`,
+`testExecutionWaitsForAcceptedProgressBeforeReturningTheFinalResult`,
+`ExtensionRunnerTest::testReturnedFailureReachesResultHooksAndCannotBeClearedByThem`,
+`testImageNormalizationKeepsErrorAndTerminationFlags`, and
+`ExtensionContextTest::testReturnedNestedFailureKeepsStructuredResultAndPreAbortedCallsNeverReachTheGuard`.
+

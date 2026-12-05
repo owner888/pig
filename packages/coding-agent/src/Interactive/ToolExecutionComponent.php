@@ -331,7 +331,7 @@ final class ToolExecutionComponent extends Container
     public function updateResult(AgentToolResult $result, bool $failed = false, bool $partial = false, ?int $durationMs = null): void
     {
         $this->result = $result;
-        $this->failed = $failed;
+        $this->failed = $failed || $result->isError === true;
         $this->partial = $partial;
         $this->durationMs = $partial ? null : $durationMs;
         if (!$partial || $failed) {
@@ -344,7 +344,7 @@ final class ToolExecutionComponent extends Container
     public function fail(string $message): void
     {
         $this->endedAt ??= microtime(true);
-        $this->updateResult(new AgentToolResult([new TextContent($message)]), true);
+        $this->updateResult(new AgentToolResult([new TextContent($message)], isError: true), true);
     }
 
     /** Redrawn so a theme change reaches the text drawn into it, as upstream's `invalidate()` does. */

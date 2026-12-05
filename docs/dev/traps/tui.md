@@ -2350,3 +2350,24 @@ a runtime clears even an empty set of extension theme contributions.
 **Tests**: `ThemePickerTest::testResolvedThemesKeepTheWinningSourceAndDoNotRescanDisabledFiles`,
 `ThemeWatcherTest::testReloadsAnEditedCustomThemeAndReportsABrokenEdit`, and
 `CodingAgentSessionTest::testAnExtensionsOwnDirectoriesJoinTheSessionAfterSessionStart`.
+
+## Markdown transforms ran before the width and streaming state were known
+
+**Symptom**: Mermaid used terminal columns rather than its actual component width, the final-only
+mode could render during streaming, and extension transforms could not identify persisted entries.
+
+**Cause**: transforms ran while building/updating components. PHP `AssistantMessage.stopReason`
+is an enum, never null; it cannot indicate an unfinished message. Session records discarded the
+outer entry's ISO timestamp and context projection can clone a message (its payload time is not
+its entry time).
+
+**Rule**: transform in `Markdown::render()` with its post-padding width. The live assistant
+component tracks explicit start/update/end streaming state and invalidates when it changes even
+if the source text does not. Store exact entry timestamps; remember source IDs when actual
+projected message objects are made. Replay passes that source, never a text match or a made-up
+live ID. Headers stay outside the transform and unchanged renders stay cached.
+
+**Tests**: `MarkdownTest::testTransformUsesTheActualContentWidthAndRawTextAcrossRenders`,
+`ExtensionContextTest::testMarkdownContextUsesActualWidthAndRecomputesWhenStreamingEnds`,
+`SessionManagerTest::testProjectedMessagesKeepExactPersistedIdsAndEntryTimestamps`, and
+`InteractiveModeTest::testMarkdownContextsHavePersistedEntryMetadataOnlyWhenReplayingTheConversation`.

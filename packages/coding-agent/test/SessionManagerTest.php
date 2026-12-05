@@ -110,6 +110,52 @@ final class SessionManagerTest extends TestCase
         $this->assertStringContainsString('here you go', $lines[2]);
     }
 
+    public function testProjectedMessagesKeepExactPersistedIdsAndEntryTimestamps(): void
+    {
+        $store = SessionManager::create('/some/project');
+        $first = new UserMessage('same wording');
+        $store->append($first);
+        $this->assertNull($store->entryForMessage($first), 'unwritten messages have no persisted metadata');
+        $store->append(new UserMessage('same wording'));
+        $store->append($this->answer());
+        $lines = file($store->path, FILE_IGNORE_NEW_LINES);
+        $raw = json_decode($lines[1], true);
+        $raw['timestamp'] = '2025-06-01T12:34:56.789Z';
+        $lines[1] = json_encode($raw, JSON_THROW_ON_ERROR);
+        file_put_contents($store->path, implode("\n", $lines) . "\n");
+        $opened = SessionManager::open($store->path);
+        [$a, $b] = $opened->messages();
+        $source = $opened->entryForMessage($a);
+        $this->assertSame($raw['id'], $source->id);
+        $this->assertSame($raw['timestamp'], $source->timestamp, 'entry time is not the message payload time');
+        $this->assertNotSame($source->id, $opened->entryForMessage($b)->id);
+        $this->assertNull($opened->entryForMessage(new UserMessage('same wording')));
+        $opened->appendContextEdit($source->id, 'edited wording');
+        $edited = $opened->messages()[0];
+        $this->assertNotSame($a, $edited);
+        $this->assertSame($source->id, $opened->entryForMessage($edited)->id);
+        $this->assertSame($raw['timestamp'], $opened->entryForMessage($edited)->timestamp);
+        $opened->append(new CompactionEntry('fixture summary'));
+        $summaryEntry = $opened->entries()[count($opened->entries()) - 1];
+        $summary = $opened->messages()[0];
+        $this->assertInstanceOf(CompactionEntry::class, $summary);
+        $this->assertSame($summaryEntry->id, $opened->entryForMessage($summary)->id);
+        $this->assertSame($summaryEntry->timestamp, $opened->entryForMessage($summary)->timestamp);
+    }
+
+    public function testMalformedEntryWithNoDiskIdDoesNotAdvertiseAnInventedMessageId(): void
+    {
+        $store = SessionManager::create('/some/project');
+        $store->append($this->answer());
+        $lines = file($store->path, FILE_IGNORE_NEW_LINES);
+        $raw = json_decode($lines[1], true);
+        unset($raw['id']);
+        $lines[1] = json_encode($raw, JSON_THROW_ON_ERROR);
+        file_put_contents($store->path, implode("\n", $lines) . "\n");
+        $opened = SessionManager::open($store->path);
+        $this->assertNull($opened->entryForMessage($opened->messages()[0]));
+    }
+
     public function testEachLaterMessageIsAppendedRatherThanRewritten(): void
     {
         // Appended, so a session survives whatever ends the process — a crash, a closed

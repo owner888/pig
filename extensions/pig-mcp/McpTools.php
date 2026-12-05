@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PigMcp;
 
 use Closure;
-use Pig\Agent\AgentError;
 use Pig\Agent\AgentToolResult;
 use Pig\Ai\ImageContent;
 use Pig\Ai\TextContent;
@@ -249,8 +248,7 @@ final class McpTools
     }
 
     /**
-     * Convert an MCP result. An `isError` result is an error for the model — raised, because that
-     * is how pig's loop learns a tool failed.
+     * Convert an MCP result. A returned error flag keeps the full content and structured result.
      *
      * @param array<string, mixed> $result
      */
@@ -270,12 +268,10 @@ final class McpTools
             $details['fullOutputPath'] = $fullOutputPath;
         }
 
-        // Upstream's `structuredContent: scriptResult`: what a codemode script receives.
-        if (($result['isError'] ?? false) === true) {
-            throw new AgentError(self::textOf($content), $details, structuredContent: self::scriptValue($result));
-        }
-
-        return new AgentToolResult($content, $details, structuredContent: self::scriptValue($result));
+        // Upstream's structured result and error flag travel together, without flattening images
+        // or additional content blocks into an exception message.
+        return new AgentToolResult($content, $details, structuredContent: self::scriptValue($result),
+            isError: ($result['isError'] ?? false) === true ? true : null);
     }
 
     /**

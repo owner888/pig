@@ -30,12 +30,11 @@ final class MermaidTransformer
 {
     /**
      * @param Closure(): string $mode `off`, `final` or `streaming`
-     * @param Closure(): int $availableWidth the columns a message's text has, asked each time
      * @return Closure(string, array<string, mixed>): string
      */
-    public static function create(Closure $mode, Closure $availableWidth): Closure
+    public static function create(Closure $mode): Closure
     {
-        return static function (string $markdown, array $context) use ($mode, $availableWidth): string {
+        return static function (string $markdown, array $context) use ($mode): string {
             $current = $mode();
             $streaming = (bool) ($context['isStreaming'] ?? false);
 
@@ -44,7 +43,7 @@ final class MermaidTransformer
                 return $markdown;
             }
 
-            return self::transform($markdown, $streaming, $availableWidth());
+            return self::transform($markdown, $streaming, $context['availableWidth']);
         };
     }
 

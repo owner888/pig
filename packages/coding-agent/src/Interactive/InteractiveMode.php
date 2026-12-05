@@ -818,6 +818,7 @@ final class InteractiveMode
             : null;
 
         foreach ($this->session->messages() as $message) {
+            $source = is_object($message) ? $this->session->store()?->entryForMessage($message) : null;
             if ($message instanceof UserMessage) {
                 $text = self::textOf($message);
                 // Upstream's `populateHistory`: Up brings back what was asked in this session.
@@ -831,12 +832,14 @@ final class InteractiveMode
                         $expandKey,
                         $this->outputPad,
                         $this->markdownTransformers(),
+                        messageId: $source?->id, timestamp: $source?->timestamp,
                     ));
                     if ($skillBlock->userMessage !== null) {
                         $this->chat->addChild(new UserMessageComponent(
                             $skillBlock->userMessage,
                             $this->markdownTransformers(),
                             $this->outputPad,
+                            messageId: $source?->id, timestamp: $source?->timestamp,
                         ));
                     }
 
@@ -847,6 +850,7 @@ final class InteractiveMode
                     $text,
                     $this->markdownTransformers(),
                     $this->outputPad,
+                    messageId: $source?->id, timestamp: $source?->timestamp,
                 ));
 
                 continue;
@@ -859,20 +863,20 @@ final class InteractiveMode
             }
 
             if ($message instanceof CustomMessage) {
-                $this->showHookMessage($message);
+                $this->showHookMessage($message, $source?->id, $source?->timestamp);
 
                 continue;
             }
 
             if ($message instanceof CompactionEntry) {
-                $this->chat->addChild(new CompactionComponent($message, $this->expanded, $this->outputPad, $this->keybindings->keyText('app.tools.expand'), $this->markdownTransformers()));
+                $this->chat->addChild(new CompactionComponent($message, $this->expanded, $this->outputPad, $this->keybindings->keyText('app.tools.expand'), $this->markdownTransformers(), messageId: $source?->id, timestamp: $source?->timestamp));
                 $this->addSummaryCostNotice($message);
 
                 continue;
             }
 
             if ($message instanceof BranchSummaryEntry) {
-                $this->chat->addChild(new BranchSummaryComponent($message, $this->expanded, $this->outputPad, $this->keybindings->keyText('app.tools.expand'), $this->markdownTransformers()));
+                $this->chat->addChild(new BranchSummaryComponent($message, $this->expanded, $this->outputPad, $this->keybindings->keyText('app.tools.expand'), $this->markdownTransformers(), messageId: $source?->id, timestamp: $source?->timestamp));
                 $this->addSummaryCostNotice($message);
 
                 continue;
@@ -885,6 +889,7 @@ final class InteractiveMode
                     $this->markdownTransformers(),
                     $this->hiddenThinkingLabel,
                     $this->outputPad,
+                    messageId: $source?->id, timestamp: $source?->timestamp,
                 ));
 
                 foreach ($message->content as $block) {
@@ -903,7 +908,7 @@ final class InteractiveMode
             if ($message instanceof ToolResultMessage && isset($tools[$message->toolCallId])) {
                 $tools[$message->toolCallId]->markExecutionStarted();
                 $tools[$message->toolCallId]->updateResult(
-                    new AgentToolResult($message->content, $message->details),
+                    new AgentToolResult($message->content, $message->details, isError: $message->isError),
                     $message->isError,
                     durationMs: $message->durationMs,
                 );
@@ -1871,8 +1876,6 @@ final class InteractiveMode
         // the other surfaces (upstream's).
         $this->mermaidTransformer ??= MarkdownTransform::only(MermaidTransformer::create(
             fn (): string => $this->settings->mermaidRenderingMode(),
-            // The text's room: the terminal less the padding either side of a message.
-            fn (): int => max(1, $this->tui->terminal->columns() - 2 * $this->outputPad),
         ), ['user', 'assistant', 'summary']);
 
         return [$this->mermaidTransformer, ...($this->extensionRunner?->markdownTransformers() ?? [])];
@@ -7730,7 +7733,7 @@ final class InteractiveMode
         // Upstream's spacer between the title and the notes, on top of the markdown's own top
         // padding: two blank rows, as `/changelog` draws it.
         $this->chat->addChild(new Spacer(1));
-        $this->chat->addChild(new Markdown(MarkdownTransform::apply($this->markdownTransformers(), $markdown, 'changelog'), 1, 1, Themes::getMarkdownTheme()));
+        $this->chat->addChild(new Markdown($markdown, 1, 1, Themes::getMarkdownTheme(), transform: MarkdownTransform::create($this->markdownTransformers(), 'changelog')));
     }
 
     /**
@@ -7748,7 +7751,7 @@ final class InteractiveMode
         // Upstream's spacer between the title and the notes, on top of the markdown's own top
         // padding: two blank rows, as `/changelog` and the post-upgrade block both draw it.
         $this->chat->addChild(new Spacer(1));
-        $this->chat->addChild(new Markdown(MarkdownTransform::apply($this->markdownTransformers(), $markdown, 'changelog'), 1, 1, Themes::getMarkdownTheme()));
+        $this->chat->addChild(new Markdown($markdown, 1, 1, Themes::getMarkdownTheme(), transform: MarkdownTransform::create($this->markdownTransformers(), 'changelog')));
         $this->chat->addChild(new Rule(static fn (string $text): string => Themes::theme()->fg('border', $text)));
         $this->tui->requestRender();
     }
@@ -8786,6 +8789,7 @@ final class InteractiveMode
                 $this->markdownTransformers(),
                 $this->hiddenThinkingLabel,
                 $this->outputPad,
+                isStreaming: true,
             );
             $this->chat->addChild($this->streaming);
         }
@@ -8797,7 +8801,7 @@ final class InteractiveMode
             return;
         }
 
-        $this->streaming->update($event->message);
+        $this->streaming->update($event->message, true);
 
         // A tool call gets its component as soon as its name is known, so the arguments
         // can be watched arriving rather than appearing all at once when it runs.
@@ -8830,7 +8834,7 @@ final class InteractiveMode
             return;
         }
 
-        $this->streaming?->update($event->message);
+        $this->streaming?->update($event->message, false);
 
         // A turn that stopped early leaves its tools hanging: they were announced and
         // will never run, so each one is told rather than left pending forever.
@@ -9212,7 +9216,7 @@ final class InteractiveMode
      * the default **and says so**, the same as a custom tool's does and for the same reason:
      * a picture that quietly turns into plain text is a bug nobody reports.
      */
-    private function showHookMessage(CustomMessage $message): void
+    private function showHookMessage(CustomMessage $message, ?string $messageId = null, ?string $timestamp = null): void
     {
         if (!$message->display) {
             return;
@@ -9248,7 +9252,7 @@ final class InteractiveMode
             }
         }
 
-        $this->chat->addChild(new CustomMessageComponent($message, $this->expanded, $this->outputPad, $this->markdownTransformers()));
+        $this->chat->addChild(new CustomMessageComponent($message, $this->expanded, $this->outputPad, $this->markdownTransformers(), $messageId, $timestamp));
     }
 
     private function addTool(string $id, string $name, array $arguments): ToolExecutionComponent

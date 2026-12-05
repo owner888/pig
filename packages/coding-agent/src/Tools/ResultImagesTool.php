@@ -10,6 +10,7 @@ use Pig\Agent\AgentToolResult;
 use Pig\Agent\PreparesArguments;
 use Pig\Agent\ReplayableTool;
 use Pig\Agent\ToolReplay;
+use Pig\Agent\ToolExecution;
 use Pig\Ai\Tool;
 use Pig\Async\AbortSignal;
 
@@ -66,9 +67,11 @@ final readonly class ResultImagesTool implements AgentTool, ReplayableTool, Prep
         ?AbortSignal $signal = null,
         ?Closure $onUpdate = null,
     ): AgentToolResult {
-        $result = $this->tool->execute($toolCallId, $arguments, $signal, $onUpdate);
+        $result = ToolExecution::run($this->tool, $toolCallId, $arguments, $signal, $onUpdate);
         $content = ($this->normalize)($result->content);
 
-        return $content === $result->content ? $result : new AgentToolResult($content, $result->details, $result->usage, $result->structuredContent);
+        return $content === $result->content ? $result : new AgentToolResult(
+            $content, $result->details, $result->usage, $result->structuredContent, $result->terminate, $result->isError,
+        );
     }
 }

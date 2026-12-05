@@ -36,7 +36,7 @@ final class ToolExecutionRecord
         $renderer->start(new ToolExecutionStartEvent($start['toolCallId'], $start['toolName'], (array) ($start['args'] ?? [])));
         $renderer->finish(new ToolExecutionEndEvent(
             $start['toolCallId'], $start['toolName'],
-            new AgentToolResult(SessionCodec::decodeContent($end['result']['content']), $end['result']['details'] ?? null, is_array($end['result']['usage'] ?? null) ? MessageJson::decodeUsage($end['result']['usage']) : null),
+            new AgentToolResult(SessionCodec::decodeContent($end['result']['content']), $end['result']['details'] ?? null, is_array($end['result']['usage'] ?? null) ? MessageJson::decodeUsage($end['result']['usage']) : null, isError: (bool) ($end['isError'] ?? false)),
             (bool) ($end['isError'] ?? false), is_int($end['durationMs'] ?? null) ? $end['durationMs'] : null,
         ));
         return true;

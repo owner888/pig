@@ -1604,6 +1604,44 @@ final class InteractiveModeTest extends TestCase
         $this->assertCount(2, self::said($this->session->messages()));
     }
 
+    public function testMarkdownContextsHavePersistedEntryMetadataOnlyWhenReplayingTheConversation(): void
+    {
+        $seen = [];
+        $transform = static function (string $text, array $context) use (&$seen): string {
+            $seen[$text] = $context;
+            return $text;
+        };
+        $api = new ExtensionApi($this->cwd, 'markdown.php');
+        $api->registerMarkdownTransformer($transform);
+        $this->start(['fixture answer'], store: true, extensionRunner: $this->runner($api));
+        $this->type('fixture question');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->screen();
+        $this->assertArrayNotHasKey('messageId', $seen['fixture question']);
+        $this->assertArrayNotHasKey('timestamp', $seen['fixture answer']);
+        $store = $this->session->store();
+        $expected = [];
+        foreach ($store->entries() as $entry) {
+            if ($entry->message instanceof UserMessage || $entry->message instanceof AssistantMessage) {
+                $text = $entry->message instanceof UserMessage ? 'fixture question' : 'fixture answer';
+                $expected[$text] = [$entry->id, $entry->timestamp];
+            }
+        }
+        $path = $store->path;
+        $this->mode->stop();
+        $seen = [];
+        $api = new ExtensionApi($this->cwd, 'markdown.php');
+        $api->registerMarkdownTransformer($transform);
+        $this->start(store: true, resume: $path, extensionRunner: $this->runner($api));
+        $this->screen();
+        foreach ($expected as $text => [$id, $timestamp]) {
+            $this->assertSame($id, $seen[$text]['messageId']);
+            $this->assertSame($timestamp, $seen[$text]['timestamp']);
+            $this->assertFalse($seen[$text]['isStreaming']);
+        }
+    }
+
     public function testUpAfterResumingBringsBackWhatWasAsked(): void
     {
         // Upstream's `renderInitialMessages()` fills the editor's history from the session; pig's

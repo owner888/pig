@@ -35,12 +35,12 @@ final class SessionEntries
      * @param string|null $parent the entry this one hangs off
      * @return array<string, mixed>|null
      */
-    public static function encode(mixed $item, string $id, ?string $parent): ?array
+    public static function encode(mixed $item, string $id, ?string $parent, ?string $timestamp = null): ?array
     {
         $base = [
             'id' => $id,
             'parentId' => $parent,
-            'timestamp' => self::iso(self::timestampOf($item)),
+            'timestamp' => $timestamp ?? self::iso(self::timestampOf($item)),
         ];
 
         if ($item instanceof ModelChangeEntry) {

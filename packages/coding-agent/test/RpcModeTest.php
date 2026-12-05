@@ -1070,6 +1070,19 @@ final class RpcModeTest extends TestCase
         $this->assertSame('{}', json_encode($tool['args']));
     }
 
+    public function testToolExecutionEndKeepsReturnedErrorFlagAndDoesNotExposeStructuredData(): void
+    {
+        $this->start();
+        $result = new \Pig\Agent\AgentToolResult([new TextContent('fixture failure')], ['details' => true],
+            structuredContent: ['private' => 'fixture'], isError: true);
+        $event = RpcEvents::encode(new \Pig\Agent\ToolExecutionEndEvent('fixture', 'read', $result, true, 12));
+        $this->assertTrue($event['isError']);
+        $this->assertTrue($event['result']['isError']);
+        $this->assertSame('fixture failure', $event['result']['content'][0]['text']);
+        $this->assertArrayNotHasKey('structuredContent', $event['result']);
+        $this->assertSame(12, $event['durationMs']);
+    }
+
     public function testTurnEndCarriesTheMessageAndItsToolResults(): void
     {
         $this->start(answers: ['hello']);

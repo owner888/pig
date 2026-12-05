@@ -299,7 +299,7 @@ final class McpExtensionTest extends TestCase
         $this->assertTrue(McpTools::callToolResultSchema([])['properties']['structuredContent']);
     }
 
-    public function testAResultsBlocksBecomeModelContentAndAnErrorResultRaises(): void
+    public function testAResultsBlocksBecomeModelContentAndAnErrorResultKeepsItsBlocks(): void
     {
         $result = McpTools::convert('fs', 'read', ['content' => [
             ['type' => 'text', 'text' => 'hello'],
@@ -317,19 +317,17 @@ final class McpExtensionTest extends TestCase
         $this->assertSame('[audio audio/wav omitted]', $texts[4]);
         $this->assertSame(['server' => 'fs', 'tool' => 'read'], $result->details);
 
-        try {
-            McpTools::convert('fs', 'write', ['content' => [['type' => 'text', 'text' => 'disk full']], 'isError' => true]);
-            $this->fail('an isError result is an error for the model');
-        } catch (AgentError $error) {
-            $this->assertSame('disk full', $error->getMessage());
-        }
-
-        try {
-            McpTools::convert('fs', 'write', ['content' => [], 'isError' => true]);
-            $this->fail('and one with nothing to say is still an error');
-        } catch (AgentError $error) {
-            $this->assertSame('MCP tool fs/write returned an error', $error->getMessage());
-        }
+        $failed = McpTools::convert('fs', 'write', ['content' => [
+            ['type' => 'text', 'text' => 'disk full'], ['type' => 'image', 'data' => 'AAAA', 'mimeType' => 'image/png'],
+        ], 'isError' => true]);
+        $this->assertTrue($failed->isError);
+        $this->assertSame('disk full', $failed->content[0]->text);
+        $this->assertInstanceOf(\Pig\Ai\ImageContent::class, $failed->content[1]);
+        $this->assertSame(['server' => 'fs', 'tool' => 'write'], $failed->details);
+        $this->assertTrue($failed->structuredContent['isError']);
+        $empty = McpTools::convert('fs', 'write', ['content' => [], 'isError' => true]);
+        $this->assertTrue($empty->isError);
+        $this->assertSame('MCP tool fs/write returned an error', $empty->content[0]->text);
     }
 
     public function testStructuredContentAloneBecomesJson(): void

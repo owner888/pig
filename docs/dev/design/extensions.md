@@ -456,7 +456,14 @@ for what the config file means. Two things are pig's own and both are consequenc
   addition is the `toolExposure` setting (`Settings::toolExposure()`, `ToolLoadout::useToolExposure()`),
   which overrides a tool's exposure by name or pattern, as the developer asked, so the schemas
   of rarely used tools stay out of every request. A definition registered as `hidden` cannot be
-  made reachable by those overrides.
+  made reachable by those overrides. Upstream's `getActiveToolNames()` returns the logical state
+  before `_installHiddenDeclarationsProjection()`, even when `prepareLoadout.hiddenDeclarations`
+  suppresses a declaration on the wire. pig preserves that applied selection in its existing
+  `promptOptions.selectedTools` and still keeps suppressed declarations out of the native
+  executable tool list. `activeNames()` reads the applied selection; `selectActiveNames()` computes
+  the next one, keeping retained names in place and appending new names (#11495). An explicitly
+  hidden or non-activatable request is discarded rather than remembered as a latent selection.
+  One winning definition per name supplies the executable tool, metadata and prompt contribution.
 - **`ToolSearch` is upstream's `tool-search/tool.js`**, arithmetic for arithmetic — tokenizer, stemmer, Okapi BM25 — and the one
   thing worth knowing about it is that **`GitHub` tokenizes to `git hub`** there too (every
   lower-to-upper boundary splits), so a server named `github` is found by its name and not by the
@@ -809,8 +816,10 @@ receives the whole `CallToolResult` (upstream's rule for a tool with an output s
 declaration says so. And the second script it wrote keyed its `parallel()` arms by path, which is
 the keys bullet above.
 
-**`AgentError` carries `$details`** so a failed script still shows the UI its nested calls — upstream
-returns `{ isError: true, details }` where pig throws, and the renderer needs the calls either way.
+**`AgentError` carries `$details`** so a failed script still shows the UI its nested calls. A tool
+can also return `AgentToolResult(isError: true)`; both paths retain details, usage and structured
+content through the shared failure shape. MCP uses returned failures so its error images are not
+flattened into exception text.
 
 **And `ExtensionRunner::setSession()` had no caller.** `$ctx->session` was null in every handler in
 production, which is how long a documented `ExtensionContext` field can stay wired at one end: until the

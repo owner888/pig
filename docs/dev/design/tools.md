@@ -827,11 +827,22 @@ so a hook command can restart the session is more machinery than the thing is wo
 at the top of this file. A hook that wants a handoff can say so with `sendMessage()` and let the
 person press `/new`.
 
-**`isError` on a `tool_result` result is honoured in one direction**, which is one more than
-upstream: `true` raises, so a hook can call a successful tool's output a failure, and the verdict
-still comes from the one place the loop reads it — `execute()` throwing. `false` on a tool that
-*did* throw is not read, because rescuing it would be a second route to "this succeeded". Upstream
-declares the field and reads neither direction, so setting it there does nothing.
+**Returned failures** use upstream's `AgentToolResult.isError`: native and nested call outcomes
+preserve all content, details, usage and structured content. Exceptions still become failed
+outcomes through `AgentToolResult::fromThrowable()`. `ToolResultEvent` exposes the result flag,
+usage and structured content; replacing content without replacing structured content drops the
+latter. Upstream now allows both directions of `ToolResultEventResult.isError` overrides; pig
+retains its deliberate one-way rule: `true` makes a returned result a failure, `false` cannot erase
+an actual failure. Thrown errors are reported to hooks and rethrown unchanged, and a blocked
+call has not run and never reaches a result hook.
+
+`ToolExecution::run()` scopes progress callbacks to their execution. The native loop and nested
+pipeline use it, as do wrappers that perform work after the underlying execute (result hooks and
+image normalization). A retained callback called after the raw tool settled is ignored, even
+inside a result hook. In-flight callbacks already accepted in another fiber drain before the
+final result (without awaiting in a force-close `finally`). A pre-aborted nested call is answered
+before argument preparation or guards.
+The existing sequential batch, steering and durable recovery semantics are unchanged.
 
 Four things worth keeping straight:
 

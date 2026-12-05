@@ -611,7 +611,7 @@ final class ExtensionApi
         return $this->events;
     }
 
-    /** @return list<string> the tools the model is offered now. Upstream's `getActiveTools()`. */
+    /** @return list<string> Upstream's applied active set, including declarations hidden by prepareLoadout. */
     public function getActiveTools(): array
     {
         return $this->session()?->activeTools() ?? [];
@@ -1184,10 +1184,11 @@ final class ExtensionApi
      * `assistant-thinking`, `custom` (custom messages without a renderer, expanded skill blocks),
      * `summary` (expanded branch and compaction summaries), `changelog` (What's New, `/changelog`,
      * Extension Updates). The transformer is handed the Markdown and
-     * `{messageType, isStreaming, role}` (`role` is `messageType`, the name pig used first).
+     * `{messageType, isStreaming, availableWidth, messageId?, timestamp?}`. The width is the
+     * actual Markdown content width; IDs and ISO entry timestamps are supplied only on replay.
      * An extension has one transformer, as upstream's: registering again replaces it.
      *
-     * @param callable(string, array{messageType: string, isStreaming: bool, role: string}): string $transformer
+     * @param callable(string, array{messageType: string, isStreaming: bool, availableWidth: int, messageId?:string, timestamp?:string}): string $transformer
      * @param array{messageTypes?: list<string>} $options
      */
     public function registerMarkdownTransformer(callable $transformer, array $options = []): void

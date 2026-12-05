@@ -441,9 +441,38 @@ PHP);
         $agentToolNames = array_map(static fn ($t) => $t->definition()->name, $agent->state->tools);
         $this->assertSame(['read', 'tool_b'], $agentToolNames);
 
-        // Reset to all
+        // Reset to all: existing selections keep their positions and newly active names append.
         $session->setActiveTools($session->loadout()->names());
-        $this->assertSame(['read', 'bash', 'tool_a', 'tool_b'], $session->activeTools());
+        $this->assertSame(['read', 'tool_b', 'bash', 'tool_a'], $session->activeTools());
+        $prompt = $loadout->systemPrompt();
+        $session->setActiveTools(['tool_a', 'bash', 'tool_b', 'read']);
+        $this->assertSame($prompt, $loadout->systemPrompt());
+        $this->assertSame(['read', 'tool_b', 'bash', 'tool_a'], $session->activeTools());
+        $this->assertSame($session->activeTools(), array_map(static fn ($tool) => $tool->definition()->name, $agent->tools()));
+    }
+
+    public function testDuplicateCustomRegistrationsUseTheSameWinningDefinitionForPromptAndExecution(): void
+    {
+        $agent = new Agent(new AgentOptions());
+        $runner = new ExtensionRunner();
+        $set = new CustomToolSet([
+            new RegisteredTool('first.php', 'first.php', new ToolDefinition('fixture', 'Fixture', 'First definition', ['type' => 'object'],
+                static fn () => new AgentToolResult([new TextContent('first')]), promptSnippet: 'First snippet', promptGuidelines: ['First guideline'])),
+            new RegisteredTool('second.php', 'second.php', new ToolDefinition('fixture', 'Fixture', 'Second definition', ['type' => 'object'],
+                static fn () => new AgentToolResult([new TextContent('second')]), promptSnippet: 'Second snippet', promptGuidelines: ['Second guideline'])),
+        ]);
+        $loadout = new ToolLoadout($agent, $this->home, [], $set, $runner);
+        $loadout->apply();
+        $session = new AgentSession($agent, $this->home, extensionRunner: $runner, loadout: $loadout);
+        $this->assertSame(['fixture'], $session->activeTools());
+        $this->assertCount(1, $agent->tools());
+        $this->assertSame('First definition', $session->allTools()[0]['description']);
+        $this->assertCount(1, $session->allTools());
+        $this->assertStringContainsString('First snippet', $loadout->systemPrompt());
+        $this->assertStringNotContainsString('Second snippet', $loadout->systemPrompt());
+        $this->assertStringNotContainsString('Second guideline', $loadout->systemPrompt());
+        $this->assertSame('first', $session->executeTool('fixture', [])->content[0]->text);
+        $session->dispose();
     }
 
     public function testGetAllToolsReturnsCurrentDeclaredAnnotationsWithoutActivatingTools(): void
@@ -622,6 +651,54 @@ PHP);
         $record = $session->takeNestedCalls('parent');
         $this->assertNotNull($record);
         $this->assertNotNull($record['calls']);
+    }
+
+    public function testReturnedNestedFailureKeepsStructuredResultAndPreAbortedCallsNeverReachTheGuard(): void
+    {
+        $api = new ExtensionApi('.', 'fixture.php');
+        $guards = 0;
+        $late = null;
+        $api->on('tool_call', static function () use (&$guards): void { $guards++; });
+        $api->on('tool_result', static function () use (&$late): void {
+            $late?->__invoke(new AgentToolResult([new TextContent('too late')]));
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('fixture.php', 'fixture.php', 'fixture', $api)]);
+        $agent = new Agent(new AgentOptions());
+        $usage = new Usage(input: 3);
+        $definition = new ToolDefinition('fixture_fail', 'Fixture', 'A fixture failure', ['type' => 'object'],
+            static function (string $id, array $params, $signal, $update) use (&$late, $usage): AgentToolResult {
+                $late = $update;
+                $update(new AgentToolResult([new TextContent('working')]));
+                return new AgentToolResult([new TextContent('failed fixture')], ['detail' => 1], $usage, ['machine' => true], isError: true);
+            });
+        $loadout = new ToolLoadout($agent, $this->home, [], new CustomToolSet([new RegisteredTool('fixture.php', 'fixture.php', $definition)]), $runner);
+        $loadout->apply();
+        $session = new AgentSession($agent, $this->home, extensionRunner: $runner, loadout: $loadout);
+        $runner->wire($session, null);
+        $ctx = $runner->toolContext('parent');
+        $abort = new \Pig\Async\AbortController();
+        $abort->abort();
+        $refused = $ctx->executeTool('fixture_fail', [], ['signal' => $abort->signal]);
+        $this->assertTrue($refused->isError);
+        $this->assertTrue($refused->result->isError);
+        $this->assertNull($refused->durationMs);
+        $this->assertSame(0, $guards);
+        $updates = [];
+        $outcome = $ctx->executeTool('fixture_fail', [], ['onUpdate' => static function (AgentToolResult $partial) use (&$updates): void {
+            $updates[] = $partial->content[0]->text;
+        }]);
+        $late?->__invoke(new AgentToolResult([new TextContent('after result')]));
+        $this->assertSame(['working'], $updates);
+        $this->assertSame(1, $guards);
+        $this->assertTrue($outcome->isError);
+        $this->assertTrue($outcome->result->isError);
+        $this->assertSame(['detail' => 1], $outcome->result->details);
+        $this->assertSame(['machine' => true], $outcome->result->structuredContent);
+        $this->assertSame($usage, $outcome->result->usage);
+        $record = $session->takeNestedCalls('parent');
+        $this->assertSame(['error', 'error'], array_map(static fn ($call) => $call->status, $record['calls']->calls));
+        $this->assertSame($usage, $record['usage']);
+        $session->dispose();
     }
 
     public function testOnlyUserCommandsReceiveTheCommandContextAndBasePromptOptions(): void
@@ -810,7 +887,7 @@ PHP);
     {
         $api = new ExtensionApi('/work', 'probe.php');
         $api->registerMarkdownTransformer(static function (string $text, array $ctx): string {
-            return "[{$ctx['role']}] " . strtoupper($text);
+            return "[{$ctx['messageType']}] " . strtoupper($text);
         });
 
         $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)]);
@@ -825,6 +902,39 @@ PHP);
         $asstComp = new \Pig\CodingAgent\Interactive\AssistantMessageComponent($asstMsg, false, $transformers);
         $asstRender = implode("\n", $asstComp->render(80));
         $this->assertStringContainsString('[assistant] HELLO ASSISTANT', $asstRender);
+    }
+
+    public function testMarkdownContextUsesActualWidthAndRecomputesWhenStreamingEnds(): void
+    {
+        $contexts = [];
+        $api = new ExtensionApi('/work', 'probe.php');
+        $api->registerMarkdownTransformer(static function (string $text, array $context) use (&$contexts): string {
+            $contexts[] = [$text, $context];
+            return $text . ($context['isStreaming'] ? ' (streaming)' : ' (final)');
+        }, ['messageTypes' => ['user', 'assistant', 'assistant-thinking', 'custom', 'summary']]);
+        $transformers = $api->markdownTransformers();
+        $user = new \Pig\CodingAgent\Interactive\UserMessageComponent('user text', $transformers, 3, 'persisted-user', '2025-06-01T00:00:00.000Z');
+        $user->render(40);
+        $this->assertSame(['messageType' => 'user', 'isStreaming' => false, 'availableWidth' => 34, 'messageId' => 'persisted-user', 'timestamp' => '2025-06-01T00:00:00.000Z'], $contexts[0][1]);
+        $user->render(40);
+        $this->assertCount(1, $contexts);
+        $user->setOutputPad(2);
+        $user->render(30);
+        $this->assertSame(26, end($contexts)[1]['availableWidth']);
+        $message = new AssistantMessage([new TextContent('same text')], Api::AnthropicMessages, 'anthropic', 'test', new Usage(), StopReason::Stop);
+        $assistant = new \Pig\CodingAgent\Interactive\AssistantMessageComponent($message, transformers: $transformers, outputPad: 2, isStreaming: true);
+        $this->assertStringContainsString('same text (streaming)', implode("\n", $assistant->render(40)));
+        $this->assertTrue(end($contexts)[1]['isStreaming']);
+        $this->assertArrayNotHasKey('messageId', end($contexts)[1]);
+        $this->assertArrayNotHasKey('timestamp', end($contexts)[1]);
+        $assistant->update($message, false);
+        $this->assertStringContainsString('same text (final)', implode("\n", $assistant->render(40)));
+        $this->assertFalse(end($contexts)[1]['isStreaming']);
+        $this->assertSame(36, end($contexts)[1]['availableWidth']);
+        $summary = new \Pig\CodingAgent\Interactive\BranchSummaryComponent(new \Pig\CodingAgent\Session\BranchSummaryEntry('summary body'), true, 4, transformers: $transformers);
+        $summary->render(40);
+        $this->assertSame('summary body', end($contexts)[0]);
+        $this->assertSame(32, end($contexts)[1]['availableWidth'], 'box padding is already removed');
     }
 
     public function testAMarkdownTransformerRunsOnTheSurfacesItAskedFor(): void

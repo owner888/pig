@@ -44,6 +44,8 @@ final class CustomMessageComponent extends Container
         int $outputPad = 1,
         /** @var list<\Closure(string, array<string, mixed>): mixed> the Markdown transformers, run on the text as `custom` */
         private readonly array $transformers = [],
+        private readonly ?string $messageId = null,
+        private readonly ?string $timestamp = null,
     ) {
         // A hook's message is usually output it just captured, so it is no more pig's own
         // words than a tool's result is — and this was the one of the three that had no
@@ -81,11 +83,12 @@ final class CustomMessageComponent extends Container
         $this->box->addChild($this->heading);
         $this->box->addChild(new Spacer(1));
         $this->box->addChild(new Markdown(
-            MarkdownTransform::apply($this->transformers, $this->text, 'custom'),
+            $this->text,
             0,
             0,
             Themes::getMarkdownTheme(),
             new DefaultTextStyle(colour: static fn (string $text): string => Themes::theme()->fg('customMessageText', $text)),
+            transform: MarkdownTransform::create($this->transformers, 'custom', messageId: $this->messageId, timestamp: $this->timestamp),
         ));
     }
 }

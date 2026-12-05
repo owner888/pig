@@ -19,8 +19,8 @@ use Throwable;
  * - `summary`: an expanded branch or compaction summary (without pig's header)
  * - `changelog`: What's New, `/changelog`, and the Extension Updates notice
  *
- * The context a transformer is handed is upstream's — `messageType` and `isStreaming` — with `role`
- * beside it, the name pig's transformers were given before there were surfaces beyond two roles.
+ * The transform executes at the Markdown component's actual content width. Metadata is supplied
+ * only by a persisted session entry when one is being replayed.
  */
 final class MarkdownTransform
 {
@@ -36,11 +36,23 @@ final class MarkdownTransform
      *
      * @param list<Closure(string, array<string, mixed>): mixed> $transformers
      * @param value-of<self::MESSAGE_TYPES> $messageType
+     * @return Closure(string,int):string
      */
-    public static function apply(array $transformers, string $markdown, string $messageType, bool $isStreaming = false): string
+    public static function create(array $transformers, string $messageType, bool|Closure $isStreaming = false, ?string $messageId = null, ?string $timestamp = null): Closure
     {
-        $context = ['messageType' => $messageType, 'role' => $messageType, 'isStreaming' => $isStreaming];
+        return static function (string $markdown, int $availableWidth) use ($transformers, $messageType, $isStreaming, $messageId, $timestamp): string {
+            return self::apply($transformers, $markdown, [
+                'messageType' => $messageType,
+                'isStreaming' => $isStreaming instanceof Closure ? $isStreaming() : $isStreaming,
+                'availableWidth' => $availableWidth,
+                ...($messageId === null ? [] : ['messageId' => $messageId]),
+                ...($timestamp === null ? [] : ['timestamp' => $timestamp]),
+            ]);
+        };
+    }
 
+    private static function apply(array $transformers, string $markdown, array $context): string
+    {
         foreach ($transformers as $transformer) {
             try {
                 $transformed = $transformer($markdown, $context);

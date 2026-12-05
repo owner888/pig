@@ -37,13 +37,13 @@ final class UserMessageComponent extends Container
     /**
      * @param list<Closure(string, array<string, mixed>): mixed> $transformers
      */
-    public function __construct(string $text, array $transformers = [], int $outputPad = 1)
+    public function __construct(string $text, array $transformers = [], int $outputPad = 1, ?string $messageId = null, ?string $timestamp = null)
     {
-        $text = MarkdownTransform::apply($transformers, $text, 'user');
+        $transform = MarkdownTransform::create($transformers, 'user', messageId: $messageId, timestamp: $timestamp);
 
         $this->addChild(new Spacer(1));
         $this->markdown = new Markdown(
-            Shell::sanitize($text),
+            $text,
             $outputPad,
             1,
             Themes::getMarkdownTheme(),
@@ -51,6 +51,7 @@ final class UserMessageComponent extends Container
                 colour: static fn (string $text): string => Themes::theme()->fg('userMessageText', $text),
                 background: static fn (string $text): string => Themes::theme()->bg('userMessageBg', $text),
             ),
+            transform: static fn (string $markdown, int $width): string => Shell::sanitize($transform($markdown, $width)),
         );
         $this->addChild($this->markdown);
     }

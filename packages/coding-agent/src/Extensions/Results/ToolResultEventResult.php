@@ -11,14 +11,9 @@ namespace Pig\CodingAgent\Extensions\Results;
  * bool: a plain `false` default would claim, of every result, that somebody had said it was fine.
  *
  * **`isError: true` turns a success into a failure; `false` does not turn a failure into a
- * success.** The asymmetry is the loop's, not this class's: what a failed tool means is decided by
- * `execute()` throwing, and `ExtensionGuardedTool` raises the hook's `true` so the verdict still comes from
- * the one place. In the failure path the tool has already thrown, the hooks are told so they can
- * count what goes wrong, and their answer is not read — rescuing a tool that failed is a second
- * route to "this succeeded", and pig keeps one.
- *
- * Upstream declares this field ("Override isError flag") and its wrapper reads neither direction,
- * so a hook setting it there changes nothing at all.
+ * success.** Upstream now supports overriding either verdict. pig deliberately keeps failures
+ * failures, including thrown errors; the hooks can annotate a returned failure but cannot turn
+ * the original execution into success. A thrown error is still rethrown unchanged after reporting.
  */
 final readonly class ToolResultEventResult
 {
@@ -27,6 +22,8 @@ final readonly class ToolResultEventResult
         public ?array $content = null,
         public mixed $details = null,
         public ?bool $isError = null,
+        public mixed $structuredContent = null,
+        public ?\Pig\Ai\Usage $usage = null,
     ) {
     }
 }

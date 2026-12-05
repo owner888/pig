@@ -91,13 +91,18 @@ final class SessionManager
     }
 
     /**
-     * @var array<string, array{message: mixed, parent: string|null}> every entry, by id
+     * @var array<string, array{message: mixed, parent: string|null, timestamp: ?string}> every entry, by id
      *
      * Every entry, not every entry on the current branch: going back to an earlier point
      * and taking the conversation somewhere else leaves the first attempt in the file,
      * and the whole point is that it can be gone back to.
      */
     private array $entries = [];
+
+    /** @var \WeakMap<object,string|false>|null Provenance for actual projected message objects; false for ambiguous reuse. */
+    private ?\WeakMap $messageSources = null;
+    /** @var array<string,true> Legacy/malformed records whose internal ID was not present on disk. */
+    private array $syntheticEntryIds = [];
 
     /** The end of the branch being talked on. Null in an empty session. */
     private ?string $leaf = null;
@@ -473,12 +478,17 @@ final class SessionManager
     private static function populateEntry(self $session, array $raw, ?string &$previous): void
     {
         $id = (string) ($raw['id'] ?? self::newId($session->entries));
+        if (!is_string($raw['id'] ?? null) || $raw['id'] === '') {
+            $session->syntheticEntryIds[$id] = true;
+        }
         $item = SessionEntries::decode($raw);
 
         $session->entries[$id] = [
             'message' => $item,
             'parent' => is_string($raw['parentId'] ?? null) ? $raw['parentId'] : null,
+            'timestamp' => is_string($raw['timestamp'] ?? null) ? $raw['timestamp'] : null,
         ];
+        $session->rememberMessageSource($item, $id);
 
         // In file order, so the last thing said about a point is what it is called —
         // including "nothing", which is how a name is taken off again.
@@ -618,7 +628,35 @@ final class SessionManager
             $path[] = [$id, $this->entries[$id]['message']];
         }
 
-        return array_map(static fn (array $one): mixed => $one[1], self::resolve($path));
+        $messages = [];
+        foreach (self::resolve($path) as [$id, $message]) {
+            $this->rememberMessageSource($message, $id);
+            $messages[] = $message;
+        }
+        return $messages;
+    }
+
+    private function rememberMessageSource(mixed $message, ?string $id): void
+    {
+        if (!is_object($message) || $id === null || isset($this->syntheticEntryIds[$id])) {
+            return;
+        }
+        $this->messageSources ??= new \WeakMap();
+        $known = $this->messageSources[$message] ?? null;
+        // Context edits and compaction produce new objects. Remember their actual source at
+        // projection time, never guess by text or timestamp (two entries can say the same thing).
+        $this->messageSources[$message] = $known === null || $known === $id ? $id : false;
+    }
+
+    /** The persisted source of this exact message or projection, if it has one. @internal */
+    public function entryForMessage(object $message): ?SessionEntry
+    {
+        $id = $this->messageSources[$message] ?? null;
+        if (!$this->started || !is_string($id) || !isset($this->entries[$id])) {
+            return null;
+        }
+        $entry = $this->entries[$id];
+        return new SessionEntry($id, $entry['parent'], $entry['message'], $entry['timestamp']);
     }
 
     /**
@@ -707,7 +745,7 @@ final class SessionManager
 
         foreach ($this->entries as $id => $entry) {
             // Cast, because an all-digit id comes back out of an array key as an int.
-            $entries[] = new SessionEntry((string) $id, $entry['parent'], $entry['message']);
+            $entries[] = new SessionEntry((string) $id, $entry['parent'], $entry['message'], $entry['timestamp']);
         }
 
         return $entries;
@@ -761,7 +799,7 @@ final class SessionManager
      * A parent of the entry's own id is how a root is written in a pi file; it is handed back as
      * written, and the caller reads it as a root the way `tree()` does.
      *
-     * @return array{message: mixed, parent: string|null}|null null for an id this file has not got
+     * @return array{message: mixed, parent: string|null, timestamp: ?string}|null null for an id this file has not got
      */
     public function entry(string $id): ?array
     {
@@ -941,7 +979,9 @@ final class SessionManager
                 $item = self::withFirstKept($item, $replacement[$item->firstKeptEntryId] ?? $item->firstKeptEntryId);
             }
 
-            $fork->entries[$id] = ['message' => $item, 'parent' => $previous];
+            $timestamp = $this->entries[$id]['timestamp'] ?? (SessionEntries::encode($item, $id, $previous)['timestamp'] ?? null);
+            $fork->entries[$id] = ['message' => $item, 'parent' => $previous, 'timestamp' => $timestamp];
+            $fork->rememberMessageSource($item, (string) $id);
             $previous = $id;
         }
 
@@ -954,9 +994,11 @@ final class SessionManager
             }
 
             $labelId = self::newId($fork->entries);
+            $item = new LabelEntry((string) $targetId, $label, $this->labelTimestamp((string) $targetId));
             $fork->entries[$labelId] = [
-                'message' => new LabelEntry((string) $targetId, $label, $this->labelTimestamp((string) $targetId)),
+                'message' => $item,
                 'parent' => $fork->leaf,
+                'timestamp' => SessionEntries::iso($item->timestamp),
             ];
             $fork->labels[$targetId] = $label;
             $fork->leaf = $labelId;
@@ -1082,7 +1124,7 @@ final class SessionManager
         $parent = null;
 
         foreach ($this->branchEntries() as $entry) {
-            $encoded = SessionEntries::encode($entry->message, $entry->id, $parent);
+            $encoded = SessionEntries::encode($entry->message, $entry->id, $parent, $entry->timestamp);
 
             if ($encoded === null) {
                 continue;
@@ -1114,6 +1156,7 @@ final class SessionManager
                 (string) $entryId,
                 $this->entries[$entryId]['parent'],
                 $this->entries[$entryId]['message'],
+                $this->entries[$entryId]['timestamp'],
             );
         }
 
@@ -1544,10 +1587,11 @@ final class SessionManager
 
         $previousLeaf = $this->leaf;
         $wasStarted = $this->started;
-        $this->entries[$id] = ['message' => $message, 'parent' => $this->leaf];
+        $this->entries[$id] = ['message' => $message, 'parent' => $this->leaf, 'timestamp' => $entry['timestamp']];
         $this->leaf = $id;
 
         if (!$this->started && !$this->worthKeeping($message)) {
+            $this->rememberMessageSource($message, $id);
             return;
         }
 
@@ -1563,6 +1607,7 @@ final class SessionManager
 
             throw $e;
         }
+        $this->rememberMessageSource($message, $id);
     }
 
     /**
@@ -1799,7 +1844,7 @@ final class SessionManager
     /**
      * The header line, then $entries as they stand — what the file opens with.
      *
-     * @param array<string, array{message: mixed, parent: string|null}> $entries
+     * @param array<string, array{message: mixed, parent: string|null, timestamp: ?string}> $entries
      */
     private function prologue(array $entries): string
     {
@@ -1809,7 +1854,7 @@ final class SessionManager
             // Cast, because PHP turns an array key that looks like an integer into one:
             // an id is eight hex characters and about one in forty is all digits, so
             // `"12345678"` comes back out of this loop as `12345678`. See docs/dev/traps/runtime.md.
-            $encoded = SessionEntries::encode($entry['message'], (string) $id, $entry['parent']);
+            $encoded = SessionEntries::encode($entry['message'], (string) $id, $entry['parent'], $entry['timestamp']);
 
             if ($encoded !== null) {
                 $lines .= self::line($encoded);

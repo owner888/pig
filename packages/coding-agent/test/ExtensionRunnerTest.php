@@ -1027,12 +1027,71 @@ final class ExtensionRunnerTest extends TestCase
             )]),
         ]));
 
-        try {
-            $wrapped->execute('1', ['path' => 'x']);
-            $this->fail('expected the hook to raise it as an error');
-        } catch (AgentError $error) {
-            $this->assertSame('that file is off limits', $error->getMessage());
-        }
+        $result = $wrapped->execute('1', ['path' => 'x']);
+        $this->assertTrue($result->isError);
+        $this->assertSame('that file is off limits', $result->content[0]->text);
+        $this->assertSame('details for x', $result->details);
+    }
+
+    public function testReturnedFailureReachesResultHooksAndCannotBeClearedByThem(): void
+    {
+        $tool = new RecordingTool();
+        $usage = new \Pig\Ai\Usage(input: 2);
+        $tool->result = new AgentToolResult([new TextContent('fixture error')], ['diagnostic' => 'fixture'], $usage,
+            ['private' => 'fixture'], terminate: true, isError: true);
+        $seen = null;
+        $updates = [];
+        $wrapped = new ExtensionGuardedTool($tool, new ExtensionRunner([
+            $this->hook(['tool_result' => static function ($event) use (&$seen, $tool) {
+                $seen = $event;
+                // Even during result hooks the raw execute callback is already closed.
+                $tool->lateUpdate?->__invoke(new AgentToolResult([new TextContent('too late')]));
+                return new ToolResultEventResult([new TextContent('redacted')], isError: false);
+            }]),
+        ]));
+        $result = $wrapped->execute('1', [], null, static function (AgentToolResult $partial) use (&$updates): void {
+            $updates[] = $partial->content[0]->text;
+        });
+        $this->assertTrue($seen->isError);
+        $this->assertSame(['private' => 'fixture'], $seen->structuredContent);
+        $this->assertSame($usage, $seen->usage);
+        $this->assertTrue($result->isError);
+        $this->assertSame('redacted', $result->content[0]->text);
+        $this->assertSame(['diagnostic' => 'fixture'], $result->details);
+        $this->assertSame($usage, $result->usage);
+        $this->assertNull($result->structuredContent, 'redaction drops unreplaced structured data');
+        $this->assertTrue($result->terminate);
+        $this->assertSame(['working'], $updates);
+    }
+
+    public function testResultHookCanSupplyReplacementStructuredContentAndUsage(): void
+    {
+        $tool = new RecordingTool();
+        $tool->result = new AgentToolResult([new TextContent('before')], structuredContent: ['before' => 1]);
+        $usage = new \Pig\Ai\Usage(output: 3);
+        $wrapped = new ExtensionGuardedTool($tool, new ExtensionRunner([
+            $this->hook(['tool_result' => static fn () => new ToolResultEventResult(
+                [new TextContent('after')], structuredContent: ['after' => 2], usage: $usage,
+            )]),
+        ]));
+        $result = $wrapped->execute('1', []);
+        $this->assertSame(['after' => 2], $result->structuredContent);
+        $this->assertSame($usage, $result->usage);
+    }
+
+    public function testImageNormalizationKeepsErrorAndTerminationFlags(): void
+    {
+        $tool = new RecordingTool();
+        $usage = new \Pig\Ai\Usage(input: 1);
+        $tool->result = new AgentToolResult([new \Pig\Ai\ImageContent('AAAA', 'image/png')], ['detail' => true],
+            $usage, ['machine' => true], terminate: true, isError: true);
+        $wrapped = new \Pig\CodingAgent\Tools\ResultImagesTool($tool, static fn (array $content): array => [new TextContent('normalized')]);
+        $result = $wrapped->execute('1', []);
+        $this->assertSame('normalized', $result->content[0]->text);
+        $this->assertTrue($result->isError);
+        $this->assertTrue($result->terminate);
+        $this->assertSame($usage, $result->usage);
+        $this->assertSame(['machine' => true], $result->structuredContent);
     }
 
     public function testAFailingToolIsShownToTheHooksAndStillFails(): void
@@ -1057,6 +1116,30 @@ final class ExtensionRunnerTest extends TestCase
         $this->assertSame('disk on fire', $seen->content[0]->text);
     }
 
+    public function testThrownAgentErrorReportsDetailsAndUsageButRemainsTheOriginalFailure(): void
+    {
+        $usage = new \Pig\Ai\Usage(input: 4);
+        $error = new AgentError('fixture failure', ['detail' => true], usage: $usage, structuredContent: ['machine' => true]);
+        $tool = new ThrowingTool($error);
+        $seen = null;
+        $wrapped = new ExtensionGuardedTool($tool, new ExtensionRunner([
+            $this->hook(['tool_result' => static function ($event) use (&$seen) {
+                $seen = $event;
+                return new ToolResultEventResult(isError: false);
+            }]),
+        ]));
+        try {
+            $wrapped->execute('1', []);
+            $this->fail('expected the original failure');
+        } catch (AgentError $caught) {
+            $this->assertSame($error, $caught);
+        }
+        $this->assertTrue($seen->isError);
+        $this->assertSame(['detail' => true], $seen->details);
+        $this->assertSame(['machine' => true], $seen->structuredContent);
+        $this->assertSame($usage, $seen->usage);
+    }
+
     public function testProgressIsPassedThroughToTheWrappedTool(): void
     {
         $updates = [];
@@ -1076,6 +1159,8 @@ final class ExtensionRunnerTest extends TestCase
 final class RecordingTool implements AgentTool
 {
     public int $calls = 0;
+    public ?\Closure $lateUpdate = null;
+    public ?AgentToolResult $result = null;
 
     public function definition(): Tool
     {
@@ -1094,6 +1179,7 @@ final class RecordingTool implements AgentTool
         ?\Closure $onUpdate = null,
     ): AgentToolResult {
         $this->calls++;
+        $this->lateUpdate = $onUpdate;
 
         if ($onUpdate !== null) {
             $onUpdate(new AgentToolResult([new TextContent('working')]));
@@ -1101,12 +1187,16 @@ final class RecordingTool implements AgentTool
 
         $path = (string) ($arguments['path'] ?? '');
 
-        return new AgentToolResult([new TextContent("read {$path}")], "details for {$path}");
+        return $this->result ?? new AgentToolResult([new TextContent("read {$path}")], "details for {$path}");
     }
 }
 
 final class ThrowingTool implements AgentTool
 {
+    public function __construct(private readonly ?\Throwable $error = null)
+    {
+    }
+
     public function definition(): Tool
     {
         return new Tool('write', 'Write a file', ['type' => 'object', 'properties' => []]);
@@ -1123,6 +1213,6 @@ final class ThrowingTool implements AgentTool
         ?AbortSignal $signal = null,
         ?\Closure $onUpdate = null,
     ): AgentToolResult {
-        throw new RuntimeException('disk on fire');
+        throw $this->error ?? new RuntimeException('disk on fire');
     }
 }

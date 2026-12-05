@@ -118,6 +118,7 @@ use Pig\CodingAgent\Tools\ToolLoadout;
 use Pig\CodingAgent\Utils\ImageProcess;
 use Pig\Agent\AgentTool;
 use Pig\Agent\ToolArguments;
+use Pig\Agent\ToolExecution;
 use Pig\CodingAgent\Tools\Run;
 use Pig\CodingAgent\Tools\Truncate;
 use Throwable;
@@ -1648,7 +1649,7 @@ final class AgentSession
         return new ContextUsage($tokens, $model->contextWindow, $tokens / $model->contextWindow * 100);
     }
 
-    /** @return list<string> the tools the model is offered now. Upstream's `getActiveTools()`. */
+    /** @return list<string> The applied logical active set, before hidden-declaration request projection. */
     public function activeTools(): array
     {
         return $this->loadout?->activeNames()
@@ -1726,6 +1727,10 @@ final class AgentSession
      */
     public function executeTool(string $name, array $arguments, ?\Pig\Async\AbortSignal $signal = null, ?Closure $onUpdate = null): AgentToolResult
     {
+        $signal ??= $this->signal();
+        if ($signal?->aborted() === true) {
+            throw new AgentError('Operation aborted');
+        }
         foreach ($this->callableTools() as $tool) {
             if ($tool->definition()->name !== $name) {
                 continue;
@@ -1734,7 +1739,7 @@ final class AgentSession
             $id = 'extension-' . (++$this->extensionCalls);
             $arguments = ToolArguments::validate($tool->definition(), ToolArguments::prepare($tool, new ToolCall($id, $name, $arguments)));
 
-            return $tool->execute($id, $arguments, $signal ?? $this->signal(), $onUpdate);
+            return ToolExecution::run($tool, $id, $arguments, $signal, $onUpdate);
         }
 
         throw new AgentError("No callable tool called '{$name}'.");
@@ -1818,6 +1823,11 @@ final class AgentSession
         $durationMs = null;
 
         try {
+            $signal ??= $this->signal();
+            // As in the native loop, an already-aborted call never reaches the guard.
+            if ($signal?->aborted() === true) {
+                throw new AgentError('Operation aborted');
+            }
             $tool = null;
             foreach ($this->callableTools() as $candidate) {
                 if ($candidate->definition()->name === $name) {
@@ -1843,16 +1853,15 @@ final class AgentSession
             $this->extensionRunner?->noteNestedCall($toolCallId, $parentToolCallId);
 
             try {
-                $result = $tool->execute($toolCallId, $arguments, $signal ?? $this->signal(), $progress);
+                $result = ToolExecution::run($tool, $toolCallId, $arguments, $signal, $progress);
             } finally {
                 $this->extensionRunner?->forgetNestedCall($toolCallId);
             }
             $durationMs = AgentLoop::elapsedMs($startedAt);
+            $isError = $result->isError === true;
         } catch (Throwable $error) {
             $durationMs = $startedAt === null ? null : AgentLoop::elapsedMs($startedAt);
-            $result = $error instanceof AgentError
-                ? new AgentToolResult([new TextContent($error->getMessage())], $error->details, $error->usage, $error->structuredContent)
-                : new AgentToolResult([new TextContent($error->getMessage())]);
+            $result = AgentToolResult::fromThrowable($error);
             $isError = true;
         }
 
@@ -4872,7 +4881,7 @@ final class AgentSession
             return;
         }
 
-        $this->announce(new EntryAppendedEvent(new SessionEntry($id, $entry['parent'], $entry['message'])));
+        $this->announce(new EntryAppendedEvent(new SessionEntry($id, $entry['parent'], $entry['message'], $entry['timestamp'])));
     }
 
     /**

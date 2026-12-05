@@ -9,8 +9,8 @@ use Pig\CodingAgent\Extensions\ExtensionEvent;
 /**
  * A tool has run, and this is what it produced, before the model is shown it.
  *
- * A handler may replace the content, the details, or both. Fired for failures too, with
- * `isError` set and the message as the content, so a hook can watch what goes wrong.
+ * A handler may replace a returned result's content, details, structured content and usage.
+ * Fired for both returned and thrown failures, with `isError` set, retaining the result fields.
  *
  * Upstream splits this into one interface per tool so that TypeScript can narrow
  * `details` — `isBashToolResult(e)` and its six siblings. Nothing to narrow here:
@@ -31,6 +31,8 @@ final readonly class ToolResultEvent implements ExtensionEvent
         public bool $isError = false,
         /** Set when another tool (a codemode script) issued this call — see `ToolCallEvent`. */
         public readonly ?string $parentToolCallId = null,
+        public mixed $structuredContent = null,
+        public ?\Pig\Ai\Usage $usage = null,
     ) {
     }
 

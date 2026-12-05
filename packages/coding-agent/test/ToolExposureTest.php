@@ -66,14 +66,16 @@ final class ToolExposureTest extends TestCase
 
         $set = new CustomToolSet(array_map(static fn (ToolDefinition $tool): RegisteredTool => new RegisteredTool($extension->path, $extension->resolved, $tool), $extension->api->tools()));
         $set->adopt($extension);
-        $runner = new ExtensionRunner([], $this->root . '/project');
+        $runner = new ExtensionRunner([$extension], $this->root . '/project');
         $agent = new Agent(new AgentOptions());
         $loadout = new ToolLoadout($agent, $this->root . '/project', ['read'], $set, $runner, [], []);
         $loadout->useNamed($named);
         $set->onChange(static fn () => $loadout->refresh());
         $loadout->apply();
 
-        return [new AgentSession($agent, $this->root . '/project', extensionRunner: $runner, loadout: $loadout), $loadout, $extension->api];
+        $session = new AgentSession($agent, $this->root . '/project', extensionRunner: $runner, loadout: $loadout);
+        $runner->wire($session, null);
+        return [$session, $loadout, $extension->api];
     }
 
     /** @return list<string> */
@@ -120,16 +122,41 @@ final class ToolExposureTest extends TestCase
         // a tool `prepareLoadout` hides is active but in neither, its snippet and guideline too.
         $shown = new ToolDefinition('shown', 'shown', 'Shown.', ['type' => 'object', 'properties' => []], static fn () => new AgentToolResult([]), promptSnippet: 'The shown tool', promptGuidelines: ['Use shown first']);
         $kept = new ToolDefinition('kept', 'kept', 'Kept.', ['type' => 'object', 'properties' => []], static fn () => new AgentToolResult([]), promptSnippet: 'The kept tool', promptGuidelines: ['Use kept'], prepareLoadout: static fn (): array => ['hiddenDeclarations' => ['shown', 'read']]);
-        [$session, $loadout] = $this->session([$shown, $kept]);
+        [$session, $loadout, $api] = $this->session([$shown, $kept]);
 
         $this->assertSame(['read', 'shown', 'kept'], $session->activeTools());
+        $this->assertSame(['read', 'shown', 'kept'], $api->getActiveTools(), 'upstream keeps the logical active set before request projection');
         $this->assertSame(['kept'], self::names($session->agent->tools()));
+        $this->assertSame(['read', 'shown', 'kept'], self::names($session->callableTools()));
+        $this->assertTrue(array_column($api->getAllTools(), 'active', 'name')['shown']);
         $prompt = $loadout->systemPrompt();
         $this->assertStringContainsString("Available tools:\n- kept: The kept tool\n\nAdditional tools may be available.", $prompt);
         $this->assertStringNotContainsString('- shown:', $prompt);
         $this->assertStringNotContainsString('- read:', $prompt);
         $this->assertStringContainsString('Use kept', $prompt);
         $this->assertStringNotContainsString('Use shown first', $prompt);
+    }
+
+    public function testARejectedHiddenNameDoesNotBecomeSelectedWhenItIsLaterRegisteredDeferred(): void
+    {
+        [$session, $loadout, $api] = $this->session([self::tool('gone', 'hidden')]);
+        $api->setActiveTools(['read', 'gone']);
+        $this->assertSame(['read'], $api->getActiveTools());
+        $this->assertNotContains('gone', self::names($session->callableTools()));
+        $api->registerTool(self::tool('gone', 'deferred', defaultActive: false));
+        $this->assertSame(['read'], $api->getActiveTools(), 'a refused name was not kept as a hidden selection');
+        $this->assertSame(['read'], self::names($session->agent->tools()));
+        // Registration explicitly changed the exposure; deferred tools remain callable by definition.
+        $this->assertContains('gone', self::names($session->callableTools()));
+    }
+
+    public function testABuiltinReplacementHasOnlyOneActiveNameAndOneDefinition(): void
+    {
+        [$session, $loadout, $api] = $this->session([self::tool('read')]);
+        $this->assertSame(['read'], $api->getActiveTools());
+        $this->assertSame(['read'], self::names($session->agent->tools()));
+        $this->assertSame(['read'], array_column($api->getAllTools(), 'name'));
+        $this->assertSame('read ran', $session->executeTool('read', [])->content[0]->text);
     }
 
     public function testARunsNamedToolIsActivatedEvenWhenDeferredButNotWhenHidden(): void
@@ -154,7 +181,7 @@ final class ToolExposureTest extends TestCase
         [$session, $loadout] = $this->session([self::tool('mcp__gh__issues'), self::tool('mcp__gh__search', 'deferred'), self::tool('tool_search', 'model-only', defaultActive: false)]);
         $loadout->useAllowlist(static fn (string $name): bool => in_array($name, ['read', 'tool_search'], true));
         $session->setActiveTools(['read', 'tool_search', 'mcp__gh__issues', 'mcp__gh__search']);
-        $this->assertSame(['read', 'mcp__gh__search', 'tool_search'], $session->activeTools());
+        $this->assertSame(['read', 'tool_search', 'mcp__gh__search'], $session->activeTools());
 
         // A tool that is not an MCP tool is the allowlist's to keep or drop, and not this rule's.
         [$session, $loadout] = $this->session([self::tool('zoo')]);
