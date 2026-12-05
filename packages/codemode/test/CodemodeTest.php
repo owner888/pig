@@ -717,6 +717,17 @@ final class CodemodeTest extends TestCase
         );
     }
 
+    /** PHP's own advice for `${HOME}` in a string is `{$HOME}`, which for a shell's variable is wrong. */
+    public function testAShellBraceVariableInADoubleQuotedCommandIsNamedAsPhpsOwn(): void
+    {
+        $result = $this->script('$c = "ls ${HOME}/x"; return $c;');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('Using ${var} in strings is deprecated', $result['error']['stack'], "PHP's own words stay");
+        $this->assertStringContainsString("Line 1: PHP read \${HOME} inside \"...\" or a heredoc as its own variable; a shell's \${HOME} goes in a nowdoc", $result['error']['stack']);
+        $this->assertNull(ShellVariableInString::hint('Using ${var} in strings is deprecated, use {$var} instead', "\$c = <<<'SH'\nls \${HOME}\nSH;"), 'a nowdoc takes it as written');
+    }
+
     /** The mistake from a real run: `file_get_contents()` for a file the script meant to edit. */
     public function testATurnedOffFunctionSaysSoAndNamesTheToolsThatDoItsJob(): void
     {

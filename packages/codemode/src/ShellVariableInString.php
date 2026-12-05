@@ -16,14 +16,19 @@ namespace Pig\Codemode;
 final class ShellVariableInString
 {
     /**
-     * The sentence to add to the error, or null when `$message` is not an undefined variable, or
-     * that variable is not read bare inside a `"..."` string or heredoc in `$code` — a `{$x}` is
-     * PHP on purpose. Lines are counted as the script's error counts them: after a leading
-     * `<?php`, as the sandbox takes it off.
+     * The sentence to add to the error, or null when `$message` is neither an undefined variable
+     * read bare inside a `"..."` string or heredoc in `$code` — a `{$x}` is PHP on purpose — nor
+     * PHP's deprecation of `${NAME}` in one. That deprecation, a thrown error here, says to write
+     * `{$NAME}`, which for a shell's `${HOME}` is the wrong fix. Lines are counted as the script's
+     * error counts them: after a leading `<?php`, as the sandbox takes it off.
      */
     public static function hint(string $message, string $code): ?string
     {
-        if (preg_match('/^Undefined variable (\$[A-Za-z_][A-Za-z0-9_]*)/', $message, $match) !== 1) {
+        if (preg_match('/^Undefined variable (\$[A-Za-z_][A-Za-z0-9_]*)/', $message, $match) === 1) {
+            $variable = $match[1];
+        } elseif (str_starts_with($message, 'Using ${var} in strings is deprecated')) {
+            $variable = null;
+        } else {
             return null;
         }
 
@@ -39,11 +44,20 @@ final class ShellVariableInString
                 $inside = !str_contains($token[1], "'");
             } elseif (is_array($token) && $token[0] === T_END_HEREDOC) {
                 $inside = false;
-            } elseif ($inside && is_array($token) && $token[0] === T_VARIABLE && $token[1] === $match[1] && ($tokens[$i - 1][0] ?? null) !== T_CURLY_OPEN) {
-                return "Line {$token[2]}: PHP read {$match[1]} inside \"...\" or a heredoc as its own variable; a shell's {$match[1]} goes in a nowdoc (<<<'TEXT' on its own line, the text, then TEXT).";
+            } elseif (!$inside || !is_array($token)) {
+                continue;
+            } elseif ($variable !== null && $token[0] === T_VARIABLE && $token[1] === $variable && ($tokens[$i - 1][0] ?? null) !== T_CURLY_OPEN) {
+                return self::sentence($token[2], $variable);
+            } elseif ($variable === null && $token[0] === T_DOLLAR_OPEN_CURLY_BRACES && ($tokens[$i + 1][0] ?? null) === T_STRING_VARNAME) {
+                return self::sentence($token[2], '${' . $tokens[$i + 1][1] . '}');
             }
         }
 
         return null;
+    }
+
+    private static function sentence(int $line, string $written): string
+    {
+        return "Line {$line}: PHP read {$written} inside \"...\" or a heredoc as its own variable; a shell's {$written} goes in a nowdoc (<<<'TEXT' on its own line, the text, then TEXT).";
     }
 }

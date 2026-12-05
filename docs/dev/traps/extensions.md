@@ -674,7 +674,9 @@ whose template literals read only `${...}`. The warning being an error is what c
 warning, `exit $rc` became `exit ` and a failing run would have reported success.
 
 **Rule**: the description's nowdoc line names `$var` as well as `'\''`, and an undefined variable
-read bare inside `"..."` or a heredoc gets `ShellVariableInString`'s hint after PHP's message.
+read bare inside `"..."` or a heredoc gets `ShellVariableInString`'s hint after PHP's message. So
+does a shell's `${HOME}` there, whose deprecation (thrown in the sandbox) tells the model to write
+`{$HOME}` — the PHP fix, wrong for a shell.
 
 **Tests**: `CodemodeTest::testAShellVariableInADoubleQuotedCommandIsNamedAsPhpsOwn`,
-`testAVariableReadOnPurposeGetsNoShellVariableHint`.
+`testAVariableReadOnPurposeGetsNoShellVariableHint`, `testAShellBraceVariableInADoubleQuotedCommandIsNamedAsPhpsOwn`.
