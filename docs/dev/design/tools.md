@@ -751,13 +751,13 @@ arrangement is the thing to know before reading any of them:**
   decision included, and save nothing (`ProjectTrust::resolve(override:)`).
 - **`resources_discover` is `AgentSession::discoverResources($reason)`**, called by each mode
   straight after it emits `session_start`, and by `/reload` after its `session_start('reload')`.
-  Skills from the answered directories go through `Skills::fromDirectories()` (source
-  `extension`) onto `ToolLoadout::addSkills()`, so the
-  prompt names them; prompt templates through `SlashCommands::fromDirectories()` (source
-  `(extension)`) into the session's file commands; theme directories into
-  `Themes::setExtensionThemeDirs()`. A relative path is resolved against the extension's file. The
-  mode gets an `ExtensionResources` back for its own `/skills` list and the autocomplete; a skill
-  that could not be read is reported against the extension that named its directory.
+  Each answered path becomes a `ResolvedResource` with the supplying extension's local name in
+  its `source` (`extension:<name>`), temporary scope, and the extension directory as its base.
+  Skills and templates pass through the same `fromResources()` loaders as configured packages;
+  theme paths go to `Themes::setExtensionThemeResources()`. A relative path is resolved against
+  the extension's file. The mode receives `ExtensionResources` for its `/skills` list and
+  autocomplete. Diagnostics name the owner; a reload with no theme contributions clears the
+  previous runtime's theme paths.
 - **`ui.setEditorComponent()` swaps the dock slot, and rebinds from scratch.** The prompt sits in
   `InteractiveMode::$editorSlot` (upstream's `editorContainer`); `setCustomEditorComponent()` puts
   the factory's `CustomEditor` there, carries the text over, and runs `bindEditor()` + `bindKeys()`

@@ -334,7 +334,7 @@ final class SystemPromptTest extends ToolTestCase
         $prompt = SystemPrompt::build(
             $this->cwd,
             ToolSet::CODING,
-            skills: [new Skill('tidy', 'tidy up a file', '/skills/tidy/SKILL.md', '/skills/tidy', 'user')],
+            skills: [new Skill('tidy', 'tidy up a file', '/skills/tidy/SKILL.md', '/skills/tidy', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level', '/skills/tidy'))->sourceInfo('/skills/tidy/SKILL.md'))],
         );
 
         $this->assertStringContainsString('<available_skills>', $prompt);
@@ -355,7 +355,7 @@ final class SystemPromptTest extends ToolTestCase
         $prompt = SystemPrompt::build(
             $this->cwd,
             ToolSet::CODING,
-            skills: [new Skill('tidy', 'tidy up a file', '/skills/tidy/SKILL.md', '/skills/tidy', 'user')],
+            skills: [new Skill('tidy', 'tidy up a file', '/skills/tidy/SKILL.md', '/skills/tidy', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level', '/skills/tidy'))->sourceInfo('/skills/tidy/SKILL.md'))],
         );
 
         // A skill is a thing to reach for; the rules about how to work here apply

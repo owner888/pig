@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Prompt;
 
 use Pig\Ai\Utils\Utf8;
-use Pig\CodingAgent\Config;
 use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Packages\ResolvedResource;
 use Pig\CodingAgent\Tools\Paths;
@@ -55,23 +54,17 @@ final class Skills
      * name already loaded is a collision warning and the later skill is skipped; the same file
      * reached twice (a symlink) is one skill, silently.
      *
-     * The source label is upstream's `getSource()` for a path given here: `user` under
-     * `<agent-dir>/skills`, `project` under `<cwd>/.pig/skills`, otherwise $source.
+     * Explicit paths carry CLI provenance even when they happen to be inside a resource root.
      *
      * @param list<string> $paths absolute, or relative to $cwd
      * @return array{0: list<Skill>, 1: list<SkillWarning>}
      */
-    public static function fromPaths(array $paths, string $cwd, ?string $home = null, string $source = 'path'): array
+    public static function fromPaths(array $paths, string $cwd): array
     {
-        $home ??= Config::home();
-        $entries = [];
-
-        foreach ($paths as $path) {
-            $resolved = Paths::resolve(trim($path), $cwd);
-            $entries[] = [$resolved, self::sourceFor($resolved, $cwd, $home, $source)];
-        }
-
-        return self::load($entries);
+        $metadata = new PathMetadata('cli', 'temporary', 'top-level', $cwd);
+        return self::fromResources(array_map(static fn (string $path): ResolvedResource => new ResolvedResource(
+            Paths::resolve(trim($path), $cwd), true, $metadata,
+        ), $paths));
     }
 
     /**
@@ -83,68 +76,17 @@ final class Skills
      */
     public static function fromResources(array $resources): array
     {
-        $entries = [];
-
-        foreach ($resources as $resource) {
-            if ($resource->enabled) {
-                $entries[] = [$resource->path, self::label($resource->metadata)];
-            }
-        }
-
-        return self::load($entries);
-    }
-
-    /**
-     * Skills from the directories an extension adds (`resources_discover`), under the source
-     * `extension` — upstream's `extendResources()`, whose paths load as any other skill path does.
-     *
-     * @param list<string> $directories
-     * @return array{0: list<Skill>, 1: list<SkillWarning>}
-     */
-    public static function fromDirectories(array $directories): array
-    {
-        return self::load(array_map(static fn (string $directory): array => [Paths::expand($directory), 'extension'], $directories));
-    }
-
-    /** The label `/skills` shows for a resolved resource. */
-    private static function label(PathMetadata $metadata): string
-    {
-        if ($metadata->origin === 'package') {
-            return 'package';
-        }
-
-        return match ($metadata->scope) {
-            'project' => 'project',
-            'user' => 'user',
-            default => 'path',
-        };
-    }
-
-    private static function sourceFor(string $path, string $cwd, string $home, string $fallback): string
-    {
-        foreach (['user' => $home . '/skills', 'project' => rtrim($cwd, '/') . '/.pig/skills'] as $label => $root) {
-            if ($path === $root || str_starts_with($path, $root . '/')) {
-                return $label;
-            }
-        }
-
-        return $fallback;
-    }
-
-    /**
-     * The body of `loadSkills()`: each entry a file or a directory, first name wins.
-     *
-     * @param list<array{0: string, 1: string}> $entries path, source label
-     * @return array{0: list<Skill>, 1: list<SkillWarning>}
-     */
-    private static function load(array $entries): array
-    {
         $skills = [];
         $realPaths = [];
         $warnings = [];
         $collisions = [];
 
-        foreach ($entries as [$path, $source]) {
+        foreach ($resources as $resource) {
+            if (!$resource->enabled) {
+                continue;
+            }
+            $path = $resource->path;
+            $metadata = $resource->metadata;
             if (!file_exists($path)) {
                 $warnings[] = new SkillWarning($path, 'skill path does not exist');
 
@@ -152,9 +94,9 @@ final class Skills
             }
 
             if (is_dir($path)) {
-                [$found, $complaints] = self::fromDir($path, $source, true);
+                [$found, $complaints] = self::fromDir($path, $metadata, true);
             } elseif (is_file($path) && str_ends_with($path, '.md')) {
-                [$skill, $complaints] = self::read($path, $source);
+                [$skill, $complaints] = self::read($path, $metadata);
                 $found = $skill === null ? [] : [$skill];
             } else {
                 $warnings[] = new SkillWarning($path, 'skill path is not a markdown file');
@@ -251,10 +193,10 @@ final class Skills
      *
      * @return array{0: list<Skill>, 1: list<SkillWarning>}
      */
-    private static function fromDir(string $dir, string $source, bool $includeRootFiles): array
+    private static function fromDir(string $dir, PathMetadata $metadata, bool $includeRootFiles): array
     {
         if (is_file($dir . '/SKILL.md')) {
-            [$skill, $warnings] = self::read($dir . '/SKILL.md', $source);
+            [$skill, $warnings] = self::read($dir . '/SKILL.md', $metadata);
 
             return [$skill === null ? [] : [$skill], $warnings];
         }
@@ -276,7 +218,7 @@ final class Skills
             $path = $dir . '/' . $entry;
 
             if (is_dir($path)) {
-                [$found, $complaints] = self::fromDir($path, $source, false);
+                [$found, $complaints] = self::fromDir($path, $metadata, false);
                 $skills = [...$skills, ...$found];
                 $warnings = [...$warnings, ...$complaints];
 
@@ -287,7 +229,7 @@ final class Skills
                 continue;
             }
 
-            [$skill, $complaints] = self::read($path, $source);
+            [$skill, $complaints] = self::read($path, $metadata);
             $warnings = [...$warnings, ...$complaints];
 
             if ($skill !== null) {
@@ -311,7 +253,7 @@ final class Skills
      *
      * @return array{0: Skill|null, 1: list<SkillWarning>}
      */
-    private static function read(string $path, string $source): array
+    private static function read(string $path, PathMetadata $metadata): array
     {
         $content = is_readable($path) ? file_get_contents($path) : false;
 
@@ -355,7 +297,7 @@ final class Skills
 
         $disabled = ($fields['disable-model-invocation'] ?? null) === true;
 
-        return [new Skill($name, $description, $path, $baseDir, $source, $disabled), $warnings];
+        return [new Skill($name, $description, $path, $baseDir, $metadata->sourceInfo($path), $disabled), $warnings];
     }
 
     /**

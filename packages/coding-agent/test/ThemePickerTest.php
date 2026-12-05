@@ -63,7 +63,7 @@ final class ThemePickerTest extends TestCase
 
         $this->assertNotContains('from-pig-project', Themes::getAvailableThemes());
         $settings = \Pig\CodingAgent\Settings::inMemory(['themes' => [$this->themeTestRoot . '/listed']]);
-        Themes::setResolvedThemeFiles((new \Pig\CodingAgent\Packages\PackageManager($project, $settings))->resolveLocalResources()->enabled('themes'));
+        Themes::setResolvedThemeResources((new \Pig\CodingAgent\Packages\PackageManager($project, $settings))->resolveLocalResources()->enabledResources('themes'));
         $names = Themes::getAvailableThemes();
         foreach (['from-pig-home', 'from-pig-project', 'from-the-setting'] as $name) {
             $this->assertContains($name, $names);
@@ -72,6 +72,31 @@ final class ThemePickerTest extends TestCase
 
         // Another tool's directory is that tool's.
         $this->assertNotContains('from-pi-project', $names);
+    }
+
+    public function testResolvedThemesKeepTheWinningSourceAndDoNotRescanDisabledFiles(): void
+    {
+        $project = $this->themeTestRoot . '/project';
+        mkdir($project . '/.pig/themes', 0755, true);
+        $user = $this->customThemesDir() . '/shared.json';
+        $projectFile = $project . '/.pig/themes/different-file.json';
+        $blocked = $this->customThemesDir() . '/blocked.json';
+        file_put_contents($user, json_encode([...self::builtinThemeJson('dark'), 'name' => 'shared'], JSON_THROW_ON_ERROR));
+        file_put_contents($projectFile, json_encode([...self::builtinThemeJson('light'), 'name' => 'shared'], JSON_THROW_ON_ERROR));
+        file_put_contents($blocked, json_encode([...self::builtinThemeJson('dark'), 'name' => 'blocked'], JSON_THROW_ON_ERROR));
+        $settings = \Pig\CodingAgent\Settings::inMemory(['themes' => ['!themes/blocked.json']]);
+        $manager = new \Pig\CodingAgent\Packages\PackageManager($project, $settings);
+        Themes::setResolvedThemeResources($manager->resolveLocalResources(true)->enabledResources('themes'));
+        $this->assertNotContains('blocked', Themes::getAvailableThemes());
+        $this->assertNull(Themes::getThemeByName('blocked'));
+        $listed = array_column(Themes::getAvailableThemesWithPaths(), null, 'name');
+        $this->assertSame($projectFile, $listed['shared']->path);
+        $theme = Themes::getThemeByName('shared');
+        $this->assertSame($projectFile, $theme?->sourcePath);
+        $this->assertSame(['path' => $projectFile, 'source' => 'auto', 'scope' => 'project', 'origin' => 'top-level', 'baseDir' => $project . '/.pig'], $theme?->sourceInfo);
+        Themes::setResolvedThemeResources($manager->resolveLocalResources(false)->enabledResources('themes'));
+        $this->assertSame($user, Themes::getThemeByName('shared')?->sourcePath);
+        $this->assertSame('user', Themes::getThemeByName('shared')?->sourceInfo['scope']);
     }
 
     public function testReportsInvalidCustomThemesInsteadOfDroppingThemSilently(): void

@@ -554,7 +554,7 @@ final class RpcMode
             'get_messages' => $this->messagesPage($command),
             'get_image' => $this->image($command),
 
-            'get_commands' => ['commands' => $this->commands()],
+            'get_commands' => ['commands' => $this->session->commandInfos()],
             'get_loaded_resources' => $this->loadedResources(),
 
             // pig's: upstream's `navigateTree()` as a command, which its RPC mode only offers to
@@ -1327,71 +1327,6 @@ final class RpcMode
         $this->session->setSessionName($name);
 
         return self::NO_DATA;
-    }
-
-    /**
-     * Upstream's `get_commands`: what `prompt` can be sent with a slash — the hooks' commands, the
-     * prompt templates, and the skills as `skill:name`. The terminal's own (`/settings` and the
-     * rest) are not here, as upstream's are not: they are the screen's, and a `prompt` would send
-     * them to the model as text.
-     *
-     * Extension commands carry the loader's actual SourceInfo. Templates and skills still keep
-     * their root labels; their existing projection into SourceInfo is in sourceInfo().
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function commands(): array
-    {
-        $commands = [];
-
-        foreach ($this->extensionRunner?->commands()[0] ?? [] as $name => $command) {
-            $commands[] = [
-                'name' => (string) $name,
-                ...($command->description === '' ? [] : ['description' => $command->description]),
-                'source' => 'extension',
-                'sourceInfo' => $command->sourceInfo,
-            ];
-        }
-
-        foreach ($this->session->fileCommands() as $template) {
-            $commands[] = [
-                'name' => $template->name,
-                'description' => $template->description,
-                'source' => 'prompt',
-                'sourceInfo' => $this->sourceInfo($template->path ?? '', trim($template->source, '()')),
-            ];
-        }
-
-        foreach ($this->session->skills() as $skill) {
-            $commands[] = [
-                'name' => "skill:{$skill->name}",
-                'description' => $skill->description,
-                'source' => 'skill',
-                'sourceInfo' => $this->sourceInfo($skill->path, $skill->source, $skill->baseDir),
-            ];
-        }
-
-        return $commands;
-    }
-
-    /**
-     * Upstream's `SourceInfo` from the root label pig keeps: `user`, `project`, `package`, `path`
-     * (a command-line `--skill` or `--prompt-template`) or `extension` (a hook's
-     * `resources_discover`).
-     *
-     * @return array{path: string, source: string, scope: string, origin: string, baseDir?: string}
-     */
-    private function sourceInfo(string $path, string $root, ?string $baseDir = null): array
-    {
-        [$source, $scope, $origin] = match ($root) {
-            'user' => ['local', 'user', 'top-level'],
-            'project' => ['local', 'project', 'top-level'],
-            'package' => ['package', 'user', 'package'],
-            'path' => ['cli', 'temporary', 'top-level'],
-            default => [$root, 'temporary', 'top-level'],
-        };
-
-        return (new \Pig\CodingAgent\Packages\PathMetadata($source, $scope, $origin, $baseDir))->sourceInfo($path);
     }
 
     /**

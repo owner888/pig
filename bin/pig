@@ -990,7 +990,8 @@ $resolvePackages = static function (bool $trusted) use ($cwd, &$packageResources
 
 // Once trust is decided, whichever way: the project's settings join the person's, and what was
 // read off the person's alone is read again with them.
-$settleTrust = static function (bool $trusted) use (&$projectTrusted, &$settings, $cwd, $configureHttp): void {
+$startupLocalResources = null;
+$settleTrust = static function (bool $trusted) use (&$projectTrusted, &$settings, &$startupLocalResources, $cwd, $configureHttp): void {
     $projectTrusted = $trusted;
 
     if ($trusted) {
@@ -1008,7 +1009,8 @@ $settleTrust = static function (bool $trusted) use (&$projectTrusted, &$settings
     // The theme files the settings and the directories give, so the theme picked below can be one
     // of them; the project's `.pig/themes` waits for trust like its settings do. `session()` hands
     // in the full list again, the packages' included.
-    Themes::setResolvedThemeFiles((new \Pig\CodingAgent\Packages\PackageManager($cwd, $settings))->resolveLocalResources($trusted)->enabled('themes'));
+    $startupLocalResources = (new \Pig\CodingAgent\Packages\PackageManager($cwd, $settings))->resolveLocalResources($trusted);
+    Themes::setResolvedThemeResources($startupLocalResources->enabledResources('themes'));
 };
 
 // `project_trust`, over the extensions loaded before the project's: the first yes or no wins over
@@ -1131,6 +1133,13 @@ if (isset($options['export'])) {
 
     exit(0);
 }
+
+// A normal session resolves packages anyway. Use the same ordered resources as its later
+// loadout before checking --use-theme, so package themes are already selectable at startup.
+Themes::setResolvedThemeResources(\Pig\CodingAgent\Packages\ResolvedPaths::forSession(
+    $startupLocalResources ?? throw new LogicException('Startup trust has not been settled.'),
+    $resolvePackages($projectTrusted), 'themes',
+));
 
 // A theme named on the command line or in the environment that matches nothing is one line on the
 // shell, before anything has been loaded. One in the settings is reported by the interactive mode's

@@ -568,6 +568,35 @@ final class RpcClientTest extends TestCase
         $this->assertSame(['path' => $path, 'source' => 'local', 'scope' => 'project', 'origin' => 'top-level', 'baseDir' => realpath($this->cwd)], $allowed['configured-fixture']['sourceInfo']);
     }
 
+    public function testPackageThemeIsSelectableAtStartupAndResourceCommandsKeepPackageSource(): void
+    {
+        $root = $this->root . '/fixture-package';
+        mkdir($root . '/skills/fixture', 0755, true);
+        mkdir($root . '/prompts', 0755, true);
+        mkdir($root . '/themes', 0755, true);
+        $skill = $root . '/skills/fixture/SKILL.md';
+        $prompt = $root . '/prompts/fixture-prompt.md';
+        $changelog = $root . '/CHANGELOG.md';
+        file_put_contents($skill, "---\nname: fixture\ndescription: A fixture skill\n---\nFixture.");
+        file_put_contents($prompt, 'A fixture prompt.');
+        file_put_contents($changelog, '# Changelog');
+        $theme = json_decode(file_get_contents(\Pig\CodingAgent\Theme\Themes::getThemesDir() . '/dark.json'), true, flags: JSON_THROW_ON_ERROR);
+        file_put_contents($root . '/themes/fixture-theme.json', json_encode([...$theme, 'name' => 'fixture-theme'], JSON_THROW_ON_ERROR));
+        file_put_contents($this->home . '/.pig/settings.json', json_encode(['packages' => [$root]]));
+        $client = $this->client(['--no-approve', '--use-theme', 'fixture-theme']);
+        $commands = Async::run(static function () use ($client): array {
+            $client->start();
+            try {
+                return array_column($client->getCommands(), null, 'name');
+            } finally {
+                $client->stop();
+            }
+        });
+        $expected = ['path' => $skill, 'source' => $root, 'scope' => 'user', 'origin' => 'package', 'baseDir' => $root, 'changelogPath' => $changelog];
+        $this->assertSame($expected, $commands['skill:fixture']['sourceInfo']);
+        $this->assertSame(array_replace($expected, ['path' => $prompt]), $commands['fixture-prompt']['sourceInfo']);
+    }
+
     public function testRpcCommandReloadKeepsTheStartupResourceRestrictions(): void
     {
         mkdir($this->home . '/.pig/extensions', 0o755, true);

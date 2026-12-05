@@ -907,7 +907,7 @@ final class AgentSessionTest extends TestCase
 
         $agent = new Agent(new AgentOptions(streamFn: $this->provider(['ok', 'ok'], null), apiKey: 'test-key'));
         $agent->setModel($this->model());
-        $skill = new Skill('review', 'Review code', "{$dir}/SKILL.md", $dir, 'test');
+        $skill = new Skill('review', 'Review code', "{$dir}/SKILL.md", $dir, (new \Pig\CodingAgent\Packages\PathMetadata('test', 'temporary', 'top-level', $dir))->sourceInfo("{$dir}/SKILL.md"));
         $loadout = new ToolLoadout($agent, sys_get_temp_dir(), [], new CustomToolSet(), new ExtensionRunner(), [], [$skill]);
         $session = new AgentSession($agent, sys_get_temp_dir(), loadout: $loadout);
 
@@ -928,7 +928,7 @@ final class AgentSessionTest extends TestCase
     {
         // Upstream's `skillFileReadTool`: read, else bash; and no skills at all without either,
         // since a skill nobody can open is an instruction that cannot be followed.
-        $skill = new Skill('review', 'Review code', '/skills/review/SKILL.md', '/skills/review', 'test');
+        $skill = new Skill('review', 'Review code', '/skills/review/SKILL.md', '/skills/review', (new \Pig\CodingAgent\Packages\PathMetadata('test', 'temporary', 'top-level', '/skills/review'))->sourceInfo('/skills/review/SKILL.md'));
         $sections = function (array $tools) use ($skill): array {
             $agent = new Agent(new AgentOptions(streamFn: $this->provider([], null), apiKey: 'test-key'));
             $loadout = new ToolLoadout($agent, sys_get_temp_dir(), $tools, new CustomToolSet(), new ExtensionRunner(), [], [$skill]);

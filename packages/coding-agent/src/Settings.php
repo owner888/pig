@@ -238,6 +238,20 @@ final class Settings
         return new self(null, $values, []);
     }
 
+    /**
+     * Upstream's getSettings() structured clone: a detached snapshot with both scopes for the
+     * typed getters, but no persistent paths. JSON round-tripping also detaches nested objects
+     * and references in values supplied by in-memory callers, as the on-disk format would.
+     */
+    public function snapshot(): self
+    {
+        [$global, $project] = json_decode(
+            json_encode([$this->global, $this->project], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION),
+            true, flags: JSON_THROW_ON_ERROR,
+        );
+        return new self(null, $global, $project, projectTrusted: $this->projectTrusted);
+    }
+
     /** @return list<string> */
     public function problems(): array
     {

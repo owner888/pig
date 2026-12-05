@@ -2469,7 +2469,7 @@ final class InteractiveModeTest extends TestCase
     public function testAFileCommandIsSentAsTheMessageItStandsFor(): void
     {
         $this->start(['done'], fileCommands: [
-            new PromptTemplate('review', 'Review a file', 'Please review $1 closely.', '(user)'),
+            new PromptTemplate('review', 'Review a file', 'Please review $1 closely.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>')),
         ]);
 
         $this->type('/review src/Foo.php');
@@ -2487,7 +2487,7 @@ final class InteractiveModeTest extends TestCase
     {
         // No scripted answers: if `/help` reached the model this would blow up on
         // "out of scripted answers" rather than pass.
-        $this->start(fileCommands: [new PromptTemplate('help', 'Not this one', 'send me instead', '(user)')]);
+        $this->start(fileCommands: [new PromptTemplate('help', 'Not this one', 'send me instead', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:help>'))]);
 
         $this->type('/help');
         $this->type(self::ENTER);
@@ -2499,7 +2499,7 @@ final class InteractiveModeTest extends TestCase
 
     public function testAFileCommandsNameIsMatchedExactlyLikeAnyOther(): void
     {
-        $this->start(['ok'], fileCommands: [new PromptTemplate('review', 'd', 'the stored prompt', '(user)')]);
+        $this->start(['ok'], fileCommands: [new PromptTemplate('review', 'd', 'the stored prompt', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))]);
 
         // One character off the name of a command that does exist, which is the case the
         // exact match is for: it is not `/review`, so it is not expanded into the prompt.
@@ -2608,7 +2608,7 @@ final class InteractiveModeTest extends TestCase
 
     public function testLoadedSkillsAreListedInTheBanner(): void
     {
-        $this->start(skills: [new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', 'user')]);
+        $this->start(skills: [new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level', '/s/tidy'))->sourceInfo('/s/tidy/SKILL.md'))]);
 
         $screen = $this->screen();
 
@@ -2627,7 +2627,7 @@ final class InteractiveModeTest extends TestCase
 
     public function testSkillsSaysWhereEachOneCameFrom(): void
     {
-        $this->start(skills: [new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', 'claude-user')]);
+        $this->start(skills: [new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', (new \Pig\CodingAgent\Packages\PathMetadata('claude-user', 'temporary', 'top-level', '/s/tidy'))->sourceInfo('/s/tidy/SKILL.md'))]);
 
         $this->type('/skills');
         $this->type(self::ENTER);
@@ -2644,8 +2644,8 @@ final class InteractiveModeTest extends TestCase
     public function testTheDescriptionColumnLinesUpForASkillNamedInAnotherAlphabet(): void
     {
         $this->start(skills: [
-            new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', 'user'),
-            new Skill('代码审查', 'review the diff', '/s/review/SKILL.md', '/s/review', 'user'),
+            new Skill('tidy', 'tidy up a file', '/s/tidy/SKILL.md', '/s/tidy', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level', '/s/tidy'))->sourceInfo('/s/tidy/SKILL.md')),
+            new Skill('代码审查', 'review the diff', '/s/review/SKILL.md', '/s/review', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level', '/s/review'))->sourceInfo('/s/review/SKILL.md')),
         ]);
 
         $this->type('/skills');
@@ -3701,7 +3701,7 @@ final class InteractiveModeTest extends TestCase
     public function testAFileCommandQueuedMidTurnReachesTheModelAsItsPromptAndComesBackAsItsName(): void
     {
         $this->start(['first done', 'reviewed'], fileCommands: [
-            new PromptTemplate('review', 'Review a file', 'Please review $1 closely.', '(user)'),
+            new PromptTemplate('review', 'Review a file', 'Please review $1 closely.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>')),
         ]);
 
         $held = $this->holdTheAgent();
@@ -6003,7 +6003,7 @@ final class InteractiveModeTest extends TestCase
 
     public function testSkillCommandsAreOfferedUnlessTheSettingSaysNot(): void
     {
-        $skill = new Skill('review', 'Review code', '/somewhere/review/SKILL.md', '/somewhere/review', 'test');
+        $skill = new Skill('review', 'Review code', '/somewhere/review/SKILL.md', '/somewhere/review', (new \Pig\CodingAgent\Packages\PathMetadata('test', 'temporary', 'top-level', '/somewhere/review'))->sourceInfo('/somewhere/review/SKILL.md'));
         $this->start(skills: [$skill]);
         $this->type('/');
         $this->type('skill:');
@@ -6012,7 +6012,7 @@ final class InteractiveModeTest extends TestCase
 
     public function testSkillCommandsAreNotOfferedWhenTheSettingIsOff(): void
     {
-        $skill = new Skill('review', 'Review code', '/somewhere/review/SKILL.md', '/somewhere/review', 'test');
+        $skill = new Skill('review', 'Review code', '/somewhere/review/SKILL.md', '/somewhere/review', (new \Pig\CodingAgent\Packages\PathMetadata('test', 'temporary', 'top-level', '/somewhere/review'))->sourceInfo('/somewhere/review/SKILL.md'));
         $this->start(skills: [$skill], settings: Settings::inMemory(['enableSkillCommands' => false]));
         $this->type('/');
         $this->type('skill:');

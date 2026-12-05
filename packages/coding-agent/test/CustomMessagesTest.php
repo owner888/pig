@@ -499,7 +499,7 @@ final class CustomMessagesTest extends TestCase
             $handled[] = [$args, $ctx instanceof \Pig\CodingAgent\Extensions\ExtensionCommandContext];
         }]);
         $runner = $this->runner($api);
-        $this->start($runner, ['literal', 'literal template', 'expanded'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
+        $this->start($runner, ['literal', 'literal template', 'expanded'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))]);
         $runner->wire($this->session, null);
         Async::run(function () use ($api): void {
             $api->sendUserMessage('/probe value');
@@ -518,7 +518,7 @@ final class CustomMessagesTest extends TestCase
         $commands = 0;
         $api->registerCommand('probe', ['handler' => static function () use (&$commands): void { $commands++; }]);
         $runner = $this->runner($api);
-        $this->start($runner, ['first', 'second', 'third', 'fourth'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', '(user)')]);
+        $this->start($runner, ['first', 'second', 'third', 'fourth'], fileCommands: [new \Pig\CodingAgent\Prompt\PromptTemplate('review', 'Review', 'Review $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))]);
         $runner->wire($this->session, null);
         $this->duringTurn = function () use ($api): void {
             $this->assertThrows(\Pig\Agent\AgentError::class, fn () => $api->sendUserMessage('missing delivery'), 'Specify streamingBehavior');

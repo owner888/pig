@@ -734,7 +734,7 @@ final class CodingAgent
      * configured packages', then `--skill` / `--prompt-template` — and the first of a name wins.
      * `$withSkills` / `$withPromptTemplates` false (`--no-skills`, `--no-prompt-templates`) drop
      * all but the first and the last, as upstream's `noSkills` keeps `cliEnabledSkills` and
-     * `additionalSkillPaths`. The themes go to `Themes::setResolvedThemeFiles()`; `--no-themes` is
+     * `additionalSkillPaths`. The themes go to `Themes::setResolvedThemeResources()`; `--no-themes` is
      * the theme loader's own switch.
      *
      * @param ResolvedPaths|null $packageResources `PackageManager::resolve()`'s, the `-e` packages'
@@ -756,12 +756,7 @@ final class CodingAgent
     ): array {
         $warnings = [];
         $local = (new PackageManager($cwd, $settings))->resolveLocalResources($projectTrusted);
-        $temporary = static fn (ResolvedResource $r): bool => $r->metadata->scope === 'temporary';
-        $ordered = static fn (string $type, bool $all): array => [
-            ...array_values(array_filter($packageResources?->of($type) ?? [], $temporary)),
-            ...($all ? $local->of($type) : []),
-            ...($all ? array_values(array_filter($packageResources?->of($type) ?? [], static fn (ResolvedResource $r): bool => !$temporary($r))) : []),
-        ];
+        $ordered = static fn (string $type, bool $all): array => ResolvedPaths::forSession($local, $packageResources, $type, $all);
 
         [$skills, $skillWarnings] = Skills::fromResources($ordered('skills', $withSkills));
         $skillPaths = array_values(array_filter($skillPaths, static fn (string $path): bool => $path !== ''));
@@ -811,10 +806,7 @@ final class CodingAgent
 
         Timings::time('slashCommands');
 
-        Themes::setResolvedThemeFiles(array_map(
-            static fn (ResolvedResource $r): string => $r->path,
-            array_values(array_filter($ordered('themes', true), static fn (ResolvedResource $r): bool => $r->enabled)),
-        ));
+        Themes::setResolvedThemeResources(array_values(array_filter($ordered('themes', true), static fn (ResolvedResource $r): bool => $r->enabled)));
 
         return ['skills' => $skills, 'skillWarnings' => $skillWarnings, 'fileCommands' => $fileCommands, 'promptWarnings' => $promptWarnings, 'warnings' => $warnings];
     }

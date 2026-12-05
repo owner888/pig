@@ -9,6 +9,8 @@ use InvalidArgumentException;
 use JsonException;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Packages\PathMetadata;
+use Pig\CodingAgent\Packages\ResolvedResource;
 use Pig\Tui\Colors;
 use Pig\Tui\Components\EditorTheme;
 use Pig\Tui\Components\MarkdownTheme;
@@ -35,11 +37,9 @@ use Throwable;
  *
  * - **Builtin themes** are `dark.json` and `light.json` (upstream's, verbatim) and pig's own
  *   `labra.json`, all beside this file, as upstream keeps its two beside `theme.ts`.
- * - **Custom themes** come from upstream's directory (`getCustomThemesDir()`, `<agent-dir>/themes`),
- *   the directories extensions add, and the theme files `PackageManager` resolved — the project's
- *   `.pig/themes` once it is trusted, the `themes` setting's entries, the packages' themes — handed
- *   in with `setResolvedThemeFiles()`, where upstream's resource loader registers them with
- *   `setRegisteredThemes()`.
+ * - **Custom themes** use the resolved `PathMetadata` resources, the extension contributions and
+ *   explicit CLI paths. Before resource resolution, startup may read `<agent-dir>/themes` directly.
+ *   Afterwards the resolver's enabled list is authoritative, including its precedence and filters.
  * - For the same reason a custom theme is also found by the `name` inside it, not only by its file
  *   name: upstream's picker lists content names and relies on the resource loader to register them
  *   under that name, and without it `foo.json` named `bar` would be listed and then not found.
@@ -184,11 +184,11 @@ final class Themes
     /** @var array<string, Theme> */
     private static array $registeredThemes = [];
 
-    /** @var list<string> */
-    private static array $extensionThemeDirs = [];
+    /** @var list<ResolvedResource> */
+    private static array $extensionThemeResources = [];
 
-    /** @var list<string> the theme files `PackageManager` resolved, see `setResolvedThemeFiles()` */
-    private static array $resolvedThemeFiles = [];
+    /** @var list<ResolvedResource>|null null before package resolution (startup theme) */
+    private static ?array $resolvedThemeResources = null;
 
     /** @var list<string> the files and directories `--theme` named, see `setCliThemePaths()` */
     private static array $cliThemePaths = [];
@@ -326,44 +326,16 @@ final class Themes
         return __DIR__;
     }
 
-    /**
-     * Upstream's `getCustomThemesDir()`, `<agent-dir>/themes`, then the directories extensions added,
-     * in precedence order: a theme name found in an earlier one hides the same name in a later one.
-     * `<name>.json` here is what a theme name is looked up by and what the watcher reloads.
-     *
-     * @return list<string>
-     */
-    public static function getCustomThemesDirs(): array
+    /** @param list<ResolvedResource> $resources Contributions to this runtime, replaced on each discovery. */
+    public static function setExtensionThemeResources(array $resources): void
     {
-        if (!self::$themeDiscovery) {
-            return self::$extensionThemeDirs;
-        }
-
-        return [Config::home() . '/themes', ...self::$extensionThemeDirs];
+        self::$extensionThemeResources = $resources;
     }
 
-    /**
-     * The directories extensions added through `resources_discover`, searched after the agent
-     * directory's. Replaced whole on each discovery, so a `/reload` that drops one drops its themes.
-     *
-     * @param list<string> $dirs
-     */
-    public static function setExtensionThemeDirs(array $dirs): void
+    /** @param list<ResolvedResource>|null $resources The enabled resolver entries, null before resolution. */
+    public static function setResolvedThemeResources(?array $resources): void
     {
-        self::$extensionThemeDirs = $dirs;
-    }
-
-    /**
-     * The theme files `PackageManager` resolved and left enabled, in its precedence order — the
-     * `themes` setting's entries, the trusted project's `.pig/themes`, `<agent-dir>/themes`, the
-     * packages' — listed after the directories. Files rather than directories, because a `!pattern`
-     * can leave one theme out of a folder, and a directory cannot say that.
-     *
-     * @param list<string> $files
-     */
-    public static function setResolvedThemeFiles(array $files): void
-    {
-        self::$resolvedThemeFiles = array_values($files);
+        self::$resolvedThemeResources = $resources;
     }
 
     /**
@@ -463,75 +435,61 @@ final class Themes
         return $result;
     }
 
-    /** @return list<ThemeInfo> */
-    private static function getCustomThemeInfos(): array
+    /** All custom files in resolver order, expanded with their actual source metadata. @return list<ResolvedResource> */
+    private static function customThemeResources(): array
     {
-        $result = [];
         self::$customThemeErrors = [];
-        foreach (self::getCustomThemesDirs() as $customThemesDir) {
-            if (!is_dir($customThemesDir)) {
+        $home = Config::home();
+        // Only before resolution (startup theme) scan the conventional directory directly.
+        // Afterwards the resolver has already applied trust, precedence and disabled patterns.
+        $resolved = self::$themeDiscovery ? (self::$resolvedThemeResources ?? (is_dir($home . '/themes')
+            ? [new ResolvedResource($home . '/themes', true, new PathMetadata('auto', 'user', 'top-level', $home))] : [])) : [];
+        $cli = array_map(static fn (string $path): ResolvedResource => new ResolvedResource(
+            $path, true, new PathMetadata('cli', 'temporary', 'top-level', is_dir($path) ? $path : dirname($path)),
+        ), self::$cliThemePaths);
+        $files = [];
+        foreach ([...$resolved, ...self::$extensionThemeResources, ...$cli] as $resource) {
+            if (!$resource->enabled) {
                 continue;
             }
-            $files = scandir($customThemesDir);
-            if ($files === false) {
-                self::$customThemeErrors[] = "Could not read the theme directory {$customThemesDir}";
-                continue;
-            }
-            foreach ($files as $file) {
-                if (!str_ends_with($file, '.json')) {
+            $path = $resource->path;
+            if (is_dir($path)) {
+                $found = glob(rtrim($path, '/') . '/*.json');
+                if ($found === false) {
+                    self::$customThemeErrors[] = "Could not read the theme directory {$path}";
                     continue;
                 }
-                $themePath = "{$customThemesDir}/{$file}";
-                try {
-                    $customTheme = self::loadThemeFromPath($themePath);
-                } catch (Throwable $error) {
-                    // Upstream ignores invalid themes here because its resource loader reports them;
-                    // pig keeps the reason for `getCustomThemeErrors()`.
-                    self::$customThemeErrors[] = "{$themePath}: {$error->getMessage()}";
-                    continue;
-                }
-                if ($customTheme->name !== null && $customTheme->name !== '') {
-                    $result[] = new ThemeInfo($customTheme->name, $themePath);
-                }
-            }
-        }
-
-        // After the directories, in the resolution's order: a project's theme before the person's,
-        // a package's after both. `--theme`'s come last, as upstream's additional paths do.
-        foreach ([...(self::$themeDiscovery ? self::$resolvedThemeFiles : []), ...self::cliThemeFiles()] as $themePath) {
-            try {
-                $packageTheme = self::loadThemeFromPath($themePath);
-            } catch (Throwable $error) {
-                self::$customThemeErrors[] = "{$themePath}: {$error->getMessage()}";
+                sort($found);
+            } elseif (is_file($path)) {
+                $found = [$path];
+            } else {
+                self::$customThemeErrors[] = "{$path}: Theme path does not exist";
                 continue;
             }
-            if ($packageTheme->name !== null && $packageTheme->name !== '') {
-                $result[] = new ThemeInfo($packageTheme->name, $themePath);
+            foreach ($found as $file) {
+                $real = realpath($file) ?: $file;
+                $files[$real] ??= new ResolvedResource($file, true, $resource->metadata);
             }
         }
-
-        return $result;
+        return array_values($files);
     }
 
-    /** @return list<string> `--theme`'s files, a directory's `.json` files in name order */
-    private static function cliThemeFiles(): array
+    /** @return list<ThemeInfo> */
+    private static function getCustomThemeInfos(?array $resources = null): array
     {
-        $files = [];
-
-        foreach (self::$cliThemePaths as $path) {
-            if (is_dir($path)) {
-                $found = glob(rtrim($path, '/') . '/*.json') ?: [];
-                sort($found);
-                array_push($files, ...$found);
-            } elseif (is_file($path)) {
-                $files[] = $path;
-            } else {
-                // Upstream's diagnostic, under pig's list of theme problems.
-                self::$customThemeErrors[] = "{$path}: Theme path does not exist";
+        $result = [];
+        foreach ($resources ?? self::customThemeResources() as $resource) {
+            try {
+                $theme = self::loadThemeFromPath($resource->path, sourceInfo: $resource->metadata->sourceInfo($resource->path));
+            } catch (Throwable $error) {
+                self::$customThemeErrors[] = "{$resource->path}: {$error->getMessage()}";
+                continue;
+            }
+            if ($theme->name !== null && $theme->name !== '') {
+                $result[] = new ThemeInfo($theme->name, $resource->path);
             }
         }
-
-        return $files;
+        return $result;
     }
 
     private static function assertThemeNameIsValid(string $name): void
@@ -586,23 +544,27 @@ final class Themes
     }
 
     /**
-     * The file of a custom theme: `<name>.json` in the first directory that has one, as upstream looks
-     * it up, then a file whose `name` is `$name` (pig addition, see the class docblock).
+     * Find a theme in the enabled resource list, with its provenance, by file name or content name.
      */
-    private static function findCustomThemePath(string $name): ?string
+    private static function findCustomThemeResource(string $name): ?ResolvedResource
     {
-        foreach (self::getCustomThemesDirs() as $customThemesDir) {
-            $themePath = "{$customThemesDir}/{$name}.json";
-            if (is_file($themePath)) {
-                return $themePath;
-            }
+        $resources = self::customThemeResources();
+        $byPath = [];
+        foreach ($resources as $resource) {
+            $byPath[$resource->path] = $resource;
         }
-        foreach (self::getCustomThemeInfos() as $themeInfo) {
+        // Match the declared name in the same precedence order the picker uses. A lower-ranked
+        // file named after it must not replace the resource the picker actually offered.
+        foreach (self::getCustomThemeInfos($resources) as $themeInfo) {
             if ($themeInfo->name === $name) {
-                return $themeInfo->path;
+                return $byPath[$themeInfo->path];
             }
         }
-
+        foreach ($resources as $resource) {
+            if (basename($resource->path) === "{$name}.json") {
+                return $resource;
+            }
+        }
         return null;
     }
 
@@ -620,12 +582,12 @@ final class Themes
         if ($registeredTheme !== null) {
             throw new RuntimeException("Theme \"{$name}\" does not have a source path for export");
         }
-        $themePath = self::findCustomThemePath($name);
-        if ($themePath === null) {
+        $resource = self::findCustomThemeResource($name);
+        if ($resource === null) {
             throw new RuntimeException("Theme not found: {$name}");
         }
 
-        return self::parseThemeJsonContent($name, self::readFile($themePath));
+        return self::parseThemeJsonContent($name, self::readFile($resource->path));
     }
 
     /**
@@ -651,7 +613,7 @@ final class Themes
      * @param array<string, mixed> $themeJson
      * @param 'truecolor'|'256color'|null $mode
      */
-    private static function createTheme(array $themeJson, ?string $mode = null, ?string $sourcePath = null): Theme
+    private static function createTheme(array $themeJson, ?string $mode = null, ?string $sourcePath = null, ?array $sourceInfo = null): Theme
     {
         $colorMode = $mode ?? TerminalImage::getTerminalColorMode();
         $resolvedColors = self::resolveThemeColors(self::withThemeColorFallbacks($themeJson['colors']), $themeJson['vars'] ?? []);
@@ -664,6 +626,7 @@ final class Themes
             name: is_string($themeJson['name'] ?? null) ? $themeJson['name'] : null,
             sourcePath: $sourcePath,
             appearance: $themeJson['appearance'] ?? null,
+            sourceInfo: $sourceInfo,
         );
     }
 
@@ -691,15 +654,16 @@ final class Themes
             name: self::SYSTEM_THEME_NAME,
             appearance: $generated->appearance,
             dim: $generated->dim,
+            sourceInfo: (new PathMetadata('builtin', 'temporary', 'top-level'))->sourceInfo('builtin:' . self::SYSTEM_THEME_NAME),
         );
     }
 
     /** @param 'truecolor'|'256color'|null $mode */
-    public static function loadThemeFromPath(string $themePath, ?string $mode = null): Theme
+    public static function loadThemeFromPath(string $themePath, ?string $mode = null, ?array $sourceInfo = null): Theme
     {
         $themeJson = self::parseThemeJsonContent($themePath, self::readFile($themePath));
-
-        return self::createTheme($themeJson, $mode, $themePath);
+        $sourceInfo ??= (new PathMetadata('local', 'temporary', 'top-level', dirname($themePath)))->sourceInfo($themePath);
+        return self::createTheme($themeJson, $mode, $themePath, $sourceInfo);
     }
 
     /** @param 'truecolor'|'256color'|null $mode */
@@ -714,7 +678,15 @@ final class Themes
             return $registeredTheme;
         }
 
-        return self::createTheme(self::loadThemeJson($name), $mode);
+        $builtin = self::getBuiltinThemes()[$name] ?? null;
+        if ($builtin !== null) {
+            return self::createTheme($builtin, $mode, sourceInfo: (new PathMetadata('builtin', 'temporary', 'top-level'))->sourceInfo('builtin:' . $name));
+        }
+        $resource = self::findCustomThemeResource($name);
+        if ($resource === null) {
+            throw new RuntimeException("Theme not found: {$name}");
+        }
+        return self::loadThemeFromPath($resource->path, $mode, $resource->metadata->sourceInfo($resource->path));
     }
 
     /** The theme called `$name`, or null when there is none or it does not load — upstream's contract. */
@@ -936,8 +908,8 @@ final class Themes
         }
 
         // Only watch if the file exists
-        $themeFile = self::findCustomThemePath($watchedThemeName);
-        if ($themeFile === null) {
+        $themeFile = self::theme()->sourcePath;
+        if ($themeFile === null || !is_file($themeFile)) {
             return;
         }
 
@@ -964,7 +936,7 @@ final class Themes
     /** One look at the watched file: re-arm, and schedule a reload when it changed since `$lastStamp`. */
     private static function pollThemeWatcher(string $watchedThemeName, string $themeFile, ?string $lastStamp): void
     {
-        if (self::$currentThemeName !== $watchedThemeName) {
+        if (self::$currentThemeName !== $watchedThemeName || self::theme()->sourcePath !== $themeFile) {
             self::$themeWatcher = null;
 
             return;
@@ -992,7 +964,7 @@ final class Themes
         self::$themeReloadTimer = null;
 
         // Ignore stale timers after switching themes or stopping the watcher
-        if (self::$currentThemeName !== $watchedThemeName) {
+        if (self::$currentThemeName !== $watchedThemeName || self::theme()->sourcePath !== $themeFile) {
             return;
         }
 
@@ -1002,15 +974,17 @@ final class Themes
         }
 
         try {
-            // Reload the theme from disk and refresh the registry cache
-            $reloadedTheme = self::loadThemeFromPath($themeFile);
+            // Keep the file's sourceInfo through a watcher redraw.
+            $reloadedTheme = self::loadThemeFromPath($themeFile, sourceInfo: self::theme()->sourceInfo);
         } catch (Throwable $error) {
             // Upstream ignores this (the file may be mid-edit). The last good theme stays active, and the
             // failure goes to the loop's error handler instead of nowhere; the next save that parses
             // reloads as usual.
             throw new RuntimeException("Reloading theme \"{$watchedThemeName}\" from {$themeFile} failed: {$error->getMessage()}", 0, $error);
         }
-        self::$registeredThemes[$watchedThemeName] = $reloadedTheme;
+        if (isset(self::$registeredThemes[$watchedThemeName])) {
+            self::$registeredThemes[$watchedThemeName] = $reloadedTheme;
+        }
         self::setGlobalTheme($reloadedTheme);
         // Notify callback (to invalidate UI)
         if (self::$onThemeChangeCallback !== null) {

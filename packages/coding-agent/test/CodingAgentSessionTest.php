@@ -139,6 +139,9 @@ final class CodingAgentSessionTest extends TestCase
         mkdir($this->home . '/extensions/mine/themes', 0o755, true);
         file_put_contents($this->home . '/extensions/mine/skills/tidy/SKILL.md', "---\nname: tidy\ndescription: Tidies things up\n---\nDo it.\n");
         file_put_contents($this->home . '/extensions/mine/prompts/greet.md', "say hello to \$1\n");
+        $themePath = $this->home . '/extensions/mine/themes/mine.json';
+        $themeJson = json_decode(file_get_contents(\Pig\CodingAgent\Theme\Themes::getThemesDir() . '/dark.json'), true, flags: JSON_THROW_ON_ERROR);
+        file_put_contents($themePath, json_encode([...$themeJson, 'name' => 'mine-theme'], JSON_THROW_ON_ERROR));
         file_put_contents($this->home . '/extensions/mine/index.php', <<<'PHP'
             <?php
             use Pig\CodingAgent\Extensions\Results\ResourcesDiscoverResult;
@@ -161,15 +164,20 @@ final class CodingAgentSessionTest extends TestCase
 
         $this->assertNotNull($added);
         $this->assertSame(['tidy'], array_map(static fn ($s) => $s->name, $added->skills));
-        $this->assertSame('extension', $added->skills[0]->source);
+        $this->assertSame('extension:mine', $added->skills[0]->sourceInfo['source']);
+        $this->assertSame('temporary', $added->skills[0]->sourceInfo['scope']);
+        $this->assertSame($this->home . '/extensions/mine', $added->skills[0]->sourceInfo['baseDir']);
         $this->assertSame(['greet'], array_map(static fn ($c) => $c->name, $added->commands));
+        $this->assertSame('extension:mine', $added->commands[0]->sourceInfo['source']);
         $this->assertStringContainsString('tidy', $started->session->loadout()?->systemPrompt() ?? '', 'the skill reaches the prompt');
-        $this->assertContains($this->home . '/extensions/mine/themes', \Pig\CodingAgent\Theme\Themes::getCustomThemesDirs());
+        $this->assertSame(['path' => $themePath, 'source' => 'extension:mine', 'scope' => 'temporary', 'origin' => 'top-level', 'baseDir' => $this->home . '/extensions/mine'], \Pig\CodingAgent\Theme\Themes::getThemeByName('mine-theme')?->sourceInfo);
 
         // Asked again on a reload, the lists are replaced rather than doubled.
         $again = $started->session->discoverResources('reload');
         $this->assertCount(1, $again?->commands ?? []);
-        \Pig\CodingAgent\Theme\Themes::setExtensionThemeDirs([]);
+        $started->session->setExtensionRunner(new \Pig\CodingAgent\Extensions\ExtensionRunner());
+        $this->assertNull($started->session->discoverResources('reload'));
+        $this->assertNull(\Pig\CodingAgent\Theme\Themes::getThemeByName('mine-theme'));
     }
 
     public function testWithNobodyListeningForResourcesThereIsNothingToTake(): void
@@ -1158,7 +1166,20 @@ PHP);
         $entry = $root . '/extensions/fixture.php';
         $changelog = $root . '/CHANGELOG.md';
         file_put_contents($changelog, "# Changelog\n");
-        file_put_contents($root . '/composer.json', json_encode(['name' => 'acme/fixture', 'extra' => ['pig' => ['extensions' => ['extensions/fixture.php']]]]));
+        mkdir($root . '/skills/fixture', 0755, true);
+        mkdir($root . '/prompts', 0755, true);
+        mkdir($root . '/themes', 0755, true);
+        $skillPath = $root . '/skills/fixture/SKILL.md';
+        $promptPath = $root . '/prompts/fixture-prompt.md';
+        $themePath = $root . '/themes/fixture-theme.json';
+        file_put_contents($skillPath, "---\nname: fixture\ndescription: Fixture skill\n---\nFixture.\n");
+        file_put_contents($promptPath, 'Fixture prompt.');
+        $theme = json_decode(file_get_contents(\Pig\CodingAgent\Theme\Themes::getThemesDir() . '/dark.json'), true, flags: JSON_THROW_ON_ERROR);
+        file_put_contents($themePath, json_encode([...$theme, 'name' => 'fixture-theme'], JSON_THROW_ON_ERROR));
+        file_put_contents($root . '/composer.json', json_encode(['name' => 'acme/fixture', 'extra' => ['pig' => [
+            'extensions' => ['extensions/fixture.php'], 'skills' => ['skills/fixture/SKILL.md'],
+            'prompts' => ['prompts/fixture-prompt.md'], 'themes' => ['themes/fixture-theme.json'],
+        ]]]));
         file_put_contents($entry, <<<'PHP'
 <?php
 return static function ($pig): void {
@@ -1182,7 +1203,24 @@ PHP);
         $this->assertSame($expected, array_column($started->session->allTools(), null, 'name')['fixture_tool']['sourceInfo']);
         $this->assertSame($expected, $started->extensionRunner->command('fixture_command')->sourceInfo);
         $this->assertSame($expectedTemporary, $started->extensionRunner->command('temporary_command')->sourceInfo);
+        $assertResources = function (array $skills, array $prompts) use ($expected, $skillPath, $promptPath, $themePath): void {
+            $skillsByName = array_column($skills, null, 'name');
+            $promptsByName = array_column($prompts, null, 'name');
+            $this->assertSame(array_replace($expected, ['path' => $skillPath]), $skillsByName['fixture']->sourceInfo);
+            $this->assertSame(dirname($skillPath), $skillsByName['fixture']->baseDir);
+            $this->assertSame(array_replace($expected, ['path' => $promptPath]), $promptsByName['fixture-prompt']->sourceInfo);
+            $this->assertSame(array_replace($expected, ['path' => $themePath]), \Pig\CodingAgent\Theme\Themes::getThemeByName('fixture-theme')?->sourceInfo);
+        };
+        $assertResources($started->skills, $started->fileCommands);
         $extension = array_values(array_filter($started->extensions, static fn ($e) => $e->name === 'fixture'))[0];
+        $started->extensionRunner->wire($started->session, null);
+        $commandInfos = array_column($extension->api->getCommands(), null, 'name');
+        $this->assertSame('extension', $commandInfos['fixture_command']['source']);
+        $this->assertSame($expected, $commandInfos['fixture_command']['sourceInfo']);
+        $this->assertSame('skill', $commandInfos['skill:fixture']['source']);
+        $this->assertSame(array_replace($expected, ['path' => $skillPath]), $commandInfos['skill:fixture']['sourceInfo']);
+        $this->assertSame('prompt', $commandInfos['fixture-prompt']['source']);
+        $this->assertSame(array_replace($expected, ['path' => $promptPath]), $commandInfos['fixture-prompt']['sourceInfo']);
         $extension->api->registerTool(new \Pig\CodingAgent\Extensions\ToolDefinition('late_fixture', 'Late', 'Late fixture', ['type' => 'object'], static fn () => new \Pig\Agent\AgentToolResult([])));
         $this->assertSame($expected, array_column($started->session->allTools(), null, 'name')['late_fixture']['sourceInfo']);
         $reloaded = Async::run(fn () => $started->session->reloadPlan()->prepare($started->session, $started->customTools));
@@ -1192,6 +1230,7 @@ PHP);
         $this->assertSame($expected, $reloaded['runner']->command('fixture_command')->sourceInfo);
         $this->assertSame($expectedTemporary, $reloaded['runner']->command('temporary_command')->sourceInfo);
         $this->assertArrayNotHasKey('late_fixture', array_column($started->session->allTools(), null, 'name'));
+        $assertResources($reloaded['skills'], $reloaded['fileCommands']);
         $started->session->dispose();
     }
 

@@ -270,3 +270,15 @@ the topmost unrelated overlay. Optional `dispose()` runs once. Reload, runtime r
 quit withdraw the outstanding extension overlays and resolve their waiting callbacks. RPC and
 NoUi cannot draw a terminal component and still return null. `ExtensionUiTest` exercises the real
 overlay compositor's output and handle state, not merely the inline container.
+
+## Theme resource provenance
+
+`Theme.sourceInfo` follows upstream main `0c09d43`; `ThemeInfo` (the theme picker/API listing)
+remains name and path. `Themes::setResolvedThemeResources()` takes the resolver's enabled
+`ResolvedResource` entries, not flattened paths. After resolution there is no second scan of the
+user directory. `ResolvedPaths::forSession()` orders temporary packages, local resources and
+configured packages for both startup `--use-theme` validation and the session. Extension and CLI
+paths are expanded with their own provenance. Selection and listing share the declared-name
+precedence; filename lookup is only a fallback. The generated and bundled themes have synthetic
+builtin provenance, and programmatic themes may have none. A file watcher keeps the active
+file's metadata but does not promote a watched file into the registered-theme registry.

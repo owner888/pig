@@ -91,6 +91,21 @@ final readonly class ResolvedPaths
     }
 
     /**
+     * Session resource order: explicit temporary packages first, then local resources and configured packages.
+     * @return list<ResolvedResource>
+     */
+    public static function forSession(self $local, ?self $packages, string $type, bool $includeDefaults = true): array
+    {
+        $temporary = static fn (ResolvedResource $resource): bool => $resource->metadata->scope === 'temporary';
+        $entries = $packages?->of($type) ?? [];
+        return [
+            ...array_values(array_filter($entries, $temporary)),
+            ...($includeDefaults ? $local->of($type) : []),
+            ...($includeDefaults ? array_values(array_filter($entries, static fn (ResolvedResource $resource): bool => !$temporary($resource))) : []),
+        ];
+    }
+
+    /**
      * Upstream's `resourcePrecedenceRank()`: lower wins a name collision.
      *
      *   0  project settings entry   1  project auto-discovered

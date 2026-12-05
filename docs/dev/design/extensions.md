@@ -2,6 +2,13 @@
 
 Extensions, hooks, MCP, codemode, skills, prompt templates, the bundled extensions. Moved out of `AGENTS.md` (then `CLAUDE.md`) as written — "this file" in the entries below means that file, where they were first written. The index is generated from the headings below.
 
+Current interface coverage and remaining differences: [Extension API alignment audit](../extension-api-audit.md).
+
+`getSettings()` follows upstream's structured-clone contract by returning `Settings::snapshot()`.
+The detached PHP value retains both scopes for existing typed getters, but neither persistence
+path. Local changes do not alter the session or another snapshot. Extensions own their explicit
+preference storage; no replacement settings-manager write API is exposed.
+
 - [Prompt templates](#prompt-templates)
 - [Skills, prompts and themes are resource lists](#skills-prompts-and-themes-are-resource-lists)
 - [A provider an extension brings: `Pig\Ai\Extension`, and why Antigravity is one](#a-provider-an-extension-brings-pigaiextension-and-why-antigravity-is-one)
@@ -652,9 +659,14 @@ then projects it to upstream `SourceInfo` on loaded extensions, registered tools
 `describe()` reads the registered declaration directly, not an execution wrapper. Built-ins have
 synthetic `builtin:<name>` paths; direct SDK declarations have SDK provenance. The command uses
 `sourceInfo['path']` instead of a second `extensionPath` field. No path-prefix guess is used for
-extension commands in RPC. Skill/template command provenance remains their existing root-label
-projection; it is a separate resource migration. `ToolDefinition.namespace.aliases` was already
-used by MCP and the namespace lookup code; declarations now validate the alias list.
+extension commands in RPC. Skills and prompt templates now also retain the resolver's `sourceInfo`
+through recursive/directory loading; their former `source` display label is derived by
+`PathMetadata::displayLabel()`. RPC returns the actual metadata for all three command kinds.
+`Skill.baseDir` remains the skill directory (relative instructions resolve from it), not the
+package root recorded in `sourceInfo.baseDir`. Extension contributions are temporary with an
+`extension:<name>` source, as upstream's `buildExtensionResourcePaths()` provides.
+`ToolDefinition.namespace.aliases` was already used by MCP and the namespace lookup code;
+declarations validate the alias list.
 
 Upstream's `executionMode` depends on its parallel tool batch scheduler. pig's `AgentLoop` still
 runs the batch in order, observes steering between calls, and recovers one interrupted call from

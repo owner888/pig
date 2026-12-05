@@ -1116,8 +1116,8 @@ final class RpcModeTest extends TestCase
         file_put_contents($this->cwd . '/.pig/extensions/deploy.php', '<?php return static fn () => null;');
 
         $this->start(fileCommands: [
-            new PromptTemplate('review', 'Review a file', 'Review $1', '(user)'),
-            new PromptTemplate('audit', 'Audit a file', 'Audit $1', '(user)'),
+            new PromptTemplate('review', 'Review a file', 'Review $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>')),
+            new PromptTemplate('audit', 'Audit a file', 'Audit $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:audit>')),
         ]);
 
         // A session with no loadout has no context files and no skills; `SystemMessageTranscriptTest`
@@ -1144,7 +1144,7 @@ final class RpcModeTest extends TestCase
             $settings = Settings::inMemory();
             $settings->setHideThinking(true);
             $settings->setQuietStartup($quiet);
-            $this->start(settings: $settings, fileCommands: [new PromptTemplate('review', 'Review a file', 'Review $1', '(user)')]);
+            $this->start(settings: $settings, fileCommands: [new PromptTemplate('review', 'Review a file', 'Review $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))]);
 
             $this->assertTrue($this->data(['type' => 'get_state'])['hideThinkingBlock']);
             $resources = $this->data(['type' => 'get_loaded_resources']);
@@ -1211,7 +1211,7 @@ final class RpcModeTest extends TestCase
         $this->start(
             answers: ['reviewed'],
             extensionRunner: new ExtensionRunner([new LoadedExtension('deploy.php', 'deploy.php', 'deploy', $api)], $this->cwd),
-            fileCommands: [new PromptTemplate('review', 'Review', 'Please review $1 closely.', '(user)')],
+            fileCommands: [new PromptTemplate('review', 'Review', 'Please review $1 closely.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))],
         );
 
         // A hook's command runs, and nothing is asked of the model.
@@ -1225,7 +1225,9 @@ final class RpcModeTest extends TestCase
         $this->assertStringContainsString('cannot be queued', $refused['error']);
 
         // `get_commands` lists both kinds, under upstream's `source`.
-        $commands = array_column($this->data(['type' => 'get_commands'])['commands'], null, 'name');
+        $rpcCommands = $this->data(['type' => 'get_commands'])['commands'];
+        $this->assertSame($rpcCommands, $api->getCommands());
+        $commands = array_column($rpcCommands, null, 'name');
         $this->assertSame('extension', $commands['deploy']['source']);
         $this->assertSame('deploy.php', $commands['deploy']['sourceInfo']['path']);
         $this->assertSame('prompt', $commands['review']['source']);

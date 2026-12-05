@@ -2329,3 +2329,24 @@ Any new code that measures and paints Mermaid text goes through `Measure`, never
 
 **Tests**: `MermaidTest::testEveryCorpusSourceRendersUnderTheInvariants`,
 `RenderTest::testALabelTabPaintsAsSpaces`.
+
+## A theme listing and its selected theme could name different resources
+
+**Symptom**: a disabled user theme still appeared after resource resolution; a project theme
+with a different filename but the same content name as a user theme was listed yet lookup
+selected the user file. Watcher reloads also left a removed file in the registered-theme cache.
+
+**Cause**: `Themes` rescanned the home directory before the resolved list and selected filename
+matches before content-name matches. The watcher registered every reloaded file as if it had
+been explicitly registered in memory. Path-only inputs discarded the resolver's provenance.
+
+**Rule**: before trust/resource resolution the startup theme can use the conventional directory;
+afterwards the resolver's enabled list is authoritative. Expand directories with their metadata,
+select the same declared name and precedence as the picker, and only fall back to a filename
+when no declared name matches. A watcher keeps the selected file's `sourceInfo` and refuses stale
+timers for another file, without registering ordinary watched files as in-memory themes. Replacing
+a runtime clears even an empty set of extension theme contributions.
+
+**Tests**: `ThemePickerTest::testResolvedThemesKeepTheWinningSourceAndDoNotRescanDisabledFiles`,
+`ThemeWatcherTest::testReloadsAnEditedCustomThemeAndReportsABrokenEdit`, and
+`CodingAgentSessionTest::testAnExtensionsOwnDirectoriesJoinTheSessionAfterSessionStart`.

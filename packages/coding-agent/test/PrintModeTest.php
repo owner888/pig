@@ -658,7 +658,7 @@ final class PrintModeTest extends TestCase
     {
         $this->answers = ['reviewed'];
         $this->execute(['/review src/Foo.php'], fileCommands: [
-            new PromptTemplate('review', 'Review a file', 'Review $1 and say what is wrong.', '(user)'),
+            new PromptTemplate('review', 'Review a file', 'Review $1 and say what is wrong.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>')),
         ]);
 
         $said = $this->session->messages()[0];
@@ -670,7 +670,7 @@ final class PrintModeTest extends TestCase
     {
         $this->answers = ['ok'];
         $this->execute(['/review src/Foo.php'], fileCommands: [
-            new PromptTemplate('deploy', 'Deploy', 'Deploy it.', '(user)'),
+            new PromptTemplate('deploy', 'Deploy', 'Deploy it.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:deploy>')),
         ]);
 
         // No command answers to `review` here, so the line is a message. The expansion is exact

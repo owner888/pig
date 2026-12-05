@@ -175,6 +175,27 @@ final class ExtensionRunnerTest extends TestCase
         $this->assertSame(['a', 'b'], $seen);
     }
 
+    public function testEachEventRegistrationHasAnIndependentIdempotentUnsubscribe(): void
+    {
+        $api = new ExtensionApi('.', 'events.php');
+        $seen = 0;
+        $handler = static function () use (&$seen): void { $seen++; };
+        $first = $api->on('agent_start', $handler);
+        $second = $api->on('agent_start', $handler);
+        $runner = new ExtensionRunner([new LoadedExtension('events.php', 'events.php', 'events', $api)]);
+        $runner->emit(new AgentStartEvent());
+        $this->assertSame(2, $seen);
+        $first();
+        $first();
+        $this->assertCount(1, $api->handlers('agent_start'));
+        $runner->emit(new AgentStartEvent());
+        $this->assertSame(3, $seen);
+        $second();
+        $this->assertFalse($runner->hasHandlers('agent_start'));
+        $runner->emit(new AgentStartEvent());
+        $this->assertSame(3, $seen);
+    }
+
     /** One person's broken hook is not another's. */
     public function testAHandlerThatThrowsIsReportedAndTheRestStillRun(): void
     {

@@ -193,7 +193,7 @@ final class SkillsTest extends TestCase
         [$skills] = $this->load(['skills' => ['elsewhere', $this->root . '/absolute']], ['skills' => ['more']]);
 
         $this->assertEqualsCanonicalizing(['by-user', 'by-project', 'by-path'], self::names($skills));
-        $sources = array_combine(self::names($skills), array_map(static fn (Skill $s): string => $s->source, $skills));
+        $sources = array_combine(self::names($skills), array_map(static fn (Skill $s): string => $s->sourceInfo['scope'], $skills));
         $this->assertSame('user', $sources['by-user']);
         $this->assertSame('project', $sources['by-project']);
     }
@@ -261,7 +261,8 @@ final class SkillsTest extends TestCase
         // Upstream's precedence: the project's directory ranks before the person's.
         $this->assertCount(1, $skills);
         $this->assertSame('from the project', $skills[0]->description);
-        $this->assertSame('project', $skills[0]->source);
+        $this->assertSame('project', $skills[0]->sourceInfo['scope']);
+        $this->assertSame('auto', $skills[0]->sourceInfo['source']);
 
         $this->assertCount(1, $warnings);
         $this->assertStringContainsString('name "both" collision', $warnings[0]->message);
@@ -285,10 +286,11 @@ final class SkillsTest extends TestCase
         $this->skill('typed/mine', "name: mine\ndescription: from the flag");
         $this->skill('typed/other', "name: other\ndescription: only on the flag");
 
-        [$skills, $warnings] = Skills::fromPaths([$this->root . '/typed'], $this->cwd, $this->home . '/.pig/agent');
+        [$skills, $warnings] = Skills::fromPaths([$this->root . '/typed'], $this->cwd);
 
         $this->assertSame(['mine', 'other'], self::names($skills));
-        $this->assertSame('path', $skills[0]->source);
+        $this->assertSame('cli', $skills[0]->sourceInfo['source']);
+        $this->assertSame('temporary', $skills[0]->sourceInfo['scope']);
         $this->assertSame([], $warnings);
         $this->assertSame('skill path does not exist', Skills::fromPaths([$this->root . '/nowhere'], $this->cwd)[1][0]->message);
     }

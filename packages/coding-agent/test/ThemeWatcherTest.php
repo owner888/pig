@@ -73,6 +73,9 @@ final class ThemeWatcherTest extends TestCase
 
         $this->assertSame(['success' => true], Themes::setTheme('mine', true));
         $this->assertSame(1, $changes);
+        $sourceInfo = Themes::theme()->sourceInfo;
+        $this->assertSame($path, $sourceInfo['path']);
+        $this->assertSame('auto', $sourceInfo['source']);
 
         $json['colors']['accent'] = '#123456';
         $this->write($path, $json);
@@ -83,6 +86,7 @@ final class ThemeWatcherTest extends TestCase
         });
         $this->assertSame(2, $changes);
         $this->assertSame('#123456', Colors::colorToHex(Themes::theme()->colors()['accent']));
+        $this->assertSame($sourceInfo, Themes::theme()->sourceInfo);
 
         file_put_contents($path, '{ broken');
         try {
@@ -95,5 +99,7 @@ final class ThemeWatcherTest extends TestCase
 
         Themes::stopThemeWatcher();
         $this->assertTrue(Loop::get()->isIdle());
+        Themes::setResolvedThemeResources([]);
+        $this->assertNull(Themes::getThemeByName('mine'), 'the watcher must not retain a removed resource in the registry');
     }
 }

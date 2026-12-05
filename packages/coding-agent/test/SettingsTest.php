@@ -104,6 +104,41 @@ final class SettingsTest extends TestCase
         $this->assertSame('claude-haiku-4-5', $settings->defaultModel());
     }
 
+    public function testSnapshotPreservesBothScopesButHasNoPersistentPaths(): void
+    {
+        $global = ['theme' => 'light', 'packages' => ['global-package'], 'extensionOptions' => ['x' => 1]];
+        $project = ['theme' => 'dark', 'packages' => ['project-package'], 'extensionOptions' => ['y' => 2]];
+        $this->writeGlobal($global);
+        $this->writeProject($project);
+        $settings = $this->load();
+        $snapshot = $settings->snapshot();
+        $this->assertNotSame($settings, $snapshot);
+        $this->assertSame('dark', $snapshot->theme());
+        $this->assertSame(['x' => 1, 'y' => 2], $snapshot->get('extensionOptions'));
+        $this->assertSame($settings->packages('user'), $snapshot->packages('user'));
+        $this->assertSame($settings->packages('project'), $snapshot->packages('project'));
+        $snapshot->set('extensionOptions.x', 9);
+        $snapshot->setPackages(['changed'], 'project');
+        $this->assertSame(1, $settings->get('extensionOptions.x'));
+        $this->assertSame(9, $snapshot->get('extensionOptions.x'));
+        $this->assertSame($global, json_decode(file_get_contents($this->home . '/settings.json'), true));
+        $this->assertSame($project, json_decode(file_get_contents($this->cwd . '/.pig/settings.json'), true));
+        $settings->set('extensionOptions.x', 3);
+        $this->assertSame(9, $snapshot->get('extensionOptions.x'));
+        $this->assertSame(3, $settings->snapshot()->get('extensionOptions.x'));
+    }
+
+    public function testSnapshotDoesNotShareNestedReferencesWithAnInMemoryCaller(): void
+    {
+        $value = 7;
+        $settings = Settings::inMemory(['fixture' => ['value' => &$value]]);
+        $snapshot = $settings->snapshot();
+        $value = 8;
+        $this->assertSame(7, $snapshot->get('fixture.value'));
+        $snapshot->set('fixture.value', 9);
+        $this->assertSame(8, $value);
+    }
+
     public function testNestedSettingsAreReachedByPath(): void
     {
         $this->writeGlobal(['compaction' => ['keepRecentTokens' => 5000]]);

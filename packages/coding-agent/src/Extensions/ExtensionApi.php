@@ -214,9 +214,10 @@ final class ExtensionApi
      * extensions run in the order they were loaded.
      *
      * @param callable(mixed, ExtensionContext): mixed $handler returns a result object, or null
+     * @return Closure(): void Remove just this registration (idempotent).
      * @throws InvalidArgumentException when there is no such event
      */
-    public function on(string $event, callable $handler): void
+    public function on(string $event, callable $handler): Closure
     {
         if (!in_array($event, self::EVENTS, true)) {
             throw new InvalidArgumentException(
@@ -224,7 +225,20 @@ final class ExtensionApi
             );
         }
 
-        $this->handlers[$event][] = Closure::fromCallable($handler);
+        // A separate wrapper gives repeated registrations of the same Closure their own identity.
+        $registered = static fn (...$arguments): mixed => $handler(...$arguments);
+        $this->handlers[$event][] = $registered;
+
+        return function () use ($event, $registered): void {
+            $index = array_search($registered, $this->handlers[$event] ?? [], true);
+            if ($index === false) {
+                return;
+            }
+            array_splice($this->handlers[$event], $index, 1);
+            if ($this->handlers[$event] === []) {
+                unset($this->handlers[$event]);
+            }
+        };
     }
 
     /**
@@ -1038,11 +1052,12 @@ final class ExtensionApi
         self::$settings = $settings;
     }
 
+    /** Upstream's effective settings snapshot; changes to this copy never write the host's settings. */
     public function getSettings(): ?Settings
     {
         $session = $this->session();
-
-        return $session === null ? self::$settings : $session->settings();
+        $settings = $session === null ? self::$settings : $session->settings();
+        return $settings?->snapshot();
     }
 
     /**
@@ -1121,18 +1136,11 @@ final class ExtensionApi
         $this->session()?->store()?->appendLabel($entryId, $label);
     }
 
-    /** The commands every extension registered, by name, for a help screen of its own. @return list<string> */
+    /** @return list<array{name:string,description?:string,source:string,sourceInfo:array}> Upstream's SlashCommandInfo. */
     public function getCommands(): array
     {
-        $session = $this->session();
-
-        if ($session === null) {
-            return array_keys($this->commands());
-        }
-
-        [$all] = $session->extensionRunner()?->commands() ?? [[]];
-
-        return array_keys($all);
+        $session = $this->session() ?? throw new \LogicException('getCommands() needs a session — call it from a handler.');
+        return $session->commandInfos();
     }
 
     private function session(): ?\Pig\CodingAgent\Session\AgentSession

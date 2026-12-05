@@ -301,10 +301,19 @@ final class ExtensionApiTest extends TestCase
         $settings = Settings::inMemory(['theme' => 'light']);
         ExtensionApi::useSettings($settings);
         $this->assertSame('light', $api->getSettings()?->theme());
+        $api->getSettings()->setTheme('dark');
+        $this->assertSame('light', $settings->theme());
 
         $runner = new ExtensionRunner([new LoadedExtension('probe.php', 'probe.php', 'probe', $api)], '/work');
         $session = $this->session($runner);
         $runner->wire($session, null);
+        $session->settings()->set('fixture.value', 'first');
+        $snapshot = $api->getSettings();
+        $snapshot->set('fixture.value', 'extension copy');
+        $this->assertSame('first', $session->settings()->get('fixture.value'));
+        $session->settings()->set('fixture.value', 'second');
+        $this->assertSame('extension copy', $snapshot->get('fixture.value'));
+        $this->assertSame('second', $api->getSettings()->get('fixture.value'));
 
         $this->assertSame('claude-sonnet-4-6', $runner->context()->model?->id);
         $this->assertSame(ThinkingLevel::Off, $api->getThinkingLevel());

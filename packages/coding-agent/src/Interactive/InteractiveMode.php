@@ -4187,7 +4187,7 @@ final class InteractiveMode
             foreach ($skills as $skill) {
                 $lines[] = Themes::theme()->fg('dim', Width::pad($skill->name, 24))
                     . Themes::theme()->fg('muted', $skill->description);
-                $lines[] = Themes::theme()->fg('dim', str_repeat(' ', 24) . $skill->source . ' · ' . $skill->path);
+                $lines[] = Themes::theme()->fg('dim', str_repeat(' ', 24) . \Pig\CodingAgent\Packages\PathMetadata::displayLabel($skill->sourceInfo) . ' · ' . $skill->path);
             }
 
             return implode("\n", $lines);
@@ -4714,7 +4714,7 @@ final class InteractiveMode
 
         $this->skills = array_values($byName);
         $this->fileCommands = [
-            ...array_values(array_filter($this->fileCommands, static fn (PromptTemplate $c): bool => !str_starts_with($c->source, '(extension'))),
+            ...array_values(array_filter($this->fileCommands, static fn (PromptTemplate $c): bool => !str_starts_with($c->sourceInfo['source'], 'extension:'))),
             ...$resources->commands,
         ];
     }

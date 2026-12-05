@@ -565,6 +565,41 @@ final class AgentSession
         return $this->fileCommands;
     }
 
+    /**
+     * The slash commands a user prompt can dispatch. Upstream's SlashCommandInfo, shared by
+     * the extension API and RPC. Terminal-only commands are not prompt commands.
+     * @return list<array{name:string,description?:string,source:string,sourceInfo:array}>
+     */
+    public function commandInfos(): array
+    {
+        $commands = [];
+        foreach ($this->extensionRunner?->commands()[0] ?? [] as $name => $command) {
+            $commands[] = [
+                'name' => (string) $name,
+                ...($command->description === '' ? [] : ['description' => $command->description]),
+                'source' => 'extension',
+                'sourceInfo' => $command->sourceInfo,
+            ];
+        }
+        foreach ($this->fileCommands() as $template) {
+            $commands[] = [
+                'name' => $template->name,
+                'description' => $template->description,
+                'source' => 'prompt',
+                'sourceInfo' => $template->sourceInfo,
+            ];
+        }
+        foreach ($this->skills() as $skill) {
+            $commands[] = [
+                'name' => "skill:{$skill->name}",
+                'description' => $skill->description,
+                'source' => 'skill',
+                'sourceInfo' => $skill->sourceInfo,
+            ];
+        }
+        return $commands;
+    }
+
     /** @param list<PromptTemplate> $fileCommands */
     public function setFileCommands(array $fileCommands): void
     {
@@ -583,6 +618,8 @@ final class AgentSession
      */
     public function discoverResources(string $reason): ?ExtensionResources
     {
+        // This runtime replaces the previous one's contributed theme resources, even if none return.
+        Themes::setExtensionThemeResources([]);
         if ($this->extensionRunner === null || !$this->extensionRunner->listensTo('resources_discover')) {
             return null;
         }
@@ -593,15 +630,29 @@ final class AgentSession
             return null;
         }
 
-        $paths = static fn (array $entries): array => array_values(array_unique(array_column($entries, 'path')));
+        // Upstream's buildExtensionResourcePaths(): a contribution is temporary, named by
+        // the extension that supplied it, and retains that provenance through directory expansion.
+        $resources = static function (array $entries): array {
+            $resources = [];
+            foreach ($entries as $entry) {
+                $path = $entry['path'];
+                $owner = $entry['extensionPath'];
+                $metadata = new \Pig\CodingAgent\Packages\PathMetadata(
+                    'extension:' . \Pig\CodingAgent\Extensions\ExtensionLoader::nameOf($owner),
+                    'temporary', 'top-level', dirname($owner),
+                );
+                $resources[$path] ??= new \Pig\CodingAgent\Packages\ResolvedResource($path, true, $metadata);
+            }
+            return array_values($resources);
+        };
 
-        [$skills, $warnings] = Skills::fromDirectories($paths($found->skillPaths));
+        [$skills, $warnings] = Skills::fromResources($resources($found->skillPaths));
 
         foreach ($warnings as $warning) {
             $extensionPath = '';
 
             foreach ($found->skillPaths as $entry) {
-                if (str_starts_with($warning->path, rtrim($entry['path'], '/') . '/')) {
+                if ($warning->path === $entry['path'] || str_starts_with($warning->path, rtrim($entry['path'], '/') . '/')) {
                     $extensionPath = $entry['extensionPath'];
                 }
             }
@@ -609,11 +660,19 @@ final class AgentSession
             $this->extensionRunner->emitError(new ExtensionError($extensionPath, 'resources_discover', "skill {$warning->path}: {$warning->message}"));
         }
 
-        $commands = SlashCommands::fromDirectories($paths($found->promptPaths));
-        Themes::setExtensionThemeDirs($paths($found->themePaths));
+        [$commands, $promptWarnings] = SlashCommands::fromResources($resources($found->promptPaths));
+        foreach ($promptWarnings as $warning) {
+            foreach ($found->promptPaths as $entry) {
+                if (str_starts_with($warning, $entry['path'] . ':') || str_starts_with($warning, rtrim($entry['path'], '/') . '/')) {
+                    $this->extensionRunner->emitError(new ExtensionError($entry['extensionPath'], 'resources_discover', "prompt template {$warning}"));
+                    break;
+                }
+            }
+        }
+        Themes::setExtensionThemeResources($resources($found->themePaths));
 
         $this->fileCommands = [
-            ...array_values(array_filter($this->fileCommands, static fn (PromptTemplate $c): bool => !str_starts_with($c->source, '(extension'))),
+            ...array_values(array_filter($this->fileCommands, static fn (PromptTemplate $c): bool => !str_starts_with($c->sourceInfo['source'], 'extension:'))),
             ...$commands,
         ];
         $this->loadout?->addSkills($skills);

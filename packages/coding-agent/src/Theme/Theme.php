@@ -21,8 +21,7 @@ use Pig\Tui\TextAttributes;
  * Tokens are upstream's `ThemeColor` (foreground) and `ThemeBg` (background) names, as strings.
  * Upstream's `appearance` and `colors` getters are the methods `appearance()` and `colors()`.
  * Upstream's `TerminalColorMode` is `'truecolor'|'256color'` (see `Pig\Tui\Colors`).
- * Upstream's `sourceInfo` is not carried: pig has no `SourceInfo` yet (it arrives with the
- * resource loader).
+ * `sourceInfo` is upstream's resource provenance; an in-memory theme may have none.
  */
 final class Theme
 {
@@ -94,6 +93,8 @@ final class Theme
         public readonly ?string $sourcePath = null,
         ?string $appearance = null,
         array $dim = [],
+        /** @var array<string,mixed>|null */
+        public readonly ?array $sourceInfo = null,
     ) {
         $this->mode = $mode;
         $this->dimTokens = array_fill_keys($dim, true);

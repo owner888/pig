@@ -17,8 +17,7 @@ final readonly class PromptTemplate
     /**
      * @param string $description shown in the completion list; the frontmatter's, or the
      *        first line of the prompt when it has none, followed by the source label
-     * @param string $source      `(user)`, `(project)`, `(package)`, `(path)` or `(extension)` —
-     *        where it came from
+     * @param array<string,mixed> $sourceInfo Upstream's source metadata from the resource resolver
      * @param string|null $argumentHint upstream's `argumentHint`, the frontmatter's `argument-hint`:
      *        shown before the description in the completion list (`<file>`, `[focus]`)
      * @param string|null $path the template file, upstream's `filePath`
@@ -27,7 +26,7 @@ final readonly class PromptTemplate
         public string $name,
         public string $description,
         public string $content,
-        public string $source,
+        public array $sourceInfo,
         public ?string $argumentHint = null,
         public ?string $path = null,
     ) {

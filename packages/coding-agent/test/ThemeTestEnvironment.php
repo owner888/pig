@@ -74,7 +74,8 @@ trait ThemeTestEnvironment
         Themes::setTerminalColorScheme(null);
         Themes::setRegisteredThemes([]);
         Themes::setThemeJsonValidator(null);
-        Themes::setResolvedThemeFiles([]);
+        Themes::setResolvedThemeResources(null);
+        Themes::setExtensionThemeResources([]);
         Themes::setCliThemePaths([]);
         Themes::useThemeDiscovery(true);
         Themes::onThemeChange(null);

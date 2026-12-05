@@ -738,3 +738,20 @@ it, and project-scoped entries are deferred until trust.
 `ExtensionLoaderTest::testLoadsFileAndDirectoryExtensions`,
 `testAComposerPackagesExtensionGetsTheSharedProjectsAutoloader` and
 `RpcClientTest::testProjectConfiguredExtensionProvenanceIsOnlyLoadedAfterTrust`.
+
+## A settings copy must not carry the host's persistence paths
+
+**Symptom**: `getSettings()` returned the live `Settings` manager. A configuration reader could
+change host state or persist an unrelated setting; replacing it with a shallow clone would
+still carry the two file paths. Loading a separate writable host settings manager for an
+extension-owned preference also risks its later save being overwritten by the session's older
+snapshot.
+
+**Rule**: `Settings::snapshot()` detaches both scopes and drops both persistence paths. Each call
+returns a fresh effective value, preserving typed readers. No core setting write capability is
+handed to extensions. The Antigravity explicit credit command uses its own user preference file;
+quant needs no default initialization write because it already merges defaults in memory.
+
+**Tests**: `SettingsTest::testSnapshotPreservesBothScopesButHasNoPersistentPaths`,
+`testSnapshotDoesNotShareNestedReferencesWithAnInMemoryCaller`, and
+`ExtensionApiTest::testTheSettingsAndTheSessionAreReachableOnceWired`.

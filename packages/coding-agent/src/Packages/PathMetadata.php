@@ -51,6 +51,22 @@ final readonly class PathMetadata
         ];
     }
 
+    /** pig's short resource label for command completion and the resource list. */
+    public static function displayLabel(array $sourceInfo): string
+    {
+        if (str_starts_with($sourceInfo['source'], 'extension:')) {
+            return 'extension';
+        }
+        if ($sourceInfo['origin'] === 'package') {
+            return 'package';
+        }
+        return match ($sourceInfo['scope']) {
+            'project' => 'project',
+            'user' => 'user',
+            default => in_array($sourceInfo['source'], ['local', 'cli'], true) ? 'path' : $sourceInfo['source'],
+        };
+    }
+
     /**
      * Upstream's `getSourcePackageKey()`: one package in one scope, as the key its last-seen
      * changelog version is kept under in the settings.

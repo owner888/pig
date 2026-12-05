@@ -145,7 +145,8 @@ final class SlashCommandsTest extends TestCase
 
         $this->assertCount(1, $commands);
         $this->assertSame("The project's.", $commands[0]->content);
-        $this->assertSame('(project)', $commands[0]->source);
+        $this->assertSame('project', $commands[0]->sourceInfo['scope']);
+        $this->assertSame('auto', $commands[0]->sourceInfo['source']);
         $this->assertCount(1, $warnings);
         $this->assertStringContainsString('name "/review" collision', $warnings[0]);
     }
@@ -158,7 +159,8 @@ final class SlashCommandsTest extends TestCase
         [$commands] = SlashCommands::fromPaths([$this->root . '/typed', $this->root . '/nowhere']);
 
         $this->assertSame(['one'], self::names($commands));
-        $this->assertSame('(path)', $commands[0]->source);
+        $this->assertSame('cli', $commands[0]->sourceInfo['source']);
+        $this->assertSame('temporary', $commands[0]->sourceInfo['scope']);
     }
 
     public function testOnlyMarkdownFilesAreCommands(): void
@@ -256,21 +258,21 @@ final class SlashCommandsTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('substitutions')]
     public function testUpstreamsSubstitutions(string $template, string $typed, string $expected): void
     {
-        $commands = [new PromptTemplate('t', 'd', $template, '(user)')];
+        $commands = [new PromptTemplate('t', 'd', $template, (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:t>'))];
 
         $this->assertSame($expected, SlashCommands::expand($typed === '' ? '/t' : "/t {$typed}", $commands));
     }
 
     public function testACommandExpandsToItsContent(): void
     {
-        $commands = [new PromptTemplate('review', 'd', 'Review the code.', '(user)')];
+        $commands = [new PromptTemplate('review', 'd', 'Review the code.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))];
 
         $this->assertSame('Review the code.', SlashCommands::expand('/review', $commands));
     }
 
     public function testPositionalArgumentsAreFilledIn(): void
     {
-        $commands = [new PromptTemplate('review', 'd', 'Review $1 for $2.', '(user)')];
+        $commands = [new PromptTemplate('review', 'd', 'Review $1 for $2.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))];
 
         $this->assertSame(
             'Review src/Foo.php for bugs.',
@@ -280,14 +282,14 @@ final class SlashCommandsTest extends TestCase
 
     public function testAllArgumentsTogetherAreAvailableAsOne(): void
     {
-        $commands = [new PromptTemplate('ask', 'd', 'Answer this: $@', '(user)')];
+        $commands = [new PromptTemplate('ask', 'd', 'Answer this: $@', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:ask>'))];
 
         $this->assertSame('Answer this: why is the sky blue', SlashCommands::expand('/ask why is the sky blue', $commands));
     }
 
     public function testAPlaceholderWithNothingBehindItBecomesNothing(): void
     {
-        $commands = [new PromptTemplate('review', 'd', 'Review $1 for $2.', '(user)')];
+        $commands = [new PromptTemplate('review', 'd', 'Review $1 for $2.', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))];
 
         // A prompt that asks the model about `$2` is worse than one that asks about
         // nothing.
@@ -331,7 +333,7 @@ final class SlashCommandsTest extends TestCase
 
     public function testAnArgumentThatLooksLikeAPlaceholderIsNotSubstitutedAgain(): void
     {
-        $commands = [new PromptTemplate('echo', 'd', 'Say: $@ and $1', '(user)')];
+        $commands = [new PromptTemplate('echo', 'd', 'Say: $@ and $1', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:echo>'))];
 
         // `$@` is filled first, so an argument containing `$1` stays what it was.
         $this->assertSame('Say: $1 and $1', SlashCommands::expand('/echo \'$1\'', $commands));
@@ -339,7 +341,7 @@ final class SlashCommandsTest extends TestCase
 
     public function testSomethingThatIsNotACommandIsNull(): void
     {
-        $commands = [new PromptTemplate('review', 'd', 'x', '(user)')];
+        $commands = [new PromptTemplate('review', 'd', 'x', (new \Pig\CodingAgent\Packages\PathMetadata('local', 'user', 'top-level'))->sourceInfo('<fixture:review>'))];
 
         $this->assertNull(SlashCommands::expand('/nonsense', $commands));
         $this->assertNull(SlashCommands::expand('just talking', $commands));

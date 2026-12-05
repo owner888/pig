@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Prompt;
 
 use Pig\CodingAgent\Utils\YamlError;
+use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Packages\ResolvedResource;
-use Pig\CodingAgent\Tools\Paths;
 
 /**
  * Prompt templates: markdown files reachable as `/name` — upstream's `core/prompt-templates.ts`.
@@ -38,20 +38,34 @@ final class SlashCommands
      */
     public static function fromResources(array $resources): array
     {
-        $entries = [];
+        $commands = [];
+        $collisions = [];
 
         foreach ($resources as $resource) {
-            if ($resource->enabled) {
-                $entries[] = [$resource->path, match (true) {
-                    $resource->metadata->origin === 'package' => 'package',
-                    $resource->metadata->scope === 'project' => 'project',
-                    $resource->metadata->scope === 'user' => 'user',
-                    default => 'path',
-                }];
+            if (!$resource->enabled) {
+                continue;
+            }
+            $path = $resource->path;
+            $files = is_dir($path) ? self::directChildren($path) : (is_file($path) && str_ends_with($path, '.md') ? [$path] : []);
+
+            foreach ($files as $file) {
+                try {
+                    $command = self::read($file, $resource->metadata->sourceInfo($file));
+                } catch (YamlError $error) {
+                    $collisions[] = "{$file}: {$error->getMessage()}";
+                    continue;
+                }
+                if ($command === null) {
+                    continue;
+                }
+                if (isset($commands[$command->name])) {
+                    $collisions[] = "{$file}: name \"/{$command->name}\" collision: {$commands[$command->name]->path} is loaded and this one is skipped";
+                    continue;
+                }
+                $commands[$command->name] = $command;
             }
         }
-
-        return self::load($entries);
+        return [array_values($commands), $collisions];
     }
 
     /**
@@ -64,60 +78,11 @@ final class SlashCommands
      * @param list<string> $paths absolute
      * @return array{0: list<PromptTemplate>, 1: list<string>}
      */
-    public static function fromPaths(array $paths, string $source = 'path'): array
+    public static function fromPaths(array $paths): array
     {
-        return self::load(array_map(static fn (string $path): array => [$path, $source], $paths));
-    }
-
-    /**
-     * Prompt templates from the directories an extension adds (`resources_discover`), under the
-     * source `extension`, each loaded as a templates directory is: its direct `.md` children.
-     *
-     * @param list<string> $directories
-     * @return list<PromptTemplate>
-     */
-    public static function fromDirectories(array $directories): array
-    {
-        return self::fromPaths(array_map(Paths::expand(...), $directories), 'extension')[0];
-    }
-
-    /**
-     * @param list<array{0: string, 1: string}> $entries path, source
-     * @return array{0: list<PromptTemplate>, 1: list<string>}
-     */
-    private static function load(array $entries): array
-    {
-        $commands = [];
-        $collisions = [];
-
-        foreach ($entries as [$path, $source]) {
-            $files = is_dir($path) ? self::directChildren($path) : (is_file($path) && str_ends_with($path, '.md') ? [$path] : []);
-
-            foreach ($files as $file) {
-                try {
-                    $command = self::read($file, $source);
-                } catch (YamlError $error) {
-                    // Upstream's: the template is not loaded, and why is said.
-                    $collisions[] = "{$file}: {$error->getMessage()}";
-
-                    continue;
-                }
-
-                if ($command === null) {
-                    continue;
-                }
-
-                if (isset($commands[$command->name])) {
-                    $collisions[] = "{$file}: name \"/{$command->name}\" collision: {$commands[$command->name]->path} is loaded and this one is skipped";
-
-                    continue;
-                }
-
-                $commands[$command->name] = $command;
-            }
-        }
-
-        return [array_values($commands), $collisions];
+        return self::fromResources(array_map(static fn (string $path): ResolvedResource => new ResolvedResource(
+            $path, true, new PathMetadata('cli', 'temporary', 'top-level', is_dir($path) ? $path : dirname($path)),
+        ), $paths));
     }
 
     /**
@@ -298,7 +263,7 @@ final class SlashCommands
      *
      * @throws YamlError when the frontmatter is not YAML
      */
-    private static function read(string $path, string $source): ?PromptTemplate
+    private static function read(string $path, array $sourceInfo): ?PromptTemplate
     {
         $raw = is_readable($path) ? file_get_contents($path) : false;
 
@@ -307,7 +272,7 @@ final class SlashCommands
         }
 
         [$frontmatter, $content] = Frontmatter::parse($raw);
-        $label = "({$source})";
+        $label = '(' . PathMetadata::displayLabel($sourceInfo) . ')';
         // Strings only, as upstream's `typeof … === "string"`: unquoted, `argument-hint: [focus]` is
         // a list, which is why the docs quote it.
         $description = is_string($frontmatter['description'] ?? null) ? $frontmatter['description'] : '';
@@ -320,7 +285,7 @@ final class SlashCommands
             basename($path, '.md'),
             $description === '' ? $label : "{$description} {$label}",
             $content,
-            $label,
+            $sourceInfo,
             is_string($frontmatter['argument-hint'] ?? null) ? $frontmatter['argument-hint'] : null,
             $path,
         );

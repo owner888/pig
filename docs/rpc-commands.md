@@ -834,7 +834,7 @@ Each command has:
   - `baseDir`: Resource base directory, when known
   - `changelogPath`: Package changelog path, when present
 
-**Note**: Built-in TUI commands (`/settings`, `/hotkeys`, etc.) are not included. They are handled only in interactive mode and would not execute if sent via `prompt`. Extension commands carry actual loader provenance, including package and temporary sources. Prompt templates and skills still use their existing root-label approximation.
+**Note**: Built-in TUI commands (`/settings`, `/hotkeys`, etc.) are not included. They are handled only in interactive mode and would not execute if sent via `prompt`. Extension commands, prompt templates and skills all carry the actual resource resolver's provenance, including package and temporary sources. Resources contributed through `resources_discover` use `source: "extension:<name>"`.
 
 ## Tree navigation
 
