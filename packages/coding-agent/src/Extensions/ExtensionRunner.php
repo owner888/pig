@@ -100,6 +100,7 @@ final class ExtensionRunner
     private ?\Pig\CodingAgent\Session\AgentSession $session = null;
 
     private ?ExtensionUi $ui = null;
+    private ?WorkspaceHost $workspaceHost = null;
 
     /** @var Closure(): ToolExecutionRenderer|null */
     private ?Closure $toolExecutionRenderer = null;
@@ -243,6 +244,7 @@ final class ExtensionRunner
 
         // `NoUi` answers without asking anybody, so there is no prompt to report around it.
         $this->ui = $ui === null || $ui instanceof NoUi ? $ui : new PromptingUi($ui, $this->emit(...));
+        $this->workspaceHost = $ui instanceof WorkspaceHost ? $ui : null;
 
         // Handed to each hook's own API object rather than kept here, because that is the
         // object the hook closed over — `$pig->sendMessage()` inside a handler is a call on
@@ -676,6 +678,9 @@ final class ExtensionRunner
      */
     public function emit(ExtensionEvent $event): void
     {
+        if ($event instanceof \Pig\CodingAgent\Extensions\Events\SessionStartEvent && $event->reason !== 'startup') {
+            $this->workspaceHost?->clearWorkspace();
+        }
         $context = $this->context();
 
         foreach ($this->extensions as $extension) {

@@ -94,7 +94,7 @@ while (($raw = fgets(STDIN)) !== false) {
             }
         }
         // `show:` puts what an extension's `$ctx->ui` leaves on screen: a widget set twice, a status
-        // set and another cleared, a title — so a page that binds later can be checked for the latest.
+        // set and another cleared, a workspace section and a title — check the latest on a later bind.
         if (str_starts_with($text, 'show:')) {
             foreach ([
                 ['method' => 'setWidget', 'widgetKey' => 'w', 'widgetLines' => ['first']],
@@ -102,6 +102,8 @@ while (($raw = fgets(STDIN)) !== false) {
                 ['method' => 'setStatus', 'statusKey' => 'kept', 'statusText' => 'on'],
                 ['method' => 'setStatus', 'statusKey' => 'gone', 'statusText' => 'soon'],
                 ['method' => 'setStatus', 'statusKey' => 'gone'],
+                ['method' => 'setWidget', 'widgetKey' => 'task', 'widgetPlacement' => 'workspace', 'widgetTitle' => 'Tasks', 'widgetLines' => ['first task']],
+                ['method' => 'setWidget', 'widgetKey' => 'task', 'widgetPlacement' => 'workspace', 'widgetTitle' => 'Tasks', 'widgetLines' => ['latest task']],
                 ['method' => 'setTitle', 'title' => 'Shown'],
                 ['method' => 'notify', 'message' => 'said once', 'notifyType' => 'info'],
             ] as $i => $request) {

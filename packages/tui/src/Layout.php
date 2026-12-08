@@ -303,7 +303,11 @@ final class Layout
         $widths = Stack::allocateStackSizes($entries, $intrinsicWidths, $safeWidth, $node->gap);
         $intrinsicHeights = [];
         foreach ($entries as $index => $entry) {
-            $intrinsicHeights[] = self::measureHeight($context, $entry->component, max(1, $widths[$index]));
+            // A stretched child in a bounded row already has its height. Measuring it here
+            // would render a nested scroll view's entire document before layout can window it.
+            $intrinsicHeights[] = $height !== null && $node->align === 'stretch'
+                ? $height
+                : self::measureHeight($context, $entry->component, max(1, $widths[$index]));
         }
         $allocatedHeight = $height === null ? ($intrinsicHeights === [] ? 0 : max($intrinsicHeights)) : max(0, $height);
         $rect = new LayoutRect($x, $y, $safeWidth, $allocatedHeight);

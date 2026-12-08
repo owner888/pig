@@ -71,6 +71,7 @@ The following commands are registered by extensions. `/mcp` and `/llama` come fr
 |---|---|---|
 | `/mcp [login\|logout\|reconnect <server>]` | `builtin:mcp` | Open the MCP server manager, or run one action. See [MCP Servers](/docs/latest/mcp#manage-servers) |
 | `/llama` | `builtin:llama.cpp` | Manage models on the configured llama.cpp router |
+| `/todo [on\|off\|clear]` | `pig-todo` | Show, enable, disable or clear the current conversation's task plan |
 | `/antigravity.accounts [rotate\|switch <index\|email>\|remove <index\|email>]` | `pig-antigravity` | List, switch, or remove linked Antigravity Google accounts |
 | `/antigravity.usage` | `pig-antigravity` | Query account quota and remaining usage |
 | `/antigravity.models [all]` | `pig-antigravity` | List Antigravity runtime models and their remaining pool fraction |

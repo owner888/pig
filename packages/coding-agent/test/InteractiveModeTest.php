@@ -6459,6 +6459,176 @@ final class InteractiveModeTest extends TestCase
         $this->assertTrue(in_array($fallback, ['notepad', 'nano', 'vim', 'vi'], true));
     }
 
+    public function testWorkspaceFollowsTerminalSizeAndConversationLifecycle(): void
+    {
+        $api = new ExtensionApi();
+        $api->on('session_start', static function ($event, $ctx): void {
+            if ($event->reason === 'startup') {
+                $ctx->ui->setWidget('tasks', ['OLD_TASK'], ['placement' => 'workspace', 'title' => 'Tasks']);
+            } else {
+                $ctx->ui->setWidget('review', ['NEW_REVIEW'], ['placement' => 'workspace']);
+            }
+        });
+        $runner = new ExtensionRunner([new LoadedExtension('workspace-fixture.php', 'workspace-fixture.php', 'workspace', $api)], $this->cwd);
+        $this->terminal = new FakeTerminal(130, 28);
+        $this->start(extensionRunner: $runner, tuiMode: 'fullscreen');
+        $tui = $this->mode->screen();
+        $ui = (new \ReflectionProperty($this->mode, 'ui'))->getValue($this->mode);
+        $frame = static fn (): array => array_map(Ansi::strip(...), $tui->getScreenLines());
+        $this->settle();
+        $this->assertStringContainsString('OLD_TASK', implode("\n", $frame()));
+        $row = array_values(array_filter($frame(), static fn (string $line): bool => str_contains($line, 'OLD_TASK')))[0];
+        $this->assertSame(94, mb_strpos($row, 'OLD_TASK'));
+        $ui->setWidget('tasks', array_map(static fn (int $i): string => 'ROW_' . $i, range(1, 40)), ['placement' => 'workspace']);
+        $this->settle();
+        $this->assertStringNotContainsString('ROW_40', implode("\n", $frame()));
+        $this->type(str_repeat("\x1b[<65;110;10M", 20));
+        $this->settle();
+        $this->assertStringContainsString('ROW_40', implode("\n", $frame()));
+        $this->type('editing');
+        $this->assertSame('editing', $this->editorText());
+        $this->type("\x15");
+
+        $ui->setWidget('tasks', ['UPDATED_TASK', str_repeat('检查', 24)], ['placement' => 'workspace', 'title' => 'Tasks']);
+        $this->settle();
+        $this->assertStringContainsString('UPDATED_TASK', implode("\n", $frame()));
+        $this->assertStringNotContainsString('OLD_TASK', implode("\n", $frame()));
+        $this->terminal->resize(80, 24);
+        $this->settle();
+        $row = array_values(array_filter($frame(), static fn (string $line): bool => str_contains($line, 'UPDATED_TASK')))[0];
+        $this->assertSame(0, strpos($row, 'UPDATED_TASK'));
+        $this->assertCount(24, $frame());
+        foreach ($tui->getScreenLines() as $line) {
+            $this->assertLessThanOrEqual(80, Width::visible($line));
+        }
+        $this->type('/new');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringNotContainsString('UPDATED_TASK', implode("\n", $frame()));
+        $this->assertStringContainsString('NEW_REVIEW', implode("\n", $frame()));
+
+        $switch = new \ReflectionMethod($this->mode, 'switchTuiMode');
+        $this->assertTrue($switch->invoke($this->mode, 'regular'));
+        $this->assertStringContainsString('NEW_REVIEW', $this->screen());
+        $ui->setWidget('review', null);
+        $this->assertStringNotContainsString('NEW_REVIEW', $this->screen());
+        $this->assertStringNotContainsString('Workspace', $this->screen());
+    }
+
+    public function testWorkspaceDividerResizesLiveAndPersistsOnlyOnRelease(): void
+    {
+        $this->terminal = new FakeTerminal(160, 28);
+        $this->start(tuiMode: 'fullscreen');
+        $tui = $this->mode->screen();
+        $ui = (new \ReflectionProperty($this->mode, 'ui'))->getValue($this->mode);
+        $ui->setWidget('tasks', ['PANEL_VALUE'], ['placement' => 'workspace']);
+        $column = static function () use ($tui): int {
+            foreach ($tui->getScreenLines() as $line) {
+                $plain = Ansi::strip($line);
+                $at = strpos($plain, 'PANEL_VALUE');
+                if ($at !== false) {
+                    return Width::visible(substr($plain, 0, $at));
+                }
+            }
+            return -1;
+        };
+        $this->settle();
+        $this->assertSame(124, $column());
+        $this->type("\x1b[<0;123;8M\x1b[<32;103;8M");
+        $this->settle();
+        $this->assertSame(104, $column(), 'the pane moves before the mouse is released');
+        $this->assertNull($this->settings->get('tui.workspace'));
+        $this->type("\x1b[<0;103;8m");
+        $this->settle();
+        $this->assertSame(56, $this->settings->get('tui.workspace.width'));
+
+        // The mouse remains captured by the divider as it moves, even outside its old bounds.
+        $this->type("\x1b[<0;103;8M\x1b[<32;113;8M");
+        $this->settle();
+        $this->assertSame(114, $column());
+        $this->type("\x1b[<32;103;8M\x1b[<0;103;8m");
+        $this->settle();
+        $this->assertSame(104, $column(), 'returning to the press point restores the size');
+        $this->assertSame(56, $this->settings->get('tui.workspace.width'));
+        $this->type("\x1b[<0;103;8M\x1b[<32;1;8M\x1b[<0;1;8m");
+        $this->settle();
+        $this->assertSame(88, $column());
+        $this->assertSame(72, $this->settings->get('tui.workspace.width'));
+        $this->terminal->resize(110, 28);
+        $this->settle();
+        $this->assertSame(72, $column(), 'leave at least 70 columns for the chat');
+        $this->assertSame(72, $this->settings->get('tui.workspace.width'), 'automatic clamping does not overwrite the preference');
+        $this->terminal->resize(160, 28);
+        $this->settle();
+        $this->assertSame(88, $column());
+        $this->type("\x1b[<0;87;8M\x1b[<32;159;8M\x1b[<0;159;8m");
+        $this->settle();
+        $this->assertSame(136, $column());
+        $this->assertSame(24, $this->settings->get('tui.workspace.width'));
+        $this->type('still editing');
+        $this->assertSame('still editing', $this->editorText());
+    }
+
+    public function testWorkspaceCollapsesAndReopensByMouseAndKeyboardInBothModes(): void
+    {
+        $settings = Settings::inMemory();
+        $settings->set('tui.workspace', ['open' => false, 'width' => 44]);
+        $this->terminal = new FakeTerminal(140, 28);
+        $this->start(settings: $settings, tuiMode: 'fullscreen');
+        $tui = $this->mode->screen();
+        $ui = (new \ReflectionProperty($this->mode, 'ui'))->getValue($this->mode);
+        $ui->setWidget('tasks', ['PANEL_VALUE'], ['placement' => 'workspace']);
+        $frame = static fn (): string => implode("\n", array_map(Ansi::strip(...), $tui->getScreenLines()));
+        $this->settle();
+        $this->assertStringNotContainsString('PANEL_VALUE', $frame());
+        $this->assertStringContainsString('◀', $frame());
+        $this->type("\x1b[<0;139;1M\x1b[<0;139;1m");
+        $this->settle();
+        $this->assertStringContainsString('PANEL_VALUE', $frame());
+        $this->assertTrue($settings->get('tui.workspace.open'));
+        $this->type("\x1b[<0;95;1M\x1b[<0;95;1m");
+        $this->settle();
+        $this->assertStringNotContainsString('PANEL_VALUE', $frame());
+        $this->assertFalse($settings->get('tui.workspace.open'));
+        $ui->setWidget('tasks', ['NEW_PANEL_VALUE'], ['placement' => 'workspace']);
+        $this->type("\x1bOQ"); // F2
+        $this->settle();
+        $this->assertStringContainsString('NEW_PANEL_VALUE', $frame());
+        $this->type("\x1b[1;4D"); // Alt+Shift+Left
+        $this->settle();
+        $this->assertSame(48, $settings->get('tui.workspace.width'));
+        $this->type("\x1b[1;4C");
+        $this->settle();
+        $this->assertSame(44, $settings->get('tui.workspace.width'));
+
+        $this->terminal->resize(80, 24);
+        $this->settle();
+        $this->type("\x1bw"); // Alt+W
+        $this->settle();
+        $this->assertStringNotContainsString('NEW_PANEL_VALUE', $frame());
+        $this->assertStringContainsString('▸ Workspace', $frame());
+        foreach ($tui->getScreenLines() as $row => $line) {
+            if (str_contains(Ansi::strip($line), '▸ Workspace')) {
+                $this->type("\x1b[<0;2;" . ($row + 1) . "M\x1b[<0;2;" . ($row + 1) . 'm');
+                break;
+            }
+        }
+        $this->settle();
+        $this->assertStringContainsString('NEW_PANEL_VALUE', $frame());
+        $this->assertTrue($settings->get('tui.workspace.open'));
+        $switch = new \ReflectionMethod($this->mode, 'switchTuiMode');
+        $this->assertTrue($switch->invoke($this->mode, 'regular'));
+        $this->type("\x1bOQ");
+        $this->settle();
+        $this->assertStringNotContainsString('NEW_PANEL_VALUE', $this->screen());
+        $this->assertStringContainsString('▸ Workspace', $this->screen());
+        $this->type("\x1bOQ");
+        $this->settle();
+        $this->assertStringContainsString('NEW_PANEL_VALUE', $this->screen());
+        $ui->setWidget('tasks', null);
+        $this->assertStringNotContainsString('Workspace', $this->screen());
+    }
+
     public function testFullscreenViewportPinsDockAndShowsJumpToBottomIndicatorWhenScrolledUp(): void
     {
         $this->start(array_fill(0, 10, "an answer with several lines of output\nsecond line\nthird line"), tuiMode: 'fullscreen');

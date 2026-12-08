@@ -6,6 +6,7 @@ The page, the WebSocket, tabs, login, the terminal drawer, the service. Moved ou
 - [The web mode's process model: pi-web's shell over `pig --mode rpc`, not a mirror of the TUI](#the-web-modes-process-model-pi-webs-shell-over-pig---mode-rpc-not-a-mirror-of-the-tui)
 - [An extension's `$ctx->ui` in the page](#an-extensions-ctx-ui-in-the-page)
 - [An extension's panel in the page](#an-extensions-panel-in-the-page)
+- [The conversation's Workspace](#the-conversations-workspace)
 - [The folder a new conversation starts in](#the-folder-a-new-conversation-starts-in)
 - [Logging in to the web UI](#logging-in-to-the-web-ui)
 - [Scheduled tasks: a timer per task over the session pool](#scheduled-tasks-a-timer-per-task-over-the-session-pool)
@@ -186,6 +187,12 @@ panel is gone; no extra browser renderer or endpoints were added. Regression tes
 (the actual common account panel's blocks drawn by `panels.js`), `AntigravityPanelTest` in the package,
 and
 `WebModeTest::testAnExtensionsPanelIsServedFromAFiberInThePagesLanguage`.
+
+## The conversation's Workspace
+
+The developer asked for Claude's right-hand work area as a reusable home for task progress and review evidence, with the same extension contract in Web and TUI. `Workspace.js` is a view of the **existing per-tab hook state**, projected from the shared widget protocol through `RpcUi` (see [Workspace's shared contract](extensions.md#workspace-is-a-shared-widget-placement)). Lines are rendered with the existing `ansiToHtml`, and section titles are text, never extension HTML. No new HTTP endpoint, global panel registry, or model prompt is needed.
+
+On wide viewports (1280px and up) the pane is a resizable flex sibling of the main conversation, leaving room for the chat; smaller viewports use a right-hand drawer with a dismissible backdrop. Opening and width are browser preferences (`pig_workspace_open`, `pig_workspace_width`), and selecting a section is per tab. A non-conversation page temporarily hides the pane without changing that preference. `SessionPool::$LASTING` already replays each widget by key; on each `session_bound`, the page clears stale workspace widgets before the replay. `WebExtensionUiTest` and the late-joining-tab `WebModeTest` exercise that shared wire.
 
 ## The folder a new conversation starts in
 

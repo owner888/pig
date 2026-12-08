@@ -19,11 +19,12 @@ import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
 import { primeAttention, notifyAway, onPushOpen } from "./attention.js";
 import { onScreenKeyboard, watchKeyboard } from "./keyboard.js";
 import { away, catchUp, overCap, DRAWS_MESSAGES } from "./catchup.js";
-import { createHookState, applyHookRequest, widgetsAt, statusHtml, ansiToHtml, notifyKind, countdownTitle, timeoutSeconds, slashCommandsFrom } from "./hooks.js";
+import { createHookState, applyHookRequest, widgetsAt, clearWorkspaceWidgets, statusHtml, ansiToHtml, notifyKind, countdownTitle, timeoutSeconds, slashCommandsFrom } from "./hooks.js";
 import { WebTerminal } from "./components/WebTerminal.js";
 import { NodeWorkbench } from "./components/NodeWorkbench.js";
 import { createScheduledPages, watchScheduledTasks, scheduleConfirmCard, SCHEDULE_ICONS } from "./components/ScheduledTasks.js";
 import { openCwdPicker, folderName } from "./components/CwdPicker.js";
+import { Workspace } from "./components/Workspace.js";
 
     const chatArea = document.getElementById("chat-area");
     const promptInput = document.getElementById("prompt-input");
@@ -57,6 +58,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     // The scheduled tasks' pages (`createScheduledPages()`), made at boot, and the task whose page is open.
     let scheduledPages = null;
     let openTaskId = null;
+    let workspace = null; // one browser pane, active conversation's hook state
 
     // 32 hex digits. `crypto.getRandomValues()` rather than `randomUUID()`, which a page served over
     // plain http to another device does not have.
@@ -106,6 +108,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         this.bashRunning = false;     // a `!command` is in flight (Stop sends abort_bash)
         this._emptyState = null;
         this.hook = createHookState();  // what this child's extensions have put on screen
+        this.workspaceKey = null;      // selected workspace section in this tab
         this.commands = [];             // `get_commands`: extension, prompt template and skill commands
         this.resources = null;          // `get_loaded_resources`: what the welcome lists, as the TUI's header does
         this.promptHistory = [];        // prompts sent from this tab, newest first (`rememberPrompt()`)
@@ -264,6 +267,9 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
         if (m.type === "session_bound") {
           this.bound = true;
           this.ended = false;
+          // The server replays its current workspace state immediately after the bind.
+          clearWorkspaceWidgets(this.hook);
+          if (this === active) workspace?.render(this);
           if (m.sessionFile) this.sessionFile = m.sessionFile;
           if (m.incognito) this.incognito = true;
           if (this === active) { pigReachable(); hideStatusBanner(); }
@@ -2654,6 +2660,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       }
       hookStatus = statusHtml(tab.hook);
       document.title = tab.hook.title ?? pageTitle;
+      workspace?.render(tab);
     }
 
     document.addEventListener("keydown", (e) => {
@@ -3431,6 +3438,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
       tab.close();
       if (!wasActive) { saveTabs(); renderTabs(); return; }
       active = null;
+      workspace?.render(null);
       const next = tabs[Math.min(at, tabs.length - 1)];
       if (next) openTab(next); else await startNewSession();
     }
@@ -4559,6 +4567,7 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     async function boot() {
       applyI18n();
       sidebarFollowsWidth();
+      workspace = new Workspace();
       loadExtensionLocales();
       loadModels();
       network.connect();
@@ -4621,8 +4630,8 @@ import { openCwdPicker, folderName } from "./components/CwdPicker.js";
     const mainView = document.getElementById("main-view");
     scheduledPages = createScheduledPages({
       host: pageView,
-      onShow: () => { mainView.classList.add("page-mode"); pageView.hidden = false; },
-      onHide: () => { mainView.classList.remove("page-mode"); pageView.hidden = true; },
+      onShow: () => { mainView.classList.add("page-mode"); pageView.hidden = false; workspace?.setPageMode(true); },
+      onHide: () => { mainView.classList.remove("page-mode"); pageView.hidden = true; workspace?.setPageMode(false); },
       onOpenConversation: (cwd, sessionFile) => switchSession(null, sessionFile, cwd),
       // The Claude app's "Create with Claude": a new conversation with its sentence in the prompt, not sent.
       onCreateWithChat: () => {

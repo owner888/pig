@@ -630,9 +630,12 @@ final class WebModeTest extends TestCase
             $seen = $this->wsCollect($b, static fn (array $m) => ($m['event']['method'] ?? null) === 'setTitle');
             $replayed = array_values(array_filter(array_map(static fn (array $m) => $m['event'] ?? null, $seen), static fn ($e) => ($e['type'] ?? null) === 'extension_ui_request'));
 
-            $this->assertSame(['t1', 't2', 't4', 't5'], array_column($replayed, 'id'));
+            $this->assertSame(['t1', 't2', 't4', 't6', 't7'], array_column($replayed, 'id'));
             $this->assertSame(['latest'], $replayed[0]['widgetLines']);
             $this->assertArrayNotHasKey('statusText', $replayed[2], 'the cleared status is cleared on the new page too');
+            $this->assertSame('workspace', $replayed[3]['widgetPlacement']);
+            $this->assertSame('Tasks', $replayed[3]['widgetTitle']);
+            $this->assertSame(['latest task'], $replayed[3]['widgetLines']);
 
             fclose($a);
             fclose($b);

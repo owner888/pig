@@ -9,6 +9,7 @@ use Pig\Tui\Component;
 use Pig\Tui\Components\ScrollView;
 use Pig\Tui\Components\StackEntry;
 use Pig\Tui\Components\VStack;
+use Pig\Tui\LayoutViewport;
 
 /**
  * Shared fullscreen transcript and fixed input-dock layout — upstream's
@@ -23,6 +24,7 @@ final readonly class ChatViewport
     private function __construct(
         public Component $root,
         public ScrollView $transcript,
+        public ?WorkspaceView $workspace = null,
     ) {
     }
 
@@ -44,6 +46,8 @@ final readonly class ChatViewport
         string $scrollbar = 'auto',
         ?Closure $scrollbarTrackStyle = null,
         ?Closure $scrollbarThumbStyle = null,
+        ?WorkspaceView $workspace = null,
+        ?WorkspaceDivider $workspaceDivider = null,
     ): self {
         $transcript = new ScrollView(
             $document,
@@ -63,12 +67,27 @@ final readonly class ChatViewport
             new StackEntry($footer, shrink: 1, minSize: 0),
         ])));
 
-        return new self(
-            new VStack([
-                new StackEntry($transcript, basis: 0, grow: 1, shrink: 1, minSize: 1),
-                new StackEntry($dock, basis: 'auto', grow: 0, shrink: 1, minSize: 1),
-            ]),
-            $transcript,
+        $transcriptEntry = new StackEntry($transcript, basis: 0, grow: 1, minSize: 1);
+        $dockEntry = new StackEntry($dock, basis: 'auto', grow: 0, shrink: 1, minSize: 1);
+        $conversation = new VStack([$transcriptEntry, $dockEntry]);
+        if ($workspace === null || $workspaceDivider === null) {
+            return new self($conversation, $transcript);
+        }
+
+        // The workspace scroll state is independent of the transcript. Only one responsive
+        // conversation layout is visible in a frame, with the same transcript, dock and sections.
+        $workspaceScroll = new ScrollView(
+            $workspace, overscroll: 'contain', scrollbar: 'auto',
+            scrollbarTrackStyle: $scrollbarTrackStyle, scrollbarThumbStyle: $scrollbarThumbStyle,
         );
+        $narrowConversation = new VStack([
+            $transcriptEntry,
+            new StackEntry($workspaceScroll, shrink: 1, minSize: 0, maxSize: 7,
+                visible: static fn (LayoutViewport $viewport): bool => $workspace->hasSections()),
+            $dockEntry,
+        ]);
+        $root = new WorkspaceLayout($conversation, $narrowConversation, $workspace, $workspaceScroll, $workspaceDivider);
+
+        return new self($root, $transcript, $workspace);
     }
 }

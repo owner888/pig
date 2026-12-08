@@ -201,6 +201,8 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
 
 A third built-in extension, pig's own `schedule`, adds the `schedule` tool, which is on by default: the model creates, lists and removes [scheduled tasks](/docs/latest/web#9-scheduled-tasks) with it. Turn it off with `-schedule` in `--tools` or `defaultTools`.
 
+The optional [pig-todo](https://github.com/owner888/pig-todo) package supplies the `todo` tool for per-conversation task plans (`pig install git:github.com/owner888/pig-todo`). It is inactive by default: use `/todo on` in a conversation or `--tools +todo` for a run. `/todo` shows the plan, `/todo off` stops offering the tool, and `/todo clear` clears the plan. A task has an acceptance criterion and a status (`pending`, `in_progress`, `verifying`, `reviewing`, `completed`, or `blocked`); completion requires a recorded verification result, not automatic external approval. The plan is saved in the session branch and appears in the Web Workspace. Remove the package with `pig remove git:github.com/owner888/pig-todo`.
+
 ### Enable codemode
 
 `codemode` is registered inactive. Name it to turn it on: for one run with `--tools read,bash,edit,write,codemode` or `--tools +codemode`, or for every session in `defaultTools` in `~/.pig/agent/settings.json` or a project's `.pig/settings.json`:

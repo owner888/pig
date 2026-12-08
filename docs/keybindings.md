@@ -163,6 +163,9 @@ On native Windows, `app.suspend` has no default because Windows terminals do not
 | Keybinding id | Default | Description |
 |--------|---------|-------------|
 | `app.tools.expand` | `ctrl+o` | Collapse or expand tool output |
+| `app.workspace.toggle` | `f2`, `alt+w` | Collapse or expand TUI Workspace |
+| `app.workspace.widen` | `alt+shift+left` | Widen Workspace by four columns in wide fullscreen TUI |
+| `app.workspace.narrow` | `alt+shift+right` | Narrow Workspace by four columns in wide fullscreen TUI |
 | `app.message.copy` | `ctrl+x` | Copy the selected message in `/tree`; in fullscreen mode, copy the active selection when `fullscreenCopyOnSelect` is `false`; otherwise copy the last assistant message |
 | `app.message.followUp` | `command+enter`, `alt+enter` (`ctrl+q` on Windows and WSL) | Queue follow-up message (or submit when idle). `command+enter` is a pig addition; upstream pi binds only `alt+enter` |
 | `app.message.dequeue` | `alt+up` (`alt+q` on Windows and WSL) | Restore queued messages to editor |

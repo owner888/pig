@@ -1008,7 +1008,7 @@ unknown name is upstream's `Unknown built-in extension: builtin:x`), `--no-exten
 but those, `--no-mcp` leaves out `mcp`. `codemode`, `tool-search` and `mcp` are replaceable:
 another extension registering one of their tools or commands keeps it and the built-in is dropped
 with upstream's warning (`omitReplaced()`; upstream compares flags too, pig's flags are
-process-wide).
+process-wide). Pig also ships `builtin:schedule`.
 
 **A folder with a built-in's name anywhere else is not loaded** (`isStaleCopy()`), with a warning
 to remove it. `pig update` used to copy these four into `~/.pig/agent/extensions`, and such a copy
@@ -1102,3 +1102,21 @@ footer line. `registerExternalAgent()` adds an action row, distinct from `Model`
 that Agent's own model selection. An active Agent's local state delegates `/model` to it and
 replaces only the native footer model/context display. No model catalogue, default model, or
 provider registry entry is changed. State callbacks must not perform I/O on redraw.
+
+## Workspace is a shared widget placement
+
+The developer requires a UI-independent Workspace in Core. `Extensions\WidgetStore` is the
+conversation-local source for both `TerminalUi` and `RpcUi`: it owns replacement by key,
+placement, title defaults, and deletion. The Workspace placement accepts text lines, not
+terminal factories or browser components. `WorkspaceHost` is an internal lifecycle seam:
+`ExtensionRunner` clears old sections before session-start handlers on switch, fork and reload.
+Extensions own persistent task or review data and republish their sections; Core does not
+interpret their business state. RPC maps the shared state to existing `setWidget` requests;
+the browser's per-tab hook state is a projection of those requests, not a second source of truth.
+`Interactive\WorkspaceView` is the terminal projection. See [Web](web.md#the-conversations-workspace)
+and [TUI](tui.md#workspace-in-the-terminal) for their independent display layers.
+
+The developer chose to distribute the opt-in Todo extension as the independent package
+`owner888/pig-todo`, not a built-in. It uses existing conversation-branch custom entries and
+Workspace widget placement, with no new endpoint or model policy. Its implementation and tests
+live in that package. Future domain-specific review features follow the same separation.

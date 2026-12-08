@@ -1317,6 +1317,15 @@ final class InteractiveMode
             }
         };
 
+        $workspaceOpen = $this->settings->get('tui.workspace.open');
+        $workspaceWidth = $this->settings->get('tui.workspace.width');
+        $workspace = $this->ui->workspaceView(
+            open: is_bool($workspaceOpen) ? $workspaceOpen : true,
+            width: is_int($workspaceWidth) ? $workspaceWidth : WorkspaceView::DEFAULT_WIDTH,
+            remember: fn (bool $open, int $width) => $this->settings->set('tui.workspace', ['open' => $open, 'width' => $width]),
+            toggleHint: fn (): string => $this->keybindings->keysFor('app.workspace.toggle') === [] ? '' : $this->keybindings->display('app.workspace.toggle'),
+        );
+        $divider = new WorkspaceDivider($workspace, fn (): int => $this->tui->terminal->columns(), fn (): int => $this->tui->terminal->rows());
         $this->viewport = ChatViewport::create(
             document: $document,
             pendingMessages: $this->pending,
@@ -1328,9 +1337,11 @@ final class InteractiveMode
             scrollbar: $this->settings->fullscreenScrollbar(),
             scrollbarTrackStyle: fn (string $text): string => Themes::theme()->fg('scrollbarTrack', $text),
             scrollbarThumbStyle: fn (string $text): string => Themes::theme()->fg('scrollbarThumb', $text),
+            workspace: $workspace,
+            workspaceDivider: $divider,
         );
 
-        $this->mountedComponents = [$document, $this->pending, $statusSlot, $widgetsAboveSlot, $this->editorSlot, $this->widgetsBelow, $footerSlot];
+        $this->mountedComponents = [$document, $this->pending, $statusSlot, $widgetsAboveSlot, $workspace, $this->editorSlot, $this->widgetsBelow, $footerSlot];
         $this->mountInteractiveTui($this->renderer, $this->mountedComponents);
         $this->tui->setFocus($this->editor);
     }
@@ -1700,6 +1711,9 @@ final class InteractiveMode
         'app.model.cycleBackward' => 'previous model',
         'app.model.select' => 'choose a model from the list',
         'app.tools.expand' => 'show more: tool output, and this list',
+        'app.workspace.toggle' => 'show or hide Workspace',
+        'app.workspace.widen' => 'widen Workspace in fullscreen',
+        'app.workspace.narrow' => 'narrow Workspace in fullscreen',
         'app.thinking.toggle' => 'show or hide thinking',
         '/' => 'commands',
         '@' => 'files',
@@ -1823,6 +1837,16 @@ final class InteractiveMode
             $this->setToolsExpanded(!$this->expanded);
         });
 
+        $this->editor->on('app.workspace.toggle', function (): void {
+            $workspace = $this->viewport?->workspace;
+            if ($workspace?->hasSections()) {
+                $workspace->toggle();
+                $this->tui->requestRender();
+            }
+        });
+        $this->editor->on('app.workspace.widen', fn () => $this->resizeWorkspace(4));
+        $this->editor->on('app.workspace.narrow', fn () => $this->resizeWorkspace(-4));
+
         $this->editor->on('app.thinking.toggle', function (): void {
             $this->useHideThinking(!$this->hideThinking);
             $this->say($this->hideThinking ? 'Thinking hidden' : 'Thinking shown');
@@ -1854,6 +1878,22 @@ final class InteractiveMode
                 },
                 $spec['description'],
             );
+        }
+    }
+
+    private function resizeWorkspace(int $delta): void
+    {
+        $workspace = $this->viewport?->workspace;
+        $columns = $this->tui->terminal->columns();
+        if (!$this->renderer instanceof TuiAltScreen || $columns < WorkspaceView::WIDE_THRESHOLD
+            || !$workspace?->hasSections() || !$workspace->isOpen()) {
+            return;
+        }
+        $width = $workspace->effectiveWidth($columns);
+        $target = WorkspaceView::clampWidth(min($columns - WorkspaceView::MIN_CHAT_WIDTH - WorkspaceView::DIVIDER_WIDTH, $width + $delta));
+        if ($target !== $width) {
+            $workspace->resize($target);
+            $this->tui->requestRender();
         }
     }
 
@@ -4756,8 +4796,7 @@ final class InteractiveMode
         $this->setCustomEditorComponent(null);
         $this->ui->setFooter(null);
         $this->ui->setHeader(null);
-        $this->widgetsAbove->clear();
-        $this->widgetsBelow->clear();
+        $this->ui->clearWidgets();
         $this->footer->clearStatuses();
         $this->footer->invalidate();
 
@@ -7460,6 +7499,7 @@ final class InteractiveMode
     private function rebind(\Pig\CodingAgent\StartedSession $started): void
     {
         $this->ui->withdrawCustomOverlays();
+        $this->ui->clearWidgets();
         $this->session = $started->session;
         $this->cwd = $started->session->cwd();
         $this->settings = $started->session->settings() ?? $this->settings;

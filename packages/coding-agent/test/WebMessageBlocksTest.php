@@ -741,6 +741,8 @@ final class WebMessageBlocksTest extends TestCase
                 currentTheme: 'dark',
                 FIRST_LOAD: 180,
                 createHookState: () => ({}),
+                clearWorkspaceWidgets: () => {},
+                workspace: null,
                 DRAWS_MESSAGES: new Set(),
                 away: () => false,
                 catchUp: () => {},

@@ -9,6 +9,8 @@ use Pig\Async\Async;
 use Pig\Async\Deferred;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\ExtensionUi;
+use Pig\CodingAgent\Extensions\WidgetStore;
+use Pig\CodingAgent\Extensions\WorkspaceHost;
 use Pig\CodingAgent\Keybindings;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\Themes;
@@ -50,7 +52,7 @@ use Pig\Tui\TuiError;
  *   the inline container still refuses another inline dialog (`canAsk()`), so it is not erased.
  *   Extension overlays use TUI's separate overlay stack and its existing focus restoration.
  */
-final class TerminalUi implements ExtensionUi
+final class TerminalUi implements ExtensionUi, WorkspaceHost
 {
     /** @var array<int, array{handler: Closure, unsubscribe: Closure(): void}> upstream's `extensionTerminalInputSubscriptions` */
     private array $terminalInputSubscriptions = [];
@@ -101,8 +103,7 @@ final class TerminalUi implements ExtensionUi
      * @param Closure(string): ?string|null $externalEditor `$VISUAL` on some text, for Ctrl+G
      *        inside the dialog; null when the host cannot hand the terminal over
      */
-    /** @var array<string, array{content: array|Closure|null, placement: string}> */
-    private array $widgets = [];
+    private readonly WidgetStore $widgets;
 
     /** A widget drawn as the transcript's last entry — it scrolls with the conversation. */
     private Container $widgetsTranscript;
@@ -138,6 +139,7 @@ final class TerminalUi implements ExtensionUi
         private readonly ?Closure $getEditorComponent = null,
     ) {
         $this->widgetsTranscript = new Container();
+        $this->widgets = new WidgetStore();
     }
 
     private function prompt(): CustomEditor
@@ -566,15 +568,36 @@ final class TerminalUi implements ExtensionUi
     #[\Override]
     public function setWidget(string $key, array|Closure|null $content, array $options = []): void
     {
-        if ($content === null) {
-            unset($this->widgets[$key]);
-        } else {
-            $this->widgets[$key] = [
-                'content' => $content,
-                'placement' => $options['placement'] ?? 'above',
-            ];
+        $previous = $this->widgets->all()[$key] ?? null;
+        $widget = $this->widgets->set($key, $content, $options);
+        // Workspace updates should not reconstruct unrelated terminal component factories.
+        if (($previous !== null && $previous['placement'] !== 'workspace')
+            || ($content !== null && $widget['placement'] !== 'workspace')) {
+            $this->rebuildWidgets();
         }
+        $this->tui->requestRender();
+    }
 
+    public function workspaceView(
+        bool $open = true,
+        int $width = WorkspaceView::DEFAULT_WIDTH,
+        ?Closure $remember = null,
+        ?Closure $toggleHint = null,
+    ): WorkspaceView {
+        return new WorkspaceView($this->widgets, $open, $width, $remember, $toggleHint);
+    }
+
+    public function clearWorkspace(): void
+    {
+        foreach (array_keys($this->widgets->all('workspace')) as $key) {
+            $this->widgets->set((string) $key, null);
+        }
+        $this->tui->requestRender();
+    }
+
+    public function clearWidgets(): void
+    {
+        $this->widgets->clear();
         $this->rebuildWidgets();
         $this->tui->requestRender();
     }
@@ -586,8 +609,9 @@ final class TerminalUi implements ExtensionUi
 
         $this->widgetsTranscript->clear();
 
-        foreach ($this->widgets as $widget) {
+        foreach ($this->widgets->all() as $widget) {
             $target = match ($widget['placement']) {
+                'workspace' => null,
                 'below' => $this->widgetsBelow,
                 'transcript' => $this->widgetsTranscript,
                 default => $this->widgetsAbove,

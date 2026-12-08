@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 const root = process.argv[2];
 const fixture = JSON.parse(Buffer.from(process.argv[3], 'base64').toString('utf8'));
 const hooks = await import(`${root}/hooks.js`);
+const workspace = await import(`${root}/components/Workspace.js`);
 
 const state = hooks.createHookState();
 const changed = fixture.requests.map((req) => hooks.applyHookRequest(state, req));
@@ -16,6 +17,19 @@ assert.deepEqual(hooks.widgetsAt(state, 'above'), [
   { key: 'plain', lines: ['one', 'two'] },
 ]);
 assert.deepEqual(hooks.widgetsAt(state, 'below'), [{ key: 'colour', lines: ['\x1b[31mred\x1b[39m text'] }]);
+const panes = hooks.widgetsAt(state, 'workspace');
+assert.deepEqual(panes, [{ key: 'todo', lines: ['two'], title: 'Todo' }, { key: 'review', lines: ['waiting'], title: 'Review' }]);
+assert.equal(workspace.selectedWorkspaceKey(panes, 'review'), 'review');
+assert.equal(workspace.selectedWorkspaceKey(panes, 'gone'), 'todo');
+assert.equal(workspace.selectedWorkspaceKey([], 'todo'), null);
+assert.equal(workspace.workspaceWidth(320, 1440, 300), 320);
+assert.equal(workspace.workspaceWidth(600, 1280, 300), 480);
+assert.equal(workspace.workspaceWidth(100, 1280, 300), 240);
+const otherTab = hooks.createHookState();
+assert.deepEqual(hooks.widgetsAt(otherTab, 'workspace'), []);
+hooks.clearWorkspaceWidgets(state);
+assert.deepEqual(hooks.widgetsAt(state, 'workspace'), []);
+assert.equal(hooks.widgetsAt(state, 'above').length, 2);
 // The sixteen colours are the page's theme tokens, as its terminals' palette is.
 assert.equal(hooks.ansiToHtml(hooks.widgetsAt(state, 'below')[0].lines[0]), '<span style="color:var(--color-error)">red</span> text');
 

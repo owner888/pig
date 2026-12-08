@@ -5,6 +5,7 @@ Rendering, widths, keys, the editor, themes, fullscreen. Moved out of `AGENTS.md
 - [The settings upstream had and pig did not](#the-settings-upstream-had-and-pig-did-not)
 - [`/settings`, and why its list is shorter than upstream's](#settings-and-why-its-list-is-shorter-than-upstreams)
 - [Mermaid diagrams (`Mermaid\*`, `Interactive\MermaidTransformer`)](#mermaid-diagrams-mermaid-interactivemermaidtransformer)
+- [Workspace in the terminal](#workspace-in-the-terminal)
 
 ## The settings upstream had and pig did not
 
@@ -296,3 +297,25 @@ paths are expanded with their own provenance. Selection and listing share the de
 precedence; filename lookup is only a fallback. The generated and bundled themes have synthetic
 builtin provenance, and programmatic themes may have none. A file watcher keeps the active
 file's metadata but does not promote a watched file into the registered-theme registry.
+
+## Workspace in the terminal
+
+`Interactive\WorkspaceView` reads the shared `WidgetStore` without changing it and renders
+section titles and wrapped ANSI text with the active theme. Its open/width state is presentation
+only, persisted through `InteractiveMode` in `tui.workspace.open` and `tui.workspace.width`.
+`WorkspaceLayout` projects a dynamic `HStack` node using stable child identities: the existing
+conversation and a scrollable right pane at widths of 110 columns or more. The pane has a
+24–72-column preferred width (36 by default), shrinks to leave at least 70 columns for chat,
+and leaves a two-column divider/rail even when collapsed. `WorkspaceDivider` uses the existing
+mouse capture protocol and absolute screen coordinates, with live resizing and one preference
+write on release. Clicks toggle without stealing editor focus; registered keybindings supply
+keyboard alternatives. Terminal resize does not rewrite the preferred width.
+
+Narrow fullscreen layouts place the same scrolling view between the transcript and input dock,
+capped at seven rows; regular mode mounts the text view above the editor. Collapsed narrow and
+regular views keep just the heading. No sections means no reserved space. The transcript
+remains the primary scroll view. Bounded stretched horizontal layout skips natural-height
+measurement so it does not render a long conversation before windowing it. `InteractiveModeTest`
+exercises real fullscreen frames, resize, mouse capture, clamping, toggle, keyboard resizing,
+wheel scrolling, editing, clearing, session switches and regular mode; `LayoutTest` pins the
+bounded HStack measurement rule.

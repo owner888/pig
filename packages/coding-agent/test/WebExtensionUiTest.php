@@ -42,15 +42,43 @@ final class WebExtensionUiTest extends TestCase
         $ui->setStatus('already-cleared', 'briefly');
         $ui->setStatus('already-cleared', null);
         $ui->setWidget('old-widget', ['visible']);
+        $ui->setWidget('old-workspace', ['visible'], ['placement' => 'workspace', 'title' => 'Tasks']);
         $sent = [];
         $ui->clearExtensionDecorations();
-        $this->assertSame(['setStatus', 'setWidget'], array_column($sent, 'method'));
+        $this->assertSame(['setStatus', 'setWidget', 'setWidget'], array_column($sent, 'method'));
         $this->assertSame('old-status', $sent[0]['statusKey']);
         $this->assertArrayNotHasKey('statusText', $sent[0]);
         $this->assertSame('old-widget', $sent[1]['widgetKey']);
         $this->assertArrayNotHasKey('widgetLines', $sent[1]);
+        $this->assertSame('old-workspace', $sent[2]['widgetKey']);
+        $this->assertArrayNotHasKey('widgetLines', $sent[2]);
         $ui->clearExtensionDecorations();
-        $this->assertCount(2, $sent);
+        $this->assertCount(3, $sent);
+    }
+
+    public function testWorkspaceIsClearedBeforeTheNewSessionPublishesItsSections(): void
+    {
+        $sent = [];
+        $ui = new RpcUi(static function (array $line) use (&$sent): void { $sent[] = $line; });
+        $ui->setWidget('inline', ['retained']);
+        $ui->setWidget('old', ['previous'], ['placement' => 'workspace', 'title' => '']);
+        $this->assertSame('old', $sent[1]['widgetTitle']);
+        $api = new \Pig\CodingAgent\Extensions\ExtensionApi();
+        $api->on('session_start', static function ($event, $ctx): void {
+            $ctx->ui->setWidget('new', ['current'], ['placement' => 'workspace']);
+        });
+        $runner = new \Pig\CodingAgent\Extensions\ExtensionRunner([
+            new \Pig\CodingAgent\Extensions\LoadedExtension('fixture.php', 'fixture.php', 'fixture', $api),
+        ]);
+        $runner->initialize(static fn () => null, ui: $ui);
+        $sent = [];
+        $runner->emit(new \Pig\CodingAgent\Extensions\Events\SessionStartEvent('new'));
+        $this->assertSame(['old', 'new'], array_column($sent, 'widgetKey'));
+        $this->assertArrayNotHasKey('widgetLines', $sent[0]);
+        $this->assertSame(['current'], $sent[1]['widgetLines']);
+        $ui->clearWorkspace();
+        $this->assertSame('new', $sent[2]['widgetKey']);
+        $this->assertCount(3, $sent);
     }
 
     public function testRpcSelectAndConfirmRespectDialogSignalOptions(): void
@@ -93,6 +121,9 @@ final class WebExtensionUiTest extends TestCase
         $ui->setWidget('gone', ['soon cleared']);
         $ui->setWidget('gone', null);
         $ui->setWidget('progress', ['step 2 of 3']);
+        $ui->setWidget('todo', ['one'], ['placement' => 'workspace', 'title' => 'Todo']);
+        $ui->setWidget('review', ['waiting'], ['placement' => 'workspace', 'title' => 'Review']);
+        $ui->setWidget('todo', ['two'], ['placement' => 'workspace', 'title' => 'Todo']);
         $ui->setStatus('mcp', 'mcp: 2 servers');
         $ui->setStatus('build', 'building');
         $ui->setStatus('build', null);

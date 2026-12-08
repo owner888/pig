@@ -1,7 +1,7 @@
 /**
  * What an extension's `$ctx->ui` tells the page, kept per conversation — the parts of
- * `TerminalUi` that are state rather than a dialog: the widgets above and below the prompt
- * (`setWidget`), the footer statuses (`setStatus`) and the title (`setTitle`). `app.js` draws
+ * `TerminalUi` that are state rather than a dialog: widgets around the prompt and in the
+ * workspace (`setWidget`), the footer statuses (`setStatus`) and the title (`setTitle`). `app.js` draws
  * them; this file only decides what there is to draw, so it can be run without a page.
  *
  * The requests are `RpcUi`'s, which are upstream's `extension_ui_request` lines, and one of
@@ -21,17 +21,19 @@ export function createHookState() {
  * Apply one told-not-asked request to a tab's state. Answers which part changed —
  * `"widgets"`, `"statuses"` or `"title"` — or null for a request that is not one of these.
  *
- * A widget's placement is upstream's `aboveEditor` / `belowEditor`; one that names none is
- * above, as `TerminalUi::setWidget()` puts it. A request with no lines (or no status text)
+ * A widget's placement is upstream's `aboveEditor` / `belowEditor`, or pig's `workspace`.
+ * One that names none is above, as `TerminalUi::setWidget()` puts it. A request with no lines (or no status text)
  * clears the key, as upstream's `undefined` does.
  */
 export function applyHookRequest(state, req) {
   if (req.method === "setWidget") {
     if (Array.isArray(req.widgetLines)) {
       // A key set again keeps its place, as it does in `TerminalUi`'s array.
+      const placement = req.widgetPlacement === "workspace" ? "workspace" : req.widgetPlacement === "belowEditor" ? "below" : "above";
       state.widgets.set(req.widgetKey, {
         lines: req.widgetLines.map((line) => String(line)),
-        placement: req.widgetPlacement === "belowEditor" ? "below" : "above",
+        placement,
+        ...(placement === "workspace" ? { title: typeof req.widgetTitle === "string" && req.widgetTitle !== "" ? req.widgetTitle : req.widgetKey } : {}),
       });
     } else {
       state.widgets.delete(req.widgetKey);
@@ -54,7 +56,14 @@ export function applyHookRequest(state, req) {
 export function widgetsAt(state, placement) {
   return [...state.widgets.entries()]
     .filter(([, widget]) => widget.placement === placement)
-    .map(([key, widget]) => ({ key, lines: widget.lines }));
+    .map(([key, widget]) => ({ key, lines: widget.lines, ...(placement === "workspace" ? { title: widget.title } : {}) }));
+}
+
+/** A new bind is followed by the server's latest workspace widgets; don't retain stale panes. */
+export function clearWorkspaceWidgets(state) {
+  for (const [key, widget] of state.widgets) {
+    if (widget.placement === "workspace") state.widgets.delete(key);
+  }
 }
 
 /** The statuses joined as the footer shows them, as text. */

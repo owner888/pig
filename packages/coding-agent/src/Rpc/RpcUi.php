@@ -9,6 +9,8 @@ use Pig\Ai\Utils\Uuid;
 use Pig\Async\Deferred;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Extensions\ExtensionUi;
+use Pig\CodingAgent\Extensions\WidgetStore;
+use Pig\CodingAgent\Extensions\WorkspaceHost;
 use Pig\CodingAgent\Theme\Theme;
 use Pig\CodingAgent\Theme\ThemeInfo;
 use Pig\Tui\Images\TerminalImage;
@@ -47,15 +49,14 @@ use Pig\CodingAgent\Theme\Themes;
  * `theme()->fg()` writes is in the colours the host shows — and an extension's `setTheme()` is an
  * `extension_ui_request` of pig's own, `{method: "setTheme", theme}`, that the host applies.
  */
-final class RpcUi implements ExtensionUi
+final class RpcUi implements ExtensionUi, WorkspaceHost
 {
     /** @var array<string, Deferred> questions asked and not yet answered, by id */
     private array $pending = [];
 
     /** @var array<string, true> decorations owned by the loaded extensions */
     private array $statusKeys = [];
-    /** @var array<string, true> */
-    private array $widgetKeys = [];
+    private readonly WidgetStore $widgets;
 
     /** The theme the host draws in, once it has said; null for a host that draws no theme. */
     private ?string $hostTheme = null;
@@ -64,6 +65,7 @@ final class RpcUi implements ExtensionUi
     public function __construct(
         private readonly Closure $send,
     ) {
+        $this->widgets = new WidgetStore();
     }
 
     /**
@@ -274,33 +276,39 @@ final class RpcUi implements ExtensionUi
      * is no terminal — upstream sends only `string[] | undefined` and drops the rest the same way.
      * `widgetPlacement` is upstream's `aboveEditor` or `belowEditor` — `ExtensionUi`'s `above` and
      * `below` in upstream's words — and left out when the hook did not say, as upstream's
-     * `options?.placement` is.
+     * `options?.placement` is. The shared `workspace` placement carries the normalized section
+     * title and text lines to the host.
      */
     #[\Override]
     public function setWidget(string $key, array|Closure|null $content, array $options = []): void
     {
-        if ($content instanceof Closure) {
+        if ($content instanceof Closure && ($options['placement'] ?? null) !== 'workspace') {
             return;
         }
 
-        $placement = match ($options['placement'] ?? null) {
-            null => null,
-            'above' => 'aboveEditor',
-            'below' => 'belowEditor',
-            default => throw new \InvalidArgumentException("No such widget placement: '{$options['placement']}'. There is above and below."),
-        };
-
-        if ($content === null) {
-            unset($this->widgetKeys[$key]);
-        } else {
-            $this->widgetKeys[$key] = true;
+        if (($options['placement'] ?? null) === 'transcript') {
+            throw new \InvalidArgumentException('Transcript widgets are terminal-only.');
         }
+        $widget = $this->widgets->set($key, $content, $options);
+        $placement = match ($widget['placement']) {
+            'above' => isset($options['placement']) ? 'aboveEditor' : null,
+            'below' => 'belowEditor',
+            'workspace' => 'workspace',
+        };
         $this->tell([
             'method' => 'setWidget',
             'widgetKey' => $key,
-            ...($content === null ? [] : ['widgetLines' => array_values($content)]),
+            ...($content === null ? [] : ['widgetLines' => $widget['content']]),
             ...($placement === null ? [] : ['widgetPlacement' => $placement]),
+            ...($placement === 'workspace' ? ['widgetTitle' => $widget['title']] : []),
         ]);
+    }
+
+    public function clearWorkspace(): void
+    {
+        foreach (array_keys($this->widgets->all('workspace')) as $key) {
+            $this->setWidget((string) $key, null);
+        }
     }
 
     /** @internal The old extension's UI must not survive a reload. */
@@ -309,7 +317,7 @@ final class RpcUi implements ExtensionUi
         foreach (array_keys($this->statusKeys) as $key) {
             $this->setStatus((string) $key, null);
         }
-        foreach (array_keys($this->widgetKeys) as $key) {
+        foreach (array_keys($this->widgets->all()) as $key) {
             $this->setWidget((string) $key, null);
         }
         $this->withdrawAll();

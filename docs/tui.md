@@ -4,6 +4,15 @@
 
 Start with the `$ctx->ui` methods (`Pig\CodingAgent\Extensions\ExtensionUi`) available to an [extension](/docs/latest/extensions) handler. Build a custom component only when the UI needs its own rendering, keyboard or mouse input, focus, layout, or lifecycle.
 
+## Conversation Workspace
+
+When an extension publishes Workspace content, fullscreen TUI shows it in a right pane at widths of 110 columns or more. Click the arrow at the top of the divider to collapse or expand it; drag the divider to change its width. The pane starts at 36 columns, can be resized from 24 to 72 columns, and always leaves at least 70 columns for the chat (plus the divider). The collapsed pane leaves a two-column rail that can be clicked to reopen it. Smaller fullscreen terminals use a compact scrollable area above the input dock, with a clickable heading; regular mode uses an inline area above the editor and leaves mouse input to the terminal.
+
+- `F2` or `Alt+W`: toggle Workspace in either terminal mode.
+- `Alt+Shift+Left` / `Alt+Shift+Right`: widen / narrow the right pane by four columns in wide fullscreen mode.
+
+These actions can be rebound in [keybindings](/docs/latest/keybindings). The open state and preferred width are remembered in `settings.json` (`tui.workspace.open`, `tui.workspace.width`); resizing the terminal temporarily clamps the pane without changing the saved preference. No Workspace content means no rail or extra area.
+
 ## Choose an integration point
 
 | Need | Use |
@@ -11,6 +20,7 @@ Start with the `$ctx->ui` methods (`Pig\CodingAgent\Extensions\ExtensionUi`) ava
 | Select, confirm, input, or multi-line editor | `$ctx->ui->select()`, `confirm()`, `input()`, or `editor()` |
 | Non-blocking feedback | `$ctx->ui->notify()` or `setStatus($key, $text)` |
 | Persistent content near the editor | `$ctx->ui->setWidget($key, $lines or $factory, ['placement' => 'above' or 'below'])` |
+| Conversation Workspace (also available in Web) | `$ctx->ui->setWidget($key, $lines, ['placement' => 'workspace', 'title' => 'Tasks'])` |
 | Replace the header, footer, or editor | `setHeader()`, `setFooter()`, or `setEditorComponent()` |
 | Temporary interactive screen | `$ctx->ui->custom($factory)` |
 | Custom rendering for a tool or session entry | `$pig->registerToolRenderer()`, `registerMessageRenderer()`, or `registerEntryRenderer()` |

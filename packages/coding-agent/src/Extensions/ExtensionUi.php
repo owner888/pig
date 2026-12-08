@@ -179,11 +179,12 @@ interface ExtensionUi
     public function setToolsExpanded(bool $expanded): void;
 
     /**
-     * Add or update an extension widget above or below the prompt. Upstream's `setWidget()`.
+     * Add or update an extension widget. Upstream's `setWidget()`; `workspace` is pig's
+     * per-conversation text section, rendered by the host. Workspace accepts lines only.
      *
      * @param string $key unique widget identifier
      * @param list<string>|Closure(\Pig\Tui\TUI, Theme): \Pig\Tui\Component|null $content null removes it
-     * @param array{placement?: 'above'|'below'} $options
+     * @param array{placement?: 'above'|'below'|'transcript'|'workspace', title?: string} $options title labels a workspace section
      */
     public function setWidget(string $key, array|Closure|null $content, array $options = []): void;
 

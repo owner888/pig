@@ -88,6 +88,26 @@ final class LayoutTest extends TestCase
         $this->assertSame(1, $renderCount);
     }
 
+    public function testBoundedHorizontalStretchDoesNotRenderTheNestedDocumentToMeasureHeight(): void
+    {
+        $renderCount = 0;
+        $document = self::component(static function () use (&$renderCount): array {
+            $renderCount++;
+
+            return ['one', 'two', 'three'];
+        });
+        $conversation = new VStack([
+            new StackEntry(new ScrollView($document), basis: 0, grow: 1),
+            new StackEntry(new Text('dock', 0, 0), basis: 'auto'),
+        ]);
+        $frame = self::frame(new HStack([
+            new StackEntry($conversation, basis: 0, grow: 1),
+            new StackEntry(new Text('side', 0, 0), basis: 5),
+        ]), 15, 4);
+        $this->assertSame(1, $renderCount);
+        $this->assertSame([4, 4], array_map(static fn ($child): int => $child->rect->height, $frame->root->children));
+    }
+
     public function testPaintsOnlyClippedRowsFromLargeScrollContent(): void
     {
         $lines = array_fill(0, 100000, '');

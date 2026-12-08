@@ -54,6 +54,8 @@ Available built-in tools are `read`, `bash`, `powershell`, `edit`, `write`, `gre
 }
 ```
 
+After installing the optional `pig-todo` package, its `todo` tool is registered inactive; add `+todo` to `defaultTools` only if you want it available in every new session. `/todo on` enables it just for the current conversation.
+
 `tool_search` is registered automatically while any `deferred` MCP tool is listed.
 
 A list of only `+name` and `-name` entries changes the inherited selection instead of replacing it. For example, this replaces `bash` with `powershell` and enables `grep`: `["-bash", "+powershell", "+grep"]`. Project settings apply on top of user settings: a project list with only `+name` and `-name` entries changes the user's selection, and a project list with a plain name replaces it. In one list, plain names form the selection, and `+name` and `-name` then apply in order.
@@ -100,6 +102,8 @@ See [Compaction Reference](/docs/latest/compaction) for trigger, summarization, 
 | `tuiMode` | `"regular" \| "fullscreen"` | `"regular"` | Interactive terminal UI mode (`tui.mode` is also read). |
 | `fullscreenExitOutput` | `"transcript" \| "resume-hint"` | `"transcript"` | Output printed when fullscreen mode exits. |
 | `fullscreenScrollbar` | `"auto" \| "always" \| "hidden"` | `"auto"` | Fullscreen transcript scrollbar behavior. |
+| `tui.workspace.open` | boolean | `true` | Whether terminal Workspace is expanded when sections are available; changed by its toggle. |
+| `tui.workspace.width` | integer | `36` | Preferred Workspace width in terminal columns, 24–72; updated after dragging or keyboard resizing in wide fullscreen mode. |
 | `fullscreenCopyOnSelect` | boolean | `true` | Copy selected text automatically in fullscreen mode. |
 | `fullscreenWheelScrollLines` | `"auto"` \| number | `"auto"` | Lines per mouse-wheel event in fullscreen mode, from 1 to 100. `"auto"` moves one line per event in local macOS terminals, which already accelerate wheel and trackpad input; elsewhere, and over SSH, it speeds up fast wheel spins to at most 6 lines per event. Alt+wheel moves five times as far. |
 | `editorPaddingX` | number | `0` | Horizontal editor padding from 0 to 3 cells. |

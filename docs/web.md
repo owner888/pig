@@ -98,6 +98,8 @@ Running `/web` in your terminal automatically launches your default web browser 
 - Each tab is an independent `pig --mode rpc` child process. Run extensive code generation in Tab 1 while discussing another task in Tab 2 simultaneously.
 - Click **`×`** on any tab to close the conversation and terminate or reap its idle subprocess.
 
+**Workspace:** The right-hand pane shows the active conversation's extension-provided sections. It opens by default on wide screens (1280px and up); the header's Workspace button collapses or opens it, and its left edge can be dragged to resize it. On smaller screens the button opens a dismissible drawer. Opening and width are remembered in the browser; sections follow the active conversation, not other tabs. When no extension has published workspace content, it shows an empty state. Install the optional [pig-todo](https://github.com/owner888/pig-todo) package and use `/todo on` to enable the conversation's task plan; as the agent updates it, the Todo section shows progress, acceptance criteria and recorded verification evidence.
+
 ### 2. Session History & Resume
 - The left sidebar lists all past sessions for the workspace (loaded from `~/.pig/agent/sessions/` and `~/.pi/agent/sessions/`).
 - Clicking any session streams and reconstructs the message tree and token usage in milliseconds.
