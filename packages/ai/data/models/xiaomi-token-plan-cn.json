@@ -90,5 +90,51 @@
                 }
             }
         }
+    },
+    {
+        "type": "chat",
+        "id": "mimo-v2.6-pro-ultraspeed",
+        "name": "MiMo-V2.6-Pro-UltraSpeed",
+        "api": "openai-completions",
+        "provider": "xiaomi-token-plan-cn",
+        "baseUrl": "https://token-plan-cn.xiaomimimo.com/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "off",
+            "minimal": null,
+            "low": null,
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsReasoningEffort": false,
+            "requiresReasoningContentOnAssistantMessages": true,
+            "supportsStrictMode": true,
+            "thinkingFormat": "deepseek"
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
     }
 ]

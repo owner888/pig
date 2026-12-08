@@ -3278,6 +3278,41 @@
     },
     {
         "type": "chat",
+        "id": "global.zai.glm-5.4",
+        "name": "GLM-5.4 (Global)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.4,
+            "output": 4.4,
+            "cacheRead": 0.26,
+            "cacheWrite": 1.75
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "google.gemma-4-26b-a4b",
         "name": "Gemma 4 26B A4B IT",
         "api": "bedrock-converse-stream",
@@ -3948,6 +3983,46 @@
             "output": 16.5,
             "cacheRead": 0.33,
             "cacheWrite": 4.125
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "jp.anthropic.claude-sonnet-5-5",
+        "name": "Claude Sonnet 5.5 (JP)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.2,
+            "output": 11.0,
+            "cacheRead": 0.11,
+            "cacheWrite": 2.75
         },
         "contextWindow": 1000000,
         "maxTokens": 128000,
@@ -6495,6 +6570,82 @@
     },
     {
         "type": "chat",
+        "id": "us.openai.gpt-5.4",
+        "name": "GPT-5.4 (US)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.75,
+            "output": 16.5,
+            "cacheRead": 0.275,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1050000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "us.openai.gpt-5.5",
+        "name": "GPT-5.5 (US)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 5.5,
+            "output": 33.0,
+            "cacheRead": 0.55,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1050000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "us.openai.gpt-5.6-luna",
         "name": "GPT-5.6 Luna (US)",
         "api": "bedrock-converse-stream",
@@ -7100,6 +7251,41 @@
         "maxTokens": 128000,
         "compat": {
             "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
+        "id": "us.zai.glm-5.4",
+        "name": "GLM-5.4 (US)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.54,
+            "output": 4.84,
+            "cacheRead": 0.286,
+            "cacheWrite": 1.925
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
         }
     },
     {

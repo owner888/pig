@@ -345,8 +345,8 @@ final class ModelsTest extends TestCase
     public function testBedrockRowsAreUpstreamsCatalogueRows(): void
     {
         // Pinned from upstream's published catalogue (`amazon-bedrock.json`, pi-ai 1.1.0), as models.dev
-        // lists Bedrock at the last `generate-models.php` (Amazon Ergo 1.0's two rows added in December 2026).
-        $this->assertCount(206, self::of(Models::AMAZON_BEDROCK));
+        // lists Bedrock at the last `generate-models.php` (five new regional/global profiles in December 2026).
+        $this->assertCount(211, self::of(Models::AMAZON_BEDROCK));
 
         $opus = Models::find(Models::AMAZON_BEDROCK, 'global.anthropic.claude-opus-4-6-v1');
         $this->assertNotNull($opus);

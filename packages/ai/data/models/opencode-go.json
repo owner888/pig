@@ -494,41 +494,6 @@
     },
     {
         "type": "chat",
-        "id": "hy3",
-        "name": "Hy3",
-        "api": "openai-completions",
-        "provider": "opencode-go",
-        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": null
-        },
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.14,
-            "output": 0.58,
-            "cacheRead": 0.035,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 256000,
-        "maxTokens": 128000,
-        "compat": {
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "maxTokensField": "max_tokens",
-            "supportsStrictMode": true
-        }
-    },
-    {
-        "type": "chat",
         "id": "hy4",
         "name": "Hy4",
         "api": "openai-completions",
@@ -617,41 +582,6 @@
                     "jpegQuality": 80
                 }
             }
-        }
-    },
-    {
-        "type": "chat",
-        "id": "hy4-preview",
-        "name": "Hy4 preview",
-        "api": "openai-completions",
-        "provider": "opencode-go",
-        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": "none",
-            "minimal": null,
-            "low": null,
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": null
-        },
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.834,
-            "output": 2.501,
-            "cacheRead": 0.042,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1048576,
-        "maxTokens": 65536,
-        "compat": {
-            "supportsStore": false,
-            "supportsDeveloperRole": false,
-            "maxTokensField": "max_tokens",
-            "supportsStrictMode": true
         }
     },
     {
@@ -1266,6 +1196,49 @@
             "supportsDeveloperRole": false,
             "maxTokensField": "max_tokens",
             "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "subq-savant-1.4-free",
+        "name": "SubQ Savant 1.4 Free",
+        "api": "openai-responses",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 4194304,
+        "maxTokens": 4194304,
+        "compat": {
+            "sessionAffinityFormat": "openai-nosession"
         },
         "inputLimits": {
             "images": {
