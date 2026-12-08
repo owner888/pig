@@ -71,6 +71,7 @@
   <!-- Main View -->
   <main id="main-view">
     <div class="top-header">
+      <button id="toggle-sidebar" class="toggle-sidebar-btn panel-toggle" type="button" aria-controls="sidebar" aria-expanded="false" data-i18n-attr="title:toggle_sidebar,aria-label:toggle_sidebar">›</button>
       <div class="path-info">
         <div class="path-header-row">
           <span id="cwd-display" class="path-cwd">~</span>
@@ -145,10 +146,7 @@
           </div>
         </div>
 
-        <button id="workspace-toggle" class="toggle-sidebar-btn" aria-controls="workspace-pane" aria-expanded="false" data-i18n-attr="title:workspace_toggle,aria-label:workspace_toggle">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"></rect><line x1="15" y1="4" x2="15" y2="20"></line></svg>
-        </button>
-        <button id="toggle-sidebar" class="toggle-sidebar-btn" data-i18n-attr="title:toggle_sidebar">‹</button>
+        <button id="workspace-toggle" class="toggle-sidebar-btn panel-toggle" type="button" aria-controls="workspace-pane" aria-expanded="false" data-i18n-attr="title:workspace_toggle,aria-label:workspace_toggle">‹</button>
       </div>
     </div>
     <div id="session-tabs" class="session-tabs"></div>

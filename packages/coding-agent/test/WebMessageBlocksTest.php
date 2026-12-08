@@ -838,6 +838,14 @@ final class WebMessageBlocksTest extends TestCase
         $this->assertTrue($r['detached'], 'closing a tab sends detach_session');
     }
 
+    public function testTheTwoSidebarControlsBracketTheConversationHeader(): void
+    {
+        $html = (string) file_get_contents(__DIR__ . '/../src/Web/assets/index.html');
+        $header = substr($html, strpos($html, '<div class="top-header">'), strpos($html, '<div id="session-tabs"') - strpos($html, '<div class="top-header">'));
+        $this->assertMatchesRegularExpression('/<div class="top-header">\s*<button id="toggle-sidebar"[^>]*aria-controls="sidebar"[^>]*>›<\/button>\s*<div class="path-info">/', $header);
+        $this->assertMatchesRegularExpression('/<button id="workspace-toggle"[^>]*aria-controls="workspace-pane"[^>]*>‹<\/button>\s*<\/div>\s*<\/div>\s*$/', $header);
+    }
+
     public function testAnyFileCanBePickedOrDroppedAndNonImagesBecomeTilesOrABashPath(): void
     {
         $html = (string) file_get_contents(__DIR__ . '/../src/Web/assets/index.html');

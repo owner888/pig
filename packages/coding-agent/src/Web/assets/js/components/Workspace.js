@@ -118,6 +118,7 @@ export class Workspace {
     this.backdrop.hidden = !visible || this.wide.matches;
     this.toggleButton.hidden = this.pageMode;
     this.toggleButton.setAttribute('aria-expanded', String(visible));
+    this.toggleButton.textContent = visible ? '›' : '‹';
     if (visible) this.applyWidth();
   }
 

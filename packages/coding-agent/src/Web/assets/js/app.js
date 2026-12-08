@@ -628,18 +628,22 @@ import { Workspace } from "./components/Workspace.js";
     let userIsInteracting = false;
     let preferredThinkingLevel = "medium";
 
-    // Sidebar Toggle
+    // Sidebar Toggle: the arrow and accessible state follow every way of opening or closing it.
+    function setSidebarOpen(open) {
+      sidebar.classList.toggle("collapsed", !open);
+      toggleSidebar.textContent = open ? "‹" : "›";
+      toggleSidebar.setAttribute("aria-expanded", String(open));
+    }
+    function closeSidebarOnPhone() {
+      if (window.innerWidth <= 768) setSidebarOpen(false);
+    }
     toggleSidebar.addEventListener("click", () => {
-      sidebar.classList.toggle("collapsed");
-      toggleSidebar.innerText = sidebar.classList.contains("collapsed") ? "›" : "‹";
+      setSidebarOpen(sidebar.classList.contains("collapsed"));
       refreshSidebar();
     });
 
     if (sidebarBackdrop) {
-      sidebarBackdrop.addEventListener("click", () => {
-        sidebar.classList.add("collapsed");
-        toggleSidebar.innerText = "›";
-      });
+      sidebarBackdrop.addEventListener("click", () => setSidebarOpen(false));
     }
 
     // Wide enough for the conversations beside the chat — a MacBook, an iPad held sideways — the
@@ -648,11 +652,18 @@ import { Workspace } from "./components/Workspace.js";
     // it once; a toggle in between is left alone until the next crossing.
     const wideScreen = window.matchMedia("(min-width: 1024px)");
     const sidebarFollowsWidth = () => {
-      sidebar.classList.toggle("collapsed", !wideScreen.matches);
-      toggleSidebar.innerText = wideScreen.matches ? "‹" : "›";
+      setSidebarOpen(wideScreen.matches);
       refreshSidebar();
     };
     wideScreen.addEventListener("change", sidebarFollowsWidth);
+
+    // The central column can be phone-sized even on a desktop with both panels open.
+    // Keep both edge controls visible and move the labelled actions into the existing ⋯ menu.
+    const conversationHeader = toggleSidebar.closest(".top-header");
+    const headerObserver = new ResizeObserver(() => {
+      conversationHeader.classList.toggle("compact-header", conversationHeader.clientWidth <= 768);
+    });
+    headerObserver.observe(conversationHeader);
 
     // ---- custom dropdown over native <select> ------------------------------------------------
     //
@@ -2106,11 +2117,7 @@ import { Workspace } from "./components/Workspace.js";
 
       openTab(new Tab(targetCwd, null, incognito, custom));
 
-      if (window.innerWidth <= 768 && !sidebar.classList.contains("collapsed")) {
-        sidebar.classList.add("collapsed");
-        toggleSidebar.innerText = "›";
-      }
-
+      closeSidebarOnPhone();
       refreshSidebar();
     }
 
@@ -4007,10 +4014,7 @@ import { Workspace } from "./components/Workspace.js";
         closeSessionDropdown();
         onOpen?.();
         if (s.scheduledTaskId) {
-          if (window.innerWidth <= 768 && !sidebar.classList.contains("collapsed")) {
-            sidebar.classList.add("collapsed");
-            toggleSidebar.innerText = "›";
-          }
+          closeSidebarOnPhone();
           scheduledPages.openTask(s.scheduledTaskId);
           return;
         }
@@ -4256,10 +4260,7 @@ import { Workspace } from "./components/Workspace.js";
 
     /** Picking a conversation in the sidebar opens it as a tab (or focuses the one it is in). */
     async function switchSession(path, filename, cwd) {
-      if (window.innerWidth <= 768 && !sidebar.classList.contains("collapsed")) {
-        sidebar.classList.add("collapsed");
-        toggleSidebar.innerText = "›";
-      }
+      closeSidebarOnPhone();
       openOrFocus(cwd, filename);
     }
 
@@ -4654,10 +4655,7 @@ import { Workspace } from "./components/Workspace.js";
     // that has finished since its conversation was last open, as the Claude app marks one.
     const scheduledDot = document.getElementById("scheduled-tasks-dot");
     document.getElementById("scheduled-tasks-btn")?.addEventListener("click", () => {
-      if (window.innerWidth <= 768 && !sidebar.classList.contains("collapsed")) {
-        sidebar.classList.add("collapsed");
-        toggleSidebar.innerText = "›";
-      }
+      closeSidebarOnPhone();
       scheduledPages.openList();
     });
     watchScheduledTasks({ onAttention: (waiting, tasks) => {

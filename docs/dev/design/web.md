@@ -194,6 +194,8 @@ The developer asked for Claude's right-hand work area as a reusable home for tas
 
 On wide viewports (1280px and up) the pane is a resizable flex sibling of the main conversation, leaving room for the chat; smaller viewports use a right-hand drawer with a dismissible backdrop. Opening and width are browser preferences (`pig_workspace_open`, `pig_workspace_width`), and selecting a section is per tab. A non-conversation page temporarily hides the pane without changing that preference. `SessionPool::$LASTING` already replays each widget by key; on each `session_bound`, the page clears stale workspace widgets before the replay. `WebExtensionUiTest` and the late-joining-tab `WebModeTest` exercise that shared wire.
 
+The developer wants mirrored chevrons at the upper-left and upper-right edges of the conversation header, not both controls in the right-hand toolbar. Both controls expose their actual `aria-expanded` state. The central column can become narrow on a wide viewport when both sidebars are open; the header observes its own width and moves labelled actions into the existing ⋯ menu so the right chevron remains reachable. The page still uses the same header and tab bar.
+
 ## The folder a new conversation starts in
 
 The terminal's `pig` starts where it was run; the page asks. While a tab's conversation is empty
