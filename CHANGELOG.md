@@ -43,7 +43,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.69] - 2026-12-08
 
 ### Added
 
@@ -52,6 +52,11 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### Changed
 
 - Place matching left and right sidebar chevrons at the conversation header's respective corners. When the central column narrows, labelled header actions move into the existing more menu so both sidebar controls remain visible.
+- Refresh the built-in chat and image model catalogues from models.dev and OpenRouter, including updated regional profiles, batch image models, and pricing.
+
+### Fixed
+
+- Include Workspace preferences and shortcut actions in the configuration schemas, so editors can validate and complete the new settings and keybindings.
 
 ## [2.0.68] - 2026-12-06
 
