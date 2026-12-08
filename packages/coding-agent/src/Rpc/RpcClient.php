@@ -449,6 +449,11 @@ final class RpcClient
         $this->send(['type' => 'set_thinking_level', 'level' => $level]);
     }
 
+    public function setServiceTier(string $serviceTier): void
+    {
+        $this->send(['type' => 'set_service_tier', 'serviceTier' => $serviceTier]);
+    }
+
     /** @return array{level: string}|null null when the model cannot think */
     public function cycleThinkingLevel(): ?array
     {

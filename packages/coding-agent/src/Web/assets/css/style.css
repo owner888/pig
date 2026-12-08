@@ -2688,6 +2688,7 @@
       display: flex;
       min-width: 0;
     }
+    .select-wrap[hidden], .select-pill[hidden] { display: none; }
     .select-wrap .select-pill { width: 100%; }
     .cwd-chip { cursor: pointer; font-family: inherit; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cwd-chip[hidden] { display: none; }

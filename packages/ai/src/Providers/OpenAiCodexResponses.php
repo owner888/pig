@@ -1099,13 +1099,14 @@ final class OpenAiCodexResponses
 
     /**
      * Upstream's `getServiceTierCostMultiplier()` and `applyServiceTierPricing()`: `flex` 0.5,
-     * `priority` 2 (2.5 for gpt-5.5) — no `fast` here, which the Responses API's rule has.
+     * `priority` and `fast` 2 (2.5 for gpt-5.5), `ultrafast` 6, anything else as it is.
      */
     private static function applyServiceTierPricing(AssistantMessageBuilder $builder, Model $model, ?string $serviceTier): void
     {
         $multiplier = match ($serviceTier) {
             'flex' => 0.5,
-            'priority' => $model->id === 'gpt-5.5' ? 2.5 : 2.0,
+            'priority', 'fast' => $model->id === 'gpt-5.5' ? 2.5 : 2.0,
+            'ultrafast' => 6.0,
             default => 1.0,
         };
 
@@ -1133,12 +1134,13 @@ final class OpenAiCodexResponses
     }
 
     /**
-     * Upstream's `resolveCodexServiceTier()`: a response that says `default` to a request for `flex`
-     * or `priority` is priced as the request; otherwise the response's tier, else the request's.
+     * Upstream's `resolveCodexServiceTier()`: a response that says `default` to a request for a
+     * non-default tier (`flex`, `priority`, `fast`, `ultrafast`) is priced as the request; otherwise
+     * the response's tier, else the request's.
      */
     private static function resolveCodexServiceTier(?string $responseServiceTier, ?string $requestServiceTier): ?string
     {
-        if ($responseServiceTier === 'default' && ($requestServiceTier === 'flex' || $requestServiceTier === 'priority')) {
+        if ($responseServiceTier === 'default' && in_array($requestServiceTier, ['flex', 'priority', 'fast', 'ultrafast'], true)) {
             return $requestServiceTier;
         }
 

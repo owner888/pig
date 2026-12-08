@@ -525,4 +525,18 @@ final class ArgumentsTest extends TestCase
 
         Arguments::takeAgentDir(['--agent-dir']);
     }
+
+    public function testServiceTierOptionAcceptsValidTiersAndRejectsUnknownOnes(): void
+    {
+        foreach (Arguments::SERVICE_TIERS as $tier) {
+            $parsed = $this->parse('--service-tier', $tier);
+            $this->assertSame($tier, $parsed->options['service-tier'] ?? null);
+            $this->assertSame([], $parsed->errors());
+        }
+
+        $invalid = $this->parse('--service-tier', 'warp');
+        $this->assertArrayNotHasKey('service-tier', $invalid->options);
+        $this->assertNotEmpty($invalid->errors());
+        $this->assertStringContainsString('Invalid service tier "warp"', $invalid->errors()[0]);
+    }
 }

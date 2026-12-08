@@ -290,6 +290,19 @@ Response:
 {"type": "response", "command": "set_thinking_level", "success": true}
 ```
 
+### set_service_tier
+
+Set the OpenAI / Codex processing speed tier for the current session (`"default"`, `"fast"`, `"ultrafast"`, `"priority"`, or `"flex"`). `get_state` reports the active value as `serviceTier`.
+
+```json
+{"type": "set_service_tier", "serviceTier": "ultrafast"}
+```
+
+Response:
+```json
+{"type": "response", "command": "set_service_tier", "success": true}
+```
+
 ### cycle_thinking_level
 
 Cycle through available thinking levels. Returns `null` data if model doesn't support thinking.

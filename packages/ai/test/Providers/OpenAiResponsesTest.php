@@ -15,7 +15,9 @@ use Pig\Ai\Pricing;
 use Pig\Ai\Providers\OpenAiOptions;
 use Pig\Ai\Providers\OpenAiResponses;
 use Pig\Ai\ReasoningEffort;
+use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\StopReason;
+use Pig\Ai\Stream;
 use Pig\Ai\TextContent;
 use Pig\Ai\ThinkingContent;
 use Pig\Ai\Tool;
@@ -808,6 +810,63 @@ final class OpenAiResponsesTest extends TestCase
         // The tier the response reports wins over the one asked for: flex halves the $1/Mtok input.
         $this->assertEqualsWithDelta(0.5, $message->usage->cost->input, 1e-9);
         $this->assertEqualsWithDelta(0.5, $message->usage->cost->total, 1e-9);
+    }
+
+    public function testSimpleStreamForwardsOpenAiServiceTierAndPricesUltrafastAtSixX(): void
+    {
+        $url = $this->serve([['type' => 'response.completed', 'response' => [
+            'status' => 'completed',
+            'service_tier' => 'ultrafast',
+            'usage' => ['input_tokens' => 1_000_000, 'output_tokens' => 0, 'total_tokens' => 1_000_000],
+        ]]]);
+
+        $message = Async::run(function () use ($url) {
+            $stream = Stream::simple(
+                $this->model(baseUrl: $url),
+                new Context([new UserMessage('hi')]),
+                new SimpleStreamOptions(apiKey: 'test-key', serviceTier: 'ultrafast'),
+            );
+
+            foreach ($stream as $ignored) {
+            }
+
+            return $stream->result()->await();
+        });
+
+        $this->assertSame('ultrafast', $this->server->receivedJson()['service_tier'] ?? null);
+        $this->assertEqualsWithDelta(6.0, $message->usage->cost->input, 1e-9);
+        $this->assertEqualsWithDelta(6.0, $message->usage->cost->total, 1e-9);
+    }
+
+    public function testSimpleStreamOmitsDefaultServiceTierAndIgnoresNonOpenAiProviders(): void
+    {
+        $url = $this->serve([['type' => 'response.completed', 'response' => ['status' => 'completed']]]);
+
+        Async::run(function () use ($url): void {
+            $stream = Stream::simple(
+                $this->model(baseUrl: $url),
+                new Context([new UserMessage('hi')]),
+                new SimpleStreamOptions(apiKey: 'test-key', serviceTier: 'default'),
+            );
+            foreach ($stream as $ignored) {
+            }
+            $stream->result()->await();
+        });
+        $this->assertArrayNotHasKey('service_tier', $this->server->receivedJson());
+
+        $thirdPartyUrl = $this->serve([['type' => 'response.completed', 'response' => ['status' => 'completed']]]);
+        $xaiModel = new Model('grok-4', 'Grok 4', Api::OpenAiResponses, 'xai', $thirdPartyUrl, 128_000, 16_000);
+        Async::run(function () use ($xaiModel): void {
+            $stream = Stream::simple(
+                $xaiModel,
+                new Context([new UserMessage('hi')]),
+                new SimpleStreamOptions(apiKey: 'test-key', serviceTier: 'ultrafast'),
+            );
+            foreach ($stream as $ignored) {
+            }
+            $stream->result()->await();
+        });
+        $this->assertArrayNotHasKey('service_tier', $this->server->receivedJson());
     }
 
     public function testACallsNamespaceIsKeptAndGoesBackOnlyToTheSameModel(): void

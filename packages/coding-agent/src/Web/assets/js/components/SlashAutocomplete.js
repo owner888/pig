@@ -33,6 +33,11 @@ const COMMANDS = [
     descEn: "Set thinking level (/thinking [off|low|medium|high])",
   },
   {
+    name: "service-tier",
+    descZh: "设置 OpenAI / Codex 加速模式 (/service-tier [default|fast|ultrafast|priority|flex])",
+    descEn: "Set OpenAI / Codex speed tier (/service-tier [default|fast|ultrafast|priority|flex])",
+  },
+  {
     name: "diff",
     descZh: "查看 Git 工作区代码修改差异 (/diff [--staged])",
     descEn: "Show git working tree changes (/diff [--staged])",

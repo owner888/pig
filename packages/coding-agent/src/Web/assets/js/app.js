@@ -45,6 +45,7 @@ import { Workspace } from "./components/Workspace.js";
     const providerSelect = document.getElementById("provider-select");
     const modelSelect = document.getElementById("model-select");
     const thinkingSelect = document.getElementById("thinking-select");
+    const serviceTierSelect = document.getElementById("service-tier-select");
     const scrollBottomBtn = document.getElementById("scroll-bottom-btn");
     const newSessionBtn = document.getElementById("new-session-btn");
     const newCustomSessionBtn = document.getElementById("new-custom-session-btn");
@@ -806,6 +807,33 @@ import { Workspace } from "./components/Workspace.js";
     enhanceSelect(providerSelect);
     enhanceSelect(modelSelect);
     enhanceSelect(thinkingSelect);
+    enhanceSelect(serviceTierSelect);
+
+    const SERVICE_TIERS = ["default", "fast", "ultrafast", "priority", "flex"];
+    function populateServiceTierOptions() {
+      const current = serviceTierSelect.value || "default";
+      serviceTierSelect.innerHTML = "";
+      for (const tier of SERVICE_TIERS) {
+        const opt = document.createElement("option");
+        opt.value = tier;
+        opt.textContent = t(`service_tier_${tier}`);
+        serviceTierSelect.appendChild(opt);
+      }
+      serviceTierSelect.value = SERVICE_TIERS.includes(current) ? current : "default";
+    }
+    populateServiceTierOptions();
+    onLocaleChanged(populateServiceTierOptions);
+
+    function updateServiceTierControl(model, tier = null) {
+      const supported = !!model?.supportsServiceTier && !model?.agent;
+      const host = serviceTierSelect.closest(".select-wrap") || serviceTierSelect;
+      host.hidden = !supported;
+      serviceTierSelect.hidden = !supported;
+      if (tier && SERVICE_TIERS.includes(tier) && serviceTierSelect.value !== tier) {
+        serviceTierSelect.value = tier;
+      }
+    }
+    updateServiceTierControl(null, "default");
 
     // Auto-grow textarea, to its content's height (padding included) up to 160px; it scrolls only
     // past that. Measured from `auto`, not a fixed 40px: the touch layout's padding makes one line
@@ -2260,6 +2288,29 @@ import { Workspace } from "./components/Workspace.js";
         return;
       }
 
+      if (text === "/service-tier" || text.startsWith("/service-tier ")) {
+        appendUserMessage(text);
+        const arg = text.slice(13).trim().toLowerCase();
+        try {
+          if (!arg) {
+            const current = active.state?.serviceTier || serviceTierSelect.value || "default";
+            const block = document.createElement("div");
+            block.className = "msg-block msg-assistant";
+            block.innerText = `${t("service_tier")}: ${current} (${SERVICE_TIERS.join(" | ")})`;
+            chatScroll.appendChild(block);
+          } else {
+            await active.rpc({ type: "set_service_tier", serviceTier: arg });
+            await active.refreshState();
+            const block = document.createElement("div");
+            block.className = "msg-block msg-assistant";
+            block.innerText = `${t("service_tier")}: ${arg}`;
+            chatScroll.appendChild(block);
+          }
+        } catch (err) { appendErrorMessage(err.message); }
+        scrollToBottomIfNeeded();
+        return;
+      }
+
       if (text === "/diff" || text.startsWith("/diff ")) {
         appendUserMessage(text);
         try {
@@ -3622,12 +3673,13 @@ import { Workspace } from "./components/Workspace.js";
           providerSelect.value = agent.id;
         }
         updateModelsForProvider(agent.id, agent.model || null, agent.thinkingLevel || null, agent.thinkingLevels);
+        updateServiceTierControl(null);
         if (agent.busy === true) thinkingSelect.disabled = true;
         // The Stop button follows the Agent's own turn: pig's `isStreaming` is not it.
         setRunningState(agent.busy === true);
         return;
       }
-      const provider = model.provider, modelId = model.id, level = s.thinkingLevel;
+      const provider = model.provider, modelId = model.id, level = s.thinkingLevel, serviceTier = s.serviceTier || "default";
       if (provider && availableModels.length > 0 && providerSelect.value !== provider) {
         currentProvider = provider;
         providerSelect.value = provider;
@@ -3639,6 +3691,8 @@ import { Workspace } from "./components/Workspace.js";
       } else if (level && thinkingSelect.value !== level) {
         thinkingSelect.value = level;
       }
+      const activeModel = availableModels.find(m => m.provider === provider && m.id === modelId);
+      updateServiceTierControl(activeModel, serviceTier);
     }
 
 
@@ -3754,8 +3808,10 @@ import { Workspace } from "./components/Workspace.js";
 
       if (isAgent) {
         thinkingSelect.value = levels.includes(targetLevel) ? targetLevel : levels[0];
+        updateServiceTierControl(null);
         return;
       }
+      updateServiceTierControl(model);
 
       // Determine active level preserving user preference
       let chosen = null;
@@ -3822,6 +3878,14 @@ import { Workspace } from "./components/Workspace.js";
       if (!model?.agent && level !== "off") preferredThinkingLevel = level;
       try {
         await active?.rpc({ type: "set_thinking_level", level });
+        await active?.refreshState();
+      } catch (err) { appendErrorMessage(err.message); }
+    });
+
+    serviceTierSelect.addEventListener("change", async () => {
+      const serviceTier = serviceTierSelect.value;
+      try {
+        await active?.rpc({ type: "set_service_tier", serviceTier });
         await active?.refreshState();
       } catch (err) { appendErrorMessage(err.message); }
     });

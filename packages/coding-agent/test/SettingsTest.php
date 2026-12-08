@@ -590,6 +590,23 @@ final class SettingsTest extends TestCase
         $this->load()->websocketConnectTimeoutMs();
     }
 
+    public function testServiceTierDefaultsToDefaultValidatesAndPersists(): void
+    {
+        $this->assertSame('default', $this->load()->serviceTier());
+
+        foreach (Settings::SERVICE_TIERS as $tier) {
+            $this->writeGlobal(['serviceTier' => $tier]);
+            $this->assertSame($tier, $this->load()->serviceTier());
+        }
+
+        $this->writeGlobal(['serviceTier' => 'ludicrous']);
+        $this->assertSame('default', $this->load()->serviceTier());
+
+        $settings = $this->load();
+        $settings->setServiceTier('ultrafast');
+        $this->assertSame('ultrafast', $this->load()->serviceTier());
+    }
+
     /**
      * Upstream removed `enableInstallTelemetry` with its telemetry; a settings file written before
      * still loads, the key read by nothing and reported as nothing, as upstream's schema lets it be.

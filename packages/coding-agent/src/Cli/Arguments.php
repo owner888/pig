@@ -35,7 +35,7 @@ final readonly class Arguments
 {
     /** Every option that is followed by its value. Everything else is a flag. */
     public const array TAKES_A_VALUE = [
-        'provider', 'model', 'theme', 'thinking', 'cwd', 'skills-dir', 'mode', 'api-key', 'models', 'proxy',
+        'provider', 'model', 'theme', 'thinking', 'service-tier', 'cwd', 'skills-dir', 'mode', 'api-key', 'models', 'proxy',
         'tools', 'exclude-tools', 'export', 'extension', 'session', 'session-id', 'fork', 'web-host', 'web-port',
         'mcp-host', 'mcp-port', 'session-dir', 'name', 'use-theme', 'skill', 'prompt-template',
         'system-prompt', 'append-system-prompt', 'tui-mode',
@@ -107,6 +107,9 @@ final readonly class Arguments
 
     /** Upstream's `VALID_THINKING_LEVELS`. */
     public const array THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+    /** OpenAI / Codex processing tiers accepted by `--service-tier`. */
+    public const array SERVICE_TIERS = ['default', 'fast', 'ultrafast', 'priority', 'flex'];
 
     /** Upstream's `TuiMode`. */
     public const array TUI_MODES = ['regular', 'fullscreen'];
@@ -293,6 +296,12 @@ final readonly class Arguments
                     'type' => 'warning',
                     'message' => "Invalid thinking level \"{$value}\". Valid values: " . implode(', ', self::THINKING_LEVELS),
                 ];
+
+                continue;
+            }
+
+            if ($name === 'service-tier' && !in_array($value, self::SERVICE_TIERS, true)) {
+                $error("Invalid service tier \"{$value}\". Valid values: " . implode(', ', self::SERVICE_TIERS));
 
                 continue;
             }

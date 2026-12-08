@@ -213,6 +213,7 @@ final class StreamProxy
                 'metadata' => $options?->metadata,
                 'transport' => $options?->transport,
                 'thinkingBudgets' => $options?->thinkingBudgets,
+                'serviceTier' => $options?->serviceTier,
                 'maxRetryDelayMs' => $options?->maxRetryDelayMs,
             ], static fn (mixed $value): bool => $value !== null),
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);

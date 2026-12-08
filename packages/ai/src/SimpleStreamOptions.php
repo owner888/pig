@@ -21,6 +21,9 @@ final readonly class SimpleStreamOptions extends StreamOptions
      * @param array<string, int>|null $thinkingBudgets upstream's `thinkingBudgets`: the token budget
      *        for `minimal`, `low`, `medium` and `high`, over `Stream`'s defaults, for the models that
      *        think on a budget. From the `thinkingBudgets` setting
+     * @param string|null $serviceTier OpenAI / Codex processing tier (`default`, `fast`, `ultrafast`,
+     *        `priority`, `flex`). Sent as `service_tier` by OpenAI Responses and Codex Responses when
+     *        non-default; ignored by other providers
      */
     public function __construct(
         ?float $temperature = null,
@@ -45,6 +48,7 @@ final readonly class SimpleStreamOptions extends StreamOptions
         public ?array $thinkingBudgets = null,
         ?\Pig\Ai\ClientIdentity $identity = null,
         bool $disableContinuation = false,
+        public ?string $serviceTier = null,
     ) {
         parent::__construct($temperature, $maxTokens, $signal, $apiKey, $cacheRetention, $sessionId, $metadata, $headers, $timeoutMs, $maxRetries, $maxRetryDelayMs, $onPayload, $onResponse, $onProviderStreamEvent, $env, $transport, $websocketConnectTimeoutMs, $identity, $disableContinuation);
     }

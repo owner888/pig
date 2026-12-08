@@ -529,6 +529,7 @@ final class ProviderConfig
                     'reasoning' => $options?->reasoning,
                     'toolChoice' => $options?->toolChoice,
                     'thinkingBudgets' => $options?->thinkingBudgets,
+                    'serviceTier' => $options?->serviceTier,
                 ]);
             }
 

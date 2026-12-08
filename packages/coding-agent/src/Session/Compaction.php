@@ -1178,6 +1178,7 @@ final class Compaction
             websocketConnectTimeoutMs: $options->websocketConnectTimeoutMs,
             thinkingBudgets: $options->thinkingBudgets,
             identity: $options->identity,
+            serviceTier: $options->serviceTier,
         );
 
         $produce = static function () use ($model, $context, $request, $streamFn): AssistantMessage {

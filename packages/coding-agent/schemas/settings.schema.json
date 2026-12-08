@@ -59,6 +59,32 @@
       ],
       "default": "auto"
     },
+    "serviceTier": {
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "default"
+        },
+        {
+          "type": "string",
+          "const": "fast"
+        },
+        {
+          "type": "string",
+          "const": "ultrafast"
+        },
+        {
+          "type": "string",
+          "const": "priority"
+        },
+        {
+          "type": "string",
+          "const": "flex"
+        }
+      ],
+      "description": "Processing speed tier sent as service_tier for OpenAI Responses and Codex Responses (\"default\" omits it; \"fast\"/\"priority\" ~2x cost, \"ultrafast\" ~6x cost, \"flex\" ~0.5x cost). Ignored by other providers.",
+      "default": "default"
+    },
     "sessionShareDestination": {
       "anyOf": [
         {

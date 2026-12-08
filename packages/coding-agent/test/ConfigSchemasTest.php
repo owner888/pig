@@ -120,6 +120,7 @@ final class ConfigSchemasTest extends TestCase
         $codemode = $this->codemodeInlineBudget();
         $answers = [
             'transport' => $settings->transport(),
+            'serviceTier' => $settings->serviceTier(),
             'sessionShareDestination' => $settings->sessionShareDestination(),
             'steeringMode' => $settings->steeringMode()->value,
             'followUpMode' => $settings->followUpMode()->value,

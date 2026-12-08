@@ -354,6 +354,8 @@ if (isset($options['help'])) {
       --theme <path>    load a theme file or directory for this run (repeatable)
       --no-themes       look for no themes but the built-in ones and --theme's
       --thinking <l>    off, minimal, low, medium, high, xhigh, max
+      --service-tier <t>
+                        OpenAI / Codex speed tier: default, fast, ultrafast, priority, flex
       -t, --tools <list>
                         which tools the model gets, comma-separated; names or patterns
                         with `*`: `--tools read,codemode,'mcp__gh__*'`
@@ -1248,6 +1250,7 @@ $assemble = static function (
         $auth,
         model: $options['model'] ?? null,
         thinking: $options['thinking'] ?? null,
+        serviceTier: $options['service-tier'] ?? null,
         apiKey: $options['api-key'] ?? null,
         resume: $resume,
         continue: $continue,

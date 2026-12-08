@@ -129,6 +129,7 @@ See [Themes](/docs/latest/themes) and [Terminal Setup](/docs/latest/terminal-set
 | Setting | Type | Default | Description |
 |---|---|---|---|
 | `transport` | `"auto" \| "sse" \| "websocket" \| "websocket-cached"` | `"auto"` | Preferred transport for AI providers that support multiple transports. |
+| `serviceTier` | `"default" \| "fast" \| "ultrafast" \| "priority" \| "flex"` | `"default"` | Processing speed tier sent as `service_tier` for OpenAI Responses and Codex Responses (`"default"` omits it; `"fast"`/`"priority"` ~2x cost, `"ultrafast"` ~6x cost, `"flex"` ~0.5x cost). Ignored by other providers. |
 | `httpProxy` | string | None | Proxy URL that fills an unset `HTTP_PROXY` or `HTTPS_PROXY` for pig-managed HTTP clients. **Can only be set in agent-directory settings.** |
 | `proxy.bypass` | `string[]` | `[]` | Hosts to reach directly, added to `no_proxy`. An empty list leaves `no_proxy` as it is. Loopback is always direct. |
 | `httpIdleTimeoutMs` | number | `300000` | HTTP header and body idle timeout in milliseconds. Set to `0` to disable. |

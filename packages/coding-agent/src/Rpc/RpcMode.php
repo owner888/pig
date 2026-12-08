@@ -527,6 +527,7 @@ final class RpcMode
             'set_thinking_level' => $this->setThinking($command),
             'cycle_thinking_level' => $this->cycleThinking(),
             'get_available_thinking_levels' => ['levels' => $this->thinkingLevels()],
+            'set_service_tier' => $this->setServiceTier($command),
 
             'set_steering_mode' => $this->setQueueMode($command, $this->session->setSteeringMode(...)),
             'set_follow_up_mode' => $this->setQueueMode($command, $this->session->setFollowUpMode(...)),
@@ -804,6 +805,7 @@ final class RpcMode
             ...($model === null ? [] : ['model' => self::model($model)]),
             ...($this->externalAgentState() ?? []),
             'thinkingLevel' => $this->session->thinkingLevel()->value,
+            'serviceTier' => $this->session->serviceTier(),
             'isStreaming' => $this->session->isStreaming(),
             'isCompacting' => $this->session->isCompacting(),
             'steeringMode' => $this->session->steeringMode()->value,
@@ -1081,6 +1083,20 @@ final class RpcMode
             ?? throw new \RuntimeException('No such thinking level: ' . $level);
 
         $this->session->setThinkingLevel($wanted);
+
+        return self::NO_DATA;
+    }
+
+    /** @param array<string, mixed> $command */
+    private function setServiceTier(array $command): string
+    {
+        $tier = self::text($command, 'serviceTier');
+
+        if (!in_array($tier, Settings::SERVICE_TIERS, true)) {
+            throw new \RuntimeException('Invalid service tier: ' . $tier);
+        }
+
+        $this->session->setServiceTier($tier);
 
         return self::NO_DATA;
     }

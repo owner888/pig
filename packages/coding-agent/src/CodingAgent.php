@@ -273,6 +273,7 @@ final class CodingAgent
         bool $incognito = false,
         ?array $reloadBuiltinPaths = null,
         array $reloadExcludedPackages = [],
+        ?string $serviceTier = null,
     ): StartedSession {
         $warnings = [];
         $save = $save && !$incognito;
@@ -645,6 +646,7 @@ final class CodingAgent
                 usesDefaultTools: $usesDefaultTools,
                 defaultToolModifiers: $modifiers ?? [],
                 incognito: $incognito,
+                serviceTier: $serviceTier,
             );
         } catch (\Pig\Agent\AgentError $error) {
             // A private session whose temporary directory could not be made: said, not crashed on.

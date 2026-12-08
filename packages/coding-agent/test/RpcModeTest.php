@@ -2427,6 +2427,20 @@ final class RpcModeTest extends TestCase
         $this->assertTrue($afterState['isPersisted']);
     }
 
+    public function testServiceTierIsReportedInStateAndSetViaRpc(): void
+    {
+        $this->start();
+
+        $this->assertSame('default', $this->data(['type' => 'get_state'])['serviceTier']);
+
+        $this->assertTrue($this->response(['type' => 'set_service_tier', 'serviceTier' => 'ultrafast'])['success']);
+        $this->assertSame('ultrafast', $this->data(['type' => 'get_state'])['serviceTier']);
+
+        $bad = $this->response(['type' => 'set_service_tier', 'serviceTier' => 'ludicrous']);
+        $this->assertFalse($bad['success']);
+        $this->assertStringContainsString('Invalid service tier', $bad['error']);
+    }
+
     // ---- the fixtures ------------------------------------------------------------------
 
     /** @param array<string, callable> $handlers */

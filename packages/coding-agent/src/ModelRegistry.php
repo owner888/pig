@@ -247,6 +247,7 @@ final class ModelRegistry
             'reasoning' => $reasoning,
             'toolChoice' => $options?->toolChoice,
             'thinkingBudgets' => $options?->thinkingBudgets,
+            'serviceTier' => $options?->serviceTier,
         ]));
         return Stream::simple($model, $context, $prepared);
     }

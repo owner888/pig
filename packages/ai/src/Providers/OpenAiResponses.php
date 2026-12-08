@@ -195,14 +195,15 @@ final class OpenAiResponses
 
     /**
      * Upstream's `applyServiceTierPricing()`: the cost scaled by the tier the response reports, else
-     * the one asked for — `flex` 0.5, `priority` and `fast` 2 (2.5 for gpt-5.5), anything else as
-     * it is.
+     * the one asked for — `flex` 0.5, `priority` and `fast` 2 (2.5 for gpt-5.5), `ultrafast` 6,
+     * anything else as it is.
      */
     private static function applyServiceTierPricing(AssistantMessageBuilder $builder, Model $model, ?string $serviceTier): void
     {
         $multiplier = match ($serviceTier) {
             'flex' => 0.5,
             'priority', 'fast' => $model->id === 'gpt-5.5' ? 2.5 : 2.0,
+            'ultrafast' => 6.0,
             default => 1.0,
         };
 

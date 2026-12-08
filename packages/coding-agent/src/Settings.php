@@ -1087,6 +1087,26 @@ final class Settings
         $this->set('transport', $transport);
     }
 
+    /** OpenAI / Codex processing tiers, in the order `/settings` and `/service-tier` offer them. */
+    public const array SERVICE_TIERS = ['default', 'fast', 'ultrafast', 'priority', 'flex'];
+
+    /**
+     * Processing speed tier for OpenAI Responses and Codex Responses (`default`, `fast`,
+     * `ultrafast`, `priority`, `flex`). `default` omits `service_tier` on the wire; other providers
+     * ignore it.
+     */
+    public function serviceTier(): string
+    {
+        $value = $this->get('serviceTier');
+
+        return in_array($value, self::SERVICE_TIERS, true) ? $value : 'default';
+    }
+
+    public function setServiceTier(string $tier): void
+    {
+        $this->set('serviceTier', $tier);
+    }
+
     private function queueModeAt(string $key): QueueMode
     {
         $mode = $this->get($key);

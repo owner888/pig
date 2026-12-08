@@ -116,6 +116,8 @@ See [Choose a Model](/docs/latest/models) for model selection and [Provider Auth
   Uses a non-persistent API-key override. It requires a model selected through `--model` or `--models`.
 - `--thinking <level>`<br>
   Sets `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`. It overrides a `--model` suffix and is clamped to the model's capabilities.
+- `--service-tier <tier>`<br>
+  Sets the OpenAI / Codex processing speed tier for this session: `default`, `fast`, `ultrafast`, `priority`, or `flex`. Overrides `serviceTier` in `settings.json` without modifying it; ignored by other providers.
 - `--models <patterns>`<br>
   Sets a comma-separated scope for startup and cycling. It accepts exact IDs, fuzzy matches, case-insensitive globs, and optional `:<thinking>` suffixes.
 - `--list-models [search]`<br>

@@ -2418,6 +2418,7 @@ final class InteractiveMode
                         match ($command[0]) {
                             'model' => $this->modelCompletions(...),
                             'thinking' => $this->thinkingCompletions(...),
+                            'service-tier' => $this->serviceTierCompletions(...),
                             'theme' => $this->themeCompletions(...),
                             default => null,
                         },
@@ -2878,6 +2879,7 @@ final class InteractiveMode
         ['usage', 'What is left of your plans\' limits, as the extensions report them (/usage [id])'],
         ['model', 'Switch models, or say which one'],
         ['thinking', 'Set thinking level, or choose from a list'],
+        ['service-tier', 'Set OpenAI / Codex speed tier (default, fast, ultrafast, priority, flex)'],
         ['scoped-models', 'Enable/disable models for Ctrl+P cycling'],
         ['skills', 'What the model can reach for, and where it came from'],
         ['copy', 'Put the last answer on the clipboard'],
@@ -2987,6 +2989,7 @@ final class InteractiveMode
             'compact' => $this->startCompaction(trim(substr($text, strlen($name) + 1))),
             'model' => $this->showModels(trim(substr($text, strlen($name) + 1))),
             'thinking' => $this->handleThinkingCommand(trim(substr($text, strlen($name) + 1))),
+            'service-tier' => $this->handleServiceTierCommand(trim(substr($text, strlen($name) + 1))),
             'skills' => $this->say($this->skillList()),
             'copy' => $this->copyLastAnswer(),
             'copycode', 'cc' => $this->copyCodeBlock(),
@@ -4589,6 +4592,36 @@ final class InteractiveMode
         return $items;
     }
 
+    /** Descriptions for OpenAI / Codex processing tiers in `/service-tier` completions and picker. */
+    private const array SERVICE_TIER_DESCRIPTIONS = [
+        'default' => 'Standard speed',
+        'fast' => 'Fast mode (~1.5-2.5x speed, 2x cost)',
+        'ultrafast' => 'Fastest available responses (6x cost)',
+        'priority' => 'Priority processing (legacy alias for fast, 2x cost)',
+        'flex' => 'Flex processing (lower latency priority, 0.5x cost)',
+    ];
+
+    /**
+     * Argument completions for `/service-tier`.
+     *
+     * @return list<AutocompleteItem>
+     */
+    private function serviceTierCompletions(string $typed): array
+    {
+        $wanted = mb_strtolower(trim($typed));
+        $items = [];
+
+        foreach (Settings::SERVICE_TIERS as $tier) {
+            if ($wanted !== '' && !str_starts_with($tier, $wanted)) {
+                continue;
+            }
+
+            $items[] = new AutocompleteItem($tier, $tier, self::SERVICE_TIER_DESCRIPTIONS[$tier] ?? null);
+        }
+
+        return $items;
+    }
+
     /**
      * Argument completions for `/theme`: every theme `Themes::getAvailableThemes()` lists.
      *
@@ -4682,6 +4715,67 @@ final class InteractiveMode
         $this->useThinkingLevel($level->value);
         $this->paintBorder();
         $this->say("Thinking level: {$level->value}");
+    }
+
+    private function handleServiceTierCommand(string $arg): void
+    {
+        if ($arg === '') {
+            $this->showServiceTierSelector();
+
+            return;
+        }
+
+        $tier = strtolower($arg);
+
+        if (!in_array($tier, Settings::SERVICE_TIERS, true)) {
+            $this->sayError("Unknown service tier \"{$arg}\". Valid values: " . implode(', ', Settings::SERVICE_TIERS) . '.');
+
+            return;
+        }
+
+        $this->useServiceTier($tier);
+        $this->say("Service tier: {$tier}");
+    }
+
+    private function showServiceTierSelector(): void
+    {
+        $current = $this->session->serviceTier();
+        $items = array_map(
+            static fn (string $tier): SelectItem => new SelectItem(
+                $tier,
+                $tier === $current ? "{$tier} (current)" : $tier,
+                self::SERVICE_TIER_DESCRIPTIONS[$tier] ?? null,
+            ),
+            Settings::SERVICE_TIERS,
+        );
+
+        $picker = new SelectList($items, 8, Themes::getSelectListTheme());
+        $selectedIndex = array_search($current, Settings::SERVICE_TIERS, true);
+        if (is_int($selectedIndex)) {
+            $picker->setSelectedIndex($selectedIndex);
+        }
+        $picker->setSelectHandler(function (SelectItem $item): void {
+            $this->closePicker();
+            $this->useServiceTier($item->value);
+            $this->say("Service tier: {$item->value}");
+        });
+        $picker->setCancelHandler($this->closePicker(...));
+
+        $this->overlay->clear();
+        $this->overlay->addChild(new Spacer(1));
+        $this->overlay->addChild(new ThemedText(static fn (): string => Themes::theme()->fg('accent', Style::bold('Service tier')), 1, 0));
+        $this->overlay->addChild($picker);
+        $this->overlay->addChild(new Spacer(1));
+
+        $this->tui->setFocus($picker);
+        $this->tui->requestRender();
+    }
+
+    private function useServiceTier(string $tier, bool $persist = false): void
+    {
+        $this->session->setServiceTier($tier, persist: $persist);
+        $this->footer->invalidate();
+        $this->tui->requestRender();
     }
 
     private function selectExternalThinking(string $level): void
@@ -7999,6 +8093,13 @@ final class InteractiveMode
             values: array_keys(self::HTTP_IDLE_TIMEOUT_CHOICES),
         );
         $rows[] = new SettingItem(
+            'serviceTier',
+            'Service tier',
+            $this->session->serviceTier(),
+            'OpenAI / Codex processing speed tier (default, fast, ultrafast, priority, flex)',
+            values: Settings::SERVICE_TIERS,
+        );
+        $rows[] = new SettingItem(
             'autoCompact',
             'Auto-compact',
             $this->settings->compactionEnabled() ? 'on' : 'off',
@@ -8394,6 +8495,7 @@ final class InteractiveMode
             'followUpMode' => $this->session->setFollowUpMode(QueueMode::tryFrom($value) ?? QueueMode::OneAtATime),
             'mermaid' => $this->useMermaidRenderingMode($value),
             'transport' => $this->settings->setTransport(in_array($value, Settings::TRANSPORTS, true) ? $value : 'auto'),
+            'serviceTier' => $this->useServiceTier(in_array($value, Settings::SERVICE_TIERS, true) ? $value : 'default', persist: true),
             'shareDestination' => $this->settings->setSessionShareDestination(in_array($value, Settings::SESSION_SHARE_DESTINATIONS, true) ? $value : 'auto'),
             'httpIdleTimeout' => $this->useHttpIdleTimeoutMs(self::HTTP_IDLE_TIMEOUT_CHOICES[$value] ?? 300_000),
             'editorPaddingX' => $this->useEditorPaddingX((int) $value),

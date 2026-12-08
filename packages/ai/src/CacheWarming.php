@@ -87,6 +87,7 @@ final class CacheWarming
             'reasoning' => $options->reasoning,
             'toolChoice' => $options->toolChoice,
             'thinkingBudgets' => $options->thinkingBudgets,
+            'serviceTier' => $options->serviceTier,
             'maxTokens' => 1,
             'disableContinuation' => true,
             'maxRetries' => 0,

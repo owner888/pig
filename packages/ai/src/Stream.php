@@ -462,11 +462,13 @@ final class Stream
             ),
             // Upstream's `streamSimple()` in `openai-responses.ts`: the level clamped to the ones
             // the model has (`clampThinkingLevel()`, which reads the `thinkingLevelMap`), `off`
-            // meaning none, and the caller's `toolChoice` passed on.
+            // meaning none, and the caller's `toolChoice` passed on. `serviceTier` is forwarded only
+            // for OpenAI targets (not xAI, Copilot, OpenCode, etc. sharing this wire API).
             Api::OpenAiResponses => new OpenAiOptions(
                 ...$base,
                 reasoning: self::clampedReasoning($model, $options?->reasoning),
                 toolChoice: $options?->toolChoice,
+                serviceTier: self::supportsServiceTier($model) ? self::effectiveServiceTier($options?->serviceTier) : null,
             ),
             // Upstream's `streamSimple()` in `azure-openai-responses.ts`: the same as the Responses
             // arm above, under Azure's option names.
@@ -481,6 +483,7 @@ final class Stream
             Api::OpenAiCodexResponses => new OpenAiCodexResponsesOptions(
                 ...$base,
                 reasoningEffort: self::clampedReasoning($model, $options?->reasoning)?->value ?? ($model->reasoning ? 'none' : null),
+                serviceTier: self::effectiveServiceTier($options?->serviceTier),
                 toolChoice: $options?->toolChoice,
             ),
             Api::GoogleGenerativeAi => self::gemini($model, $options, $base),
@@ -492,6 +495,36 @@ final class Stream
                 ?? throw new ProviderError("No API key for provider: {$model->provider}")),
             Api::Virtual => throw self::unrouted($model),
         };
+    }
+
+    /**
+     * Whether `$model` accepts OpenAI's `service_tier` processing modes (`fast`, `ultrafast`,
+     * `priority`, `flex`). True for Codex Responses and for OpenAI's own Responses endpoints — not
+     * for third-party providers (xAI, Copilot, OpenCode, etc.) that share `Api::OpenAiResponses`.
+     */
+    public static function supportsServiceTier(Model $model): bool
+    {
+        if ($model->api === Api::OpenAiCodexResponses) {
+            return true;
+        }
+
+        return $model->api === Api::OpenAiResponses
+            && ($model->provider === 'openai' || str_contains($model->baseUrl, 'api.openai.com'));
+    }
+
+    /**
+     * Normalise a requested service tier: `default` or blank means omit `service_tier` on the wire
+     * so standard requests stay identical to an unset option.
+     */
+    public static function effectiveServiceTier(?string $serviceTier): ?string
+    {
+        if ($serviceTier === null) {
+            return null;
+        }
+
+        $trimmed = trim($serviceTier);
+
+        return $trimmed === '' || $trimmed === 'default' ? null : $trimmed;
     }
 
     /**

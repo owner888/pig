@@ -10,6 +10,7 @@ use Pig\Ai\AssistantMessage;
 use Pig\Ai\Model;
 use Pig\Ai\Models;
 use Pig\Ai\StopReason;
+use Pig\Ai\Stream;
 use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Settings;
@@ -464,9 +465,13 @@ final class FooterComponent implements Component
         // A virtual model routes each request; show where the latest response went.
         $routed = $this->session->routedModel();
         $arrow = $routed === null ? '' : ' → ' . $routed->model->id . ($routed->thinkingLevel === null ? '' : ' • ' . $routed->thinkingLevel->value);
+        $activeModel = $routed?->model ?? $model;
+        $tier = Stream::supportsServiceTier($activeModel) && $this->session->serviceTier() !== 'default'
+            ? ' • ' . $this->session->serviceTier()
+            : '';
 
         if (!$model->reasoning) {
-            return $model->id . $arrow;
+            return $model->id . $tier . $arrow;
         }
 
         // `• thinking off` and not nothing, which is upstream's wording and the more useful of
@@ -474,7 +479,7 @@ final class FooterComponent implements Component
         // and an empty corner cannot tell you which of the two reasons it is empty for.
         $level = $this->session->thinkingLevel();
 
-        return $model->id . ' • ' . ($level === ThinkingLevel::Off ? 'thinking off' : $level->value) . $arrow;
+        return $model->id . ' • ' . ($level === ThinkingLevel::Off ? 'thinking off' : $level->value) . $tier . $arrow;
     }
 
     /**

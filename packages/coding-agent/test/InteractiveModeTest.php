@@ -7388,6 +7388,29 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('Quit pig', $this->screen());
     }
 
+    public function testSlashServiceTierSwitchesTierAndShowsInFooterOnOpenAiModels(): void
+    {
+        $openAi = new \Pig\Ai\Model('gpt-6.2-sol', 'GPT-6.2 Sol', \Pig\Ai\Api::OpenAiResponses, 'openai', 'https://api.openai.com/v1', 272_000, 128_000, true);
+        $this->start();
+        $this->session->setModel($openAi);
+
+        $this->type('/service-tier ultrafast');
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertSame('ultrafast', $this->session->serviceTier());
+        $this->assertStringContainsString('Service tier: ultrafast', $this->screenText());
+        $this->assertStringContainsString('gpt-6.2-sol • off', str_replace('thinking off', 'off', $this->screenText()));
+        $this->assertStringContainsString('• ultrafast', $this->screenText());
+
+        $this->type('/service-tier warp');
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertSame('ultrafast', $this->session->serviceTier());
+        $this->assertStringContainsString('Unknown service tier "warp"', $this->screenText());
+    }
+
     /**
      * The messages that were said: the transcript without its system messages, which carry the
      * prompt and the tool declarations (the first prompt declares this agent's tools in one).

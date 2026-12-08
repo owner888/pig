@@ -2442,6 +2442,7 @@ final class HttpServer
             'provider' => $m->provider,
             'reasoning' => $m->reasoning,
             'supportsImages' => in_array('image', $m->input, true),
+            'supportsServiceTier' => \Pig\Ai\Stream::supportsServiceTier($m),
             'thinkingLevels' => array_map(static fn ($l) => $l->value, ThinkingLevel::supportedBy($m)),
             'contextWindow' => $m->contextWindow,
             'maxTokens' => $m->maxTokens,

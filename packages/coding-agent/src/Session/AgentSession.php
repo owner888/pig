@@ -362,6 +362,8 @@ final class AgentSession
         private readonly array $defaultToolModifiers = [],
         // pig's `--incognito`: start private (`goIncognito()`). Implies there is no store.
         bool $incognito = false,
+        // pig's `--service-tier`: in-session override over `settings.serviceTier`.
+        private ?string $serviceTier = null,
     ) {
         $this->queuedAs = new \WeakMap();
         $this->fileCommands = $fileCommands;
@@ -4557,6 +4559,7 @@ final class AgentSession
             'thinkingBudgets' => $options->thinkingBudgets ?? $this->settings?->thinkingBudgets(),
             'transport' => $options->transport ?? $this->settings?->transport(),
             'websocketConnectTimeoutMs' => $options->websocketConnectTimeoutMs ?? $this->settings?->websocketConnectTimeoutMs(),
+            'serviceTier' => $options->serviceTier ?? Stream::effectiveServiceTier($this->serviceTier()),
             // "Replaces the agent loop's default identity."
             'identity' => $this->settings !== null ? ProviderAttribution::identity() : $options->identity,
         ]);
@@ -5581,6 +5584,41 @@ final class AgentSession
         // So the rule about *which* levels a reasoning model has lives on the enum, and the rule
         // about whether there are any at all stays here.
         return $model === null || !$model->reasoning ? [] : ThinkingLevel::supportedBy($model);
+    }
+
+    // ---- service tier ------------------------------------------------------------
+
+    /**
+     * Effective OpenAI / Codex processing tier for this session (`default`, `fast`, `ultrafast`,
+     * `priority`, `flex`). An explicit in-session override (`--service-tier`, `/service-tier`,
+     * `set_service_tier`) wins over `settings.serviceTier`.
+     */
+    public function serviceTier(): string
+    {
+        if ($this->serviceTier !== null && in_array($this->serviceTier, Settings::SERVICE_TIERS, true)) {
+            return $this->serviceTier;
+        }
+
+        return $this->settings?->serviceTier() ?? 'default';
+    }
+
+    /**
+     * Set the processing speed tier for this session; when `$persist` is true, also save it as
+     * `serviceTier` in `settings.json`.
+     *
+     * @throws \InvalidArgumentException when `$tier` is not in `Settings::SERVICE_TIERS`
+     */
+    public function setServiceTier(string $tier, bool $persist = false): void
+    {
+        if (!in_array($tier, Settings::SERVICE_TIERS, true)) {
+            throw new \InvalidArgumentException("Invalid service tier \"{$tier}\". Valid values: " . implode(', ', Settings::SERVICE_TIERS));
+        }
+
+        $this->serviceTier = $tier;
+
+        if ($persist) {
+            $this->settings?->setServiceTier($tier);
+        }
     }
 
     // ---- what it has cost ---------------------------------------------------------

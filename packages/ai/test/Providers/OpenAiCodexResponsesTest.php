@@ -201,4 +201,43 @@ final class OpenAiCodexResponsesTest extends TestCase
 
         Stream::simple(UpstreamRecord::model($scenario['model'], ''), UpstreamRecord::context($scenario));
     }
+
+    public function testFastAndUltrafastServiceTiersPriceEvenWhenCodexReportsDefault(): void
+    {
+        $resolve = new \ReflectionMethod(OpenAiCodexResponses::class, 'resolveCodexServiceTier');
+        self::assertSame('fast', $resolve->invoke(null, 'default', 'fast'));
+        self::assertSame('ultrafast', $resolve->invoke(null, 'default', 'ultrafast'));
+        self::assertSame('priority', $resolve->invoke(null, 'default', 'priority'));
+        self::assertSame('flex', $resolve->invoke(null, 'default', 'flex'));
+
+        $apply = new \ReflectionMethod(OpenAiCodexResponses::class, 'applyServiceTierPricing');
+        $model = new \Pig\Ai\Model('gpt-6.2-sol', 'GPT-6.2 Sol', \Pig\Ai\Api::OpenAiCodexResponses, 'openai-codex', 'https://chatgpt.com/backend-api', 500_000, 128_000, true, pricing: new \Pig\Ai\Pricing(2.0, 10.0));
+        $gpt55 = new \Pig\Ai\Model('gpt-5.5', 'GPT-5.5', \Pig\Ai\Api::OpenAiCodexResponses, 'openai-codex', 'https://chatgpt.com/backend-api', 272_000, 128_000, true, pricing: new \Pig\Ai\Pricing(2.0, 10.0));
+
+        foreach ([
+            [$model, 'fast', 4.0],
+            [$gpt55, 'fast', 5.0],
+            [$model, 'ultrafast', 12.0],
+        ] as [$target, $tier, $expectedInput]) {
+            $builder = new \Pig\Ai\Providers\AssistantMessageBuilder($target);
+            $builder->setUsage(new \Pig\Ai\Usage(input: 1_000_000, totalTokens: 1_000_000));
+            $apply->invoke(null, $builder, $target, $tier);
+            self::assertEqualsWithDelta($expectedInput, $builder->snapshot()->usage->cost->input, 1e-9, "{$target->id} {$tier}");
+        }
+    }
+
+    public function testSimpleStreamForwardsServiceTierToCodexAndOmitsDefault(): void
+    {
+        $translate = new \ReflectionMethod(Stream::class, 'translate');
+        $model = new \Pig\Ai\Model('gpt-6.2-sol', 'GPT-6.2 Sol', \Pig\Ai\Api::OpenAiCodexResponses, 'openai-codex', 'https://chatgpt.com/backend-api', 500_000, 128_000, true);
+        $context = new \Pig\Ai\TranscriptContext([]);
+
+        $ultrafast = $translate->invoke(null, $model, $context, new SimpleStreamOptions(apiKey: 'tok', serviceTier: 'ultrafast'));
+        self::assertInstanceOf(OpenAiCodexResponsesOptions::class, $ultrafast);
+        self::assertSame('ultrafast', $ultrafast->serviceTier);
+
+        $default = $translate->invoke(null, $model, $context, new SimpleStreamOptions(apiKey: 'tok', serviceTier: 'default'));
+        self::assertInstanceOf(OpenAiCodexResponsesOptions::class, $default);
+        self::assertNull($default->serviceTier);
+    }
 }

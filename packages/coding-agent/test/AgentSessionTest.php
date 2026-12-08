@@ -3784,4 +3784,28 @@ final class AgentSessionTest extends TestCase
     {
         return new Model($id, 'Test Plain', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 8_192, false);
     }
+
+    public function testServiceTierFlowsFromSettingsAndSessionOverrideIntoRequests(): void
+    {
+        $seen = [];
+        $settings = Settings::inMemory(['serviceTier' => 'fast']);
+        $session = $this->session(
+            [],
+            streamFn: function (Model $model, TranscriptContext $context, SimpleStreamOptions $options) use (&$seen): AssistantMessageEventStream {
+                $seen[] = $options->serviceTier;
+
+                return $this->replay('ok');
+            },
+            settings: $settings,
+        );
+
+        Async::run(static fn () => $session->prompt('one'));
+        $session->setServiceTier('ultrafast');
+        Async::run(static fn () => $session->prompt('two'));
+        $session->setServiceTier('default');
+        Async::run(static fn () => $session->prompt('three'));
+
+        $this->assertSame(['fast', 'ultrafast', null], $seen);
+        $this->assertSame('fast', $settings->serviceTier(), 'in-session override leaves settings.json untouched');
+    }
 }
