@@ -235,6 +235,18 @@
       "$ref": "#/$defs/KeybindingValue",
       "description": "Toggle tool output"
     },
+    "app.workspace.toggle": {
+      "$ref": "#/$defs/KeybindingValue",
+      "description": "Toggle Workspace"
+    },
+    "app.workspace.widen": {
+      "$ref": "#/$defs/KeybindingValue",
+      "description": "Widen Workspace"
+    },
+    "app.workspace.narrow": {
+      "$ref": "#/$defs/KeybindingValue",
+      "description": "Narrow Workspace"
+    },
     "app.thinking.toggle": {
       "$ref": "#/$defs/KeybindingValue",
       "description": "Toggle thinking blocks"

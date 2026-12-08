@@ -37,6 +37,8 @@ final class SshOperationsTest extends TestCase
             self::markTestSkipped('the stand-in for ssh is a bash script');
         }
 
+        // Do not inherit a preceding interactive test's loop error handler.
+        Loop::reset();
         $this->dir = sys_get_temp_dir() . '/pig-ssh-' . bin2hex(random_bytes(4));
         mkdir($this->dir . '/home', 0o777, true);
         mkdir($this->dir . '/there/app', 0o777, true);
@@ -47,6 +49,7 @@ final class SshOperationsTest extends TestCase
     protected function tearDown(): void
     {
         ToolSet::useOperations(null);
+        Loop::reset();
         shell_exec('rm -rf ' . escapeshellarg($this->dir));
     }
 

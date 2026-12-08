@@ -847,6 +847,23 @@
           ],
           "description": "Legacy spelling of tuiMode, read when tuiMode is not set.",
           "deprecated": true
+        },
+        "workspace": {
+          "type": "object",
+          "properties": {
+            "open": {
+              "type": "boolean",
+              "description": "Expand terminal Workspace when sections are available.",
+              "default": true
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 24,
+              "maximum": 72,
+              "description": "Preferred width of the fullscreen Workspace in terminal columns.",
+              "default": 36
+            }
+          }
         }
       }
     },

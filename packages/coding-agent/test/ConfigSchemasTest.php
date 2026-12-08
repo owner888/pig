@@ -162,6 +162,8 @@ final class ConfigSchemasTest extends TestCase
             'sandbox.extensions' => Settings::sandboxExtensions(sys_get_temp_dir() . '/pig-no-home-' . getmypid()),
             'cacheWarming' => $settings->cacheWarmingMode(),
             'tuiMode' => $settings->tuiMode(),
+            'tui.workspace.open' => $settings->tuiWorkspaceOpen(),
+            'tui.workspace.width' => $settings->tuiWorkspaceWidth(),
             'fullscreenExitOutput' => $settings->fullscreenExitOutput(),
             'fullscreenScrollbar' => $settings->fullscreenScrollbar(),
             'fullscreenCopyOnSelect' => $settings->fullscreenCopyOnSelect(),

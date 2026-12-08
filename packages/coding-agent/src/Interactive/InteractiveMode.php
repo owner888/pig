@@ -1317,12 +1317,10 @@ final class InteractiveMode
             }
         };
 
-        $workspaceOpen = $this->settings->get('tui.workspace.open');
-        $workspaceWidth = $this->settings->get('tui.workspace.width');
         $workspace = $this->ui->workspaceView(
-            open: is_bool($workspaceOpen) ? $workspaceOpen : true,
-            width: is_int($workspaceWidth) ? $workspaceWidth : WorkspaceView::DEFAULT_WIDTH,
-            remember: fn (bool $open, int $width) => $this->settings->set('tui.workspace', ['open' => $open, 'width' => $width]),
+            open: $this->settings->tuiWorkspaceOpen(),
+            width: $this->settings->tuiWorkspaceWidth(),
+            remember: fn (bool $open, int $width) => $this->settings->setTuiWorkspace($open, $width),
             toggleHint: fn (): string => $this->keybindings->keysFor('app.workspace.toggle') === [] ? '' : $this->keybindings->display('app.workspace.toggle'),
         );
         $divider = new WorkspaceDivider($workspace, fn (): int => $this->tui->terminal->columns(), fn (): int => $this->tui->terminal->rows());

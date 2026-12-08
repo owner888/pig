@@ -392,6 +392,25 @@ final class Settings
         $this->set('tuiMode', $mode === 'regular' ? 'regular' : 'fullscreen');
     }
 
+    public function tuiWorkspaceOpen(): bool
+    {
+        $open = $this->get('tui.workspace.open');
+
+        return is_bool($open) ? $open : true;
+    }
+
+    public function tuiWorkspaceWidth(): int
+    {
+        $width = $this->get('tui.workspace.width');
+
+        return is_int($width) ? $width : 36;
+    }
+
+    public function setTuiWorkspace(bool $open, int $width): void
+    {
+        $this->set('tui.workspace', ['open' => $open, 'width' => $width]);
+    }
+
     /** Upstream's `getFullscreenExitOutput()`: print the transcript, or only the resume hint, on leaving fullscreen. */
     public function fullscreenExitOutput(): string
     {
