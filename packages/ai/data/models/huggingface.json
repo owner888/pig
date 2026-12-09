@@ -773,9 +773,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.082,
-            "output": 0.12,
-            "cacheRead": 0.074,
+            "input": 0.083,
+            "output": 0.122,
+            "cacheRead": 0.075,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -1165,8 +1165,8 @@
         ],
         "cost": {
             "input": 0.14,
-            "output": 0.28,
-            "cacheRead": 0.0028,
+            "output": 0.27,
+            "cacheRead": 0.003,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1481,9 +1481,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.89,
-            "output": 1.5069,
-            "cacheRead": 0.2,
+            "input": 0.75726,
+            "output": 1.5781,
+            "cacheRead": 0.21,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1548,9 +1548,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0503,
-            "output": 0.48,
-            "cacheRead": 0.018,
+            "input": 0.0019,
+            "output": 0.5,
+            "cacheRead": 0.0019,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1697,9 +1697,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.1,
-            "cacheRead": 0.0,
+            "input": 0.04,
+            "output": 0.05,
+            "cacheRead": 0.02,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
@@ -1732,9 +1732,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0675,
-            "output": 0.225,
-            "cacheRead": 0.0375,
+            "input": 0.09,
+            "output": 0.27,
+            "cacheRead": 0.049,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -2341,9 +2341,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.276,
-            "output": 9.6,
-            "cacheRead": 0.13,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2579,7 +2579,7 @@
         "cost": {
             "input": 0.03,
             "output": 0.15,
-            "cacheRead": 0.03,
+            "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
@@ -2610,9 +2610,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.018,
-            "output": 0.09,
-            "cacheRead": 0.009,
+            "input": 0.03,
+            "output": 0.13,
+            "cacheRead": 0.03,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
@@ -3136,8 +3136,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.0356,
-            "output": 0.0815,
+            "input": 0.0399,
+            "output": 0.0784,
             "cacheRead": 0.03,
             "cacheWrite": 0.0
         },
