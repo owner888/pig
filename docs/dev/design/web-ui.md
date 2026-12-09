@@ -2,24 +2,31 @@
 
 The developer's rule: a new page, dialog or control in `pig web` looks like the ones already
 there — no size invented for the occasion. The scheduled-task pages were first drawn at 15–16px
-text, 40–44px buttons and 10–14px corners, against a page built on 13px, ~32px and 6px, and read as
-clumsy next to it. So the sizes are tokens, taken from what the page already used most, and every
-new rule uses them.
+text, 40–44px buttons and 10–14px corners, against a page that at the time used 13px, ~32px and
+6px, and read as clumsy next to it. So the sizes are tokens and every new rule uses them; a change
+to the typography scale is made once for the whole UI.
 
 ## The tokens
 
 Defined once, at the top of `assets/css/style.css` (`:root`). Colours stay the theme's `--color-*`.
+The developer found reading pig on an iPad mini uncomfortable: its portrait width (744 CSS pixels)
+entered the mobile breakpoint, reducing prose from 15px to 14px. Text tokens now use `rem`, with
+no fixed root font size; the pixel equivalents below assume the browser's usual 16px root. This
+respects supported browser font preferences, not necessarily a native iOS Dynamic Type setting.
+Breakpoints change layout and padding rather than making text smaller; the main input stays at
+1rem in both orientations. Layout dimensions remain logical pixels. No application-level font
+scale preference is added until actual use demonstrates a need.
 
-| Token | Value | For |
+| Token | Value (at 16px root) | For |
 |---|---|---|
-| `--text-xs` | 11px | badges, hints, timestamps |
-| `--text-sm` | 12px | secondary lines, meta, a field's label |
-| `--text-base` | 13px | body, buttons, menu items, table cells — **the default** |
-| `--text-md` | 14px | text the person types; a card's or a section's title |
-| `--text-lg` | 16px | a dialog's title |
-| `--text-xl` | 22px | a page's title (`--font-serif`) |
-| `--text-prose` | 15px | the conversation's own text, read at length |
-| `--text-touch` | 16px | a field on a phone — Safari zooms into anything smaller |
+| `--text-xs` | 0.75rem (12px) | badges, hints, timestamps |
+| `--text-sm` | 0.8125rem (13px) | secondary lines, meta, a field's label |
+| `--text-base` | 0.875rem (14px) | UI text, buttons, menu items, table cells — **the default** |
+| `--text-md` | 1rem (16px) | a card's or a section's title |
+| `--text-lg` | 1.125rem (18px) | a dialog's title |
+| `--text-xl` | 1.5rem (24px) | a page's title (`--font-serif`) |
+| `--text-prose` | 1rem (16px) | the conversation's own text, read at length |
+| `--text-touch` | 1rem (16px) | input text; avoids Safari's small-field focus zoom at the default root |
 | `--control-sm` | 26px | chips, small icon buttons inside a row |
 | `--control-md` | 32px | buttons, selects, toolbar icon buttons — **the default** |
 | `--control-lg` | 36px | text fields |
@@ -41,5 +48,6 @@ Defined once, at the top of `assets/css/style.css` (`:root`). Colours stay the t
 - **Inline SVG icons are sized by CSS** (`width: var(--icon-sm)`), whatever their `width`
   attribute says.
 
-`WebStyleTokensTest` holds the line: a `font-size` or `border-radius` in px anywhere in the
-stylesheet, the scripts' inline styles or the HTML — outside `:root` — fails it.
+`WebStyleTokensTest` holds the line: direct `font-size` in px/rem or `border-radius` in px anywhere
+in the stylesheet, the scripts' inline styles or the HTML — outside `:root` — fails it. It also pins
+relative text tokens and the conversation/input sizes across breakpoints.

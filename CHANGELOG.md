@@ -43,6 +43,27 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Changed
+
+- Use root-relative typography tokens in Web UI, with 16px conversation and input text at the usual browser root size and more readable secondary text. Narrow screens no longer shrink prose or model selector text, while layout breakpoints still adapt to available space.
+
+## [2.0.69] - 2026-12-08
+
+### Added
+
+- Add a shared conversation Workspace for Web and TUI. Extensions publish text sections with `setWidget(..., ['placement' => 'workspace', 'title' => ...])`; Core owns the common widget state and clears it before a new conversation's sections are published. Web uses a resizable right pane or drawer with existing RPC replay; fullscreen TUI uses a scrollable, collapsible right column with mouse and keyboard resizing, or a compact scrolling area above the dock. Regular TUI shows sections above the prompt and supports the same toggle. Each UI remembers its own display preferences; no domain-specific tools or model settings are added.
+
+### Changed
+
+- Place matching left and right sidebar chevrons at the conversation header's respective corners. When the central column narrows, labelled header actions move into the existing more menu so both sidebar controls remain visible.
+- Refresh the built-in chat and image model catalogues from models.dev and OpenRouter, including updated regional profiles, batch image models, and pricing.
+
+### Fixed
+
+- Include Workspace preferences and shortcut actions in the configuration schemas, so editors can validate and complete the new settings and keybindings.
+
 ## [2.0.68] - 2026-12-06
 
 ### Added
