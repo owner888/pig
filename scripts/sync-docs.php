@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * Copies pig's user documentation into the package: the site's English pages,
- * `../smart-book/app/Views/pig/docs/en/*.md`, to `docs/*.md`.
+ * `../agc-server/app/Views/pig/docs/en/*.md`, to `docs/*.md` (formerly smart-book).
  *
  * The site's repository is where the documentation is written, and pigagent.dev/docs serves it from
  * there. The package carries a copy because the model answers a question about pig by reading
@@ -18,7 +18,7 @@ declare(strict_types=1);
  * is never touched.
  */
 
-$source = rtrim($argv[1] ?? dirname(__DIR__, 2) . '/smart-book/app/Views/pig/docs/en', '/');
+$source = rtrim($argv[1] ?? dirname(__DIR__, 2) . '/agc-server/app/Views/pig/docs/en', '/');
 $target = dirname(__DIR__) . '/docs';
 
 if (!is_file($source . '/extensions.md')) {

@@ -27,12 +27,12 @@ Nothing is committed, tagged or pushed until the developer has reviewed the chan
    user-visible in the release (commands, options, settings, slash commands, file formats,
    defaults) and update, in order:
    1. `README.md` + `README.zh-CN.md`;
-   2. the site docs, `../smart-book/app/Views/pig/docs/{en,zh-cn}/*.md` (a new page also goes into
+   2. the site docs, `../agc-server/app/Views/pig/docs/{en,zh-cn}/*.md` (formerly smart-book) (a new page also goes into
       `nav.json`) — pigagent.dev/docs serves them;
    3. `php scripts/sync-docs.php`, which copies the site's English pages into `docs/*.md`, the copy
       the package ships (`DocsTest` fails while they differ);
    4. `CHANGELOG.md`'s `## Unreleased` becomes `## [x.y.z] - date`, and the file is copied to
-      `../smart-book/app/Views/pig/CHANGELOG.md`, which the site's banner version and /changelog
+      `../agc-server/app/Views/pig/CHANGELOG.md`, which the site's banner version and /changelog
       page read.
 
    A purely internal refactor does 4 only. The release notes say what each of the four changed, or

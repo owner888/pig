@@ -92,7 +92,7 @@ final class DocsTest extends TestCase
     /** Where the site's repository is beside this one, the package's copy is the site's pages. */
     public function testThePackagesPagesAreTheSitesEnglishPages(): void
     {
-        $site = dirname(__DIR__, 4) . '/smart-book/app/Views/pig/docs/en';
+        $site = dirname(__DIR__, 4) . '/agc-server/app/Views/pig/docs/en';
 
         if (!is_file($site . '/extensions.md')) {
             $this->markTestSkipped("the site's repository is not beside this one");
