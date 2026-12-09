@@ -43,11 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.70] - 2026-12-10
+
+### Added
+
+- Native OpenAI / Codex processing speed tier (`service_tier`) support (`default`, `fast`, `ultrafast`, `priority`, `flex`): forwarded via `SimpleStreamOptions::$serviceTier` to OpenAI Responses and Codex Responses (omitted when `default`, ignored by non-OpenAI providers), with `ultrafast` (6×) and Codex `fast` (2×, 2.5× on `gpt-5.5`) pricing multipliers. Configurable through `settings.json` (`serviceTier`), `--service-tier <tier>`, `/service-tier`, `/settings`, RPC (`set_service_tier` and `get_state.serviceTier`), footer display, and the Web UI speed selector and `/service-tier` command.
 
 ### Changed
 
 - Use root-relative typography tokens in Web UI, with 16px conversation and input text at the usual browser root size and more readable secondary text. Narrow screens no longer shrink prose or model selector text, while layout breakpoints still adapt to available space.
+- Refresh the built-in model catalogue from models.dev and OpenRouter, including updated chat and image models and pricing.
 
 ## [2.0.69] - 2026-12-08
 

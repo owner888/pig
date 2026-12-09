@@ -100,6 +100,8 @@ Running `/web` in your terminal automatically launches your default web browser 
 
 **Workspace:** The right-hand pane shows the active conversation's extension-provided sections. It opens by default on wide screens (1280px and up); the chevron in the conversation header's upper-right corner collapses or opens it, and its left edge can be dragged to resize it. On smaller screens the button opens a dismissible drawer. Opening and width are remembered in the browser; sections follow the active conversation, not other tabs. When no extension has published workspace content, it shows an empty state. Install the optional [pig-todo](https://github.com/owner888/pig-todo) package and use `/todo on` to enable the conversation's task plan; as the agent updates it, the Todo section shows progress, acceptance criteria and recorded verification evidence.
 
+**Typography:** Text uses root-relative sizes. With the usual 16px browser root, conversation and input text is 16px in both orientations, and code, tool output and Workspace are 14px. Narrow viewports rearrange the layout without shrinking the conversation text. Supported browser font preferences scale the text; this is not a native iOS Dynamic Type setting.
+
 ### 2. Session History & Resume
 - The chevron in the conversation header's upper-left corner toggles the left sidebar. The sidebar lists all past sessions for the workspace (loaded from `~/.pig/agent/sessions/` and `~/.pi/agent/sessions/`).
 - Clicking any session streams and reconstructs the message tree and token usage in milliseconds.
