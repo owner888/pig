@@ -10,10 +10,13 @@ use Pig\Ai\Http\HttpTransport;
 use Pig\Ai\Http\Request;
 use Pig\Ai\Http\Response;
 use Pig\Ai\Http\ResponseBody;
+use Pig\Ai\Utils\Oauth\CallbackServer;
 use Pig\Ai\Utils\Oauth\GoogleAiUltra;
 use Pig\Ai\Utils\Oauth\OauthCredentials;
 use Pig\Ai\Utils\Oauth\OauthError;
 use Pig\Async\AbortSignal;
+use Pig\Async\Async;
+use Pig\Async\Loop;
 
 /** Upstream's `google-ai-ultra-oauth.test.ts` (pi-ai 1.9.0): DPoP proofs, the refresh retries, the ID token. */
 final class GoogleAiUltraTest extends TestCase
@@ -116,6 +119,65 @@ final class GoogleAiUltraTest extends TestCase
         $this->expectException(OauthError::class);
         $this->expectExceptionMessage(GoogleAiUltra::SIGN_IN_AGAIN);
         (new GoogleAiUltra(self::transport([]), self::CLIENT))->refresh(new OauthCredentials('r', 'a', 0));
+    }
+
+    /**
+     * Upstream's `startOAuthCallbackServer()` options the Google AI Ultra plan uses: the redirect
+     * names `127.0.0.1`, the sign-in finishes inside the callback so the page tells how it went, and
+     * a wait that runs out says so.
+     */
+    public function testTheCallbackFinishesTheSignInAndThePageSaysHowItWent(): void
+    {
+        Loop::reset();
+        $server = new CallbackServer(0, '/oauth2callback', 'Google AI Ultra plan', 's', '127.0.0.1', redirectHost: '127.0.0.1', complete: static fn (string $code): string => "credentials for {$code}");
+        $server->listen();
+        $this->assertMatchesRegularExpression('#^http://127\.0\.0\.1:\d+/oauth2callback$#', $server->redirectUri());
+        $port = (int) parse_url($server->redirectUri(), PHP_URL_PORT);
+        $client = null;
+
+        $value = Async::run(static function () use ($server, $port, &$client): mixed {
+            Async::spawn(static function () use ($port, &$client): void {
+                $client = stream_socket_client("tcp://127.0.0.1:{$port}", $errno, $errstr, 2.0);
+                fwrite($client, "GET /oauth2callback?state=s&code=abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+            });
+
+            return $server->await();
+        });
+        $server->close();
+
+        $this->assertSame('credentials for abc', $value);
+        $this->assertStringContainsString('Signed in to Google AI Ultra plan.', (string) stream_get_contents($client));
+
+        $failing = new CallbackServer(0, '/oauth2callback', 'Google AI Ultra plan', 's', '127.0.0.1', complete: static fn (string $code): never => throw new OauthError('exchange refused'));
+        $failing->listen();
+        $port = (int) parse_url($failing->redirectUri(), PHP_URL_PORT);
+
+        try {
+            Async::run(static function () use ($failing, $port, &$client): mixed {
+                Async::spawn(static function () use ($port, &$client): void {
+                    $client = stream_socket_client("tcp://127.0.0.1:{$port}", $errno, $errstr, 2.0);
+                    fwrite($client, "GET /oauth2callback?state=s&code=abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+                });
+
+                return $failing->await();
+            });
+            $this->fail('the exchange failed');
+        } catch (OauthError $error) {
+            $this->assertSame('exchange refused', $error->getMessage());
+            $this->assertStringContainsString('502 Bad Gateway', (string) stream_get_contents($client));
+        } finally {
+            $failing->close();
+        }
+
+        $waiting = new CallbackServer(0, '/oauth2callback', 'Google AI Ultra plan', 's', '127.0.0.1', timeoutMs: 10);
+        $waiting->listen();
+        $this->expectExceptionMessage('Google AI Ultra plan sign-in timed out');
+
+        try {
+            Async::run(static fn (): mixed => $waiting->await());
+        } finally {
+            $waiting->close();
+        }
     }
 
     public function testTheIdTokenIsCheckedAndAPastedUrlByItsState(): void

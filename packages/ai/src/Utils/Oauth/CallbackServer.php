@@ -64,6 +64,8 @@ final class CallbackServer
 
     /** The port `listen()` took — the one the system picked, when the server was asked for port 0. */
     private ?int $boundPort = null;
+    /** Upstream's `claimed`: a callback is being completed (`$complete`), so another gets a 409. */
+    private bool $claimed = false;
 
     /**
      * @param string $who which provider sends the browser here — named in the two messages that
@@ -77,6 +79,13 @@ final class CallbackServer
      * @param bool $issuesClientId the provider names the client it registered in the callback, as
      *        Sign in with ChatGPT does (`OpenAiChatGpt`): a callback without a `client_id` is answered
      *        `400` and the wait goes on, as upstream's server answers it, and the answer carries it
+     * @param string $redirectHost upstream's `redirectHost`: the host the redirect names. Upstream's
+     *        default is the listening host; pig's is `localhost`, what every flow here was registered
+     *        with, and the Google AI Ultra plan's names `127.0.0.1` as upstream's does
+     * @param (Closure(string): mixed)|null $complete upstream's `complete`: "Finishes the sign-in with
+     *        the received code before the browser page is sent, so the page can show exchange
+     *        failures" — what it answers is the callback's answer. Null answers the code and state.
+     * @param int|null $timeoutMs upstream's `timeoutMs`: the wait fails with "<who> sign-in timed out"
      */
     public function __construct(
         private readonly int $port = self::PORT,
@@ -85,6 +94,9 @@ final class CallbackServer
         private readonly ?string $state = null,
         private readonly string $host = '127.0.0.1',
         private readonly bool $issuesClientId = false,
+        private readonly string $redirectHost = 'localhost',
+        private readonly ?Closure $complete = null,
+        private readonly ?int $timeoutMs = null,
     ) {
     }
 
@@ -92,8 +104,9 @@ final class CallbackServer
     public function redirectUri(): string
     {
         $port = $this->boundPort ?? $this->port;
+        $host = str_contains($this->redirectHost, ':') ? "[{$this->redirectHost}]" : $this->redirectHost;
 
-        return "http://localhost:{$port}{$this->path}";
+        return "http://{$host}:{$port}{$this->path}";
     }
 
     /**
@@ -154,9 +167,10 @@ final class CallbackServer
      * *Cancel* on Google's consent screen — is a refusal rather than a cancellation and comes
      * back as a throw, because something was said and it was "no".
      *
-     * @return array{code: string, state: string, clientId?: string}|null
+     * @return array{code: string, state: string, clientId?: string}|mixed|null what `$complete`
+     *         answered when there is one
      */
-    public function await(?AbortSignal $signal = null): ?array
+    public function await(?AbortSignal $signal = null): mixed
     {
         if ($this->socket === null) {
             throw new OauthError('The callback server was never started.');
@@ -176,6 +190,12 @@ final class CallbackServer
                 $answer->complete(null);
             }
         });
+        $who = $this->who;
+        $timer = $this->timeoutMs === null ? null : Loop::get()->delay($this->timeoutMs / 1000, static function () use ($answer, $who): void {
+            if (!$answer->isComplete()) {
+                $answer->error(new OauthError("{$who} sign-in timed out"));
+            }
+        });
 
         try {
             $result = $answer->future->await();
@@ -183,9 +203,13 @@ final class CallbackServer
             if ($signal !== null && $listener !== null) {
                 $signal->removeListener($listener);
             }
+
+            if ($timer !== null) {
+                Loop::get()->cancel($timer);
+            }
         }
 
-        return is_array($result) ? $result : null;
+        return $result;
     }
 
     /**
@@ -195,7 +219,8 @@ final class CallbackServer
      *
      * @param Closure(string, string, bool, ?AbortSignal): ?string $onPrompt
      * @param array{message: string, placeholder: string} $prompt
-     * @return array{type: 'callback', value: array{code: string, state: string, clientId?: string}}|array{type: 'manual', input: string}|null
+     * @return array{type: 'callback', value: mixed}|array{type: 'manual', input: string}|null the
+     *         callback's value is the code and state, or what the server's `$complete` answered
      */
     public static function waitForCallbackOrManualInput(?CallbackServer $callback, Closure $onPrompt, AbortSignal $signal, array $prompt): ?array
     {
@@ -394,6 +419,39 @@ final class CallbackServer
 
         if ($this->issuesClientId && $clientId === '') {
             $this->reply($id, '400 Bad Request', '<h1>' . OpenAiChatGpt::NO_CLIENT_ID . '</h1>');
+
+            return;
+        }
+
+        if ($this->complete !== null) {
+            // Upstream's `claimed`: the first callback with a code finishes the sign-in, in a fiber
+            // of its own since the exchange waits on the network, and the page says how it went.
+            if ($this->claimed) {
+                $this->reply($id, '409 Conflict', '<h1>This sign-in has already been handled.</h1>');
+
+                return;
+            }
+
+            $this->claimed = true;
+            Async::spawn(function () use ($id, $code): void {
+                try {
+                    $value = ($this->complete)($code);
+                } catch (Throwable $problem) {
+                    $this->reply($id, '502 Bad Gateway', '<h1>' . htmlspecialchars("{$this->who} sign-in failed.") . '</h1><p>' . htmlspecialchars($problem->getMessage()) . '</p>');
+
+                    if ($this->answer !== null && !$this->answer->isComplete()) {
+                        $this->answer->error($problem);
+                    }
+
+                    return;
+                }
+
+                $this->reply($id, '200 OK', '<h1>' . htmlspecialchars("Signed in to {$this->who}.") . '</h1><p>You may now close this page.</p>');
+
+                if ($this->answer !== null && !$this->answer->isComplete()) {
+                    $this->answer->complete($value);
+                }
+            });
 
             return;
         }

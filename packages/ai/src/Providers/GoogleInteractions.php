@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\Ai\Providers;
 
 use Pig\Ai\AssistantMessage;
+use Pig\Ai\ClientIdentity;
 use Pig\Ai\DoneEvent;
 use Pig\Ai\ErrorEvent;
 use Pig\Ai\Http\HttpClient;
@@ -25,12 +26,15 @@ use Pig\Ai\TranscriptContext;
 use Pig\Ai\UserMessage;
 use Pig\Ai\Utils\AssistantMessageEventStream;
 use Pig\Ai\Utils\ConstrainedSampling;
+use Pig\Ai\Utils\ProviderHeaders;
 use Pig\Ai\Utils\ProviderHttpError;
 use Pig\Ai\Utils\ProviderRetry;
 use Pig\Ai\Utils\Text;
 use Pig\Ai\Utils\Transcript;
 use Pig\Ai\Utils\Utf8;
+use Pig\Async\AbortController;
 use Pig\Async\Async;
+use Pig\Async\Loop;
 use Throwable;
 
 /**
@@ -85,10 +89,14 @@ final class GoogleInteractions
                 $payload = $next;
             }
 
+            // Upstream's `providerHeadersToRecord(getIdentityHeaders(...), {accept, content-type},
+            // options.headers)`; the token is what the provider's auth puts in `options.headers`.
             $headers = [
-                'Accept' => 'text/event-stream',
-                'Content-Type' => 'application/json',
-                ...($options?->headers ?? []),
+                ...(ProviderHeaders::providerHeadersToRecord(
+                    ClientIdentity::headers($model, $options?->identity),
+                    ['accept' => 'text/event-stream', 'content-type' => 'application/json'],
+                    $options?->headers,
+                ) ?? []),
                 'Authorization' => "Bearer {$token}",
             ];
             $body = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
@@ -149,7 +157,42 @@ final class GoogleInteractions
      */
     private function send(Request $request, Model $model, ?GoogleInteractionsOptions $options): Response
     {
-        $response = $this->http->send($request, $options?->signal);
+        // "`timeoutMs` covers only the wait for the response headers, as in the other APIs: turns can
+        // stream for many minutes, and stalls in the body are left to the HTTP client's idle
+        // timeout. The caller's signal stays attached so an abort still stops the stream."
+        $signal = $options?->signal;
+        $timeoutMs = $options?->timeoutMs;
+        $timer = null;
+        $listener = null;
+        $timedOut = false;
+
+        if ($timeoutMs !== null && $timeoutMs > 0) {
+            $combined = new AbortController();
+            $timer = Loop::get()->delay($timeoutMs / 1000, static function () use ($combined, &$timedOut, $timeoutMs): void {
+                $timedOut = true;
+                $combined->abort("Google response headers timed out after {$timeoutMs}ms");
+            });
+            $listener = $signal?->onAbort(static fn (string $reason) => $combined->abort($reason));
+            $signal = $combined->signal;
+        }
+
+        try {
+            $response = $this->http->send($request, $signal);
+        } catch (Throwable $error) {
+            if ($timedOut && !($options?->signal?->aborted() ?? false)) {
+                throw new ProviderError("Google response headers timed out after {$timeoutMs}ms", previous: $error);
+            }
+
+            throw $error;
+        } finally {
+            if ($timer !== null) {
+                Loop::get()->cancel($timer);
+            }
+
+            if ($listener !== null) {
+                $options?->signal?->removeListener($listener);
+            }
+        }
 
         if ($options?->onResponse !== null) {
             ($options->onResponse)(['status' => $response->status, 'headers' => $response->headers], $model);

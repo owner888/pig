@@ -52,6 +52,9 @@ final class GoogleAiUltra
 
     public const string UNPAID_SERVICES_TERMS_URL = 'https://ai.google.dev/gemini-api/terms#unpaid-services';
 
+    /** "Long enough to finish a plan upgrade checkout in the browser." */
+    private const int CALLBACK_TIMEOUT_MS = 10 * 60 * 1000;
+
     /** "pi refreshes 5 minutes before that, which is what Google's docs ask for." */
     private const int EXPIRY_MARGIN_MS = 5 * 60 * 1000;
 
@@ -108,8 +111,18 @@ final class GoogleAiUltra
         $state = self::randomToken(32);
         $nonce = self::randomToken(32);
         $key = self::createDpopKey();
-        // "Loopback only, on a free port: Desktop app clients accept any port, and 0.0.0.0 is not allowed."
-        $callback = $this->server ?? new CallbackServer(0, self::CALLBACK_PATH, 'Google', $state, '127.0.0.1');
+        $redirectUri = null;
+        $finish = function (string $code) use ($client, $pkce, $nonce, $key, &$redirectUri, $onProgress, $signal): OauthCredentials {
+            if ($onProgress !== null) {
+                $onProgress('Finishing sign-in...');
+            }
+
+            return $this->finishSignIn($client, $code, $pkce->verifier, $nonce, $key, (string) $redirectUri, $signal);
+        };
+        // "Loopback only, on a free port: Desktop app clients accept any port, and 0.0.0.0 is not
+        // allowed." "Finishing inside the callback lets the browser page show a failed exchange or
+        // check instead of 'Signed in'."
+        $callback = $this->server ?? new CallbackServer(0, self::CALLBACK_PATH, 'Google AI Ultra plan', $state, '127.0.0.1', redirectHost: '127.0.0.1', complete: $finish, timeoutMs: self::CALLBACK_TIMEOUT_MS);
         $callback->listen();
         $redirectUri = $callback->redirectUri();
 
@@ -124,8 +137,11 @@ final class GoogleAiUltra
                 'state' => $state,
                 'nonce' => $nonce,
             ], '', '&', PHP_QUERY_RFC3986);
-            // "Google's branding rules ask for this notice at sign-in."
-            $onAuth($url, "Continue with Google in your browser. Requests on the Google AI Ultra plan follow Google's Unpaid Services terms: Google may log and review prompts and responses (" . self::UNPAID_SERVICES_TERMS_URL . ').');
+            $notice = "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms: Google may log and review prompts and responses. Unpaid Services terms: " . self::UNPAID_SERVICES_TERMS_URL;
+            $onAuth($url, $onProgress === null ? $notice : null);
+            // "Google's branding rules ask for this notice at sign-in. It comes after the link because
+            // clients may clear earlier output when they show the link."
+            $onProgress?->__invoke($notice);
 
             $result = CallbackServer::waitForCallbackOrManualInput($callback, $onPrompt, $signal, [
                 'message' => 'Continue with Google in your browser. If the browser is on another machine, paste the final URL from its address bar here:',
@@ -136,13 +152,11 @@ final class GoogleAiUltra
                 return null;
             }
 
-            $code = $result['type'] === 'callback' ? $result['value']['code'] : self::codeFromPastedUrl($result['input'], $state);
-
-            if ($onProgress !== null) {
-                $onProgress('Finishing sign-in...');
+            if ($result['type'] === 'callback') {
+                return $result['value'] instanceof OauthCredentials ? $result['value'] : $finish($result['value']['code']);
             }
 
-            return $this->finishSignIn($client, $code, $pkce->verifier, $nonce, $key, $redirectUri, $signal);
+            return $finish(self::codeFromPastedUrl($result['input'], $state));
         } catch (Throwable $error) {
             if ($signal->aborted()) {
                 throw new OauthError('Login cancelled', 0, $error);
