@@ -48,9 +48,9 @@ final class DocsTest extends TestCase
             $this->assertFileExists(self::DOCS . '/' . $page, "the docs section names docs/{$page}");
         }
 
-        // The two pages a question about pig's own behaviour is answered from.
-        $this->assertContains('settings.md', $named[1]);
-        $this->assertContains('cli.md', $named[1]);
+        // The page the section's last topic bullet names, and where the models are.
+        $this->assertContains('codemode.md', $named[1]);
+        $this->assertContains('models.md', $named[1]);
     }
 
     /**

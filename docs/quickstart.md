@@ -84,7 +84,7 @@ In pig, run:
 Choose your provider:
 - **Anthropic (Claude Pro/Max), GitHub Copilot**: sign in with your subscription through the browser or device flow.
 - **Anthropic / OpenAI / Groq and others**: Provide your API key, or export it in your shell environment (e.g. `export ANTHROPIC_API_KEY="sk-..."`).
-- **Antigravity**: available once the `pig-antigravity` package is installed (`pig install git:github.com/owner888/pig-antigravity`) and its OAuth client is configured; see [Provider Authentication](/docs/latest/providers#sign-in-with-a-subscription).
+- **Antigravity**: available once the `pig-antigravity` package is installed (`pig install git:github.com/owner888/pig-antigravity`) and its OAuth client is configured; see [Provider Authentication](/docs/latest/providers#sign-in-with-an-account-or-subscription).
 
 Switch active models anytime with `/model`.
 

@@ -102,17 +102,18 @@ final class SystemPromptTest extends ToolTestCase
     {
         // Upstream's `buildSystemPromptSections()`: a tool without a snippet is declared all the
         // same, and one behind `tool_search` or `codemode` is callable, so the list says so.
-        $this->assertStringContainsString("- write: ", $this->prompt());
-        $this->assertStringContainsString("\n\nAdditional tools may be available.\n", $this->prompt());
-        $this->assertStringContainsString("Available tools:\n(none)\n\nAdditional tools may be available.", $this->prompt([]));
+        $this->assertStringContainsString("<tools>\n- read: Read file contents\n", $this->prompt());
+        $this->assertStringContainsString("- write: Create or overwrite files\n", $this->prompt());
+        $this->assertStringContainsString("\n\nAdditional tools may be available.\n</tools>", $this->prompt());
+        $this->assertStringContainsString("<tools>\n(none)\n\nAdditional tools may be available.\n</tools>", $this->prompt([]));
     }
 
     public function testGuidelinesFollowFromTheToolsAndNotFromAFixedList(): void
     {
         $full = $this->prompt(ToolSet::CODING);
 
-        $this->assertStringContainsString('Use read to examine files before editing', $full);
-        $this->assertStringContainsString('Use write only for new files', $full);
+        $this->assertStringContainsString('Use read to examine files instead of cat or sed.', $full);
+        $this->assertStringContainsString('Use write only for new files or complete rewrites.', $full);
         // Upstream's tightened edit guidelines (705d047), for `edits[]`.
         $this->assertStringContainsString(
             "- Use edit for targeted changes. Batch changes to one file in a single call.\n"
@@ -125,20 +126,33 @@ final class SystemPromptTest extends ToolTestCase
         $readOnly = $this->prompt(ToolSet::READ_ONLY);
 
         // A model told to read before editing when it cannot edit learns that the
-        // instructions here are approximate.
-        $this->assertStringNotContainsString('before editing it', $readOnly);
-        $this->assertStringContainsString('READ-ONLY mode', $readOnly);
+        // instructions here are approximate — and upstream's rules say nothing a tool
+        // cannot do (`READ-ONLY mode` was pig's, and is gone with the alignment).
+        $this->assertStringNotContainsString('before editing', $readOnly);
+        $this->assertStringNotContainsString('READ-ONLY', $readOnly);
+        $this->assertStringContainsString('Use read to examine files instead of cat or sed.', $readOnly);
+        $this->assertStringNotContainsString('Use write only', $readOnly);
     }
 
-    public function testBashWithNothingToWriteWithIsSaidToBeReadOnlyBash(): void
+    public function testTheRulesAreUpstreamsListForTheDefaultTools(): void
     {
-        $prompt = $this->prompt(['read', 'bash']);
-
-        // Upstream's wording, which `SystemPrompt.php` took in the commit that aligned the prompts
-        // with pi's. This asserted pig's earlier phrasing (`read-only work only`) and was the half
-        // of that commit that did not travel.
-        $this->assertStringContainsString('ONLY for read-only operations', $prompt);
-        $this->assertStringNotContainsString('READ-ONLY mode', $prompt);
+        // Upstream's `buildRules()`, rule for rule and in its order: the shell rule (there is no
+        // grep/find/ls here), then each tool's own guidelines in the order the list names them,
+        // then the two closing lines. `PIG_*` is where upstream says `PI_*`.
+        $this->assertSame(
+            "<rules>\n"
+                . "- Use bash for file operations like ls, rg, find\n"
+                . "- Use read to examine files instead of cat or sed.\n"
+                . "- You can inspect PIG_* environment variables for current model and session details.\n"
+                . "- Use edit for targeted changes. Batch changes to one file in a single call.\n"
+                . '- Each edits[].oldText must exactly and uniquely match the original file. Keep matches short '
+                . "and non-overlapping; merge nearby changes without including large unchanged regions.\n"
+                . "- Use write only for new files or complete rewrites.\n"
+                . "- Be concise in your responses\n"
+                . "- Show file paths clearly when working with files\n"
+                . '</rules>',
+            SystemPrompt::sections($this->cwd, ToolSet::CODING, contextFiles: [])['rules'],
+        );
     }
 
     public function testWithBashAndNoSearchToolsBashIsWhatToSearchWith(): void
@@ -146,10 +160,11 @@ final class SystemPromptTest extends ToolTestCase
         $this->assertStringContainsString('Use bash for file operations like ls, rg, find', $this->prompt(['read', 'bash', 'edit']));
     }
 
-    public function testWithSearchToolsTheyArePreferredOverBash(): void
+    public function testWithSearchToolsTheShellIsNotToldToSearchForThem(): void
     {
-        $this->assertStringContainsString(
-            'Prefer grep/find/ls tools over bash',
+        // Upstream's `buildRules()` gives that rule only to a run with no search tool of its own.
+        $this->assertStringNotContainsString(
+            'for file operations',
             $this->prompt(['read', 'bash', 'grep', 'find']),
         );
     }
@@ -177,11 +192,9 @@ final class SystemPromptTest extends ToolTestCase
             $this->assertStringStartsWith("<docs>\nPig documentation (read only when the user asks about the harness itself", $sections['docs']);
             $this->assertStringEndsWith("\n</docs>", $sections['docs']);
             $this->assertStringContainsString("- Main documentation: " . Config::readmePath() . "\n- Additional docs: {$docs}\n- Examples: " . Config::examplesPath() . ' (extensions, custom tools, SDK)', $sections['docs']);
-            // Every page the section names is one of pig's (`DocsTest`): upstream's `docs/codemode.md` is not.
-            $this->assertStringNotContainsString('codemode.md', $sections['docs']);
-            // pig's own line: where its settings and tools are written, and that the rest is by name.
-            $this->assertStringContainsString('settings and defaults (docs/settings.md), command-line options and which tools are on, such as enabling codemode (docs/cli.md)', $sections['docs']);
-            $this->assertStringContainsString('every page is named for what it covers', $sections['docs']);
+            // Upstream's list, page for page — `codemode.md` included, now that the package has it.
+            $this->assertStringContainsString('codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)', $sections['docs']);
+            $this->assertStringNotContainsString('every page is named for what it covers', $sections['docs']);
             // A prompt of the person's own replaces the instructions, this section with them.
             $this->assertArrayNotHasKey('docs', SystemPrompt::sections('/work', ['read'], 'Custom.', contextFiles: []));
         } finally {
@@ -222,9 +235,10 @@ final class SystemPromptTest extends ToolTestCase
         $prompt = $this->prompt();
         $lines = explode("\n", rtrim($prompt));
 
-        $this->assertSame("Current working directory: {$this->cwd}", $lines[count($lines) - 1]);
+        $this->assertSame("</cwd>", $lines[count($lines) - 1]);
+        $this->assertStringContainsString("<cwd>\n{$this->cwd}\n</cwd>", $prompt);
         $this->assertStringNotContainsString('Current date', $prompt);
-        $this->assertSame('Current working directory: C:/work/repo', SystemPrompt::sections('C:\\work\\repo', [], contextFiles: [])['cwd']);
+        $this->assertSame("<cwd>\nC:/work/repo\n</cwd>", SystemPrompt::sections('C:\\work\\repo', [], contextFiles: [])['cwd']);
     }
 
     public function testACustomPromptReplacesTheDefaultButKeepsTheFacts(): void
@@ -233,7 +247,7 @@ final class SystemPromptTest extends ToolTestCase
 
         $this->assertStringStartsWith('Speak only in haiku.', $prompt);
         $this->assertStringNotContainsString('You are a coding assistant running inside pig', $prompt);
-        $this->assertStringContainsString('Current working directory:', $prompt);
+        $this->assertStringContainsString("<cwd>\n{$this->cwd}\n</cwd>", $prompt);
     }
 
     public function testAppendedTextGoesAfterWhicheverPromptWasUsed(): void
@@ -262,10 +276,11 @@ final class SystemPromptTest extends ToolTestCase
 
         $prompt = $this->prompt();
 
-        $this->assertStringContainsString('# Project Context', $prompt);
+        $this->assertStringContainsString('<project_context>', $prompt);
+        $this->assertStringContainsString('Project-specific instructions and guidelines:', $prompt);
         $this->assertStringContainsString('Run the tests with make check.', $prompt);
         // The path is given because the model is often asked to update these files.
-        $this->assertStringContainsString($this->cwd . '/AGENTS.md', $prompt);
+        $this->assertStringContainsString('<project_instructions path="' . $this->cwd . '/AGENTS.md">', $prompt);
     }
 
     public function testClaudeMdIsAcceptedUnderTheSameRules(): void
@@ -324,7 +339,7 @@ final class SystemPromptTest extends ToolTestCase
 
     public function testNoContextFilesMeansNoSection(): void
     {
-        $this->assertStringNotContainsString('# Project Context', $this->prompt());
+        $this->assertStringNotContainsString('<project_context>', $this->prompt());
     }
 
     // ---- skills ------------------------------------------------------------------------
@@ -362,7 +377,7 @@ final class SystemPromptTest extends ToolTestCase
         // whichever one is reached for, so they are not read past to get to it.
         $this->assertLessThan(
             strpos($prompt, '<available_skills>'),
-            strpos($prompt, '# Project Context'),
+            strpos($prompt, '<project_context>'),
         );
     }
 

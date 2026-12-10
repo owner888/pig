@@ -686,7 +686,7 @@ would misrepresent the execution contract. Metadata does not change scheduling.
 
 **A tool with something to say in the system prompt can say it now.** Upstream's `promptSnippet`
 and `promptGuidelines` were not ported — the paragraph on custom tools above says "the system
-prompt's Available tools list stays the built-ins" — and codemode is the tool that needs them:
+prompt's `<tools>` list stays the built-ins" — and codemode is the tool that needs them:
 without "Use codemode to batch or chain several tool calls…" in the Guidelines, a model knows the
 tool exists and issues one tool call at a time anyway. `ToolDefinition::$promptSnippet`/`$promptGuidelines`,
 `CustomToolSet::promptContributions()`, two parameters on `SystemPrompt::build()`, and the prompt is

@@ -130,7 +130,7 @@ final class ToolExposureTest extends TestCase
         $this->assertSame(['read', 'shown', 'kept'], self::names($session->callableTools()));
         $this->assertTrue(array_column($api->getAllTools(), 'active', 'name')['shown']);
         $prompt = $loadout->systemPrompt();
-        $this->assertStringContainsString("Available tools:\n- kept: The kept tool\n\nAdditional tools may be available.", $prompt);
+        $this->assertStringContainsString("<tools>\n- kept: The kept tool\n\nAdditional tools may be available.\n</tools>", $prompt);
         $this->assertStringNotContainsString('- shown:', $prompt);
         $this->assertStringNotContainsString('- read:', $prompt);
         $this->assertStringContainsString('Use kept', $prompt);

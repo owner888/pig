@@ -60,11 +60,10 @@ final class SystemPrompt
      * alone (`diffSections()`), rather than as a second copy of the whole prompt.
      *
      * The names are upstream's — `preamble`, `tools`, `rules`, `docs`, `addendum`, `project_context`,
-     * `skills`, `cwd` — and the text is pig's own: upstream wraps every section but the preamble in a
-     * tag of its name, and pig's prompt has always been the plain text below, so the sections hold
-     * that text verbatim and render, joined by blank lines, to exactly the prompt pig sent before.
-     * The `cwd` section is the directory alone, with backslashes as forward slashes, as upstream's
-     * is: no date or time, so the section changes only when the directory does.
+     * `skills`, `cwd` — and so is every section's text, verbatim but for pi's name: `preamble` is
+     * untagged and every other section is wrapped in a tag of its name, as upstream's last loop does.
+     * The `cwd` section is the directory alone, with backslashes as forward slashes: no date or time,
+     * so the section changes only when the directory does.
      *
      * @param list<string>           $tools
      * @param list<ContextFile>|null $contextFiles
@@ -87,42 +86,58 @@ final class SystemPrompt
         ?string $skillReader = 'read',
     ): array {
         $contextFiles ??= ContextFiles::load($cwd);
-        $sections = [];
+        $promptSections = [];
 
         if ($custom !== null) {
-            $sections['preamble'] = $custom;
+            $promptSections['preamble'] = $custom;
         } else {
-            [$sections['preamble'], $sections['tools'], $sections['rules']] = self::instructions($tools, $toolSnippets, $toolGuidelines);
+            [$promptSections['preamble'], $promptSections['tools'], $promptSections['rules']] = self::instructions($tools, $toolSnippets, $toolGuidelines);
             $docs = self::docsSection();
 
             if ($docs !== null) {
-                $sections['docs'] = $docs;
+                $promptSections['docs'] = $docs;
             }
         }
 
-        if ($append !== null && trim($append) !== '') {
-            $sections['addendum'] = $append;
+        if ($append !== null && $append !== '') {
+            $promptSections['addendum'] = $append;
         }
 
         $context = self::context($contextFiles);
 
         if ($context !== '') {
-            $sections['project_context'] = substr($context, 2);
+            $promptSections['project_context'] = $context;
         }
 
         // After the project's own instructions: a skill is a thing to reach for, and the
         // rules about how to work here apply whichever one is reached for.
-        $skillsPrompt = $skillReader !== null ? Skills::forPrompt($skills, $skillReader) : '';
+        $skillsPrompt = $skillReader !== null ? trim(Skills::forPrompt($skills, $skillReader)) : '';
 
         if ($skillsPrompt !== '') {
-            $sections['skills'] = substr($skillsPrompt, 2);
+            $promptSections['skills'] = $skillsPrompt;
         }
 
         // Last, because they are facts rather than instructions and the model should not
         // have to read past them to reach the part that tells it what to do.
-        $sections['cwd'] = 'Current working directory: ' . str_replace('\\', '/', $cwd);
+        $promptSections['cwd'] = str_replace('\\', '/', $cwd);
+
+        // Upstream's last loop: "`preamble` is untagged text; every other section is wrapped in a
+        // tag of the same name so the model can match later updates to it."
+        $sections = ['preamble' => $promptSections['preamble']];
+
+        foreach ($promptSections as $name => $content) {
+            if ($name !== 'preamble') {
+                $sections[$name] = self::tag($name, $content);
+            }
+        }
 
         return $sections;
+    }
+
+    /** A section as the model sees it: the tag of its name around the text. */
+    private static function tag(string $name, string $content): string
+    {
+        return "<{$name}>\n{$content}\n</{$name}>";
     }
 
     /** Upstream's `SYSTEM_PROMPT_SECTION_NAME`. */
@@ -135,8 +150,8 @@ final class SystemPrompt
      * and each is wrapped in a tag of its name, `<name>\n…\n</name>`. They go after `cwd`; a name
      * that is already a section replaces it where it stands, as a JavaScript object key does.
      *
-     * pig's own sections are not tagged (see `sections()`); these are, because a handler's section
-     * is matched by the model against the later update that replaces or removes it.
+     * A handler's section is tagged like every other one but `preamble` (see `sections()`), because
+     * it is matched by the model against the later update that replaces or removes it.
      *
      * @param array<string, string> $sections what `sections()` built
      * @param array<string, string> $custom   name => content
@@ -156,7 +171,7 @@ final class SystemPrompt
 
         foreach ($custom as $name => $content) {
             if ($content !== '') {
-                $sections[(string) $name] = "<{$name}>\n{$content}\n</{$name}>";
+                $sections[(string) $name] = self::tag((string) $name, $content);
             }
         }
 
@@ -214,7 +229,8 @@ final class SystemPrompt
     }
 
     /**
-     * The default prompt's three sections: the role, the tool list, and the rules.
+     * The default prompt's three sections: the role, the tool list, and the rules — upstream's
+     * `buildSystemPromptSections()`, untagged because `sections()` tags them.
      *
      * @param list<string> $tools the built-ins
      * @param array<string, string> $toolSnippets extension tools with something to say in the list, name => line
@@ -223,47 +239,47 @@ final class SystemPrompt
      */
     private static function instructions(array $tools, array $toolSnippets = [], array $toolGuidelines = []): array
     {
-        $lines = array_map(static fn (string $name): string => "- {$name}: " . ToolSet::describe($name), $tools);
+        // Upstream's `visibleTools = declaredTools.filter((name) => !!toolSnippets[name])`: a tool
+        // with no snippet is left out of the list, and the line below says the list is not all
+        // there is — a tool behind `tool_search` or `codemode` is still callable.
+        $lines = [];
 
+        foreach ($tools as $name) {
+            $snippet = $toolSnippets[$name] ?? ToolSet::describe($name);
+
+            if ($snippet !== '') {
+                $lines[] = "- {$name}: {$snippet}";
+            }
+        }
+
+        // An extension's tool is not among the built-ins, and the list names it where upstream's
+        // registration order would: after them.
         foreach ($toolSnippets as $name => $snippet) {
-            $lines[] = "- {$name}: {$snippet}";
+            if (!in_array((string) $name, $tools, true) && $snippet !== '') {
+                $lines[] = "- {$name}: {$snippet}";
+            }
         }
 
-        // Upstream's `buildSystemPromptSections()`: the declared tools with something to say,
-        // "(none)" without one, and a line saying the list is not all there is — a tool with no
-        // snippet is still declared, and one behind `tool_search` or `codemode` is still callable.
         $list = ($lines !== [] ? implode("\n", $lines) : '(none)') . "\n\nAdditional tools may be available.";
-
-        // A guideline said twice is noise; the built-ins' come first because they are read first.
-        $all = [];
-
-        foreach ([...self::guidelines($tools), ...$toolGuidelines] as $line) {
-            $all[trim($line)] = true;
-        }
-
-        $guidelines = implode("\n", array_map(
-            static fn (string $line): string => "- {$line}",
-            array_keys($all),
+        $rules = implode("\n", array_map(
+            static fn (string $rule): string => "- {$rule}",
+            self::rules($tools, $toolGuidelines),
         ));
 
-        return [self::ROLE, "Available tools:\n{$list}", "Guidelines:\n{$guidelines}"];
+        return [self::ROLE, $list, $rules];
     }
 
     /**
      * Upstream's `promptSections.docs` in `buildSystemPromptSections()` — where pig's documentation
-     * is, for a question about pig itself.
+     * is, for a question about pig itself. Untagged, because `sections()` wraps it.
      *
      * The package carries the pages, as upstream's does: `docs/*.md` is a copy of the site's English
      * documentation, made by `scripts/sync-docs.php` before each release. Null when they are not
      * there all the same (a checkout cut down, a `PIG_DOCS_DIR` that points nowhere): a prompt that
      * names files that do not exist sends the model to read them.
      *
-     * Two things differ from upstream's text, both the developer's choice. `docs/codemode.md`,
-     * which upstream's list ends with, is left out until pig's documentation has that page. And
-     * the last topic line is pig's own: asked to turn `codemode` on by default, the model had no
-     * page named for settings or tools and read the source instead, so the list names
-     * `settings.md` and `cli.md` and says that every other page is named for its topic — which is
-     * what keeps a new tool or setting findable without this text being edited for it.
+     * The text is upstream's, with `pi` for `pig`: the page list too, `docs/codemode.md` included,
+     * so every page it names is one the package carries (`DocsTest`).
      */
     public static function docsSection(): ?string
     {
@@ -276,94 +292,84 @@ final class SystemPrompt
         }
 
         return <<<DOCS
-<docs>
-Pig documentation (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):
-- Main documentation: {$readme}
-- Additional docs: {$docs}
-- Examples: {$examples} (extensions, custom tools, SDK)
-- When reading pig docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
-- When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md)
-- When asked to change how pig itself behaves: settings and defaults (docs/settings.md), command-line options and which tools are on, such as enabling codemode (docs/cli.md), slash commands (docs/slash-commands.md). For any other topic, list Additional docs: every page is named for what it covers, and a link to /docs/latest/<page> is the file docs/<page>.md
-- Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.
-</docs>
-DOCS;
+        Pig documentation (read only when the user asks about the harness itself, its SDK, extensions, themes, skills, or TUI):
+        - Main documentation: {$readme}
+        - Additional docs: {$docs}
+        - Examples: {$examples} (extensions, custom tools, SDK)
+        - When reading pig docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
+        - When asked about: extensions (docs/extensions.md, examples/extensions/), themes (docs/themes.md), skills (docs/skills.md), prompt templates (docs/prompt-templates.md), TUI components (docs/tui.md), keybindings (docs/keybindings.md), SDK integrations (docs/sdk.md), custom providers (docs/custom-provider.md), adding models (docs/models.md), packages (docs/packages.md), environment variables (docs/environment-variables.md), MCP servers (docs/mcp.md), codemode scripts and non-LLM models such as classifiers and image models (docs/codemode.md)
+        - Before implementing harness changes, read the relevant docs and examples in full, following related cross-references.
+        DOCS;
     }
 
     /**
-     * The advice that applies given these tools, and none that does not.
+     * Upstream's `buildRules()`: the advice that applies given these tools, and none that does not.
      *
      * @param list<string> $tools
+     * @param list<string> $toolGuidelines what extension tools added
      * @return list<string>
      */
-    private static function guidelines(array $tools): array
+    private static function rules(array $tools, array $toolGuidelines = []): array
     {
         $has = static fn (string $name): bool => in_array($name, $tools, true);
-        $guidelines = [];
+        $rules = [];
+        $seen = [];
+        $add = static function (string $rule) use (&$rules, &$seen): void {
+            $normalized = trim($rule);
 
-        if (!$has('bash') && !$has('edit') && !$has('write')) {
-            $guidelines[] = 'You are in READ-ONLY mode: you cannot change files or run commands';
-        }
+            if ($normalized === '' || isset($seen[$normalized])) {
+                return;
+            }
 
-        // bash with nothing to write with is still a way to change things, so say which
-        // half of it is meant.
-        if ($has('bash') && !$has('edit') && !$has('write')) {
-            $guidelines[] = 'Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify any files';
-        }
+            $seen[$normalized] = true;
+            $rules[] = $normalized;
+        };
 
         // Upstream's `buildRules()` names PowerShell when that is the shell the model has.
-        if ($has('powershell') && !$has('grep') && !$has('find') && !$has('ls')) {
-            $guidelines[] = $has('bash')
-                ? 'Use bash or PowerShell for file operations like listing, searching, and finding files'
-                : 'Use PowerShell for file operations like listing, searching, and finding files';
-        } elseif ($has('bash') && !$has('grep') && !$has('find') && !$has('ls')) {
-            $guidelines[] = 'Use bash for file operations like ls, rg, find';
-        } elseif ($has('bash') && ($has('grep') || $has('find') || $has('ls'))) {
-            $guidelines[] = 'Prefer grep/find/ls tools over bash for file exploration (faster, respects .gitignore)';
+        if (($has('bash') || $has('powershell')) && !$has('grep') && !$has('find') && !$has('ls')) {
+            $add(match (true) {
+                $has('bash') && $has('powershell') => 'Use bash or PowerShell for file operations like listing, searching, and finding files',
+                $has('powershell') => 'Use PowerShell for file operations like listing, searching, and finding files',
+                default => 'Use bash for file operations like ls, rg, find',
+            });
         }
 
-        // The shells' own `promptGuidelines`, which upstream gives while they expose the session's
-        // variables — always, for the built-ins.
-        if ($has('bash') || $has('powershell')) {
-            array_push($guidelines, ...ToolSet::promptGuidelines('bash'));
+        // The tools' own `promptGuidelines`, in the order the prompt lists the tools.
+        foreach ($tools as $name) {
+            foreach (ToolSet::promptGuidelines($name) as $rule) {
+                $add($rule);
+            }
         }
 
-        if ($has('read') && $has('edit')) {
-            array_push($guidelines, ...ToolSet::promptGuidelines('read'));
+        foreach ($toolGuidelines as $rule) {
+            $add($rule);
         }
 
-        if ($has('edit')) {
-            array_push($guidelines, ...ToolSet::promptGuidelines('edit'));
-        }
+        $add('Be concise in your responses');
+        $add('Show file paths clearly when working with files');
 
-        if ($has('write')) {
-            array_push($guidelines, ...ToolSet::promptGuidelines('write'));
-        }
-
-        if ($has('edit') || $has('write')) {
-            $guidelines[] = 'When summarizing your actions, output plain text directly - do NOT use cat or bash to display what you did';
-        }
-
-        $guidelines[] = 'Be concise in your responses';
-        $guidelines[] = 'Show file paths clearly when working with files';
-
-        return $guidelines;
+        return $rules;
     }
 
-    /** @param list<ContextFile> $files */
+    /**
+     * Upstream's `renderProjectContext()`: the heading, then each file in a tag carrying its path —
+     * the path is given because the model is often asked to update these files, and it cannot do
+     * that without knowing which one said what.
+     *
+     * @param list<ContextFile> $files
+     */
     private static function context(array $files): string
     {
         if ($files === []) {
             return '';
         }
 
-        $section = "\n\n# Project Context\n\nThese files were loaded from the project:\n\n";
+        $sections = ['Project-specific instructions and guidelines:'];
 
         foreach ($files as $file) {
-            // The path is given because the model is often asked to update these files,
-            // and it cannot do that without knowing which one said what.
-            $section .= "## {$file->path}\n\n{$file->content}\n\n";
+            $sections[] = "<project_instructions path=\"{$file->path}\">\n{$file->content}\n</project_instructions>";
         }
 
-        return rtrim($section, "\n");
+        return implode("\n\n", $sections);
     }
 }

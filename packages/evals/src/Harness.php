@@ -206,11 +206,7 @@ final class Harness
             throw new RuntimeException('Default Pig system prompt has no complete Pig documentation section.');
         }
 
-        $cwdPos = strrpos($defaultPrompt, "\nCurrent working directory: ");
-
-        if ($cwdPos === false) {
-            $cwdPos = strrpos($defaultPrompt, "\n<cwd>\n");
-        }
+        $cwdPos = strrpos($defaultPrompt, "\n<cwd>\n");
 
         if ($cwdPos === false || $cwdPos < $end) {
             throw new RuntimeException('Default Pig system prompt has no working-directory section.');
@@ -232,7 +228,7 @@ final class Harness
 
         $name = (string) ($options['name'] ?? 'eval');
 
-        if (!str_contains($systemPrompt, "\nGuidelines:\n") && !str_contains($systemPrompt, "\n<rules>\n")) {
+        if (!str_contains($systemPrompt, "\n<rules>\n")) {
             throw new RuntimeException("Pig system prompt lost its rules in the {$name} eval variant.");
         }
 

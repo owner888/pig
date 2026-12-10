@@ -173,13 +173,13 @@ final class HarnessTest extends TestCase
         $prompt = Harness::buildSystemPrompt('/workspace', Harness::DOCUMENTATION_EVAL_TOOLS);
 
         $this->assertStringContainsString("\n<docs>\nPig documentation (read only", $prompt);
-        $this->assertStringContainsString("\nGuidelines:\n", $prompt);
-        $this->assertStringContainsString("Current working directory: /workspace", $prompt);
+        $this->assertStringContainsString("\n<rules>\n", $prompt);
+        $this->assertStringContainsString("<cwd>\n/workspace\n</cwd>", $prompt);
         $this->assertStringContainsString('docs/models.md', $prompt);
 
         $stripped = Harness::excludePigDocumentation($prompt);
-        $this->assertStringContainsString("\nGuidelines:\n", $stripped);
-        $this->assertStringContainsString("Current working directory: /workspace", $stripped);
+        $this->assertStringContainsString("\n<rules>\n", $stripped);
+        $this->assertStringContainsString("<cwd>\n/workspace\n</cwd>", $stripped);
         $this->assertStringNotContainsString('<docs>', $stripped);
         $this->assertStringNotContainsString('Pig documentation', $stripped);
         $this->assertStringNotContainsString('docs/models.md', $stripped);

@@ -66,16 +66,16 @@ final class ToolSet
     /** Enough to answer questions about a codebase and change none of it. */
     public const array READ_ONLY = ['read', 'grep', 'find', 'ls'];
 
-    /** One line each, for the system prompt. */
+    /** One line each, for the system prompt — upstream's `promptSnippet`s, verbatim. */
     private const array DESCRIPTIONS = [
-        'read' => 'Read a file, or look at an image',
-        'bash' => 'Run a bash command',
-        'powershell' => 'Run a PowerShell command',
-        'edit' => 'Change parts of a file by replacing exact text, several separate places in one call',
-        'write' => 'Create a file, or replace one outright',
-        'grep' => 'Search file contents for a pattern (respects .gitignore)',
+        'read' => 'Read file contents',
+        'bash' => 'Execute bash commands (ls, grep, find, etc.)',
+        'powershell' => 'Execute PowerShell commands',
+        'edit' => 'Make precise file edits with exact text replacement, including multiple disjoint edits in one call',
+        'write' => 'Create or overwrite files',
+        'grep' => 'Search file contents for patterns (respects .gitignore)',
         'find' => 'Find files by glob pattern (respects .gitignore)',
-        'ls' => 'List a directory',
+        'ls' => 'List directory contents',
     ];
 
     /**
@@ -121,24 +121,25 @@ final class ToolSet
         };
     }
 
-    /** The built-in's own contribution, separate from rules about combinations of tools. @return list<string> */
+    /** The built-in's own contribution, upstream's `promptGuidelines`. @return list<string> */
     public static function promptGuidelines(string $name): array
     {
         return match ($name) {
             'bash', 'powershell' => [BashTool::SESSION_ENVIRONMENT_GUIDELINE],
-            'read' => ['Use read to examine files before editing. You must use this tool instead of cat or sed.'],
+            'read' => ['Use read to examine files instead of cat or sed.'],
             'edit' => [
                 'Use edit for targeted changes. Batch changes to one file in a single call.',
                 'Each edits[].oldText must exactly and uniquely match the original file. Keep matches short '
                     . 'and non-overlapping; merge nearby changes without including large unchanged regions.',
             ],
-            'write' => ['Use write only for new files or complete rewrites'],
+            'write' => ['Use write only for new files or complete rewrites.'],
             default => [],
         };
     }
 
+    /** The line the prompt gives this tool, or '' for one that has none to give. */
     public static function describe(string $name): string
     {
-        return self::DESCRIPTIONS[$name] ?? $name;
+        return self::DESCRIPTIONS[$name] ?? '';
     }
 }

@@ -901,7 +901,7 @@ Profiling found four (then five) heavy hitters:
 **Root cause**: upstream is `promptSections.cwd = cwd.replace(/\\/g, "/")`, with no time.
 
 **Trap rules**:
-- `cwd` in `SystemPrompt::sections()` holds only the directory (backslashes to `/`); pig's own `Current working directory: ` prefix stays.
+- `cwd` in `SystemPrompt::sections()` holds only the directory (backslashes to `/`), wrapped in `<cwd>` like every section but `preamble`; no prefix, no date or time.
 - Tests: `SystemPromptTest::testTheWorkingDirectoryComesLastAndNoDateOrTime`, `SystemMessageTranscriptTest::testAnUnchangedPromptAddsNothingAndAChangedToolSetSendsOnlyWhatChanged`.
 
 ## Resuming and tree navigation restore the tool set from the transcript; a forced prompt is projected, never recorded
@@ -914,7 +914,7 @@ Profiling found four (then five) heavy hitters:
 - Restoring goes only through `AgentSession::restore()` → `restoreToolsFromTranscript()`; pending lives only in `ToolLoadout` (`restore()`/`refresh()`/`clearPending()`/`isPending()`), and every `apply()` moves the activated ones out of pending.
 - Registry changes go only through `ToolLoadout::refresh()` (`onChange` is wired to it, not `apply()`): in a narrowed set, a newly registered tool is activated (upstream's `_isActivatedOnRegistration()`), and so is a pending one.
 - MCP tools are registered with their exposure before `tool_search` loads them (`deferred` ones inactive), so a pending one is activated by `refresh()` like any other — upstream's "register but do not activate, then pending activates".
-- Extra sections go only through `SystemPrompt::withSections()`: the name matches `/^[a-z][a-z0-9_-]*$/` and is not `preamble`, the content is wrapped as `<name>\n…\n</name>`, and empty content does not appear; pig's own sections are not tagged.
+- Extra sections go only through `SystemPrompt::withSections()`: the name matches `/^[a-z][a-z0-9_-]*$/` and is not `preamble`, the content is wrapped as `<name>\n…\n</name>`, and empty content does not appear; `preamble` is the only section that is not tagged.
 - The turn's options live in `AgentSession::$runSystemPromptOptions`, cleared when `runAgentPrompt()` ends; the projection is installed on `Agent::$transformContext` (now public, as upstream).
 - Tests: `SystemMessageTranscriptTest::testAForcedPromptIsSentAsTheLeadingPromptForTheRunAndNeverRecorded`, `testAHandlersSectionStaysForTheRunAndTheEventRendersThePromptWithIt`, `testAResumedSessionRestoresTheLoadoutItsTranscriptDeclared`, `testGoingBackRestoresTheLoadoutDeclaredAtThatPoint`, `testARestoredToolThatRegistersLaterIsActivatedAndTheNextRunDropsTheRest`, `testALoadoutSetBeforeARestoredToolRegistersDropsItOnlyWhenItDeactivatesSomething`, `SystemPromptTest::testAHandlersSectionsAreTaggedAfterTheRestAndDiffIntoAPatch`, `ExtensionRunnerTest::testASystemPromptAnswerIsForcedAndLaterHandlersSeeItAndTheSections`, `McpExtensionTest::testADeferredToolAResumedTranscriptDeclaredIsRegisteredWhenItsServerConnects`, `testEveryPromptListsTheServersWhoseToolsAreNotDeclared` and the three `testTheSection…`.
 

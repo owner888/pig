@@ -6,9 +6,11 @@ Messages and events in a session form a tree. Each path through that tree is a b
 
 ## Agent loop
 
+<!-- pig:agent-loop -->
+
 A submitted message is added to the active branch. pig builds a model request from the system prompt, active branch, available tools, and model settings, then sends it through the selected provider.
 
-The provider streams an assistant response, which can contain text and tool calls. pig records the response, executes each tool call, and records the results. That completes one turn. If tool results or queued messages require another model request, pig starts another turn. Otherwise, the run ends.
+The provider streams an assistant response, which can contain text and tool calls. pig records the response and any tool results. If a steering message arrives while tools are running, pig can skip the remaining tool calls in that turn. If tool results or queued messages require another model request, pig starts another turn. Otherwise, the run ends.
 
 Steering messages enter after the current assistant turn. Follow-up messages enter after the agent has finished its pending work. Aborting stops the current run and returns queued messages to the editor.
 
