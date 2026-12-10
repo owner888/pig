@@ -303,7 +303,11 @@ final class SystemPrompt
     }
 
     /**
-     * Upstream's `buildRules()`: the advice that applies given these tools, and none that does not.
+     * Upstream's `buildRules()`: the advice that applies given these tools, and none that does not —
+     * with two rules of pig's own at the top, for a tool set that cannot write. Upstream has none:
+     * it relies on the absence of the declaration alone, which the model reads as "there is no such
+     * tool" rather than as "I must not write" — with `read` and `bash` together nothing says which
+     * half of bash is wanted. See `decisions.md`, "The READ-ONLY rules stay".
      *
      * @param list<string> $tools
      * @param list<string> $toolGuidelines what extension tools added
@@ -324,6 +328,16 @@ final class SystemPrompt
             $seen[$normalized] = true;
             $rules[] = $normalized;
         };
+
+        // pig's own, and first because they are what the run is about: read-only is a mode, not a
+        // missing tool. Both shells count as a way to write, as `edit` and `write` do.
+        if (!$has('bash') && !$has('powershell') && !$has('edit') && !$has('write')) {
+            $add('You are in READ-ONLY mode: you cannot change files or run commands');
+        }
+
+        if ($has('bash') && !$has('edit') && !$has('write')) {
+            $add('Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify any files');
+        }
 
         // Upstream's `buildRules()` names PowerShell when that is the shell the model has.
         if (($has('bash') || $has('powershell')) && !$has('grep') && !$has('find') && !$has('ls')) {

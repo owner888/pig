@@ -658,3 +658,19 @@ explicit, not a request retry. Ordinary usage and model requests use `ModelRegis
 Native live-event rendering and native cards embedded in historical custom messages have distinct
 callers; the historical card factory is not a second execution path.
 
+
+## The READ-ONLY rules stay
+
+pig's own; upstream's `buildRules()` has nothing like them. The system prompt is upstream's
+verbatim otherwise, so these two lines are the exception, kept on purpose:
+
+- **`You are in READ-ONLY mode: you cannot change files or run commands`** when the run has no
+  `bash`, no `powershell`, no `edit` and no `write`.
+- **`Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify
+  any files`** when it has `bash` and neither `edit` nor `write`.
+
+Upstream leaves a read-only run to infer from what is missing. The first case mostly works that
+way — there is no write tool to pick — but `read` with `bash` reads as "bash is available, so
+writing is fine", and the tool that a review or a plan session must not use is the one it has.
+A mode is not a missing declaration, so it is said. `powershell` counts as a way to write: a run
+with it and no `edit`/`write` is not read-only, which pig's first version of these rules got wrong.

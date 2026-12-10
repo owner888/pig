@@ -126,12 +126,28 @@ final class SystemPromptTest extends ToolTestCase
         $readOnly = $this->prompt(ToolSet::READ_ONLY);
 
         // A model told to read before editing when it cannot edit learns that the
-        // instructions here are approximate — and upstream's rules say nothing a tool
-        // cannot do (`READ-ONLY mode` was pig's, and is gone with the alignment).
+        // instructions here are approximate; the mode itself is said, and it is pig's own
+        // rule — upstream leaves the absence of the declaration to speak for itself.
         $this->assertStringNotContainsString('before editing', $readOnly);
-        $this->assertStringNotContainsString('READ-ONLY', $readOnly);
+        $this->assertStringContainsString('- You are in READ-ONLY mode: you cannot change files or run commands', $readOnly);
         $this->assertStringContainsString('Use read to examine files instead of cat or sed.', $readOnly);
         $this->assertStringNotContainsString('Use write only', $readOnly);
+    }
+
+    public function testBashWithNothingToWriteWithIsSaidToBeReadOnlyBash(): void
+    {
+        // pig's own rule: with `read` and `bash` together, nothing else says which half of bash
+        // is wanted. Both shells count as a way to write.
+        $this->assertStringContainsString(
+            '- Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify any files',
+            $this->prompt(['read', 'bash']),
+        );
+        $this->assertStringNotContainsString('READ-ONLY mode', $this->prompt(['read', 'bash']));
+        $this->assertStringNotContainsString('ONLY for read-only', $this->prompt(['read', 'bash', 'edit']), 'edit can write');
+        $this->assertStringNotContainsString('only for read-only', strtolower($this->prompt(['read', 'bash', 'write'])));
+
+        // A run with no way to run a command or change a file at all.
+        $this->assertStringNotContainsString('READ-ONLY mode', $this->prompt(['read', 'powershell']));
     }
 
     public function testTheRulesAreUpstreamsListForTheDefaultTools(): void
