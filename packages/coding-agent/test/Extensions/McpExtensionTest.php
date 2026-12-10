@@ -831,7 +831,7 @@ final class McpExtensionTest extends TestCase
 
         $this->assertLessThanOrEqual(McpServersSection::MAX_SERVERS_SECTION_CHARS, mb_strlen($section));
         $lines = explode("\n", $section);
-        $this->assertMatchesRegularExpression('/^- … \d+ more servers; find their tools with search_tools\(\)$/u', end($lines));
+        $this->assertMatchesRegularExpression('/^- … \d+ more servers; find their tools with api\(\)$/u', end($lines));
         preg_match('/(\d+) more/', end($lines), $match);
         $this->assertSame(200, count($lines) - 2 + (int) $match[1]);
     }

@@ -43,6 +43,26 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### New Features
+
+- **Codemode `api()` lookup and a shorter description**, as upstream 1.9.0: scripts look up namespaces and tools with `api(...)` (a namespace in any spelling, tools by name, or `['query' => ..., 'namespace' => ...]`), answered in PHP declarations; a large namespace is shown as an index of its tool names. The `codemode` description is about a third as long, the same in every session, and tells the model to look up APIs before first use; the tools scripts can call move to a `codemode` system prompt section that lists namespaces one line each.
+
+- **Google AI Ultra plan sign-in**, as upstream 1.9.0: `/login google-ai-ultra` gives Gemini 4 Hydrogen, Neon, Carbon and Gemini 3.5 Flash-Lite on the plan's monthly allowance, through Google's Interactions API (`google-interactions`). The sign-in is Google OAuth with PKCE and a DPoP key made on this machine. Google approves each app's own client and pig has none approved yet, so the sign-in is offered only with `PIG_GOOGLE_AI_ULTRA_CLIENT_ID` and `PIG_GOOGLE_AI_ULTRA_CLIENT_SECRET` set.
+
+### Added
+
+- `getAllTools()` reports each tool's `outputSchema`, as upstream 1.9.0.
+- Codemode scripts may write a namespace as a member: `$tools->mcp__radius->members_list()` and `$tools->mcp->radius->members_list()` call `mcp__radius__members_list`; calling the namespace throws with what to call instead.
+
+### Changed
+
+- `codemode.inlineBudget` defaults to 0: the `codemode` section names tools and namespaces, and scripts look up the declarations with `api()`.
+- With `codemode.mode` `on`, only declared tools that answer a value end their description with what a script call answers; tools that answer their text (`read`, `edit`, `write`) no longer do.
+- A codemode script that writes a tool's or `$models` member's name in another case or punctuation (`$tools->Bash()`, `$models->Classify()`) calls the one it names, instead of failing with "Did you mean"; a missing tool's error points to `api()`.
+- `search_tools()` with `namespace` no longer ranks by the namespace's own text, which every tool in it shares, as upstream 1.9.0 fixed.
+
 ## [2.0.70] - 2026-12-10
 
 ### Added

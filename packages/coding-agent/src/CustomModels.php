@@ -74,6 +74,7 @@ final readonly class CustomModels
         'bedrock-converse-stream' => Api::BedrockConverseStream,
         'azure-openai-responses' => Api::AzureOpenAiResponses,
         'openai-codex-responses' => Api::OpenAiCodexResponses,
+        'google-interactions' => Api::GoogleInteractions,
     ];
 
     /** The `Api` an upstream api name is, or null for one pig has no provider for. */

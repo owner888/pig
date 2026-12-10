@@ -940,6 +940,9 @@ final class Models
             self::AMAZON_BEDROCK => ['images' => ['maxPerMessage' => 20]],
             'openai' => ['maxRequestBytes' => 512 * 1024 * 1024, 'images' => ['maxPerRequest' => 1500]],
             'google' => ['maxRequestBytes' => 20 * 1024 * 1024, 'images' => ['maxPerRequest' => 3600]],
+            // Upstream's `google-ai-ultra` catalog: "Interactions API docs: inline data under 100 MB per
+            // request (generateContent allows 20 MB), and Gemini models accept at most 3,600 images per request."
+            'google-ai-ultra' => ['maxRequestBytes' => 100 * 1024 * 1024, 'images' => ['maxPerRequest' => 3600]],
             default => [],
         };
 

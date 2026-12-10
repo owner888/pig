@@ -82,6 +82,105 @@ final class Declarations
     }
 
     /**
+     * Upstream's `describeToolOutput()` (moved from the coding agent in 1.9.0): what a call of tool
+     * `$name` resolves to, in one line, or null for a string — a tool's text, which the codemode
+     * description says is the default. The field names of an object (`{ output, exit_code,
+     * full_output_path? }`, an object-typed field's own one level deep and a `const` field's
+     * value), each variant's fields for a union of objects, the type when it holds no object
+     * shape, and otherwise a pointer to `api()`: "The full type of a large schema would otherwise
+     * be sent with every request" (#11501).
+     *
+     * Upstream inlines a type that renders on one line. A PHPDoc type is always one line here, so
+     * the line is drawn where TypeScript's falls: an object shape (`array{…}`) is what TypeScript
+     * renders over several lines.
+     */
+    public static function describeToolOutput(string $name, mixed $schema): ?string
+    {
+        $type = $schema === null ? 'string' : self::schemaToType($schema);
+
+        if ($type === 'string') {
+            return null;
+        }
+
+        $fields = self::describeFields($schema, $schema, 1) ?? self::describeUnionFields($schema, $schema);
+
+        if ($fields !== null) {
+            return "`{$fields}`";
+        }
+
+        if (!str_contains($type, 'array{')) {
+            return "`{$type}`";
+        }
+
+        return 'a value; `api(' . json_encode($name, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . ')` shows its type';
+    }
+
+    /**
+     * Upstream's `describeFields()`: an object schema's field names, an object-typed field's own
+     * `$depth` levels deep, and a `const` field's value (`{ action: "start", id }`); null otherwise.
+     * Local `$ref`s resolve against `$root`.
+     */
+    private static function describeFields(mixed $schema, mixed $root, int $depth): ?string
+    {
+        $schema = self::followRef($schema, $root);
+
+        if (!is_array($schema) || ($schema['type'] ?? null) !== 'object' || !is_array($schema['properties'] ?? null)) {
+            return null;
+        }
+
+        $required = is_array($schema['required'] ?? null) ? $schema['required'] : [];
+        $fields = [];
+
+        foreach ($schema['properties'] as $name => $field) {
+            $resolved = self::followRef($field, $root);
+            $nested = is_array($resolved) && array_key_exists('const', $resolved)
+                ? json_encode($resolved['const'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+                : ($depth > 0 ? self::describeFields($field, $root, $depth - 1) : null);
+            $fields[] = $name . (in_array((string) $name, $required, true) ? '' : '?') . ($nested !== null && $nested !== '' ? ": {$nested}" : '');
+        }
+
+        return '{ ' . implode(', ', $fields) . ' }';
+    }
+
+    /** Upstream's `describeUnionFields()`: each variant's fields, when every variant of an `anyOf` / `oneOf` is an object. */
+    private static function describeUnionFields(mixed $schema, mixed $root): ?string
+    {
+        $schema = self::followRef($schema, $root);
+        $variants = is_array($schema) ? ($schema['anyOf'] ?? $schema['oneOf'] ?? null) : null;
+
+        if (!is_array($variants) || $variants === []) {
+            return null;
+        }
+
+        $described = array_map(static fn (mixed $variant): ?string => self::describeFields($variant, $root, 0), array_values($variants));
+
+        return in_array(null, $described, true) ? null : implode(' | ', $described);
+    }
+
+    /**
+     * Upstream's `followRef()` (#11850): the subschema a chain of local `$ref`s names in `$root`,
+     * so an MCP output schema with its models in `$defs` still shows field names. A remote,
+     * missing or cyclic reference stops at the schema holding it.
+     */
+    private static function followRef(mixed $schema, mixed $root): mixed
+    {
+        $seen = [];
+
+        while (is_array($schema) && is_string($schema['$ref'] ?? null) && !isset($seen[$schema['$ref']])) {
+            $target = self::resolveSchemaRef($schema['$ref'], $root);
+
+            if ($target === null) {
+                break;
+            }
+
+            $seen[$schema['$ref']] = true;
+            $schema = $target;
+        }
+
+        return $schema;
+    }
+
+    /**
      * "A result longer than `maxChars` is rendered again without the constraint tags, and renders
      * as `unknown` if it is still too long" — `mixed` here.
      */

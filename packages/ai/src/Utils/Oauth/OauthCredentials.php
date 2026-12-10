@@ -20,7 +20,9 @@ use Pig\Ai\Timestamp;
  * (`OpenAiChatGpt`) — the client id OpenAI issued at sign-in, which every renewal must send, and
  * the scopes it granted. And for GitHub Copilot, the decision models the account's `/models`
  * catalogue lists (upstream's `availableClassifierModelIds`, #12395), recorded at sign-in and at
- * every renewal, so only the classifiers the account's plan includes are listed.
+ * every renewal, so only the classifiers the account's plan includes are listed. And for the
+ * Google AI Ultra plan (`GoogleAiUltra`), the DPoP key Google bound the refresh token to, as a
+ * private JWK, and the newest `DPoP-Nonce` Google sent (upstream's `dpopKey` and `dpopNonce`).
  */
 final readonly class OauthCredentials
 {
@@ -31,6 +33,7 @@ final readonly class OauthCredentials
      *        is certainly still good at
      * @param list<string>|null $scopes
      * @param list<string>|null $availableClassifierModelIds null when nothing was recorded (an older sign-in)
+     * @param array<string, string>|null $dpopKey
      */
     public function __construct(
         public string $refresh,
@@ -43,6 +46,8 @@ final readonly class OauthCredentials
         public ?string $clientId = null,
         public ?array $scopes = null,
         public ?array $availableClassifierModelIds = null,
+        public ?array $dpopKey = null,
+        public ?string $dpopNonce = null,
     ) {
     }
 

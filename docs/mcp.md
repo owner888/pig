@@ -152,8 +152,8 @@ pig registers instead of using the document when `clientName` is set or `callbac
 
 Each server's tools are registered as `mcp__<server>__<tool>`. The `exposure` setting controls how the model reaches them:
 
-- `codemode` (default): the tools are callable from [`codemode`](/docs/latest/cli#tools) scripts and listed in the `codemode` tool's description, but are not declared to the model. Large MCP tool lists stay out of the model's tool declarations, and scripts can call several MCP tools, in parallel if needed, while returning only the part of the result the model needs. pig activates the `codemode` tool when such a server connects. Large servers do not fill the description: declarations share a token budget, and scripts find the remaining tools with `search_tools()` (see [`codemode`](/docs/latest/cli#how-codemode-works)).
-- `codemode-deferred`: like `codemode`, but the tools are not listed in the `codemode` tool's description either. Scripts call them by name and find them with `search_tools()`, `describe_namespace()`, or in `ALL_TOOLS`. Use it for large servers that codemode scripts use rarely.
+- `codemode` (default): the tools are callable from [`codemode`](/docs/latest/cli#tools) scripts and their server is listed as a namespace in the `codemode` section of the system prompt, but they are not declared to the model. Large MCP tool lists stay out of the model's tool declarations, and scripts can call several MCP tools, in parallel if needed, while returning only the part of the result the model needs. pig activates the `codemode` tool when such a server connects. Large servers do not fill the prompt: scripts look up the server's tools with `api()` (see [`codemode`](/docs/latest/cli#how-codemode-works)).
+- `codemode-deferred`: the older name of `codemode`, which pig still accepts.
 - `deferred`: the tools are not declared to the model until the [`tool_search`](/docs/latest/cli#tools) tool loads them. The model searches, and the matches are declared from its next call on and called directly, without codemode. pig activates the `tool_search` tool when such a server connects. Use it for large servers without codemode.
 - `direct`: the tools are declared to the model like built-in tools, and are also callable from codemode scripts while `codemode` is active.
 - `hidden`: the tools are registered but cannot be called.
@@ -184,7 +184,7 @@ In pig the two tools do not share their tools: codemode scripts reach `codemode`
 
 Text results over 20KB reach the model with the middle cut out, in the format Codex uses: the start and end of the text around a `…N chars truncated…` marker. The full text is saved to a temp file whose path the result names. Codemode scripts always receive the whole result, so a script can filter a large result down to what the model needs.
 
-Codemode scripts receive an MCP tool's whole `CallToolResult` (`content` blocks as sent by the server, `structuredContent`, and `isError`), and the `codemode` description declares it as a `CallToolResult` array shape. A result with `isError` is returned to scripts, not thrown, and is reported to the model as an error for direct calls. `image($result['content'][0])` forwards an image block to the model. The server's `instructions` describe its tools in the `codemode` description.
+Codemode scripts receive an MCP tool's whole `CallToolResult` (`content` blocks as sent by the server, `structuredContent`, and `isError`), and `api()` declares it as a `CallToolResult` array shape. A result with `isError` is returned to scripts, not thrown, and is reported to the model as an error for direct calls. `image($result['content'][0])` forwards an image block to the model. The server's `instructions` head its tools in `api()` answers.
 
 ## Resources
 

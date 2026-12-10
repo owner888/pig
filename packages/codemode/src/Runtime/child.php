@@ -298,11 +298,20 @@ final class __CodemodeExit extends Exception
 /**
  * What `$tools` is: every nested tool as a method, under its identifier and its raw name.
  * A call sends the arguments to the host and blocks until the result is back.
+ *
+ * Upstream's `guard()` proxy (pi-codemode 1.9.0): "A member that differs from exactly one member
+ * only in case and punctuation is that member" — `$tools->Bash()` calls `bash`, as models trained
+ * on other harnesses write it. And "models often write a namespace as a member":
+ * `$tools->mcp__radius->members_list()` and `$tools->mcp->radius->members_list()` call
+ * `mcp__radius__members_list` (`__CodemodeNamespace`).
  */
 final class __CodemodeTools
 {
     /** @var array<string, string> identifier or raw name => raw name */
     private array $names = [];
+
+    /** @var array<string, __CodemodeNamespace|null> */
+    private array $namespaces = [];
 
     public function __construct(array $tools)
     {
@@ -314,12 +323,47 @@ final class __CodemodeTools
 
     public function __call(string $name, array $arguments): mixed
     {
-        $raw = $this->names[$name] ?? null;
+        return $this->__codemodeCall($this->__codemodeResolve($name) ?? throw new Error($this->__codemodeMissing($name, '')), $name, $arguments);
+    }
 
-        if ($raw === null) {
-            throw new Error($this->noSuchTool($name));
+    /** `$tools->mcp__radius`: the namespace of the tools below it, never a tool. */
+    public function __get(string $name): __CodemodeNamespace
+    {
+        return $this->__codemodeNamespace($name) ?? throw new Error($this->__codemodeMissing($name, ''));
+    }
+
+    public function __isset(string $name): bool
+    {
+        return $this->__codemodeNamespace($name) !== null;
+    }
+
+    public function has(string $name): bool
+    {
+        return isset($this->names[$name]);
+    }
+
+    /** @internal the raw name `$name` calls: as written, or the one name it matches but for case and punctuation */
+    public function __codemodeResolve(string $name, string $prefix = ''): ?string
+    {
+        if (isset($this->names[$prefix . $name])) {
+            return $this->names[$prefix . $name];
         }
 
+        $wanted = self::comparable($name);
+        $exact = [];
+
+        foreach ($this->__codemodeMembers($prefix) as $member => $raw) {
+            if (self::comparable($member) === $wanted) {
+                $exact[$raw] = true;
+            }
+        }
+
+        return count($exact) === 1 ? array_key_first($exact) : null;
+    }
+
+    /** @internal */
+    public function __codemodeCall(string $raw, string $name, array $arguments): mixed
+    {
         $input = $arguments[0] ?? [];
 
         if (!is_array($input)) {
@@ -329,35 +373,111 @@ final class __CodemodeTools
         return __CodemodeBridge::ask('call', $raw, $input === [] ? new stdClass() : $input);
     }
 
-    public function has(string $name): bool
+    /**
+     * @internal the tools below `$prefix` by what follows it (`members_list` for
+     * `mcp__radius__members_list` below `mcp__radius__`), raw names as values
+     *
+     * @return array<string, string>
+     */
+    public function __codemodeMembers(string $prefix): array
     {
-        return isset($this->names[$name]);
+        $out = [];
+
+        foreach ($this->names as $name => $raw) {
+            if ($prefix === '' || str_starts_with($name, $prefix)) {
+                $out[substr($name, strlen($prefix))] ??= $raw;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @internal the namespace `$prefix` names, or null when no tool is below it */
+    public function __codemodeNamespace(string $prefix): ?__CodemodeNamespace
+    {
+        if (array_key_exists($prefix, $this->namespaces)) {
+            return $this->namespaces[$prefix];
+        }
+
+        $found = null;
+
+        foreach (array_keys($this->names) as $name) {
+            if (str_starts_with($name, $prefix . '__')) {
+                $found = new __CodemodeNamespace($this, $prefix);
+
+                break;
+            }
+        }
+
+        return $this->namespaces[$prefix] = $found;
     }
 
     /**
-     * An error that says how to recover — upstream's `guard()` proxy, which turns `tools.Bash` into
-     * "Did you mean tools.bash?" instead of a later "not a function". Names are compared with case
-     * and punctuation removed, so `$tools->readTextFile()` finds `read_text_file`; failing an exact
-     * match, a name that contains or is contained by what was typed; failing that, the whole list
-     * when it is short enough to read.
+     * An error that says how to recover — upstream's `guard()`: "Reading any other member that does
+     * not exist throws an error that names the close matches, instead of a later 'not a function'."
+     * Names are compared with case and punctuation removed; failing an exact match, a name that
+     * contains or is contained by what was typed; failing that, the whole list when it is short
+     * enough to read. `api()` is pointed to: "it answers a namespace or a search alike".
+     *
+     * @internal
      */
-    private function noSuchTool(string $name): string
+    public function __codemodeMissing(string $name, string $prefix): string
     {
-        $comparable = static fn (string $n): string => preg_replace('/[^a-z0-9]/', '', strtolower($n)) ?? '';
-        $wanted = $comparable($name);
-        $names = array_values(array_unique(array_values($this->names)));
-        $exact = array_values(array_filter($names, static fn (string $n): bool => $comparable($n) === $wanted));
-        $close = $exact !== [] ? $exact : array_values(array_filter($names, static fn (string $n): bool => $wanted !== '' && (str_contains($comparable($n), $wanted) || str_contains($wanted, $comparable($n)))));
-
-        $message = "\$tools->{$name}() does not exist.";
+        $wanted = self::comparable($name);
+        $names = $prefix === '' ? array_values(array_unique(array_values($this->names))) : array_keys($this->__codemodeMembers($prefix));
+        $close = array_values(array_filter($names, static fn (string $n): bool => $wanted !== '' && (str_contains(self::comparable($n), $wanted) || str_contains($wanted, self::comparable($n)))));
+        $label = '$tools->' . ($prefix === '' ? '' : str_replace('__', '->', substr($prefix, 0, -2)) . '->');
+        $message = "{$label}{$name}() does not exist.";
 
         if ($close !== []) {
-            $message .= ' Did you mean ' . implode(', ', array_map(static fn (string $n): string => '$tools->' . $n . '()', array_slice($close, 0, 5))) . '?';
+            $message .= ' Did you mean ' . implode(', ', array_map(static fn (string $n): string => "{$label}{$n}()", array_slice($close, 0, 5))) . '?';
         } elseif (count($names) <= 20) {
             $message .= ' Available: ' . implode(', ', $names) . '.';
         }
 
-        return $message . ' ALL_TOOLS lists every tool; search_tools($query) finds tools by topic. Check with $tools->has(\'name\').';
+        return $message . ' api(' . json_encode($prefix . $name, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . ') shows the APIs it may mean. Check with $tools->has(\'name\').';
+    }
+
+    private static function comparable(string $name): string
+    {
+        return preg_replace('/[^a-z0-9]/', '', strtolower($name)) ?? '';
+    }
+}
+
+/**
+ * A namespace written as a member — upstream's `namespaceOf()`: "A namespace is a frozen function
+ * holding the tools below it, never listed in tools; calling it, as models also do, says what to
+ * call."
+ */
+final class __CodemodeNamespace
+{
+    public function __construct(private readonly __CodemodeTools $tools, private readonly string $prefix)
+    {
+    }
+
+    public function __call(string $name, array $arguments): mixed
+    {
+        $raw = $this->tools->__codemodeResolve($name, $this->prefix . '__') ?? throw new Error($this->tools->__codemodeMissing($name, $this->prefix . '__'));
+
+        return $this->tools->__codemodeCall($raw, $name, $arguments);
+    }
+
+    public function __get(string $name): self
+    {
+        return $this->tools->__codemodeNamespace($this->prefix . '__' . $name) ?? throw new Error($this->tools->__codemodeMissing($name, $this->prefix . '__'));
+    }
+
+    public function __isset(string $name): bool
+    {
+        return $this->tools->__codemodeNamespace($this->prefix . '__' . $name) !== null;
+    }
+
+    public function __invoke(mixed ...$arguments): never
+    {
+        $first = array_key_first($this->tools->__codemodeMembers($this->prefix . '__'));
+        $label = '$tools->' . str_replace('__', '->', $this->prefix);
+
+        throw new TypeError("{$label} is a namespace, not a tool: call one of its tools, {$label}->{$first}([...args]). api(\"{$this->prefix}\") shows them.");
     }
 }
 
@@ -563,6 +683,16 @@ function load(string $key): mixed
     return __CodemodeBridge::$store[$key] ?? null;
 }
 
+/**
+ * Look up tool APIs — upstream's `api(...)`: each argument a namespace in any spelling (its
+ * signatures, or its tool names when large), a tool by name (its whole documentation),
+ * `['query' => ..., 'namespace' => ..., 'limit' => ...]` (a search) or `['namespace' => ...]`.
+ */
+function api(mixed ...$args): string
+{
+    return __CodemodeBridge::ask('global', 'api', array_is_list($args) ? $args : [$args]);
+}
+
 /** The nested tools that best match the query (BM25, default limit 8), as `['name' => ..., 'description' => ...]`. */
 function search_tools(string $query, array $options = []): array
 {
@@ -596,9 +726,13 @@ final class __CodemodeModels
 
     public function __call(string $name, array $arguments): mixed
     {
+        $comparable = static fn (string $n): string => preg_replace('/[^a-z0-9]/', '', strtolower($n)) ?? '';
+        $wanted = $comparable($name);
+        // "The same holds for ... grouped globals (`models.Classify`)."
+        $same = array_values(array_filter(self::MEMBERS, static fn (string $n): bool => $comparable($n) === $wanted));
+        $name = count($same) === 1 ? $same[0] : $name;
+
         if (!in_array($name, self::MEMBERS, true)) {
-            $comparable = static fn (string $n): string => preg_replace('/[^a-z0-9]/', '', strtolower($n)) ?? '';
-            $wanted = $comparable($name);
             $close = array_values(array_filter(self::MEMBERS, static fn (string $n): bool => $wanted !== '' && (str_contains($comparable($n), $wanted) || str_contains($wanted, $comparable($n)))));
             $message = "\$models->{$name}() does not exist.";
             $message .= $close !== []

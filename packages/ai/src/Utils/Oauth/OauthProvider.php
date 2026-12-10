@@ -44,6 +44,12 @@ enum OauthProvider: string
     /** Kimi Code (subscription) for the `kimi-coding` provider — upstream's `kimiCodingOAuth` (`KimiCoding`). */
     case KimiCoding = 'kimi-coding';
 
+    /**
+     * The Google AI Ultra plan for the `google-ai-ultra` provider — upstream's `createGoogleAiUltraOAuth()`
+     * (`GoogleAiUltra`), with a client Google approved for the app signing in.
+     */
+    case GoogleAiUltra = 'google-ai-ultra';
+
     /** Upstream's wording, because it is what someone picking from a list has to recognise. */
     public function label(): string
     {
@@ -53,6 +59,7 @@ enum OauthProvider: string
             self::OpenAiCodex => 'OpenAI (ChatGPT Plus/Pro)',
             self::OpenAi => 'OpenAI (ChatGPT subscription)',
             self::KimiCoding => 'Kimi Code (subscription)',
+            self::GoogleAiUltra => 'Google AI Ultra plan',
         };
     }
 
@@ -88,6 +95,7 @@ enum OauthProvider: string
             self::OpenAiCodex => true,
             self::OpenAi => true,
             self::KimiCoding => true,
+            self::GoogleAiUltra => true,
         };
     }
 
@@ -99,6 +107,8 @@ enum OauthProvider: string
             self::OpenAiCodex => true,
             self::OpenAi => true,
             self::KimiCoding => true,
+            // Only with a client Google approved: pig has none of its own yet (`GoogleAiUltra::client()`).
+            self::GoogleAiUltra => GoogleAiUltra::client() !== null,
         };
     }
 
@@ -131,6 +141,8 @@ enum OauthProvider: string
             // With the client OpenAI issued at sign-in, which the credential carries.
             self::OpenAi => (new OpenAiChatGpt($http ?? new HttpClient()))->refresh($credentials),
             self::KimiCoding => (new KimiCoding($http))->refresh($credentials->refresh),
+            // With the DPoP key and nonce the credential carries.
+            self::GoogleAiUltra => (new GoogleAiUltra($http ?? new HttpClient()))->refresh($credentials),
         };
     }
 
@@ -149,7 +161,8 @@ enum OauthProvider: string
             // Completions request sends its key.
             // Sign in with ChatGPT's goes to `api.openai.com` as the key, where `OpenAiResponses`
             // tells it from an `sk-` key and leaves out the fields it refuses.
-            self::Anthropic, self::GithubCopilot, self::OpenAiCodex, self::OpenAi, self::KimiCoding => $credentials->access,
+            // The Google AI Ultra plan's goes out as a plain bearer token, "without DPoP".
+            self::Anthropic, self::GithubCopilot, self::OpenAiCodex, self::OpenAi, self::KimiCoding, self::GoogleAiUltra => $credentials->access,
         };
     }
 }

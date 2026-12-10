@@ -64,6 +64,7 @@ final class ModelResolver
         'opencode' => 'kimi-k3.1-pro',
         'opencode-go' => 'kimi-k3.1-pro',
         'kimi-coding' => 'kimi-for-coding',
+        'google-ai-ultra' => 'gemini-4-hydrogen',
         'meta' => 'muse-spark-1.3',
         'cloudflare-workers-ai' => '@cf/zai-org/glm-5.3',
         'cloudflare-ai-gateway' => 'workers-ai/@cf/zai-org/glm-5.3',

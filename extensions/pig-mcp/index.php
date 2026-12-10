@@ -975,7 +975,7 @@ return static function (ExtensionApi $pig): void {
     // ---- the manager (`/mcp` in the terminal) ------------------------------------------------
 
     $exposureDescriptions = [
-        'codemode' => 'called from codemode scripts, which find them with search_tools()',
+        'codemode' => 'called from codemode scripts, which find them with api()',
         'deferred' => 'not declared until tool_search loads them, then called directly; no codemode needed',
         'direct' => 'declared to the model like built-in tools',
     ];

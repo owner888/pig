@@ -378,25 +378,73 @@ final class CodemodeTest extends TestCase
     {
         // Upstream's `guard()`: an error that says how to recover, instead of a bare "unknown
         // tool" that sends the model back to the catalogue. Compared with case and punctuation
-        // removed, so the camelCased guess finds the snake_cased tool.
+        // removed, so a name inside the one typed, or the other way round, is named.
         $tools = [
             ['name' => 'read_text_file', 'execute' => static fn (): string => ''],
             ['name' => 'write_file', 'execute' => static fn (): string => ''],
             ['name' => 'bash', 'execute' => static fn (): string => ''],
         ];
 
-        $result = $this->script('return $tools->readTextFile([]);', $tools);
-        $this->assertStringContainsString('$tools->readTextFile() does not exist. Did you mean $tools->read_text_file()?', $result['error']['message']);
-
-        $result = $this->script('return $tools->Bash([]);', $tools);
-        $this->assertStringContainsString('Did you mean $tools->bash()?', $result['error']['message']);
+        $result = $this->script('return $tools->read([]);', $tools);
+        $this->assertStringContainsString('$tools->read() does not exist. Did you mean $tools->read_text_file()?', $result['error']['message']);
 
         $result = $this->script('return $tools->file([]);', $tools);
         $this->assertStringContainsString('Did you mean $tools->read_text_file(), $tools->write_file()?', $result['error']['message'], 'a name inside two tools names both');
 
         $result = $this->script('return $tools->zzz([]);', $tools);
         $this->assertStringContainsString('Available: read_text_file, write_file, bash.', $result['error']['message'], 'nothing close and a short list: the list');
-        $this->assertStringContainsString('search_tools($query) finds tools by topic', $result['error']['message']);
+        $this->assertStringContainsString('api("zzz") shows the APIs it may mean', $result['error']['message']);
+    }
+
+    /**
+     * Upstream 1.9.0: "A member that differs from exactly one member only in case and punctuation
+     * is that member: `tools.Bash` calls `tools.bash`, as models trained on other harnesses write
+     * it", and the same for `$models`.
+     */
+    public function testANameThatDiffersOnlyInCaseAndPunctuationCallsTheTool(): void
+    {
+        $tools = [
+            ['name' => 'read_text_file', 'execute' => static fn (array $args): string => 'read ' . $args['path']],
+            ['name' => 'bash', 'execute' => static fn (): string => 'ran'],
+        ];
+
+        $result = $this->script('return [$tools->readTextFile(["path" => "a"]), $tools->Bash([])];', $tools);
+
+        $this->assertTrue($result['ok'], json_encode($result));
+        $this->assertSame(['read a', 'ran'], $result['value']);
+    }
+
+    /**
+     * Upstream 1.9.0: "Scripts may write a namespace as a member: `tools.mcp__radius.members_list()`
+     * and `tools.mcp.radius.members_list()` call `tools.mcp__radius__members_list()`. Namespaces are
+     * not listed in `tools` or `ALL_TOOLS`; a wrong member throws with the namespace's members, and
+     * calling a namespace throws with what to call instead."
+     */
+    public function testANamespaceWrittenAsAMemberReachesItsTools(): void
+    {
+        $tools = [
+            ['name' => 'mcp__radius__members_list', 'execute' => static fn (): string => 'members'],
+            ['name' => 'mcp__radius__invite', 'execute' => static fn (): string => 'invited'],
+        ];
+
+        $result = $this->script('return [$tools->mcp__radius->members_list([]), $tools->mcp->radius->Invite([]), count(ALL_TOOLS)];', $tools);
+        $this->assertTrue($result['ok'], json_encode($result));
+        $this->assertSame(['members', 'invited', 2], $result['value']);
+
+        $wrong = $this->script('return $tools->mcp__radius->kick([]);', $tools);
+        $this->assertStringContainsString('$tools->mcp->radius->kick() does not exist. Available: members_list, invite.', $wrong['error']['message']);
+
+        $called = $this->script('return ($tools->mcp__radius)(["q" => 1]);', $tools);
+        $this->assertStringContainsString('$tools->mcp->radius is a namespace, not a tool: call one of its tools, $tools->mcp->radius->members_list([...args]). api("mcp__radius") shows them.', $called['error']['message']);
+    }
+
+    /** `api(...)` crosses to the host with its arguments as a list; named arguments are one search. */
+    public function testApiAsksTheHostWithItsArguments(): void
+    {
+        $result = $this->script('return [api("github", ["query" => "release"]), api(query: "x")];', [], globals: ['api' => static fn (array $args): string => (string) json_encode($args)]);
+
+        $this->assertTrue($result['ok'], json_encode($result));
+        $this->assertSame(['["github",{"query":"release"}]', '[{"query":"x"}]'], $result['value']);
     }
 
     public function testAnOversizedStoreValueSaysWhatTheStoreIsFor(): void
@@ -541,9 +589,9 @@ final class CodemodeTest extends TestCase
         $this->assertSame([['id' => 'm'], ['name' => 'ns', 'tools' => []]], $result['value']);
         $this->assertSame([['chat', 'p', 'm']], $asked, 'the arguments cross as a list');
 
-        $missing = $this->script('return $models->generate_images();');
+        $missing = $this->script('return $models->images();');
         $this->assertFalse($missing['ok']);
-        $this->assertStringContainsString('$models->generate_images() does not exist. Did you mean $models->generateImages()?', $missing['error']['message']);
+        $this->assertStringContainsString('$models->images() does not exist. Did you mean $models->generateImages()?', $missing['error']['message']);
     }
 
     public function testAToolIsReachableUnderItsRawNameToo(): void

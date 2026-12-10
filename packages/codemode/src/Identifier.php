@@ -23,7 +23,7 @@ final class Identifier
      * The public methods of `__CodemodeTools` in `Runtime/child.php`, lowercased —
      * `CodemodeTest` checks the two lists agree.
      */
-    public const array TOOLS_METHODS = ['__construct', '__call', 'has'];
+    public const array TOOLS_METHODS = ['__construct', '__call', '__get', '__isset', 'has', '__codemoderesolve', '__codemodecall', '__codemodemembers', '__codemodenamespace', '__codemodemissing'];
 
     public static function of(string $name): string
     {

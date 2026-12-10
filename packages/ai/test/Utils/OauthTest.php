@@ -14,6 +14,7 @@ use Pig\Ai\Utils\Oauth\DeviceCode;
 use Pig\Ai\Utils\Oauth\GithubCopilot;
 use Pig\Ai\Utils\Oauth\OauthError;
 use Pig\Ai\Utils\Oauth\Pkce;
+use Pig\Ai\Utils\Oauth\GoogleAiUltra;
 use Pig\Ai\Utils\Oauth\OauthProvider;
 use Pig\Async\AbortController;
 use Pig\Async\Async;
@@ -507,8 +508,14 @@ final class OauthTest extends TestCase
         // an unhandled `match`, which is the point of there being no `default`; a provider an
         // extension brings is an `OauthFlow` and never reaches this enum.
         foreach (OauthProvider::cases() as $provider) {
-            $this->assertTrue($provider->available(), $provider->value);
+            if ($provider !== OauthProvider::GoogleAiUltra) {
+                $this->assertTrue($provider->available(), $provider->value);
+            }
         }
+
+        // The Google AI Ultra plan needs a client Google approved for the app, and pig has none of
+        // its own yet: offered only with one named in the environment.
+        $this->assertSame(GoogleAiUltra::client() !== null, OauthProvider::GoogleAiUltra->available());
     }
 
     public function testEveryProviderHasAName(): void

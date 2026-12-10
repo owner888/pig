@@ -22,6 +22,7 @@ use Pig\Ai\Utils\Oauth\GithubCopilot;
 use Pig\Ai\Utils\Oauth\OauthError;
 use Pig\Ai\Utils\Oauth\OpenAiChatGpt;
 use Pig\Ai\Utils\Oauth\OpenAiCodex;
+use Pig\Ai\Utils\Oauth\GoogleAiUltra;
 use Pig\Ai\Utils\Oauth\KimiCoding;
 use Pig\Ai\Utils\Oauth\OauthProvider;
 use Pig\Async\AbortSignal;
@@ -186,7 +187,7 @@ final class Auth
                 foreach ($value as $key => $inner) {
                     $walk($inner, (string) $key);
                 }
-            } elseif (is_string($value) && !in_array($field, ['type', 'enterpriseUrl', 'projectId', 'email', 'accountId', 'clientId'], true)
+            } elseif (is_string($value) && !in_array($field, ['type', 'enterpriseUrl', 'projectId', 'email', 'accountId', 'clientId', 'kty', 'crv'], true)
                 && !str_starts_with($value, '$') && !str_starts_with($value, '!') && preg_match('/\s/', $value) !== 1) {
                 $secrets[] = $value;
             }
@@ -355,6 +356,8 @@ final class Auth
             is_array($entry['availableClassifierModelIds'] ?? null) && array_is_list($entry['availableClassifierModelIds'])
                 && array_filter($entry['availableClassifierModelIds'], is_string(...)) === $entry['availableClassifierModelIds']
                 ? $entry['availableClassifierModelIds'] : null,
+            is_array($entry['dpopKey'] ?? null) ? array_filter($entry['dpopKey'], is_string(...)) : null,
+            self::text($entry, 'dpopNonce'),
         );
     }
 
@@ -753,6 +756,8 @@ final class Auth
                 'clientId' => $credentials->clientId,
                 'scopes' => $credentials->scopes,
                 'availableClassifierModelIds' => $credentials->availableClassifierModelIds,
+                'dpopKey' => $credentials->dpopKey,
+                'dpopNonce' => $credentials->dpopNonce,
             ],
             static fn (mixed $value): bool => $value !== null,
         );
@@ -952,6 +957,7 @@ final class Auth
                     ($getDeviceId ?? ($this->settings === null ? null : $this->settings->getOrCreateDeviceId(...)))?->__invoke(),
                 ),
                 OauthProvider::KimiCoding => (new KimiCoding())->login($onAuth, $signal),
+                OauthProvider::GoogleAiUltra => (new GoogleAiUltra())->login($onAuth, $onPrompt, $onProgress, $signal),
             };
         }
 

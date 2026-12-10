@@ -1197,6 +1197,9 @@ final class BuiltinCatalog
             'anthropic-messages' => 'https://api.fireworks.ai/inference',
             'openai-completions' => 'https://api.fireworks.ai/inference/v1',
         ]],
+        // The Google AI Ultra plan's Interactions API (`Providers\GoogleInteractions`), signed in with
+        // pig's own Google client (`Utils\Oauth\GoogleAiUltra`).
+        'google-ai-ultra' => [self::GOOGLE_AI_ULTRA_MODELS, ['google-interactions' => 'https://generativelanguage.googleapis.com/v1beta']],
         'huggingface' => [self::HUGGINGFACE_MODELS, ['openai-completions' => 'https://router.huggingface.co/v1']],
         // "Kimi Coding uses Chat Completions, the same protocol as the official Kimi Code client"
         // (upstream #10720) — a `models.json` override of this base URL must include `/v1`.
@@ -1602,6 +1605,22 @@ final class BuiltinCatalog
         'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.0698, 1.32, 0.0, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3-Flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.0399, 0.0784, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
+    ];
+
+    /**
+     * Upstream's `catalog/providers/google-ai-ultra.ts`, by hand as upstream's is: "Google AI Ultra
+     * plan models, served by the Interactions API on the user's plan quota. The plan has no model
+     * list endpoint, so the partner docs require this fixed list. Usage is covered by the plan: no
+     * cost. Thinking levels per the partner docs: Neon and Hydrogen low..xhigh, Carbon low..high,
+     * Flash-Lite minimal..high."
+     *
+     * @var array<string, array<int|string, mixed>>
+     */
+    private const array GOOGLE_AI_ULTRA_MODELS = [
+        'gemini-3.5-flash-lite' => ['Gemini 3.5 Flash-Lite', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'gemini-4-carbon' => ['Gemini 4 Carbon', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
+        'gemini-4-hydrogen' => ['Gemini 4 Hydrogen', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'gemini-4-neon' => ['Gemini 4 Neon', 1_048_576, 65_536, true, true, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
     ];
 
     /**
@@ -2905,7 +2924,7 @@ final class BuiltinCatalog
             Api::OpenAiCompletions => self::completionsCompat($provider, $baseUrl, $id, $own instanceof OpenAiCompat ? $own : null),
             Api::AnthropicMessages => AnthropicMessagesCompat::forBuiltIn($provider, $id, $own instanceof AnthropicMessagesCompat ? $own : null),
             Api::OpenAiResponses => self::responsesCompat($provider, $id, $own instanceof OpenAiCompat ? $own : null),
-            Api::GoogleGenerativeAi => null,
+            Api::GoogleGenerativeAi, Api::GoogleInteractions => null,
         };
         $direct = self::supportsDirectReasoningEffort($api, $provider, $baseUrl, $id, $api === Api::AnthropicMessages ? $own : $compat);
 
@@ -2977,6 +2996,7 @@ final class BuiltinCatalog
             // `deepseekCompat`.
             'deepseek' => new OpenAiCompat(reasoningContentOnAssistantMessages: true, thinkingFormat: 'deepseek'),
             'fireworks' => self::fireworksCompat($api, $id, $row),
+            'google-ai-ultra' => null,
             'huggingface' => new OpenAiCompat(developerRole: false),
             // `KIMI_OPENAI_COMPAT`, and `KIMI_K3_OPENAI_COMPAT` for the K3-style models: "Models whose
             // https://api.kimi.com/coding/v1/models entry reports effort levels and dynamic tool

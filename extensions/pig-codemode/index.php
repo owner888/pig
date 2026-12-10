@@ -26,6 +26,7 @@ use Pig\Ai\Utils\MessageJson;
 use Pig\Async\AbortSignal;
 use Pig\Async\Deferred;
 use Pig\Codemode\Declarations;
+use Pig\Codemode\Discovery;
 use Pig\Codemode\Identifier;
 use Pig\Codemode\CodemodeSandbox;
 use Pig\Codemode\Source;
@@ -119,160 +120,80 @@ return static function (ExtensionApi $pig): void {
         return $out;
     };
 
-    $declarationOf = static fn (\Pig\Ai\Tool $definition): array => ['name' => $definition->name, 'description' => $definition->description, 'inputSchema' => $definition->parameters, ...($definition->outputSchema !== null ? ['outputSchema' => $definition->outputSchema] : [])];
+    /**
+     * What a script sees of a tool — upstream's `toCodemodeDeclaration()`: its description followed
+     * by its prompt guidelines, "which the system prompt only has for declared tools".
+     *
+     * @param list<string> $guidelines
+     */
+    $declarationOf = static function (\Pig\Ai\Tool $definition, array $guidelines = []): array {
+        $bullets = array_values(array_filter(array_map(static fn (string $line): string => trim($line) === '' ? '' : '- ' . trim($line), $guidelines)));
+
+        return [
+            'name' => $definition->name,
+            'description' => $bullets === [] ? $definition->description : trim($definition->description) . "\n\n" . implode("\n", $bullets),
+            'inputSchema' => $definition->parameters,
+            ...($definition->outputSchema !== null ? ['outputSchema' => $definition->outputSchema] : []),
+        ];
+    };
+
+    /** @return array<string, list<string>> tool name => its prompt guidelines */
+    $guidelinesOf = static fn (): array => array_map(
+        static fn (array $tool): array => $tool['promptGuidelines'] ?? [],
+        array_column($pig->getAllTools(), null, 'name'),
+    );
 
     /** Every callable tool as a declaration, for `ALL_TOOLS` and the samples. */
-    $declarations = static function (?ExtensionToolContext $ctx) use ($agentTools, $declarationOf): array {
-        return array_values(array_map(static fn (array $one): array => $declarationOf($one['definition']), $agentTools($ctx)));
-    };
+    $declarations = static function (?ExtensionToolContext $ctx) use ($agentTools, $declarationOf, $guidelinesOf): array {
+        $guidelines = $guidelinesOf();
 
-    /** @return array<string, array<string, mixed>> tool name => its namespace, for the ones with one */
-    $namespaces = static function (?ExtensionToolContext $ctx = null) use ($agentTools): array {
-        return array_filter(array_map(static fn (array $one): ?array => $one['namespace'], $agentTools($ctx)), static fn (?array $namespace): bool => $namespace !== null);
+        return array_values(array_map(static fn (array $one): array => $declarationOf($one['definition'], $guidelines[$one['definition']->name] ?? []), $agentTools($ctx)));
     };
 
     /**
-     * Upstream's `prepareCodemodeLoadout()` listing: in `on` mode the callable tools without
-     * `direct` exposure — the model has the direct ones' schemas already — and in `only` mode
-     * every callable tool, because their declarations are hidden from the request. "Listing by
-     * exposure, not by the active set, keeps the codemode description unchanged when
-     * `tool_search` loads a tool." A `deferred` tool is listed by its namespace only.
-     */
-    $describe = static function (string $mode, ?ExtensionToolContext $ctx = null) use ($agentTools, $declarationOf, &$settings): string {
-        $listed = [];
-        $namespaces = [];
-        $deferred = [];
-
-        foreach ($agentTools($ctx) as $name => $one) {
-            if ($mode === 'on' && $one['exposure'] === 'direct') {
-                continue;
-            }
-
-            $listed[] = $declarationOf($one['definition']);
-
-            if ($one['namespace'] !== null) {
-                $namespaces[$name] = $one['namespace'];
-            }
-
-            if ($one['exposure'] === 'deferred') {
-                $deferred[$name] = true;
-            }
-        }
-
-        $budget = $settings?->get('codemode.inlineBudget');
-
-        return CodemodeDescription::build($listed, $namespaces, $deferred, is_int($budget) && $budget >= 0 ? $budget : CodemodeDescription::DEFAULT_INLINE_BUDGET);
-    };
-
-    /**
-     * A declared tool's description followed by how a script calls it — upstream's
-     * `describeScriptCall()`, the `on` mode's half: the model is told, on the tool it already
-     * knows, that a script can call it too. The arguments are the tool's own parameters, so they
-     * are not repeated; what a call resolves to is upstream's `describeOutput()` of the tool's
-     * output schema — "a string" without one, the field list for an object (`bash`'s
-     * `{ output, truncated, full_output_path?, full_output_error?, exit_code, wall_time_seconds }`), each variant's
-     * fields for a union of objects, the type when it holds no object shape, and otherwise a pointer to
-     * `describe_tool()`: the whole type of a large schema would go out with every request (#11501).
-     */
-    // Upstream's `followRef()` (#11850): the subschema a chain of local `$ref`s names in `$root`, so
-    // an MCP output schema with its models in `$defs` still shows field names. A remote, missing or
-    // cyclic reference stops at the schema holding it.
-    $followRef = static function (mixed $schema, mixed $root): mixed {
-        $seen = [];
-
-        while (is_array($schema) && is_string($schema['$ref'] ?? null) && !isset($seen[$schema['$ref']])) {
-            $target = Declarations::resolveSchemaRef($schema['$ref'], $root);
-
-            if ($target === null) {
-                break;
-            }
-
-            $seen[$schema['$ref']] = true;
-            $schema = $target;
-        }
-
-        return $schema;
-    };
-    // Upstream's `describeFields()`: an object schema's field names, an object-typed field's own
-    // `$depth` levels deep, and a `const` field's value (`{ action: "start", id }`); null otherwise.
-    // Local `$ref`s resolve against `$root`.
-    $describeFields = static function (mixed $schema, mixed $root, int $depth) use (&$describeFields, $followRef): ?string {
-        $schema = $followRef($schema, $root);
-
-        if (!is_array($schema) || ($schema['type'] ?? null) !== 'object' || !is_array($schema['properties'] ?? null)) {
-            return null;
-        }
-
-        $required = is_array($schema['required'] ?? null) ? $schema['required'] : [];
-        $fields = [];
-
-        foreach ($schema['properties'] as $name => $field) {
-            $resolved = $followRef($field, $root);
-            $nested = is_array($resolved) && array_key_exists('const', $resolved)
-                ? json_encode($resolved['const'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
-                : ($depth > 0 ? $describeFields($field, $root, $depth - 1) : null);
-            $fields[] = $name . (in_array((string) $name, $required, true) ? '' : '?') . ($nested !== null && $nested !== '' ? ": {$nested}" : '');
-        }
-
-        return '{ ' . implode(', ', $fields) . ' }';
-    };
-    // Upstream's `describeUnionFields()`: each variant's fields, when every variant of an
-    // `anyOf` / `oneOf` is an object.
-    $describeUnionFields = static function (mixed $schema, mixed $root) use ($describeFields, $followRef): ?string {
-        $schema = $followRef($schema, $root);
-        $variants = is_array($schema) ? ($schema['anyOf'] ?? $schema['oneOf'] ?? null) : null;
-
-        if (!is_array($variants) || $variants === []) {
-            return null;
-        }
-
-        $described = array_map(static fn (mixed $variant): ?string => $describeFields($variant, $root, 0), array_values($variants));
-
-        return in_array(null, $described, true) ? null : implode(' | ', $described);
-    };
-    $describeOutput = static function (string $name, ?array $schema) use ($describeFields, $describeUnionFields): string {
-        $type = $schema === null ? 'string' : Declarations::schemaToType($schema);
-
-        if ($type === 'string') {
-            return 'a string';
-        }
-
-        $fields = $describeFields($schema, $schema, 1) ?? $describeUnionFields($schema, $schema);
-
-        if ($fields !== null) {
-            return "`{$fields}`";
-        }
-
-        // Upstream inlines a type that renders on one line. pig's PHPDoc types are always one line,
-        // so the line upstream draws is drawn where it falls: an object shape (`array{…}`) is what
-        // TypeScript renders over several lines, with a line per field.
-        if (!str_contains($type, 'array{')) {
-            return "`{$type}`";
-        }
-
-        return 'a value; `describe_tool(' . json_encode($name, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . ')` shows its type';
-    };
-    $describeScriptCall = static fn (AgentTool $tool): string => trim($tool->definition()->description)
-        . "\n\nCodemode: `\$tools->" . Identifier::of($tool->definition()->name) . '([...])` resolves to '
-        . $describeOutput($tool->definition()->name, $tool->definition()->outputSchema) . '.';
-
-    /**
-     * Upstream's `isNamespaceName()` (24382bedd): "Whether `query` names the namespace: its name or one
-     * of its aliases, as written or as the same script identifier (`dev-radius` and `dev_radius` are
-     * both `dev_radius`)." Aliases replaced the rule that took the part after a name's last `__`.
+     * Upstream's `createDiscoveryGlobals()` catalog: the script's nested tools with the names of
+     * their namespaces, and those namespaces. "The catalog is built on the first call, so scripts
+     * that look nothing up do not pay for it."
      *
-     * @param array{name: string, aliases?: list<string>} $namespace
+     * @return Closure(): array{tools: list<array<string, mixed>>, namespaces: list<array<string, mixed>>}
      */
-    $isNamespaceName = static function (array $namespace, string $query): bool {
-        $queryId = Identifier::of($query);
+    $catalogOf = static function (ExtensionToolContext $ctx) use ($agentTools, $declarationOf, $guidelinesOf): Closure {
+        $catalog = null;
 
-        foreach ([$namespace['name'], ...($namespace['aliases'] ?? [])] as $name) {
-            if ($name === $query || Identifier::of($name) === $queryId) {
-                return true;
+        return static function () use (&$catalog, $ctx, $agentTools, $declarationOf, $guidelinesOf): array {
+            if ($catalog !== null) {
+                return $catalog;
             }
-        }
 
-        return false;
+            $guidelines = $guidelinesOf();
+            $tools = [];
+            $namespaces = [];
+
+            foreach ($agentTools($ctx) as $name => $one) {
+                $namespace = $one['namespace'];
+
+                if ($namespace !== null) {
+                    $namespaces[$namespace['name']] ??= $namespace;
+                }
+
+                $tools[] = [...$declarationOf($one['definition'], $guidelines[$name] ?? []), 'namespace' => $namespace['name'] ?? null];
+            }
+
+            return $catalog = ['tools' => $tools, 'namespaces' => array_values($namespaces)];
+        };
+    };
+
+    /**
+     * Upstream's `describeScriptCall()`: "A declared tool's description followed by how scripts
+     * call it and what the call resolves to, or undefined for a tool that resolves to its text,
+     * which the codemode tool's description says is the default. The arguments are the tool's
+     * declared parameters, so they are not repeated."
+     */
+    $describeScriptCall = static function (AgentTool $tool): ?string {
+        $output = Declarations::describeToolOutput($tool->definition()->name, $tool->definition()->outputSchema);
+
+        return $output === null ? null : trim($tool->definition()->description)
+            . "\n\nCodemode: `\$tools->" . Identifier::of($tool->definition()->name) . "([...])` resolves to {$output}.";
     };
 
     // ---- running a script -----------------------------------------------------------------------
@@ -285,8 +206,7 @@ return static function (ExtensionApi $pig): void {
     $execute = static function (string $toolCallId, array $params, ?AbortSignal $signal, ?Closure $onUpdate, ExtensionToolContext $ctx) use (
         $agentTools,
         $declarations,
-        $namespaces,
-        $isNamespaceName,
+        $catalogOf,
         $storeEntryType,
         $defaultMaxOutputTokens,
         $charsPerToken,
@@ -412,8 +332,7 @@ return static function (ExtensionApi $pig): void {
             }];
         }
 
-        $entry = static fn (string $name): array => ['name' => Identifier::of($name), 'description' => $samples[$name] ?? ''];
-        $allNames = array_keys($samples);
+        $catalog = $catalogOf($ctx);
 
         // ---- `$models`: upstream's `createModelGlobals()` -------------------------------------
 
@@ -742,90 +661,12 @@ return static function (ExtensionApi $pig): void {
         };
 
         $globals = [
-            'search_tools' => static function (array $args) use ($allNames, $samples, $namespaces, $entry, $declarations, $ctx, $isNamespaceName): array {
-                [$query, $options] = [$args[0] ?? null, is_array($args[1] ?? null) ? $args[1] : []];
-
-                if (!is_string($query)) {
-                    throw new RuntimeException('search_tools() expects a query string');
-                }
-
-                $limit = $options['limit'] ?? \Pig\Codemode\ToolSearch::DEFAULT_LIMIT;
-
-                if (!is_int($limit) || $limit <= 0) {
-                    throw new RuntimeException('search_tools() limit must be a positive integer');
-                }
-
-                $namespace = $options['namespace'] ?? null;
-
-                if ($namespace !== null && !is_string($namespace)) {
-                    throw new RuntimeException('search_tools() namespace must be a string');
-                }
-
-                $spaces = $namespaces($ctx);
-                $documents = [];
-
-                foreach ($declarations($ctx) as $declaration) {
-                    $space = $spaces[$declaration['name']] ?? null;
-
-                    if ($namespace !== null && ($space === null || !$isNamespaceName($space, $namespace))) {
-                        continue;
-                    }
-
-                    $documents[] = \Pig\Codemode\ToolSearch::document($declaration['name'], $declaration, $space['name'] ?? null, $space['description'] ?? null);
-                }
-
-                return array_map(static fn (array $m): array => $entry($m['name']), \Pig\Codemode\ToolSearch::rank($query, $documents, $limit));
-            },
-            'describe_tool' => static function (array $args) use ($allNames, $samples): ?string {
-                $name = $args[0] ?? null;
-
-                if (!is_string($name)) {
-                    throw new RuntimeException('describe_tool() expects a tool name');
-                }
-
-                foreach ($allNames as $candidate) {
-                    if ($candidate === $name || Identifier::of($candidate) === $name) {
-                        return $samples[$candidate];
-                    }
-                }
-
-                return null;
-            },
-            // Upstream's `describeNamespace()`: the namespace, its description and instructions,
-            // and the identifiers of its tools.
-            'describe_namespace' => static function (array $args) use ($allNames, $namespaces, $isNamespaceName, $ctx): ?array {
-                $name = $args[0] ?? null;
-
-                if (!is_string($name)) {
-                    throw new RuntimeException('describe_namespace() expects a namespace name');
-                }
-
-                $spaces = $namespaces($ctx);
-                $found = null;
-                $names = [];
-
-                foreach ($allNames as $tool) {
-                    $space = $spaces[$tool] ?? null;
-
-                    if ($space === null || !$isNamespaceName($space, $name)) {
-                        continue;
-                    }
-
-                    $found ??= $space;
-                    $names[] = Identifier::of($tool);
-                }
-
-                if ($found === null) {
-                    return null;
-                }
-
-                return [
-                    'name' => $found['name'],
-                    ...(isset($found['description']) && $found['description'] !== null && $found['description'] !== '' ? ['description' => $found['description']] : []),
-                    ...(isset($found['instructions']) && $found['instructions'] !== null && $found['instructions'] !== '' ? ['instructions' => $found['instructions']] : []),
-                    'tools' => $names,
-                ];
-            },
+            // Upstream's discovery globals: `api()`, `search_tools()`, `describe_tool()` and
+            // `describe_namespace()` over one catalog (`Discovery`).
+            ...array_combine(Discovery::GLOBALS, array_map(
+                static fn (string $global): Closure => static fn (array $args): mixed => Discovery::discover($catalog(), $global, $args),
+                Discovery::GLOBALS,
+            )),
             'models.getModelsOfType' => static fn (array $args): array => array_map($modelInfo, $registry->getModelsOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
             'models.getAvailableOfType' => static fn (array $args): array => array_map($modelInfo, $registry->getAvailableOfType($toModelType($args[0] ?? null), $toProvider($args[1] ?? null))),
             'models.getModelOfType' => static function (array $args) use ($registry, $toModelType, $modelInfo, $describeValue): ?array {
@@ -1249,13 +1090,25 @@ return static function (ExtensionApi $pig): void {
     // ---- registering ----------------------------------------------------------------------------
 
     /**
-     * Upstream's `prepareCodemodeLoadout()`: in `on` mode the declared tools that are callable say
-     * how a script calls them, and codemode lists the callable tools that are not `direct`; in
-     * `only` mode codemode lists every callable tool and the declarations of the active `direct`
-     * ones are hidden, so the model reaches them through scripts alone. The loadout is kept
-     * here, which is how a hidden tool is still reachable.
+     * The direct tools active when the last `codemode` section was written; null before the first.
+     * "Mode `only` hides only these, since the section lists no other (a direct MCP server
+     * connecting meanwhile, a tool activated during a run)."
+     *
+     * @var array<string, true>|null
      */
-    $prepareLoadout = static function (\Pig\CodingAgent\Tools\LoadoutView $loadout) use (&$view, $mode, $describe, $describeScriptCall): array {
+    $listed = null;
+
+    /**
+     * Upstream's `prepareCodemodeLoadout()` (1.9.0): how the codemode tool presents tools that are
+     * both declared and callable from scripts —
+     * - `on`: "the descriptions of those that do not resolve to their text say how scripts call
+     *   them and what the call resolves to; the `codemode` section lists only tools without
+     *   `direct` exposure";
+     * - `only`: "requests leave out the declarations of active `direct` tools; the `codemode`
+     *   section lists them."
+     * The loadout is kept here, which is how a hidden tool is still reachable.
+     */
+    $prepareLoadout = static function (\Pig\CodingAgent\Tools\LoadoutView $loadout) use (&$view, &$listed, $mode, $describeScriptCall): array {
         $view = $loadout;
         $callable = [];
 
@@ -1275,23 +1128,58 @@ return static function (ExtensionApi $pig): void {
                 continue;
             }
 
-            if ($mode() === 'on') {
-                $descriptions[$name] = $describeScriptCall($tool);
-            } elseif ($loadout->getExposure($name) === 'direct') {
-                $hidden[] = $name;
+            if ($mode() === 'only') {
+                if ($loadout->getExposure($name) === 'direct' && ($listed === null || isset($listed[$name]))) {
+                    $hidden[] = $name;
+                }
+            } elseif (($description = $describeScriptCall($tool)) !== null) {
+                $descriptions[$name] = $description;
             }
         }
 
-        $descriptions[CodemodeDescription::TOOL_NAME] = $describe($mode());
+        return $mode() === 'only' ? ['hiddenDeclarations' => $hidden] : ['descriptions' => $descriptions];
+    };
 
-        return ['descriptions' => $descriptions, 'hiddenDeclarations' => $hidden];
+    /**
+     * Upstream's `createCodemodeSection()`: "the namespaces of the tools scripts can call, one line
+     * each, and the names of the other tools, with declarations within `budget` (estimated
+     * tokens). It lists the tools without `direct` exposure; with mode `only` also the active
+     * `direct` tools, with their declarations whatever the budget, since requests leave those out.
+     * Deferred tools are not named, but their namespaces are listed. [...] Listing by exposure,
+     * not by the active set, keeps the section unchanged when `tool_search` loads a tool."
+     *
+     * @param list<array<string, mixed>> $tools  `getAllTools()`
+     * @param array<string, true>        $active
+     */
+    $section = static function (array $tools, array $active, string $mode, int $budget) use ($declarationOf): ?string {
+        $hidden = static fn (array $tool): bool => $mode === 'only' && $tool['exposure'] === 'direct' && isset($active[$tool['name']]);
+        $listedTools = array_values(array_filter($tools, static fn (array $tool): bool => in_array($tool['exposure'], ['codemode', 'deferred'], true) || $hidden($tool)));
+        $namespaces = [];
+        $catalogTools = [];
+        $inline = [];
+
+        foreach ($listedTools as $tool) {
+            if (isset($tool['namespace']['name'])) {
+                $namespaces[$tool['namespace']['name']] ??= $tool['namespace'];
+            }
+
+            if ($hidden($tool)) {
+                $inline[$tool['name']] = true;
+            }
+
+            if ($tool['exposure'] !== 'deferred') {
+                $definition = new \Pig\Ai\Tool($tool['name'], $tool['description'], $tool['parameters'], outputSchema: $tool['outputSchema'] ?? null);
+                $catalogTools[] = [...$declarationOf($definition, $tool['promptGuidelines'] ?? []), 'namespace' => $tool['namespace']['name'] ?? null];
+            }
+        }
+
+        return Discovery::section(['tools' => $catalogTools, 'namespaces' => array_values($namespaces)], $budget, $inline);
     };
 
     $tool = new ToolDefinition(
         name: CodemodeDescription::TOOL_NAME,
         label: 'codemode',
-        // Replaced through `prepareLoadout` with the declarations of the callable tools.
-        description: CodemodeDescription::build([]),
+        description: CodemodeDescription::description(),
         parameters: [
             'type' => 'object',
             'properties' => ['code' => ['type' => 'string', 'description' => 'Raw PHP source. Top-level return works. May start with a `// @options: {"max_output_tokens": 1000}` line.']],
@@ -1319,5 +1207,31 @@ return static function (ExtensionApi $pig): void {
     $pig->on('session_start', static function () use ($pig, $tool, &$settings): void {
         $settings = $pig->getSettings();
         $pig->registerTool($tool);
+    });
+
+    // Upstream's `before_agent_start` handler: "While it is active, every prompt lists the tools
+    // and namespaces scripts can call in the `codemode` section, as they are when the prompt
+    // starts; pi appends the section when it changed."
+    $pig->on('before_agent_start', static function (\Pig\CodingAgent\Extensions\Events\BeforeAgentStartEvent $event) use ($pig, $mode, $section, &$listed, &$settings): void {
+        $active = array_fill_keys($pig->getActiveTools(), true);
+        $tools = $pig->getAllTools();
+        $listed = [];
+
+        foreach ($tools as $tool) {
+            if ($tool['exposure'] === 'direct' && isset($active[$tool['name']])) {
+                $listed[$tool['name']] = true;
+            }
+        }
+
+        $budget = $settings?->get('codemode.inlineBudget');
+        $text = isset($active[CodemodeDescription::TOOL_NAME])
+            ? $section($tools, $active, $mode(), is_int($budget) && $budget >= 0 ? $budget : CodemodeDescription::DEFAULT_INLINE_BUDGET)
+            : null;
+
+        if ($text !== null) {
+            $event->systemPromptOptions->sections[CodemodeDescription::TOOL_NAME] = $text;
+        } else {
+            unset($event->systemPromptOptions->sections[CodemodeDescription::TOOL_NAME]);
+        }
     });
 };

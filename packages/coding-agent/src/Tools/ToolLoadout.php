@@ -709,6 +709,8 @@ final class ToolLoadout
                 // Upstream's `...(definition.namespace ? { namespace } : {})` and the same for `reachesTools`.
                 ...($namespace === null ? [] : ['namespace' => $namespace]),
                 ...($annotations === null ? [] : ['annotations' => $annotations]),
+                // Upstream 1.9.0: "`pi.getAllTools()` reports each tool's `outputSchema`".
+                ...($definition->outputSchema === null ? [] : ['outputSchema' => $definition->outputSchema]),
                 'promptGuidelines' => $this->promptGuidelines($definition->name),
                 'sourceInfo' => $sourceInfo,
                 ...($reaches === null ? [] : ['reachesTools' => $reaches]),

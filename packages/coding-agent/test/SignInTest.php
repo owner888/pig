@@ -104,7 +104,8 @@ final class SignInTest extends TestCase
 
         $listed = $this->said();
 
-        foreach (OauthProvider::cases() as $provider) {
+        // Every sign-in pig can finish: the Google AI Ultra plan's needs a client (`available()`).
+        foreach (array_filter(OauthProvider::cases(), static fn (OauthProvider $p): bool => $p->available()) as $provider) {
             $this->assertStringContainsString($provider->value, $listed, $provider->value);
             $this->assertStringContainsString($provider->label(), $listed, $provider->label());
         }

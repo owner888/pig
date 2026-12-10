@@ -103,6 +103,7 @@ These variables are read by pig itself:
 | `PIG_SHARE_VIEWER_URL` | Override the gist viewer base URL `/share` prints with `sessionShareDestination: "gist"` (default `https://pigagent.dev/session/`) |
 | `PIG_SHARE_SERVER` | Where `/share` keeps encrypted sessions and `/unshare` deletes them (default `https://pigagent.dev`) |
 | `PIG_OAUTH_CALLBACK_HOST` | Address the OpenAI Codex sign-in callback server binds to (default `127.0.0.1`); the redirect still names `localhost` |
+| `PIG_GOOGLE_AI_ULTRA_CLIENT_ID`, `PIG_GOOGLE_AI_ULTRA_CLIENT_SECRET` | A Google `Desktop app` OAuth client approved for the Google AI Ultra plan, to sign in with in `/login`; pig has none approved of its own yet, and without both the sign-in is not offered |
 | `PIG_HARDWARE_CURSOR` | Set to `1` to show the hardware cursor when the `showHardwareCursor` setting is unset; see [Terminal setup](/docs/latest/terminal-setup) |
 | `PIG_CLEAR_ON_SHRINK` | Set to `1` to clear empty rows when the rendered content shrinks, when the `terminal.clearOnShrink` setting is unset |
 | `PIG_PROGRAM_STATUS` | `1` or `0` skips the OSC 7501 program-status query and assumes the terminal does or does not support it |

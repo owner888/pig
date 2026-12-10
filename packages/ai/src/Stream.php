@@ -16,6 +16,8 @@ use Pig\Ai\Providers\BedrockOptions;
 use Pig\Ai\Providers\Google;
 use Pig\Ai\Providers\GoogleOptions;
 use Pig\Ai\Providers\GoogleShared;
+use Pig\Ai\Providers\GoogleInteractions;
+use Pig\Ai\Providers\GoogleInteractionsOptions;
 use Pig\Ai\Providers\GoogleVertex;
 use Pig\Ai\Providers\GoogleVertexOptions;
 use Pig\Ai\Providers\Mistral;
@@ -201,6 +203,7 @@ final class Stream
             Api::OpenAiCodexResponses => (new OpenAiCodexResponses())->stream($model, $context, self::codex($options, $apiKey)),
             Api::GoogleGenerativeAi => (new Google())->stream($model, $context, self::google($model, $options, (string) $apiKey)),
             Api::GoogleVertex => (new GoogleVertex())->stream($model, $context, self::vertex($options, $apiKey)),
+            Api::GoogleInteractions => (new GoogleInteractions())->stream($model, $context, self::interactions($model, $options, (string) $apiKey)),
             Api::BedrockConverseStream => (new Bedrock())->stream($model, $context, self::bedrock($options, $apiKey)),
             Api::MistralConversations => (new Mistral())->stream($model, $context, self::mistral($options, (string) $apiKey)),
             // Still no `default`: this arm names the one case that is not a built-in, and the
@@ -488,6 +491,7 @@ final class Stream
             ),
             Api::GoogleGenerativeAi => self::gemini($model, $options, $base),
             Api::GoogleVertex => self::vertexSimple($model, $options, $base),
+            Api::GoogleInteractions => self::interactionsSimple($model, $options, $base),
             Api::BedrockConverseStream => self::bedrockSimple($model, $context, $options, $base),
             Api::AnthropicMessages => self::anthropicSimple($model, $context, $options, $base),
             Api::MistralConversations => self::mistralSimple($model, $options, $base),
@@ -710,6 +714,23 @@ final class Stream
     }
 
     /**
+     * Upstream's `streamSimple()` in `google-interactions.ts`: "Gemini 4 models cannot turn thinking
+     * off; clamping picks the nearest supported level" — `off` sends no level at all.
+     *
+     * @param array<string, mixed> $base `buildBaseOptions()` as named arguments
+     */
+    private static function interactionsSimple(Model $model, ?SimpleStreamOptions $options, array $base): GoogleInteractionsOptions
+    {
+        $level = $model->clampThinkingLevel($options?->reasoning?->value ?? 'off');
+
+        return new GoogleInteractionsOptions(
+            ...$base,
+            toolChoice: $options?->toolChoice,
+            thinkingLevel: $level === 'off' ? null : GoogleShared::resolveGoogleThinkingLevel($model, $level),
+        );
+    }
+
+    /**
      * Upstream's `streamSimple()` in `google-vertex.ts`: `gemini()`'s rules — the level clamped to the
      * model's own, `off` meaning thinking disabled, a level model sent a level and the rest a budget —
      * and the same shared `getGoogleBudget()`.
@@ -864,6 +885,15 @@ final class Stream
     }
 
     /** The key is resolved late; a caller's own Google options are otherwise kept whole. */
+    private static function interactions(Model $model, ?StreamOptions $options, string $apiKey): GoogleInteractionsOptions
+    {
+        $base = self::base($model, $options, $apiKey);
+
+        return $options instanceof GoogleInteractionsOptions
+            ? new GoogleInteractionsOptions(...$base, toolChoice: $options->toolChoice, thinkingLevel: $options->thinkingLevel)
+            : new GoogleInteractionsOptions(...$base);
+    }
+
     private static function google(Model $model, ?StreamOptions $options, string $apiKey): GoogleOptions
     {
         $base = self::base($model, $options, $apiKey);

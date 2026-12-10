@@ -109,6 +109,7 @@ final class ModelsTest extends TestCase
                     Api::BedrockConverseStream,
                     Api::AzureOpenAiResponses,
                     Api::OpenAiCodexResponses,
+                    Api::GoogleInteractions,
                 ],
                 $model->id . ' speaks ' . $model->api->value,
             );
@@ -299,6 +300,7 @@ final class ModelsTest extends TestCase
                 'cloudflare-workers-ai',
                 'deepseek',
                 'fireworks',
+                'google-ai-ultra',
                 'huggingface',
                 'kimi-coding',
                 'meta',

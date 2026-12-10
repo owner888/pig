@@ -130,6 +130,15 @@ final class CodemodeExtensionTest extends TestCase
         return null;
     }
 
+    /** The `codemode` prompt section a prompt starting now gets, or null. */
+    private static function section(StartedSession $started): ?string
+    {
+        $options = new \Pig\CodingAgent\Prompt\SystemPromptOptions();
+        Async::run(static fn () => $started->extensionRunner->emitBeforeAgentStart(['messageType' => 'user', 'prompt' => 'again'], $options));
+
+        return $options->sections['codemode'] ?? null;
+    }
+
     private function stop(StartedSession $started): void
     {
         Async::run(static fn () => $started->extensionRunner->emit(new SessionShutdownEvent()));
@@ -221,11 +230,14 @@ final class CodemodeExtensionTest extends TestCase
         // so its tools are there when the script runs. The first prompt did not wait for it.
         Async::run(static fn () => $started->extensionRunner->emitToolCall(new \Pig\CodingAgent\Extensions\Events\ToolCallEvent('codemode', 'call-1', ['code' => 'return $tools->mcp__fixture__echo(["text" => "hi"]);'])));
 
-        // Upstream's tool keeps one description; `prepareLoadout` is what lists the callable tools.
+        // Upstream 1.9.0: the tool keeps one description, and the `codemode` prompt section lists
+        // the namespaces and tools scripts can call.
         $codemode = $started->customTools->find('codemode');
-        $this->assertStringContainsString('## mcp__fixture', (string) self::declared($started, 'codemode'), "the server is a namespace in the catalog, by upstream's namespace name");
-        // Upstream's `codemode` exposure: listed by its namespace only, a script finds it with `search_tools()`.
-        $this->assertStringNotContainsString('$tools->mcp__fixture__echo(', (string) self::declared($started, 'codemode'));
+        $this->assertSame(\PigCodemode\CodemodeDescription::description(), self::declared($started, 'codemode'), 'the same description in every conversation');
+        $section = self::section($started);
+        $this->assertStringContainsString("Namespaces of tools scripts can call; a namespace is not a tool, api(\"<namespace>\") shows its tools:\n- mcp__fixture", (string) $section, "the server is a namespace in the section, by upstream's namespace name");
+        // Upstream's `codemode` exposure: listed by its namespace only, a script finds it with `api()`.
+        $this->assertStringNotContainsString('mcp__fixture__echo', (string) $section);
 
         // A script calls it and the result is the whole CallToolResult, which the script filters.
         $result = Async::run(static fn () => ($codemode->execute)('1', ['code' => '$r = $tools->mcp__fixture__echo(["text" => "hi"]); return strtoupper($r["content"][0]["text"]);'], null, null, $started->extensionRunner->toolContext('1')));
@@ -505,9 +517,9 @@ PHP);
         }
 
         $this->assertNotNull($read);
-        $this->assertStringEndsWith("\n\nCodemode: `\$tools->read([...])` resolves to a string.", $read->description, 'upstream\'s `on` mode: the declared tool says how a script calls it');
-        $codemode = $started->customTools->find('codemode');
-        $this->assertStringNotContainsString('### `read`', $codemode->description, 'in `on` mode the agent\'s own tools are not listed again');
+        $this->assertStringNotContainsString('Codemode:', $read->description, 'upstream 1.9.0: a tool that resolves to its text says nothing, text being the default');
+        $this->assertStringEndsWith('resolves to `{ output, truncated, full_output_path?, full_output_error?, exit_code, wall_time_seconds }`.', (string) self::declared($started, 'bash'), 'upstream\'s `on` mode: a tool that resolves to a value says how a script calls it');
+        $this->assertNull(self::section($started), 'in `on` mode the agent\'s own tools are not listed again, and there is nothing else to list');
         $this->stop($started);
 
         file_put_contents($this->home . '/settings.json', json_encode(['defaultTools' => ['+codemode'], 'codemode' => ['mode' => 'only']]));
@@ -519,8 +531,9 @@ PHP);
             $declared = $tool->definition()->description;
         }
 
-        $this->assertStringContainsString('### `read`', (string) $declared, 'and codemode lists what it hid');
-        $this->assertStringContainsString('### `bash`', (string) $declared);
+        $section = (string) self::section($started);
+        $this->assertStringContainsString('### `read`', $section, 'and the `codemode` section lists what it hid, with declarations whatever the budget');
+        $this->assertStringContainsString('### `bash`', $section);
 
         // The hidden tools are still callable: the extension kept the list the loadout handed it.
         file_put_contents($this->cwd . '/note.txt', "hidden but reachable\n");
@@ -635,7 +648,9 @@ PHP);
         $this->assertStringContainsString('"anthropic/claude-sonnet-4-6" is a chat model, not a classifier model.', $value['tries'][3]);
         $this->assertStringContainsString('context.questions.q is a "score" question, so criteria must list the levels', $value['tries'][4]);
         $this->assertStringContainsString('context.input must be a non-empty list of blocks, got null', $value['tries'][5]);
-        $this->assertStringContainsString('$models->Classify() does not exist. Did you mean $models->classify()?', $value['tries'][6]);
+        // Upstream 1.9.0: a member spelled like exactly one but for case is that member, so
+        // `Classify()` is `classify()` and fails as it would.
+        $this->assertStringContainsString('$models->classify() expects a classifier model as its first argument', $value['tries'][6]);
         $this->assertStringContainsString('context.images[0] must be an image block with base64 data and a mimeType, got a string', $value['tries'][7]);
         // The third argument of generateImages() (c863bdf1): only aspectRatio and size, as non-empty strings.
         $this->assertStringContainsString('$models->generateImages() expects an options array as its third argument, got a string.', $value['tries'][8]);
@@ -912,7 +927,7 @@ PHP));
         $this->assertSame('refs tool' . "\n\nCodemode: `\$tools->refs([...])` resolves to `{ structuredContent?: { rows, next? }, kind: \"table\" }`.", $descriptions['refs']);
 
         $this->assertSame('process tool' . "\n\nCodemode: `\$tools->process([...])` resolves to `{ action: \"start\", process } | { action: \"list\", processes, truncated? }`.", $descriptions['process']);
-        $this->assertSame('entries tool' . "\n\nCodemode: `\$tools->entries([...])` resolves to a value; `describe_tool(\"entries\")` shows its type.", $descriptions['entries']);
+        $this->assertSame('entries tool' . "\n\nCodemode: `\$tools->entries([...])` resolves to a value; `api(\"entries\")` shows its type.", $descriptions['entries']);
         $this->assertSame('count tool' . "\n\nCodemode: `\$tools->count([...])` resolves to `float`.", $descriptions['count']);
         $this->stop($started);
     }

@@ -137,7 +137,10 @@ final class ProviderRegistry
     {
         $out = [];
         foreach (OauthProvider::cases() as $flow) {
-            $out[$flow->value] = self::oauthFor($flow->value);
+            // A sign-in pig cannot finish is not offered: the Google AI Ultra plan's without a client.
+            if ($flow->available()) {
+                $out[$flow->value] = self::oauthFor($flow->value);
+            }
         }
         foreach (self::$providers as $provider) {
             if ($provider->oauth !== null) {

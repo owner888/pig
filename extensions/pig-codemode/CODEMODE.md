@@ -40,7 +40,8 @@ are cancelled.
 | `parallel([...])` | Run the closures' tool calls at the same time; answers their results in order, keys kept. One that throws makes `parallel()` throw. |
 | `parallel_settled([...])` | Like `parallel()`, but each result is `['ok' => true, 'value' => ...]` or `['ok' => false, 'error' => '...']`, so one failure does not stop the rest. |
 | `store($key, $value)` / `load($key)` | Keep small JSON values across `codemode` calls. See [Store values](#store-values). |
-| `ALL_TOOLS` | Every callable tool as `['name' => ..., 'description' => ...]`, including tools the description does not list. |
+| `api(...$args)` | Look up tool APIs. See [Find tools](#find-tools). |
+| `ALL_TOOLS` | Every callable tool as `['name' => ..., 'description' => ...]`, including tools the prompt does not list. |
 | `search_tools($query, ['limit' => 8, 'namespace' => ...])` | Rank callable tools by relevance (BM25, default limit 8). Answers `['name' => ..., 'description' => ...]` entries. |
 | `describe_tool($name)` | A tool's description and PHP declaration, or `null`. |
 | `describe_namespace($name)` | A namespace of tools (one MCP server) as `['name', 'description'?, 'instructions'?, 'tools' => [identifier, ...]]`, or `null`. Its name, its identifier form, or the part after its last `__` all find it. |
@@ -55,9 +56,13 @@ result, so the model can tell them apart; what `echo` wrote follows everything e
 
 Every tool the session can call is a method of `$tools`, named by its identifier: characters
 that are not valid in a PHP identifier become `_`, so the MCP tool `mcp__dev-radius__search`
-is `$tools->mcp__dev_radius__search([...])`. A tool named like a method of `$tools` (`has`) gets a
-trailing `_`: `$tools->has_([...])`. Each method takes one associative array with the
-tool's arguments.
+is `$tools->mcp__dev_radius__search([...])`. A name that differs from exactly one tool's only in
+case and punctuation calls that tool (`$tools->Bash()` is `$tools->bash()`), since models trained
+on other harnesses write such names. A namespace may be written as a member:
+`$tools->mcp__radius->members_list([...])` and `$tools->mcp->radius->members_list([...])` call
+`mcp__radius__members_list`; calling the namespace itself throws with what to call instead. A
+tool named like a method of `$tools` (`has`) gets a trailing `_`: `$tools->has_([...])`. Each
+method takes one associative array with the tool's arguments.
 
 What a call answers depends on the tool:
 
@@ -77,7 +82,8 @@ its fields. The arguments are checked against the tool's schema the way the mode
 calls are, so the message names the parameter. Use `parallel_settled()` to keep the results of
 the calls that succeed. Each call is a `tool_execution_*` event of its own with
 `parentToolCallId` set to the script's call, and its id is `<script call id>/<n>`.
-Calling a tool that does not exist throws an error naming the close matches.
+Calling a tool that does not exist throws an error naming the close matches and the `api()` call
+that shows what it may mean.
 
 ```php
 [$a, $b] = parallel([
@@ -89,19 +95,46 @@ return strlen($a) + strlen($b);
 
 Scripts call the tools other tools can call: the active `direct` ones and every `codemode` or
 `deferred` one, active or not (an MCP server's `codemode` and `deferred` tools are both).
-The `codemode` description lists tools with their PHP declarations, grouped by namespace (for
-example one MCP server). Tools with `deferred` exposure are listed by their namespace only, so the
-description stays the same while MCP servers connect. Listed declarations share a budget of
-3000 estimated tokens (`codemode.inlineBudget` in the settings). Scripts find the other tools
-with `search_tools()`, `describe_tool()`, `describe_namespace()`, or by filtering `ALL_TOOLS`.
+## Find tools
+
+The `codemode` tool's description stays the same. While the tool is active, the `codemode`
+section of the system prompt names the tools scripts can call and lists their namespaces (for
+example one MCP server) one line each. Tools with `deferred` exposure, which includes MCP tools
+with the default `codemode` exposure, are not named, but their namespaces are listed; MCP
+servers that have not connected yet are listed in the `mcp_servers` section. pig updates the
+section when a prompt starts. Declarations are listed only within `codemode.inlineBudget` in
+the settings (estimated tokens, default 0), except for the tools `only` mode hides from the
+model.
+
+Scripts look up APIs with `api(...)`, which answers in PHP declarations with array shapes. Each
+argument is one of:
+
+- a namespace, in any spelling (`mcp__github`, `github`, `GitHub`): its tools' signatures, or the
+  names of its tools when they would take more than about 6,000 characters;
+- a tool by name (`mcp__github__get_me`, `github.get_me`, `github->get_me`, or `get_me` for up to
+  five tools of that name): its whole description and signature;
+- `['query' => ..., 'namespace' => ..., 'limit' => ...]`: the best matches (default 6), the first
+  two as signatures and the rest one line each; within a namespace small enough to show whole,
+  the namespace;
+- `['namespace' => ...]`: the namespace;
+- any other string: a search for it.
+
+Signatures show the first sentence of a description, marked `…` when there is more (search hits
+show up to 600 characters whole), and parameter notes up to 120 characters; outputs in lists are
+shown two levels deep. Ask for everything at once:
+`return api('github', ['query' => 'latest release']);`. `search_tools()`, `describe_tool()`,
+`describe_namespace()` and `ALL_TOOLS` answer as before. Declarations in the `codemode` section,
+`api()`, `describe_tool()` and `ALL_TOOLS` carry the tools' prompt guidelines, since the system
+prompt rules only cover declared tools.
 
 `codemode.mode` in the settings decides how the model is shown the tools it already has:
 
-- `on` (the default): each declared tool's description ends with how a script calls it
-  (`Codemode: $tools->read([...]) resolves to a string.`), and the `codemode` description lists
-  only the tools the model cannot otherwise see.
+- `on` (the default): the description of each declared tool that answers a value ends with how a
+  script calls it and what the call answers (`Codemode: $tools->bash([...]) resolves to
+  ...`); tools that answer their text say nothing, as text is the default. The `codemode`
+  section lists only the tools the model cannot otherwise see.
 - `only`: the model is offered `codemode` alone — the other tools' declarations are left out of
-  the request and listed in the `codemode` description instead, so every call goes through a
+  the request and listed in the `codemode` section instead, so every call goes through a
   script.
 
 ## Models

@@ -26,6 +26,8 @@ enum Api: string
     case AzureOpenAiResponses = 'azure-openai-responses';
     /** The Responses API on ChatGPT's Codex backend (`Providers\OpenAiCodexResponses`), upstream's `openai-codex-responses`. */
     case OpenAiCodexResponses = 'openai-codex-responses';
+    /** Google's Interactions API on the Google AI Ultra plan (`Providers\GoogleInteractions`), upstream's `google-interactions`. */
+    case GoogleInteractions = 'google-interactions';
 
     /**
      * A protocol an extension brought: `Stream::start()` finds the implementation through
