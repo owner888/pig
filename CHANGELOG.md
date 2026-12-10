@@ -43,7 +43,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.71] - 2026-12-11
 
 ### New Features
 
@@ -65,6 +65,10 @@ Every release entry strictly follows upstream pi's format with version date and 
 - With `codemode.mode` `on`, only declared tools that answer a value end their description with what a script call answers; tools that answer their text (`read`, `edit`, `write`) no longer do.
 - A codemode script that writes a tool's or `$models` member's name in another case or punctuation (`$tools->Bash()`, `$models->Classify()`) calls the one it names, instead of failing with "Did you mean"; a missing tool's error points to `api()`.
 - `search_tools()` with `namespace` no longer ranks by the namespace's own text, which every tool in it shares, as upstream 1.9.0 fixed.
+
+### Fixed
+
+- Fixed intermittent missing system notifications and silent chimes in Web UI over HTTPS with multiple devices: `HttpServer::onSessionEvent()` now tags each `systemNotify` event with whether Web Push was actually dispatched for the connection's account (`pushed`), and `attention.js` suppresses the local Service Worker notification only when `pushed && pushing`, preventing a locked tablet's stale socket or another focused window from silencing a background browser tab. Also unlocked `AudioContext` on `pointerdown`/`keydown` gestures and resumed suspended contexts inside `chime()` so tabs that did not originate the prompt still play the completion sound.
 
 ## [2.0.70] - 2026-12-10
 
