@@ -90,11 +90,16 @@ final class WebPushTest extends TestCase
         $store->add('', ['endpoint' => 'https://fcm.googleapis.com/fcm/send/laptop', 'keys' => ['p256dh' => Base64Url::encode($laptop['public']), 'auth' => Base64Url::encode($laptopAuth)]], ['done' => 'Done']);
         $store->add('someone-else', ['endpoint' => 'https://fcm.googleapis.com/fcm/send/theirs', 'keys' => ['p256dh' => Base64Url::encode(P256::generate()['public']), 'auth' => Base64Url::encode(random_bytes(16))]]);
 
-        Async::run(function () use ($store): void {
-            $this->push($store)->toUser('', ['title' => 'Nightly', 'body' => '', 'tag' => 'pig-scheduled-t1'], static fn (array $labels): string => $labels['done'] ?? 'done');
+        $dispatched = false;
+        $empty = true;
+        Async::run(function () use ($store, &$dispatched, &$empty): void {
+            $dispatched = $this->push($store)->toUser('', ['title' => 'Nightly', 'body' => '', 'tag' => 'pig-scheduled-t1'], static fn (array $labels): string => $labels['done'] ?? 'done');
+            $empty = $this->push($store)->toUser('nobody', ['title' => 'Nightly', 'body' => '', 'tag' => 'pig-scheduled-t1']);
             Async::delay(0.05);
         });
 
+        $this->assertTrue($dispatched);
+        $this->assertFalse($empty);
         $this->assertCount(2, $this->sent);
         $byUrl = array_column(array_map(static fn (Request $r): array => [$r->url, $r], $this->sent), 1, 0);
         $this->assertSame(

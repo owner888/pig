@@ -2024,11 +2024,16 @@ final class HttpServer
     {
         $this->schedules->observe($managed, $event);
 
+        $pushedUsers = null;
+
         // An extension's `$ctx->ui->systemNotify()`: the pages bound to it say it themselves
-        // (`attention.js`); a phone whose page iOS has frozen hears it only this way.
+        // (`attention.js`); a phone whose page iOS has frozen hears it only this way. Each bound
+        // connection is told whether its account was pushed to (`event.pushed`), so a background
+        // page does not stay silent when another device (or a locked iPad's stale socket) kept
+        // `isLooking()` true and skipped the push.
         if (($event['type'] ?? null) === 'extension_ui_request' && ($event['method'] ?? null) === 'systemNotify') {
             $title = is_string($event['title'] ?? null) && $event['title'] !== '' ? $event['title'] : 'pig';
-            $this->pushAway(array_keys($managed->watchers), [
+            $pushedUsers = $this->pushAway(array_keys($managed->watchers), [
                 'title' => $title,
                 'body' => is_string($event['body'] ?? null) ? $event['body'] : '',
                 'tag' => $title,
@@ -2054,8 +2059,14 @@ final class HttpServer
                 continue;
             }
 
+            $perClient = $base;
+            if ($pushedUsers !== null) {
+                $user = $this->wsUsers[$connectionId] ?? new User('', '', true);
+                $perClient['event']['pushed'] = isset($pushedUsers[$user->id]);
+            }
+
             foreach (array_keys($tabIds) as $tabId) {
-                $line = $tabId === 'default' ? $base : [...$base, 'tabId' => $tabId];
+                $line = $tabId === 'default' ? $perClient : [...$perClient, 'tabId' => $tabId];
                 $key = "{$tabId}|{$toolCallId}";
 
                 // A running command's output is a snapshot each time: a page that is behind gets
@@ -2756,19 +2767,24 @@ final class HttpServer
     /**
      * Tell `$users` through their push services, each only when no page of theirs is being looked
      * at: one that is says it itself, and iOS takes a push that shows nothing as a reason to drop
-     * the subscription.
+     * the subscription. Returns the account ids that were actually pushed to.
      *
      * @param list<string> $users account ids ('' for the one password)
      * @param array{title: string, body: string, tag: string, cwd?: string|null, sessionFile?: string|null} $message
      * @param (Closure(array<string, string>): string)|null $body the body in a subscription's words, when it depends on them
+     * @return array<string, true>
      */
-    private function pushAway(array $users, array $message, ?Closure $body = null): void
+    private function pushAway(array $users, array $message, ?Closure $body = null): array
     {
+        $pushed = [];
+
         foreach (array_unique($users) as $user) {
-            if (!$this->isLooking($user)) {
-                $this->push->toUser($user, $message, $body);
+            if (!$this->isLooking($user) && $this->push->toUser($user, $message, $body)) {
+                $pushed[$user] = true;
             }
         }
+
+        return $pushed;
     }
 
     /** Whether a page of `$user`'s is being looked at right now. */

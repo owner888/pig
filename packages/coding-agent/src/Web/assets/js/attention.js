@@ -16,7 +16,9 @@
  * browser that allows it is also subscribed to Web Push (`/api/push/subscribe`), and the page tells
  * the server whether it is being looked at (`attention` over the socket). While nobody's page is,
  * the server sends what would have been shown through the browser's push service, and `sw.js` shows
- * it; a subscribed page then shows no system notification itself, so nothing is said twice.
+ * it; a subscribed page then skips its own system notification only when the server actually pushed
+ * (`pushed`), so nothing is said twice and a background page is not silenced when another device (or
+ * a locked tablet's stale socket) kept `isLooking()` true.
  *
  * What sets it off is an extension's `$ctx->ui->systemNotify()` (`examples/extensions/
  * system-notify.php` on a turn settling): the page decides only how to say it.
@@ -49,15 +51,20 @@ function register() {
 /** Whether the person is looking at something other than this page. */
 export const away = () => document.hidden || !document.hasFocus();
 
+/** Unlock or resume the page's AudioContext from any user gesture so chimes play even when prompts were sent from another device. */
+function unlockAudio() {
+  try {
+    audio ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume().catch(() => {});
+  } catch {}
+}
+
 /**
  * Call from something the person did (sending a message): browsers let a page start sound, and
  * ask for notifications, only from a gesture.
  */
 export function primeAttention() {
-  try {
-    audio ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.state === "suspended") audio.resume();
-  } catch {}
+  unlockAudio();
   if (canNotify() && Notification.permission === "default") {
     Notification.requestPermission()
       .then((answer) => answer === "granted" && subscribePush())
@@ -71,21 +78,22 @@ export function onPushOpen(fn) {
 }
 
 /** Tell the person. Nothing happens when they are on the page already. */
-export function notifyAway({ title, body, onOpen }) {
+export function notifyAway({ title, body, onOpen, pushed = false }) {
   if (!away()) return;
   unseen++;
   document.title = `(${unseen}) ✓ ${document.title.replace(MARK, "")}`;
   dot(true);
   chime();
-  showNotification({ title, body, tag: title, onOpen });
+  showNotification({ title, body, tag: title, onOpen, pushed });
 }
 
 /**
  * A system notification, if the browser allows it and the person said yes; the one way the page
- * shows one (`WebNotificationTest`). `onOpen` runs in this page when it is clicked.
+ * shows one (`WebNotificationTest`). `onOpen` runs in this page when it is clicked. Skipped only
+ * when the server already pushed this event AND this browser is subscribed (`pushed && pushing`).
  */
-export function showNotification({ title, body, tag, onOpen }) {
-  if (!canNotify() || Notification.permission !== "granted" || pushing) return;
+export function showNotification({ title, body, tag, onOpen, pushed = pushing }) {
+  if (!canNotify() || Notification.permission !== "granted" || (pushed && pushing)) return;
   const id = ++lastId;
   if (onOpen) opens.set(id, onOpen);
   register()
@@ -101,22 +109,27 @@ function clear() {
 }
 
 function chime() {
-  if (!audio || audio.state !== "running") return;
-  try {
-    const now = audio.currentTime;
-    const gain = audio.createGain();
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(0.15, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
-    gain.connect(audio.destination);
-    for (const [freq, at] of [[880, 0], [1320, 0.12]]) {
-      const osc = audio.createOscillator();
-      osc.frequency.value = freq;
-      osc.connect(gain);
-      osc.start(now + at);
-      osc.stop(now + at + 0.2);
-    }
-  } catch {}
+  if (!audio) return;
+  const play = () => {
+    if (audio.state !== "running") return;
+    try {
+      const now = audio.currentTime;
+      const gain = audio.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.15, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.35);
+      gain.connect(audio.destination);
+      for (const [freq, at] of [[880, 0], [1320, 0.12]]) {
+        const osc = audio.createOscillator();
+        osc.frequency.value = freq;
+        osc.connect(gain);
+        osc.start(now + at);
+        osc.stop(now + at + 0.2);
+      }
+    } catch {}
+  };
+  if (audio.state === "running") play();
+  else if (audio.state === "suspended") audio.resume().then(play).catch(() => {});
 }
 
 async function dot(on) {
@@ -201,5 +214,8 @@ if (canNotify()) {
   onLocaleChanged(subscribe);
 }
 
+for (const event of ["pointerdown", "keydown"]) {
+  window.addEventListener(event, unlockAudio, { capture: true, passive: true });
+}
 window.addEventListener("focus", clear);
 document.addEventListener("visibilitychange", clear);

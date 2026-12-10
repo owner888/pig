@@ -31,6 +31,8 @@ final class WebNotificationTest extends TestCase
         $attention = (string) file_get_contents($js . '/attention.js');
         $this->assertStringContainsString('register("/assets/js/sw.js")', $attention);
         $this->assertStringContainsString('export function showNotification(', $attention);
+        $this->assertStringContainsString('pushed && pushing', $attention);
+        $this->assertStringContainsString('"pointerdown"', $attention);
         $this->assertStringContainsString('notificationclick', (string) file_get_contents($js . '/sw.js'));
     }
 }

@@ -453,7 +453,11 @@ So the server says it, through the browser's push service, which wakes the servi
   again on every load and language change, with the words a scheduled run's status reads as in
   that browser's language — the server has no translations. Over the socket it says whether it is
   being looked at (`{type: "attention", looking}`), on focus, blur, `visibilitychange`, `pagehide`
-  and every reconnect. A subscribed page shows no system notification itself.
+  and every reconnect. A subscribed page skips its own system notification only when the server
+  reports it actually pushed that event (`event.pushed === true`), so a background page still shows
+  a local notification if another device (or a locked tablet before `SILENT_LIMIT`) kept
+  `isLooking()` true. `AudioContext` is unlocked on any `pointerdown`/`keydown` gesture (and resumed
+  if suspended) so chimes still play when prompts are sent from another device.
 - **The server** (`HttpServer::pushAway()`): an extension's `systemNotify()` from a child goes to the
   accounts whose pages were bound to it (`ManagedSession::$watchers`, kept after they detach: iOS's
   frozen page is closed for its silence, and the turn is still theirs); a scheduled run that is

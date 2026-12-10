@@ -2665,7 +2665,7 @@ import { Workspace } from "./components/Workspace.js";
       // An extension's `$ctx->ui->systemNotify()`: for someone looking elsewhere (`attention.js`).
       if (req.method === "systemNotify") {
         const tab = T();
-        notifyAway({ title: req.title || "pig", body: req.body || "", onOpen: tab ? () => openTab(tab) : null });
+        notifyAway({ title: req.title || "pig", body: req.body || "", pushed: req.pushed === true, onOpen: tab ? () => openTab(tab) : null });
         return;
       }
       if (req.method === "notify") {

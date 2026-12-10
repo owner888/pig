@@ -42,18 +42,19 @@ final class WebPush
     }
 
     /**
-     * Send `$message` to every browser of `$user`'s, without waiting.
+     * Send `$message` to every browser of `$user`'s, without waiting. Returns whether the account
+     * had any subscription to send to.
      *
      * @param array{title: string, body: string, tag: string, cwd?: string|null, sessionFile?: string|null} $message
      * @param (Closure(array<string, string>): string)|null $body the body in each browser's own words
      *        (`PushStore::add()`'s labels), in place of `$message`'s
      */
-    public function toUser(string $user, array $message, ?Closure $body = null): void
+    public function toUser(string $user, array $message, ?Closure $body = null): bool
     {
         $subscriptions = $this->store->of($user);
 
         if ($subscriptions === []) {
-            return;
+            return false;
         }
 
         foreach ($subscriptions as $subscription) {
@@ -68,6 +69,8 @@ final class WebPush
                 }
             });
         }
+
+        return true;
     }
 
     /**

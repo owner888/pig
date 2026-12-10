@@ -2543,18 +2543,20 @@ final class WebModeTest extends TestCase
             $this->wsSend($ws, ['type' => 'start_session', 'cwd' => $this->cwd, 'sessionFile' => 'n.jsonl']);
             $this->wsCollect($ws, static fn (array $m) => $m['type'] === 'session_bound');
 
-            // Looked at: the page says it itself.
+            // Looked at: the page says it itself, and `event.pushed` is false.
             $this->wsSend($ws, ['type' => 'rpc_command', 'command' => ['type' => 'prompt', 'message' => 'notify: one', 'id' => 'p1']]);
-            $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'systemNotify');
+            $one = $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'systemNotify');
             $this->wsCollect($ws, static fn () => false, timeout: 0.2);
             $this->assertSame([], $sent, 'nothing is pushed while the page is looked at');
+            $this->assertFalse($one[count($one) - 1]['event']['pushed']);
 
             // Left — another app, a locked phone: pushed, to the push service, as this server.
             $this->wsSend($ws, ['type' => 'attention', 'looking' => false]);
             $this->wsSend($ws, ['type' => 'rpc_command', 'command' => ['type' => 'prompt', 'message' => 'notify: two', 'id' => 'p2']]);
-            $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'systemNotify');
+            $two = $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'systemNotify');
             $this->wsCollect($ws, static fn () => false, timeout: 0.3);
 
+            $this->assertTrue($two[count($two) - 1]['event']['pushed']);
             $this->assertCount(1, $sent);
             $this->assertSame('https://fcm.googleapis.com/fcm/send/abc', $sent[0]->url);
             $this->assertStringStartsWith('vapid t=', $sent[0]->headers['Authorization']);
@@ -2562,6 +2564,19 @@ final class WebModeTest extends TestCase
             $this->assertSame('aes128gcm', $sent[0]->headers['Content-Encoding']);
             $this->assertStringNotContainsString('two', (string) $sent[0]->body, 'the push service sees ciphertext');
 
+            // A second device still counts as looking (e.g. a locked tablet before SILENT_LIMIT):
+            // push is skipped, and the background page is told `pushed: false` so it falls back
+            // to its own Service Worker notification instead of playing only the chime.
+            $other = $this->wsConnect($port);
+            $this->wsSend($other, ['type' => 'attention', 'looking' => true]);
+            $this->wsSend($ws, ['type' => 'rpc_command', 'command' => ['type' => 'prompt', 'message' => 'notify: three', 'id' => 'p3']]);
+            $three = $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'systemNotify');
+            $this->wsCollect($ws, static fn () => false, timeout: 0.2);
+
+            $this->assertCount(1, $sent, 'no second push while another socket is looking');
+            $this->assertFalse($three[count($three) - 1]['event']['pushed']);
+
+            fclose($other);
             fclose($ws);
             $server->stop();
         });

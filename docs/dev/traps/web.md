@@ -25,6 +25,7 @@ The page, the WebSocket, tabs, login, the terminal drawer, the service. Moved ou
 - [`pig web restart` reset a `0.0.0.0` daemon back to `127.0.0.1`](#pig-web-restart-reset-a-0000-daemon-back-to-127001)
 - [Over a lossy tunnel, `get_messages: no answer in 30s` looped forever](#over-a-lossy-tunnel-get_messages-no-answer-in-30s-looped-forever)
 - [A pinch zoom left empty space under the prompt for good](#a-pinch-zoom-left-empty-space-under-the-prompt-for-good)
+- [Over HTTPS with multiple devices, background tabs sometimes only chimed or stayed silent](#over-https-with-multiple-devices-background-tabs-sometimes-only-chimed-or-stayed-silent)
 
 ## A failed LLM send in Web mode showed no error at all (the error was swallowed)
 
@@ -491,5 +492,29 @@ floating input bar and raised the prompt by it — and kept that lift in `localS
 
 **Rule**: `fit()` does nothing while `vv.scale > 1`; a zoom is neither a keyboard nor a bar. A lift
 already stored by one stays until `pig_bar_lift` is removed from that browser's storage.
+
+## Over HTTPS with multiple devices, background tabs sometimes only chimed or stayed silent
+
+**Symptom**: on a Tailscale HTTPS domain with multiple devices (e.g. a desktop browser in the
+background and a locked iPad), `systemNotify()` sometimes popped a system notification, sometimes
+only played the chime, and sometimes played neither sound nor notification.
+
+**Cause**:
+1. `attention.js`'s `showNotification()` returned early whenever `pushing` was true (assuming Web
+   Push would deliver it), while `HttpServer::pushAway()` skipped Web Push whenever *any* open
+   socket of the account had `wsLooking === true` — including another window or a locked iPad whose
+   frozen socket stayed open until `SILENT_LIMIT` (60–85s). The background page chimed, skipped its
+   local notification, and the server skipped Web Push.
+2. `primeAttention()` only ran on `submitMessage()`, and `chime()` returned early when `AudioContext`
+   was `suspended`. A tab where the prompt was sent from another device (or whose audio context had
+   been suspended in the background) had no chime either.
+
+**Rule**: `HttpServer::onSessionEvent()` tags each `systemNotify` event with `pushed: true|false`
+per connection's account, and `showNotification()` only suppresses the local Service Worker
+notification when `pushed && pushing`. `unlockAudio()` unlocks/resumes `AudioContext` on any
+`pointerdown`/`keydown` gesture, and `chime()` resumes a suspended context before playing.
+
+Regression tests: `WebModeTest::testASystemNotifyIsPushedOnlyWhileNoPageIsLookedAt`,
+`WebNotificationTest::testNotificationsGoThroughTheServiceWorker`, `WebPushTest`.
 
 **Test**: `WebAutoFocusTest::testAPinchZoomIsNotTakenForTheIpadsBar`.
