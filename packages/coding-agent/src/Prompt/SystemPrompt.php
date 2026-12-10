@@ -68,8 +68,12 @@ final class SystemPrompt
      * @param list<string>           $tools
      * @param list<ContextFile>|null $contextFiles
      * @param list<Skill>            $skills
-     * @param array<string, string>  $toolSnippets
-     * @param list<string>           $toolGuidelines
+     * @param list<string>           $tools the declared tools in the order the prompt lists them —
+     *        upstream's `declaredTools`; a built-in speaks with `ToolSet`'s line and guidelines
+     * @param array<string, string>  $toolSnippets upstream's `toolSnippets`: a tool's line by name,
+     *        in place of the built-in's (`''` says nothing)
+     * @param array<string, list<string>> $toolGuidelines upstream's `toolGuidelines`: a tool's rules
+     *        by name, in place of the built-in's
      * @param 'read'|'bash'|'indirect'|null $skillReader the tool that loads a skill's file, as the
      *        skills hint names it; null leaves the skills out, as nothing could load them
      * @return array<string, string>
@@ -233,8 +237,8 @@ final class SystemPrompt
      * `buildSystemPromptSections()`, untagged because `sections()` tags them.
      *
      * @param list<string> $tools the built-ins
-     * @param array<string, string> $toolSnippets extension tools with something to say in the list, name => line
-     * @param list<string> $toolGuidelines rules those tools add
+     * @param array<string, string> $toolSnippets a tool's line by name, in place of the built-in's
+     * @param array<string, list<string>> $toolGuidelines a tool's rules by name, in place of the built-in's
      * @return array{0: string, 1: string, 2: string}
      */
     private static function instructions(array $tools, array $toolSnippets = [], array $toolGuidelines = []): array
@@ -252,8 +256,8 @@ final class SystemPrompt
             }
         }
 
-        // An extension's tool is not among the built-ins, and the list names it where upstream's
-        // registration order would: after them.
+        // A tool with a line that is not in `$tools` (a caller naming only the built-ins) comes
+        // after them.
         foreach ($toolSnippets as $name => $snippet) {
             if (!in_array((string) $name, $tools, true) && $snippet !== '') {
                 $lines[] = "- {$name}: {$snippet}";
@@ -303,14 +307,10 @@ final class SystemPrompt
     }
 
     /**
-     * Upstream's `buildRules()`: the advice that applies given these tools, and none that does not —
-     * with two rules of pig's own at the top, for a tool set that cannot write. Upstream has none:
-     * it relies on the absence of the declaration alone, which the model reads as "there is no such
-     * tool" rather than as "I must not write" — with `read` and `bash` together nothing says which
-     * half of bash is wanted. See `decisions.md`, "The READ-ONLY rules stay".
+     * Upstream's `buildRules()`: the advice that applies given these tools, and none that does not.
      *
      * @param list<string> $tools
-     * @param list<string> $toolGuidelines what extension tools added
+     * @param array<string, list<string>> $toolGuidelines a tool's rules by name, in place of the built-in's
      * @return list<string>
      */
     private static function rules(array $tools, array $toolGuidelines = []): array
@@ -329,16 +329,6 @@ final class SystemPrompt
             $rules[] = $normalized;
         };
 
-        // pig's own, and first because they are what the run is about: read-only is a mode, not a
-        // missing tool. Both shells count as a way to write, as `edit` and `write` do.
-        if (!$has('bash') && !$has('powershell') && !$has('edit') && !$has('write')) {
-            $add('You are in READ-ONLY mode: you cannot change files or run commands');
-        }
-
-        if ($has('bash') && !$has('edit') && !$has('write')) {
-            $add('Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify any files');
-        }
-
         // Upstream's `buildRules()` names PowerShell when that is the shell the model has.
         if (($has('bash') || $has('powershell')) && !$has('grep') && !$has('find') && !$has('ls')) {
             $add(match (true) {
@@ -348,15 +338,22 @@ final class SystemPrompt
             });
         }
 
-        // The tools' own `promptGuidelines`, in the order the prompt lists the tools.
+        // Upstream's `for (const name of selectedTools) for (const rule of toolGuidelines[name] ?? [])`:
+        // each tool's own guidelines, in the order the prompt lists the tools — an extension's tool
+        // where it stands among them, not after every built-in.
         foreach ($tools as $name) {
-            foreach (ToolSet::promptGuidelines($name) as $rule) {
+            foreach ($toolGuidelines[$name] ?? ToolSet::promptGuidelines($name) as $rule) {
                 $add($rule);
             }
         }
 
-        foreach ($toolGuidelines as $rule) {
-            $add($rule);
+        // A tool's rules for one not in `$tools` (a caller naming only the built-ins) come after them.
+        foreach ($toolGuidelines as $name => $lines) {
+            if (!in_array((string) $name, $tools, true)) {
+                foreach ($lines as $rule) {
+                    $add($rule);
+                }
+            }
         }
 
         $add('Be concise in your responses');

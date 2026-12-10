@@ -659,18 +659,26 @@ Native live-event rendering and native cards embedded in historical custom messa
 callers; the historical card factory is not a second execution path.
 
 
-## The READ-ONLY rules stay
+## A read-only run is enforced by a hook, not by a prompt rule
 
-pig's own; upstream's `buildRules()` has nothing like them. The system prompt is upstream's
-verbatim otherwise, so these two lines are the exception, kept on purpose:
+The system prompt is upstream's, rule for rule, and upstream has no read-only rule — so neither
+has pig. What pig had said in two lines is now a `tool_call` hook (`builtin:read-only`,
+`extensions/pig-read-only`): when no active tool is `bash`, `powershell`, `edit` or `write`, a call
+to a tool that is not read-only is refused with a reason the model can read.
 
-- **`You are in READ-ONLY mode: you cannot change files or run commands`** when the run has no
-  `bash`, no `powershell`, no `edit` and no `write`.
-- **`Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify
-  any files`** when it has `bash` and neither `edit` nor `write`.
-
-Upstream leaves a read-only run to infer from what is missing. The first case mostly works that
-way — there is no write tool to pick — but `read` with `bash` reads as "bash is available, so
-writing is fine", and the tool that a review or a plan session must not use is the one it has.
-A mode is not a missing declaration, so it is said. `powershell` counts as a way to write: a run
-with it and no `edit`/`write` is not read-only, which pig's first version of these rules got wrong.
+- **Why a hook.** A sentence is advice; a hook is a gate, and it also covers what a sentence could
+  not: a tool an extension or an MCP server declared in that run (`--tools read,mcp__db__drop`), which
+  no missing declaration settles. Read-only is `ToolSet::READ_ONLY`'s four names or an extension
+  tool's `readOnlyHint: true`; a tool that declares nothing counts as writing, as MCP's defaults
+  have it. `powershell` counts as a way to write, which pig's first version of the prompt rule got
+  wrong.
+- **What it cannot do.** `read` with `bash` has no hook: no code tells a read-only shell command
+  from a write (`git commit` and `git log` are one word apart). A run that must not write does not
+  declare `bash`, as upstream leaves it; the prompt says nothing either way.
+- **What it lets through.** `tool_search` and the MCP resource tools say `readOnlyHint: true`
+  (the resource tools as upstream's do; `tool_search` because loading a declaration changes
+  nothing, and a writing tool it loads is refused when called). `codemode` is let through by
+  name: its sandbox cannot touch a file or run a command, and each tool a script calls is a call
+  of its own through the hook — so a read-only run keeps the MCP servers codemode reaches.
+- **Switchable**, like the other built-ins: `-builtin:read-only` in the `extensions` setting, for
+  someone who wants an unannotated MCP read tool in a run with no writing tool.

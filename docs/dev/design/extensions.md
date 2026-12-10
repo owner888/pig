@@ -1008,7 +1008,13 @@ unknown name is upstream's `Unknown built-in extension: builtin:x`), `--no-exten
 but those, `--no-mcp` leaves out `mcp`. `codemode`, `tool-search` and `mcp` are replaceable:
 another extension registering one of their tools or commands keeps it and the built-in is dropped
 with upstream's warning (`omitReplaced()`; upstream compares flags too, pig's flags are
-process-wide). Pig also ships `builtin:schedule`.
+process-wide). Pig also ships `builtin:schedule` and `builtin:read-only`: the second is a
+`tool_call` hook with no tool of its own, and refuses a call to a tool that is not read-only when
+the run has none of `bash`, `powershell`, `edit` or `write`. That is the mode the prompt no longer
+says (upstream has no read-only rule): a run whose declaration is missing `edit` is read-only by
+absence, but a writing tool an extension or an MCP server declared is not missing, and it is the
+hook that stops it. Read-only is `ToolSet::READ_ONLY`'s four names or an extension tool's
+`readOnlyHint: true`; a tool that declares nothing counts as writing, as MCP's defaults have it.
 
 **A folder with a built-in's name anywhere else is not loaded** (`isStaleCopy()`), with a warning
 to remove it. `pig update` used to copy these four into `~/.pig/agent/extensions`, and such a copy

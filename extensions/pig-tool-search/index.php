@@ -75,5 +75,8 @@ return static function (ExtensionApi $pig): void {
         reachesTools: static fn (): string => 'all',
         // Searching is not something scripts need; it changes what the model sees.
         exposure: 'model-only',
+        // pig's own: it loads declarations and changes nothing else, so a read-only run
+        // (`builtin:read-only`) may search; a writing tool it loads is refused when called.
+        annotations: ['readOnlyHint' => true],
     ));
 };

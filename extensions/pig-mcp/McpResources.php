@@ -175,6 +175,8 @@ final class McpResources
                     return $jsonResult(self::LIST, self::stringArgument($params, 'server'), $payload);
                 },
                 exposure: McpTools::toToolExposure($exposure),
+                // Upstream's `annotations: readOnly` on all three resource tools.
+                annotations: ['readOnlyHint' => true],
             ),
             new ToolDefinition(
                 name: self::LIST_TEMPLATES,
@@ -197,6 +199,8 @@ final class McpResources
                     return $jsonResult(self::LIST_TEMPLATES, self::stringArgument($params, 'server'), $payload);
                 },
                 exposure: McpTools::toToolExposure($exposure),
+                // Upstream's `annotations: readOnly` on all three resource tools.
+                annotations: ['readOnlyHint' => true],
             ),
             new ToolDefinition(
                 name: self::READ,
@@ -239,6 +243,8 @@ final class McpResources
                     return new AgentToolResult($content, $details);
                 },
                 exposure: McpTools::toToolExposure($exposure),
+                // Upstream's `annotations: readOnly` on all three resource tools.
+                annotations: ['readOnlyHint' => true],
             ),
         ];
     }

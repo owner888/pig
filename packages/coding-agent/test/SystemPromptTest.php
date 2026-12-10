@@ -126,28 +126,64 @@ final class SystemPromptTest extends ToolTestCase
         $readOnly = $this->prompt(ToolSet::READ_ONLY);
 
         // A model told to read before editing when it cannot edit learns that the
-        // instructions here are approximate; the mode itself is said, and it is pig's own
-        // rule — upstream leaves the absence of the declaration to speak for itself.
+        // instructions here are approximate. The mode is not said: the prompt is upstream's, and
+        // the run's refusal to write is `builtin:read-only`'s `tool_call` hook, not a sentence.
         $this->assertStringNotContainsString('before editing', $readOnly);
-        $this->assertStringContainsString('- You are in READ-ONLY mode: you cannot change files or run commands', $readOnly);
+        $this->assertStringNotContainsString('READ-ONLY', $readOnly);
         $this->assertStringContainsString('Use read to examine files instead of cat or sed.', $readOnly);
         $this->assertStringNotContainsString('Use write only', $readOnly);
     }
 
-    public function testBashWithNothingToWriteWithIsSaidToBeReadOnlyBash(): void
+    public function testAReadOnlyRunIsGivenUpstreamsRulesAndNothingElse(): void
     {
-        // pig's own rule: with `read` and `bash` together, nothing else says which half of bash
-        // is wanted. Both shells count as a way to write.
-        $this->assertStringContainsString(
-            '- Use bash ONLY for read-only operations (git log, gh issue view, curl, etc.) - do NOT modify any files',
-            $this->prompt(['read', 'bash']),
+        // What the hook enforces is not said here: upstream has no read-only rule, and the rules a
+        // run with `read` and `bash` gets are the same ones a run with `edit` gets, minus edit's.
+        $this->assertSame(
+            "<rules>\n"
+                . "- Use bash for file operations like ls, rg, find\n"
+                . "- Use read to examine files instead of cat or sed.\n"
+                . "- You can inspect PIG_* environment variables for current model and session details.\n"
+                . "- Be concise in your responses\n"
+                . "- Show file paths clearly when working with files\n"
+                . '</rules>',
+            SystemPrompt::sections($this->cwd, ['read', 'bash'], contextFiles: [])['rules'],
         );
-        $this->assertStringNotContainsString('READ-ONLY mode', $this->prompt(['read', 'bash']));
-        $this->assertStringNotContainsString('ONLY for read-only', $this->prompt(['read', 'bash', 'edit']), 'edit can write');
-        $this->assertStringNotContainsString('only for read-only', strtolower($this->prompt(['read', 'bash', 'write'])));
+    }
 
-        // A run with no way to run a command or change a file at all.
-        $this->assertStringNotContainsString('READ-ONLY mode', $this->prompt(['read', 'powershell']));
+    /**
+     * Upstream's `buildRules()` walks the declared tools in their order, each with its own
+     * guidelines: an extension's tool stands where the list names it, not after every built-in,
+     * and one that replaced a built-in speaks with its own words.
+     */
+    public function testEachToolsGuidelinesComeWhereTheListNamesIt(): void
+    {
+        $sections = SystemPrompt::sections(
+            $this->cwd,
+            ['read', 'codemode', 'write'],
+            contextFiles: [],
+            toolSnippets: ['codemode' => 'Run PHP that calls other tools'],
+            toolGuidelines: ['codemode' => ['Use codemode to batch calls.']],
+        );
+
+        $this->assertSame(
+            "<tools>\n- read: Read file contents\n- codemode: Run PHP that calls other tools\n- write: Create or overwrite files\n\nAdditional tools may be available.\n</tools>",
+            $sections['tools'],
+        );
+        $this->assertSame(
+            "<rules>\n"
+                . "- Use read to examine files instead of cat or sed.\n"
+                . "- Use codemode to batch calls.\n"
+                . "- Use write only for new files or complete rewrites.\n"
+                . "- Be concise in your responses\n"
+                . "- Show file paths clearly when working with files\n"
+                . '</rules>',
+            $sections['rules'],
+        );
+
+        // A `read` an extension replaced, saying nothing: neither the built-in's line nor its rule.
+        $replaced = SystemPrompt::sections($this->cwd, ['read', 'write'], contextFiles: [], toolSnippets: ['read' => ''], toolGuidelines: ['read' => []]);
+        $this->assertStringNotContainsString('- read:', $replaced['tools']);
+        $this->assertStringNotContainsString('Use read', $replaced['rules']);
     }
 
     public function testTheRulesAreUpstreamsListForTheDefaultTools(): void

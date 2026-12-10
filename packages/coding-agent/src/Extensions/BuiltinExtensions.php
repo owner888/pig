@@ -9,8 +9,10 @@ use Pig\CodingAgent\Cli\SelfUpdate;
 /**
  * Upstream's built-in extensions (`extensions/index.ts`): `builtin:llama.cpp`, `builtin:codemode`,
  * `builtin:tool-search` and `builtin:mcp`, which load by default from pig itself — the folders of
- * the same purpose under `extensions/` in the package — after every other extension. pig adds one
- * of its own after them, `builtin:schedule`: the `schedule` tool (`Web\Schedule\ScheduleTool`).
+ * the same purpose under `extensions/` in the package — after every other extension. pig adds two
+ * of its own after them: `builtin:schedule`, the `schedule` tool (`Web\Schedule\ScheduleTool`),
+ * and `builtin:read-only`, the `tool_call` hook that refuses a writing tool in a run that has no
+ * `bash`, `edit` or `write` (`extensions/pig-read-only`).
  *
  * - **Switched in the `extensions` setting**, as upstream's: `-builtin:mcp` (or `!builtin:mcp`)
  *   in the person's settings turns one off; a `+`, `-` or `!` entry for it in the project's
@@ -33,6 +35,7 @@ final class BuiltinExtensions
         'tool-search' => 'pig-tool-search',
         'mcp' => 'pig-mcp',
         'schedule' => 'pig-schedule',
+        'read-only' => 'pig-read-only',
     ];
 
     /** Upstream's `replaceable: true`. */

@@ -120,11 +120,12 @@ final class CustomToolSet
     }
 
     /**
-     * What the tools in the set want the system prompt to say — `ToolDefinition::$promptSnippet` by
-     * name, and every `$promptGuidelines` line. Both empty for a set with nothing to add.
+     * What the tools in the set want the system prompt to say — upstream's `toolSnippets` and
+     * `toolGuidelines`: `ToolDefinition::$promptSnippet` and `$promptGuidelines` by tool name, `''`
+     * and `[]` for a tool that says nothing.
      *
      * @param list<string>|null $names only these tools — what `ToolLoadout` has active — or all
-     * @return array{0: array<string, string>, 1: list<string>}
+     * @return array{0: array<string, string>, 1: array<string, list<string>>}
      */
     public function promptContributions(?array $names = null): array
     {
@@ -138,13 +139,10 @@ final class CustomToolSet
             }
 
             $seen[$one->tool->name] = true;
-            if ($one->tool->promptSnippet !== null) {
-                $snippets[$one->tool->name] = $one->tool->promptSnippet;
-            }
-
-            foreach ($one->tool->promptGuidelines as $line) {
-                $guidelines[] = $line;
-            }
+            // Every tool here gets an entry, empty when it says nothing: a tool that replaced a
+            // built-in of its name speaks for itself, and the built-in's line is not borrowed.
+            $snippets[$one->tool->name] = $one->tool->promptSnippet ?? '';
+            $guidelines[$one->tool->name] = array_values($one->tool->promptGuidelines);
         }
 
         return [$snippets, $guidelines];

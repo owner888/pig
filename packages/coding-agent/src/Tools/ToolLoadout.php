@@ -313,7 +313,7 @@ final class ToolLoadout
     public function apply(): void
     {
         $active = $this->selectActiveNames();
-        [$tools, $builtIn] = $this->built($active);
+        [$tools] = $this->built($active);
         $declared = $this->prepared($tools, $active);
         $this->agent->setTools($declared);
         $declaredNames = array_map(static fn (AgentTool $tool): string => $tool->definition()->name, $declared);
@@ -344,15 +344,18 @@ final class ToolLoadout
             'appendSystemPrompt' => $append,
             'selectedTools' => $active,
             'hiddenTools' => array_values(array_diff($active, $declaredNames)),
-            'toolSnippets' => $snippets,
-            'promptGuidelines' => $guidelines,
+            'toolSnippets' => array_filter($snippets, static fn (string $line): bool => $line !== ''),
+            'toolGuidelines' => array_filter($guidelines, static fn (array $rules): bool => $rules !== []),
             'contextFiles' => $files,
             'skills' => $this->skills,
             'sections' => [],
         ];
+        // Upstream's `declaredTools`: every declared tool in the active order, so the list and the
+        // rules name an extension's tool where it stands, and a built-in an extension replaced
+        // speaks with the extension's words (`promptContributions()`).
         $this->sections = SystemPrompt::sections(
             $this->cwd,
-            array_values(array_intersect($builtIn, $declaredNames)),
+            $declaredActive,
             $custom,
             $append,
             $files,

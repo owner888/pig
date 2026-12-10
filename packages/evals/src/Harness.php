@@ -170,7 +170,7 @@ final class Harness
      *
      * @param list<string> $selectedTools
      * @param array<string, string> $toolSnippets
-     * @param list<string> $toolGuidelines
+     * @param array<string, list<string>> $toolGuidelines by tool name
      */
     public static function buildSystemPrompt(
         string $cwd,
