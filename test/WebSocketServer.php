@@ -193,9 +193,9 @@ final class WebSocketServer
                         return;
                     }
 
-                    if ($opcode === 0x1) {
-                        $message = json_decode($payload, true);
-                        $this->messages[] = ['connection' => $id, 'message' => $message];
+                    if ($opcode === 0x1 || $opcode === 0x2) {
+                        $message = $opcode === 0x1 ? json_decode($payload, true) : $payload;
+                        $this->messages[] = ['connection' => $id, 'opcode' => $opcode, 'message' => $message];
                         $onMessage($message, $send, $close, $id, static function (string $bytes) use ($peer): void {
                             if (is_resource($peer)) {
                                 fwrite($peer, $bytes);

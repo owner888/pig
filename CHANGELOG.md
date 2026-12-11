@@ -43,6 +43,21 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Added
+
+- Added `Loop::repeat()` and `Scheduler::repeat()`, periodic timers cancelled with `cancel()`, and `Loop::onSignal()`, which runs a callback for a POSIX signal on the loop's own turn through a non-blocking self-pipe (needs `pcntl`). Brought back from the standalone `owner888/php-async` package, where they were made first, so the copies in MyPHP and the packages are pig's again.
+- Added `WebSocket::sendBinary()` for RFC 6455 binary frames (opcode `0x2`), from `owner888/php-http`.
+
+### Changed
+
+- Changed the `Io\Poll` backend of `Loop` (PHP 8.6) to cache the next timer, the `Duration` objects and single-reader dispatch, with an inlined fast path in `run()` and `Loop::setStrictStreamValidation(false)` to skip the per-tick closed-stream check; HPACK now looks the static table up in O(1) and the decoder caches bounded read-only blocks. From `owner888/php-async` and `owner888/php-http`.
+
+### Fixed
+
+- Fixed a forked child deleting the temporary CA bundle `TlsRoots` wrote for its parent at shutdown: only the process that wrote it unlinks it now.
+
 ## [2.0.74] - 2026-12-11
 
 ### Fixed

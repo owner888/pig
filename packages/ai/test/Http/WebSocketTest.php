@@ -79,6 +79,30 @@ final class WebSocketTest extends TestCase
         self::assertSame(1006, $code);
     }
 
+    public function testSendBinaryFrameAndReceiveBinaryPayload(): void
+    {
+        $binary = "\x00\x01\x02\xFE\xFF" . random_bytes(64);
+        $receivedRaw = null;
+
+        $base = $this->server->start(static function (mixed $message, Closure $send, Closure $close, int $id, Closure $raw) use (&$receivedRaw, $binary): void {
+            $receivedRaw = $message;
+            $raw(WebSocketServer::frame(0x2, $binary));
+            $close(1000, 'ok');
+        });
+
+        $echoed = Async::run(static function () use ($base, $binary): ?string {
+            $socket = WebSocket::connect(str_replace('http://', 'ws://', $base) . '/audio', [], timeout: 5.0);
+            $socket->sendBinary($binary);
+            $reply = $socket->receive(timeout: 5.0);
+            $socket->close();
+            return $reply;
+        });
+
+        self::assertSame($binary, $echoed);
+        self::assertSame($binary, $receivedRaw);
+        self::assertSame(0x2, $this->server->messages[0]['opcode']);
+    }
+
     /** @return array{0: string|null, 1: string|null, 2: int|null, 3: string|null} */
     private function exchange(string $base, string $text): array
     {

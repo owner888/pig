@@ -94,9 +94,38 @@ final class HpackTest extends TestCase
         $block = (new HpackEncoder())->encode($headers);
 
         $this->assertSame($headers, (new HpackDecoder())->decode($block));
+        $plainBlock = (new HpackEncoder(huffman: false))->encode($headers);
+        $this->assertSame($headers, (new HpackDecoder())->decode($plainBlock));
         // A full static match is one byte; a credential is never indexed (0001xxxx).
         $this->assertSame("\x83", (new HpackEncoder())->encode([[':method', 'POST']]));
         $this->assertSame(0x10, ord((new HpackEncoder())->encode([['authorization', 'x']])[0]) & 0xf0);
+    }
+
+    public function testRepeatedReadOnlyBlocksFollowDynamicTableChanges(): void
+    {
+        $decoder = new HpackDecoder();
+        // Literal with incremental indexing using the static :authority name.
+        $decoder->decode("\x41\x03one");
+        $first = $decoder->decode("\xbe\x82");
+        $this->assertSame([[':authority', 'one'], [':method', 'GET']], $first);
+        $first[0][1] = 'changed by caller';
+        $this->assertSame([[':authority', 'one'], [':method', 'GET']], $decoder->decode("\xbe\x82"));
+        $decoder->decode("\x41\x03two");
+        $this->assertSame([[':authority', 'two'], [':method', 'GET']], $decoder->decode("\xbe\x82"));
+    }
+
+    public function testOnlyBoundedNonSensitiveReadOnlyBlocksAreCached(): void
+    {
+        $encoder = new HpackEncoder();
+        $decoder = new HpackDecoder();
+        $ordinary = $encoder->encode([[':method', 'GET'], [':path', '/'], ['accept', 'application/json']]);
+        $decoder->decode($ordinary);
+        $this->assertTrue($decoder->lastBlockIsReusable());
+        foreach ([['authorization', 'test'], ['x-custom', 'test'], [':path', '/?q=test'], ['accept', str_repeat('a', 4096)]] as $header) {
+            $block = $encoder->encode([$header]);
+            $this->assertSame([$header], $decoder->decode($block));
+            $this->assertFalse($decoder->lastBlockIsReusable());
+        }
     }
 
     public function testEncoderDoesNotTouchThePeersTable(): void

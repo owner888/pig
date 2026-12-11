@@ -35,6 +35,13 @@ final class Loop implements Scheduler
      */
     private ?object $pollContext = null;
 
+    /** Cached Duration singletons for Io\Poll::wait() (avoids per-tick Duration allocations) */
+    private ?object $zeroDuration = null;
+    private ?object $maxPollDuration = null;
+
+    /** When true, validates every watched stream with is_resource() before each Io\Poll tick */
+    private bool $strictStreamValidation = true;
+
     /** @var array<int, object> stream resource id => `Io\Poll\Watcher` */
     private array $pollWatchers = [];
 
@@ -50,11 +57,18 @@ final class Loop implements Scheduler
     /** @var array<int, array<string, string>> stream resource id => reader watcher ids */
     private array $streamReaders = [];
 
+    /** @var array<int, array{0: string, 1: Closure, 2: resource}> O(1) single-reader fast dispatch map */
+    private array $fastReaders = [];
+
     /** @var array<int, array<string, string>> stream resource id => writer watcher ids */
     private array $streamWriters = [];
 
-    /** @var array<string, array{at: float, callback: Closure}> */
+    /** @var array<string, array{at: float, interval: ?float, callback: Closure}> */
     private array $timers = [];
+
+    private ?float $nextTimerAt = null;
+
+    private bool $nextTimerDirty = false;
 
     /** @var list<Closure> */
     private array $queue = [];
@@ -74,6 +88,9 @@ final class Loop implements Scheduler
 
     /** @var Closure(float, string, ?string, ?string, array{gcRuns: int, gcSeconds: float, memory: int}): void|null `watchStalls()`'s reporter */
     private ?Closure $onStall = null;
+
+    /** Fast public flag mirroring `$onStall !== null` so hot Fiber suspends skip noteSuspend/noteResume calls */
+    public bool $watchingStalls = false;
 
     private float $stallThreshold = 0.3;
 
@@ -96,6 +113,22 @@ final class Loop implements Scheduler
 
     /** @var array<string, Closure(float): void> `onSleep()`'s callbacks */
     private array $sleepers = [];
+
+    /** @var array<string, array{signal: int, callback: Closure(int): void}> `onSignal()` watchers */
+    private array $signals = [];
+
+    /** @var array<int, array<string, string>> POSIX signal number => watcher ids */
+    private array $signalWatchers = [];
+
+    /** @var resource|null Read end of the non-blocking self-pipe waking poll() on signals */
+    private mixed $signalRead = null;
+
+    /** @var resource|null Write end of the non-blocking self-pipe */
+    private mixed $signalWrite = null;
+
+    private ?string $signalReaderId = null;
+
+    private string $signalReadBuf = '';
 
     /** The wall clock and the monotonic clock at the end of the last tick, to tell a sleep by. */
     private ?float $lastWall = null;
@@ -129,7 +162,20 @@ final class Loop implements Scheduler
 
         if (\PHP_VERSION_ID >= 80600 && \PHP_OS_FAMILY !== 'Windows' && class_exists(\Io\Poll\Context::class)) {
             $this->pollContext = new \Io\Poll\Context();
+            $this->zeroDuration = \Time\Duration::fromSeconds(0, 0);
+            $this->maxPollDuration = \Time\Duration::fromSeconds((int) self::MAX_POLL, 0);
         }
+    }
+
+    /**
+     * Toggle per-tick O(N) closed-stream validation on the `Io\Poll` backend.
+     *
+     * High-connection servers that guarantee watchers are always cancelled before `fclose()`
+     * can disable this for true O(1) polling at C10K+ concurrency.
+     */
+    public function setStrictStreamValidation(bool $strict): void
+    {
+        $this->strictStreamValidation = $strict;
     }
 
     /** The native loop, for standalone hosts that own the thread. */
@@ -164,6 +210,9 @@ final class Loop implements Scheduler
      */
     public static function reset(): void
     {
+        if (self::$scheduler instanceof self) {
+            self::$scheduler->teardownSignals();
+        }
         self::$scheduler = null;
     }
 
@@ -185,6 +234,11 @@ final class Loop implements Scheduler
         if ($this->pollContext !== null && is_resource($stream)) {
             $streamId = (int) $stream;
             $this->streamReaders[$streamId][$id] = $id;
+            if (count($this->streamReaders[$streamId]) === 1) {
+                $this->fastReaders[$streamId] = [$id, $callback, $stream];
+            } else {
+                unset($this->fastReaders[$streamId]);
+            }
             $this->syncPoll($streamId, $stream);
         }
 
@@ -215,26 +269,203 @@ final class Loop implements Scheduler
         return $id;
     }
 
-    /** Disarm a reader, a writer, a timer or a sleep callback. Unknown ids are a no-op. */
+    /** Disarm a reader, a writer, a timer, a signal or a sleep callback. Unknown ids are a no-op. */
     #[\Override]
     public function cancel(string $id): void
     {
         $reader = $this->readers[$id] ?? null;
         $writer = $this->writers[$id] ?? null;
-        unset($this->readers[$id], $this->writers[$id], $this->timers[$id], $this->sleepers[$id]);
+        $signalEntry = $this->signals[$id] ?? null;
+        $hadTimer = isset($this->timers[$id]);
+        unset($this->readers[$id], $this->writers[$id], $this->timers[$id], $this->sleepers[$id], $this->signals[$id]);
+        if ($hadTimer) {
+            if ($this->timers === []) {
+                $this->nextTimerAt = null;
+                $this->nextTimerDirty = false;
+            } else {
+                $this->nextTimerDirty = true;
+            }
+        }
+
+        if ($signalEntry !== null) {
+            $sig = $signalEntry['signal'];
+            unset($this->signalWatchers[$sig][$id]);
+            if (($this->signalWatchers[$sig] ?? []) === []) {
+                unset($this->signalWatchers[$sig]);
+                if (function_exists('pcntl_signal')) {
+                    pcntl_signal($sig, \SIG_DFL);
+                }
+            }
+            if ($this->signals === []) {
+                $this->teardownSignalPipe();
+            }
+        }
 
         if ($this->pollContext !== null && ($reader !== null || $writer !== null)) {
             $stream = ($reader ?? $writer)['stream'];
             $streamId = (int) $stream;
             unset($this->streamReaders[$streamId][$id], $this->streamWriters[$streamId][$id]);
             if (($this->streamReaders[$streamId] ?? []) === []) {
-                unset($this->streamReaders[$streamId]);
+                unset($this->streamReaders[$streamId], $this->fastReaders[$streamId]);
+            } elseif ($reader !== null) {
+                if (count($this->streamReaders[$streamId]) === 1) {
+                    $onlyId = array_key_first($this->streamReaders[$streamId]);
+                    $onlyReader = $this->readers[$onlyId] ?? null;
+                    if ($onlyReader !== null) {
+                        $this->fastReaders[$streamId] = [$onlyId, $onlyReader['callback'], $onlyReader['stream']];
+                    } else {
+                        unset($this->fastReaders[$streamId]);
+                    }
+                } else {
+                    unset($this->fastReaders[$streamId]);
+                }
             }
             if (($this->streamWriters[$streamId] ?? []) === []) {
                 unset($this->streamWriters[$streamId]);
             }
             $this->syncPoll($streamId, $stream);
         }
+    }
+
+    /**
+     * Invoke $callback whenever POSIX signal $signal arrives.
+     *
+     * Uses a non-blocking self-pipe (Unix socketpair) registered on the loop so arriving signals
+     * immediately wake a blocked `Io\Poll::wait()` / `stream_select()` with zero polling and run
+     * $callback on the normal loop turn rather than inside the async signal handler stack.
+     *
+     * @param Closure(int): void $callback receives the signal number
+     * @return string watcher id for cancel()
+     */
+    public function onSignal(int $signal, Closure $callback): string
+    {
+        if (!function_exists('pcntl_signal') || !function_exists('pcntl_async_signals')) {
+            throw new AsyncError('Loop::onSignal() requires the pcntl extension');
+        }
+
+        $this->ensureSignalPipe();
+
+        $id = 'g' . self::$nextId++;
+        $this->signals[$id] = ['signal' => $signal, 'callback' => $callback];
+
+        $firstForSignal = ($this->signalWatchers[$signal] ?? []) === [];
+        $this->signalWatchers[$signal][$id] = $id;
+
+        if ($firstForSignal) {
+            pcntl_async_signals(true);
+            $writeSock = $this->signalWrite;
+            if (!pcntl_signal($signal, static function (int $sig) use ($writeSock): void {
+                if (is_resource($writeSock)) {
+                    set_error_handler(static fn (): bool => true);
+                    try {
+                        fwrite($writeSock, pack('N', $sig));
+                    } finally {
+                        restore_error_handler();
+                    }
+                }
+            })) {
+                unset($this->signals[$id], $this->signalWatchers[$signal]);
+                if ($this->signals === []) {
+                    $this->teardownSignalPipe();
+                }
+                throw new AsyncError("Failed to install handler for signal {$signal}");
+            }
+        }
+
+        return $id;
+    }
+
+    private function ensureSignalPipe(): void
+    {
+        if ($this->signalRead !== null) {
+            return;
+        }
+
+        $pair = stream_socket_pair(\STREAM_PF_UNIX, \STREAM_SOCK_STREAM, \STREAM_IPPROTO_IP);
+        if ($pair === false) {
+            throw new AsyncError('Failed to create signal self-pipe');
+        }
+
+        stream_set_blocking($pair[0], false);
+        stream_set_blocking($pair[1], false);
+        $this->signalRead = $pair[0];
+        $this->signalWrite = $pair[1];
+        $this->signalReadBuf = '';
+
+        $this->signalReaderId = $this->onReadable($this->signalRead, function ($stream): void {
+            $chunk = '';
+            set_error_handler(static fn (): bool => true);
+            try {
+                while (is_resource($stream)) {
+                    $part = fread($stream, 1024);
+                    if ($part === false || $part === '') {
+                        break;
+                    }
+                    $chunk .= $part;
+                }
+            } finally {
+                restore_error_handler();
+            }
+
+            if ($chunk === '') {
+                return;
+            }
+
+            $this->signalReadBuf .= $chunk;
+            while (strlen($this->signalReadBuf) >= 4) {
+                $raw = substr($this->signalReadBuf, 0, 4);
+                $this->signalReadBuf = substr($this->signalReadBuf, 4);
+                $unpacked = unpack('Nsig', $raw);
+                if (!is_array($unpacked)) {
+                    continue;
+                }
+                $sig = (int) $unpacked['sig'];
+                foreach ($this->signalWatchers[$sig] ?? [] as $watcherId) {
+                    if (isset($this->signals[$watcherId])) {
+                        $this->safely($this->signals[$watcherId]['callback'], $sig);
+                    }
+                }
+            }
+        });
+    }
+
+    private function teardownSignalPipe(): void
+    {
+        if ($this->signalReaderId !== null) {
+            $readerId = $this->signalReaderId;
+            $this->signalReaderId = null;
+            $this->cancel($readerId);
+        }
+
+        $read = $this->signalRead;
+        $write = $this->signalWrite;
+        $this->signalRead = null;
+        $this->signalWrite = null;
+        $this->signalReadBuf = '';
+
+        set_error_handler(static fn (): bool => true);
+        try {
+            if (is_resource($read)) {
+                fclose($read);
+            }
+            if (is_resource($write)) {
+                fclose($write);
+            }
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    private function teardownSignals(): void
+    {
+        if (function_exists('pcntl_signal')) {
+            foreach (array_keys($this->signalWatchers) as $sig) {
+                pcntl_signal($sig, \SIG_DFL);
+            }
+        }
+        $this->signals = [];
+        $this->signalWatchers = [];
+        $this->teardownSignalPipe();
     }
 
     /**
@@ -291,7 +522,26 @@ final class Loop implements Scheduler
     public function delay(float $seconds, Closure $callback): string
     {
         $id = 't' . self::$nextId++;
-        $this->timers[$id] = ['at' => microtime(true) + $seconds, 'callback' => $callback];
+        $at = microtime(true) + $seconds;
+        $this->timers[$id] = ['at' => $at, 'interval' => null, 'callback' => $callback];
+        if ($this->nextTimerAt === null || $at < $this->nextTimerAt) {
+            $this->nextTimerAt = $at;
+        }
+
+        return $id;
+    }
+
+    /** Schedule a repeating timer; return an id that can be cancelled via cancel(). */
+    #[\Override]
+    public function repeat(float $seconds, Closure $callback): string
+    {
+        $id = 't' . self::$nextId++;
+        $interval = max(0.0, $seconds);
+        $at = microtime(true) + $interval;
+        $this->timers[$id] = ['at' => $at, 'interval' => $interval, 'callback' => $callback];
+        if ($this->nextTimerAt === null || $at < $this->nextTimerAt) {
+            $this->nextTimerAt = $at;
+        }
 
         return $id;
     }
@@ -353,6 +603,10 @@ final class Loop implements Scheduler
      */
     private function noticeSleep(): void
     {
+        if ($this->sleepers === [] && $this->monotonic === null) {
+            return;
+        }
+
         $wall = microtime(true);
         $monotonic = $this->monotonic !== null ? ($this->monotonic)() : hrtime(true) / 1e9;
 
@@ -378,7 +632,86 @@ final class Loop implements Scheduler
     {
         $this->stopped = false;
 
-        while (!$this->stopped && !$this->isIdle()) {
+        while (!$this->stopped) {
+            // Inlined zero-overhead Io\Poll fast loop (compiles into a single tracing-JIT loop)
+            if (
+                $this->pollContext !== null
+                && !$this->strictStreamValidation
+                && $this->pollWatchers !== []
+                && $this->queue === []
+                && $this->writers === []
+                && $this->alwaysReady === []
+                && $this->onStall === null
+                && $this->onError === null
+                && $this->sleepers === []
+                && $this->monotonic === null
+            ) {
+                $duration = null;
+                if ($this->timers !== []) {
+                    if ($this->nextTimerDirty || $this->nextTimerAt === null) {
+                        $next = null;
+                        foreach ($this->timers as $timer) {
+                            if ($next === null || $timer['at'] < $next) {
+                                $next = $timer['at'];
+                            }
+                        }
+                        $this->nextTimerAt = $next;
+                        $this->nextTimerDirty = false;
+                    }
+                    if ($this->nextTimerAt !== null) {
+                        $rem = $this->nextTimerAt - microtime(true);
+                        if ($rem <= 0.0) {
+                            $duration = $this->zeroDuration;
+                        } elseif ($rem >= self::MAX_POLL) {
+                            $duration = $this->maxPollDuration;
+                        } else {
+                            $sec = (int) $rem;
+                            $duration = \Time\Duration::fromSeconds($sec, (int) (($rem - $sec) * 1_000_000_000));
+                        }
+                    }
+                }
+
+                try {
+                    $watchers = $this->pollContext->wait($duration);
+                } catch (\Io\Poll\FailedPollWaitException $e) {
+                    if ($e->getCode() === \Io\Poll\FailedPollOperationException::ERROR_INTERRUPTED) {
+                        $watchers = [];
+                    } else {
+                        throw new AsyncError("Io\\Poll\\Context::wait() failed: {$e->getMessage()}", previous: $e);
+                    }
+                }
+
+                foreach ($watchers as $watcher) {
+                    /** @var int $streamId */
+                    $streamId = $watcher->getData();
+                    $fast = $this->fastReaders[$streamId] ?? null;
+                    if ($fast !== null) {
+                        ($fast[1])($fast[2]);
+                        continue;
+                    }
+                    $ids = $this->streamReaders[$streamId] ?? null;
+                    if ($ids === null) {
+                        continue;
+                    }
+                    foreach ($ids as $id) {
+                        if (isset($this->readers[$id])) {
+                            $r = $this->readers[$id];
+                            ($r['callback'])($r['stream']);
+                        }
+                    }
+                }
+
+                if ($this->timers !== []) {
+                    if ($this->nextTimerDirty || $this->nextTimerAt === null || microtime(true) >= $this->nextTimerAt) {
+                        $this->runTimers();
+                    }
+                }
+                continue;
+            }
+
+            if ($this->isIdle()) {
+                break;
+            }
             $this->tick();
         }
     }
@@ -444,6 +777,7 @@ final class Loop implements Scheduler
     public function watchStalls(?Closure $report, float $threshold = 0.3): void
     {
         $this->onStall = $report;
+        $this->watchingStalls = $report !== null;
         $this->stallThreshold = $threshold;
         $this->lastSuspend = null;
         $this->resumedFrom = null;
@@ -469,9 +803,12 @@ final class Loop implements Scheduler
     /** @internal `Future::await()` says a coroutine is running again, when stalls are watched. */
     public function noteResume(): void
     {
-        $fiber = \Fiber::getCurrent();
+        if ($this->onStall === null) {
+            return;
+        }
 
-        if ($this->onStall === null || $fiber === null) {
+        $fiber = \Fiber::getCurrent();
+        if ($fiber === null) {
             return;
         }
 
@@ -601,6 +938,10 @@ final class Loop implements Scheduler
 
     private function runQueue(): void
     {
+        if ($this->queue === []) {
+            return;
+        }
+
         // Snapshot: callbacks queued by these callbacks belong to the next tick,
         // otherwise a self-deferring callback starves I/O forever.
         $queue = $this->queue;
@@ -629,21 +970,29 @@ final class Loop implements Scheduler
             return 0.0;
         }
 
-        $next = null;
-        foreach ($this->timers as $timer) {
-            if ($next === null || $timer['at'] < $next) {
-                $next = $timer['at'];
-            }
+        if ($this->timers === []) {
+            return null;
         }
 
-        if ($next === null) {
+        if ($this->nextTimerDirty || $this->nextTimerAt === null) {
+            $next = null;
+            foreach ($this->timers as $timer) {
+                if ($next === null || $timer['at'] < $next) {
+                    $next = $timer['at'];
+                }
+            }
+            $this->nextTimerAt = $next;
+            $this->nextTimerDirty = false;
+        }
+
+        if ($this->nextTimerAt === null) {
             return null;
         }
 
         // Floor at zero: an overdue timer yields a negative delay, and stream_select()
         // rejects a negative timeout. Zero means "poll once and move on", which is what
         // an overdue timer wants anyway.
-        return min(self::MAX_POLL, max(0.0, $next - microtime(true)));
+        return min(self::MAX_POLL, max(0.0, $this->nextTimerAt - microtime(true)));
     }
 
     private function poll(?float $timeout): void
@@ -659,42 +1008,75 @@ final class Loop implements Scheduler
             return;
         }
 
-        // A closed stream is dropped from the array by stream_select(), which then
-        // reports "No stream arrays were passed" — pointing at the wrong thing entirely.
-        // Name the watcher instead: closing a stream without cancelling its watcher is
-        // the actual mistake, and it is an easy one to make when a socket hits EOF.
-        $read = [];
-        foreach ($this->readers as $id => $watcher) {
-            if (!is_resource($watcher['stream'])) {
-                throw new AsyncError("Reader {$id} watches a closed stream; cancel the watcher before closing it");
+        if ($this->pollContext !== null) {
+            if ($this->strictStreamValidation) {
+                foreach ($this->readers as $id => $watcher) {
+                    if (!is_resource($watcher['stream'])) {
+                        throw new AsyncError("Reader {$id} watches a closed stream; cancel the watcher before closing it");
+                    }
+                }
+                if ($this->writers !== []) {
+                    foreach ($this->writers as $id => $watcher) {
+                        if (!is_resource($watcher['stream'])) {
+                            throw new AsyncError("Writer {$id} watches a closed stream; cancel the watcher before closing it");
+                        }
+                    }
+                }
             }
 
-            $read[$id] = $watcher['stream'];
-        }
-
-        $write = [];
-        foreach ($this->writers as $id => $watcher) {
-            if (!is_resource($watcher['stream'])) {
-                throw new AsyncError("Writer {$id} watches a closed stream; cancel the watcher before closing it");
+            // Zero-allocation direct dispatch fast path for the 99.9% Io\Poll case
+            if ($this->alwaysReady === [] && $this->writers === [] && $this->onStall === null && $this->onError === null) {
+                $this->pollAndDispatchReadersFast($timeout);
+                return;
             }
 
-            $write[$id] = $watcher['stream'];
+            [$readIds, $writeIds] = $this->waitPoll($timeout);
+        } else {
+            $read = [];
+            foreach ($this->readers as $id => $watcher) {
+                if (!is_resource($watcher['stream'])) {
+                    throw new AsyncError("Reader {$id} watches a closed stream; cancel the watcher before closing it");
+                }
+
+                $read[$id] = $watcher['stream'];
+            }
+
+            $write = [];
+            foreach ($this->writers as $id => $watcher) {
+                if (!is_resource($watcher['stream'])) {
+                    throw new AsyncError("Writer {$id} watches a closed stream; cancel the watcher before closing it");
+                }
+
+                $write[$id] = $watcher['stream'];
+            }
+
+            [$readIds, $writeIds] = $this->waitSelect($read, $write, $timeout);
         }
 
-        [$readIds, $writeIds] = $this->pollContext !== null
-            ? $this->waitPoll($timeout)
-            : $this->waitSelect($read, $write, $timeout);
+        $directDispatch = $this->onStall === null && $this->onError === null;
 
         foreach ($readIds as $id) {
             // A callback may have cancelled a later watcher in this same batch.
             if (isset($this->readers[$id])) {
-                $this->safely($this->readers[$id]['callback'], $this->readers[$id]['stream']);
+                $r = $this->readers[$id];
+                if ($directDispatch) {
+                    ($r['callback'])($r['stream']);
+                } else {
+                    $this->safely($r['callback'], $r['stream']);
+                }
             }
         }
 
-        foreach ($writeIds as $id) {
-            if (isset($this->writers[$id])) {
-                $this->safely($this->writers[$id]['callback'], $this->writers[$id]['stream']);
+        if ($writeIds !== []) {
+            foreach ($writeIds as $id) {
+                if (isset($this->writers[$id])) {
+                    $w = $this->writers[$id];
+                    if ($directDispatch) {
+                        ($w['callback'])($w['stream']);
+                    } else {
+                        $this->safely($w['callback'], $w['stream']);
+                    }
+                }
             }
         }
     }
@@ -845,6 +1227,10 @@ final class Loop implements Scheduler
         if ($this->pollWatchers !== [] && $this->pollContext !== null) {
             if ($timeout === null) {
                 $duration = null;
+            } elseif ($timeout <= 0.0) {
+                $duration = $this->zeroDuration;
+            } elseif ($timeout >= self::MAX_POLL) {
+                $duration = $this->maxPollDuration;
             } else {
                 $seconds = (int) $timeout;
                 $duration = \Time\Duration::fromSeconds($seconds, (int) (($timeout - $seconds) * 1_000_000_000));
@@ -864,12 +1250,14 @@ final class Loop implements Scheduler
         $readIds = [];
         $writeIds = [];
 
-        foreach (array_keys($this->alwaysReady) as $streamId) {
-            foreach ($this->streamReaders[$streamId] ?? [] as $id) {
-                $readIds[$id] = $id;
-            }
-            foreach ($this->streamWriters[$streamId] ?? [] as $id) {
-                $writeIds[$id] = $id;
+        if ($this->alwaysReady !== []) {
+            foreach (array_keys($this->alwaysReady) as $streamId) {
+                foreach ($this->streamReaders[$streamId] ?? [] as $id) {
+                    $readIds[$id] = $id;
+                }
+                foreach ($this->streamWriters[$streamId] ?? [] as $id) {
+                    $writeIds[$id] = $id;
+                }
             }
         }
 
@@ -886,27 +1274,109 @@ final class Loop implements Scheduler
                 }
             }
 
-            if ($aborted || $watcher->hasTriggered(\Io\Poll\Event::Write)) {
+            if ($this->writers !== [] && ($aborted || $watcher->hasTriggered(\Io\Poll\Event::Write))) {
                 foreach ($this->streamWriters[$streamId] ?? [] as $id) {
                     $writeIds[$id] = $id;
                 }
             }
         }
 
-        return [array_values($readIds), array_values($writeIds)];
+        return [$readIds, $writeIds];
+    }
+
+    /**
+     * Zero-allocation O(ready) poll+dispatch fast path when only readers are active on Io\Poll.
+     */
+    private function pollAndDispatchReadersFast(?float $timeout): void
+    {
+        if ($this->pollWatchers === [] || $this->pollContext === null) {
+            return;
+        }
+
+        if ($timeout === null) {
+            $duration = null;
+        } elseif ($timeout <= 0.0) {
+            $duration = $this->zeroDuration;
+        } elseif ($timeout >= self::MAX_POLL) {
+            $duration = $this->maxPollDuration;
+        } else {
+            $seconds = (int) $timeout;
+            $duration = \Time\Duration::fromSeconds($seconds, (int) (($timeout - $seconds) * 1_000_000_000));
+        }
+
+        try {
+            $watchers = $this->pollContext->wait($duration);
+        } catch (\Io\Poll\FailedPollWaitException $e) {
+            if ($e->getCode() === \Io\Poll\FailedPollOperationException::ERROR_INTERRUPTED) {
+                return;
+            }
+
+            throw new AsyncError("Io\\Poll\\Context::wait() failed: {$e->getMessage()}", previous: $e);
+        }
+
+        foreach ($watchers as $watcher) {
+            /** @var int $streamId */
+            $streamId = $watcher->getData();
+            $fast = $this->fastReaders[$streamId] ?? null;
+            if ($fast !== null) {
+                ($fast[1])($fast[2]);
+                continue;
+            }
+            $ids = $this->streamReaders[$streamId] ?? null;
+            if ($ids === null) {
+                continue;
+            }
+            foreach ($ids as $id) {
+                if (isset($this->readers[$id])) {
+                    $r = $this->readers[$id];
+                    ($r['callback'])($r['stream']);
+                }
+            }
+        }
     }
 
     private function runTimers(): void
     {
-        $now = microtime(true);
+        if ($this->timers === []) {
+            return;
+        }
 
+        $now = microtime(true);
+        if (!$this->nextTimerDirty && $this->nextTimerAt !== null && $now < $this->nextTimerAt) {
+            return;
+        }
+
+        $next = null;
         foreach ($this->timers as $id => $timer) {
+            if (!isset($this->timers[$id])) {
+                continue;
+            }
             if ($timer['at'] > $now) {
+                if ($next === null || $timer['at'] < $next) {
+                    $next = $timer['at'];
+                }
                 continue;
             }
 
-            unset($this->timers[$id]);
+            if ($timer['interval'] !== null) {
+                $newAt = $now + $timer['interval'];
+                $this->timers[$id]['at'] = $newAt;
+                if ($next === null || $newAt < $next) {
+                    $next = $newAt;
+                }
+            } else {
+                unset($this->timers[$id]);
+            }
             $this->safely($timer['callback']);
+        }
+
+        // Callbacks may have added/cancelled timers; if timers still exist, mark dirty only if needed
+        if ($this->timers === []) {
+            $this->nextTimerAt = null;
+            $this->nextTimerDirty = false;
+        } else {
+            $this->nextTimerAt = $next;
+            $this->nextTimerDirty = true;
         }
     }
 }

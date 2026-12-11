@@ -112,7 +112,7 @@ final class WebSocket
         return new self($socket, $rest);
     }
 
-    /** Send one text message. */
+    /** Send one text message (opcode 0x1). */
     public function send(string $text, ?AbortSignal $signal = null): void
     {
         if (!$this->open) {
@@ -120,6 +120,16 @@ final class WebSocket
         }
 
         $this->socket->write(self::frame(0x1, $text), 0.0, $signal);
+    }
+
+    /** Send one binary message (opcode 0x2, e.g. raw PCM/MP3 audio streams). */
+    public function sendBinary(string $bytes, ?AbortSignal $signal = null): void
+    {
+        if (!$this->open) {
+            throw new HttpError('WebSocket is not open');
+        }
+
+        $this->socket->write(self::frame(0x2, $bytes), 0.0, $signal);
     }
 
     /**

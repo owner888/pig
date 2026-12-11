@@ -74,8 +74,9 @@ final class TlsRoots
             throw new SocketError('Cannot write the certificate bundle to the temporary directory');
         }
 
-        register_shutdown_function(static function () use ($bundle): void {
-            if (is_file($bundle)) {
+        $owner = getmypid();
+        register_shutdown_function(static function () use ($bundle, $owner): void {
+            if (getmypid() === $owner && is_file($bundle)) {
                 unlink($bundle);
             }
         });

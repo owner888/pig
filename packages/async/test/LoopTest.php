@@ -592,6 +592,42 @@ final class LoopTest extends TestCase
         $this->assertLessThanOrEqual(5.0, $timeout);
     }
 
+    public function testRepeatFiresPeriodicallyUntilSelfCancelled(): void
+    {
+        $loop = Loop::get();
+        $ticks = 0;
+        $id = '';
+        $id = $loop->repeat(0.01, static function () use ($loop, &$ticks, &$id): void {
+            $ticks++;
+            if ($ticks >= 3) {
+                $loop->cancel($id);
+            }
+        });
+
+        $loop->run();
+
+        $this->assertSame(3, $ticks);
+        $this->assertTrue($loop->isIdle());
+    }
+
+    public function testRepeatCanBeCancelledByAnEarlierTimerInTheSameTick(): void
+    {
+        $loop = Loop::get();
+        $fired = false;
+        $repeatId = '';
+        $loop->delay(0.0, static function () use ($loop, &$repeatId): void {
+            $loop->cancel($repeatId);
+        });
+        $repeatId = $loop->repeat(0.0, static function () use (&$fired): void {
+            $fired = true;
+        });
+
+        $loop->run();
+
+        $this->assertFalse($fired);
+        $this->assertTrue($loop->isIdle());
+    }
+
     /** @return array{0: resource, 1: resource} */
     private static function socketPair(): array
     {

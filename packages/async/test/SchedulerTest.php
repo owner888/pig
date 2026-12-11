@@ -139,6 +139,12 @@ final class SchedulerTest extends TestCase
             }
 
             #[\Override]
+            public function repeat(float $seconds, Closure $callback): string
+            {
+                return $this->host->repeat($seconds, $callback);
+            }
+
+            #[\Override]
             public function onReadable($stream, Closure $callback): string
             {
                 return $this->host->onReadable($stream, $callback);

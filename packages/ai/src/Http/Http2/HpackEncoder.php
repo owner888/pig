@@ -13,12 +13,22 @@ namespace Pig\Ai\Http\Http2;
  */
 final class HpackEncoder
 {
-    private const array SENSITIVE = ['authorization', 'proxy-authorization', 'cookie', 'set-cookie'];
+    private const array SENSITIVE = [
+        'authorization' => true,
+        'proxy-authorization' => true,
+        'cookie' => true,
+        'set-cookie' => true,
+    ];
+
+    public function __construct(private readonly bool $huffman = true)
+    {
+    }
 
     /** @param list<array{0: string, 1: string}> $headers lowercase names */
     public function encode(array $headers): string
     {
         $block = '';
+        $huffman = $this->huffman;
 
         foreach ($headers as [$name, $value]) {
             [$index, $whole] = HpackTable::findStatic($name, $value);
@@ -29,9 +39,11 @@ final class HpackEncoder
                 continue;
             }
 
-            $block .= self::integer($index, 4, in_array($name, self::SENSITIVE, true) ? 0x10 : 0x00);
-            $block .= $index === 0 ? self::string($name) : '';
-            $block .= self::string($value);
+            $block .= self::integer($index, 4, isset(self::SENSITIVE[$name]) ? 0x10 : 0x00);
+            if ($index === 0) {
+                $block .= $huffman ? self::string($name) : self::rawString($name);
+            }
+            $block .= $huffman ? self::string($value) : self::rawString($value);
         }
 
         return $block;
@@ -54,6 +66,12 @@ final class HpackEncoder
         }
 
         return $out . chr($value);
+    }
+
+    private static function rawString(string $plain): string
+    {
+        $len = strlen($plain);
+        return ($len < 127 ? chr($len) : self::integer($len, 7, 0x00)) . $plain;
     }
 
     private static function string(string $plain): string
