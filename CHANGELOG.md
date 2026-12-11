@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.72] - 2026-12-11
+
+### Fixed
+
+- Fixed macOS Chrome silently suppressing notification banners after the first turn of a Web session: `HttpServer`, `attention.js`, `sw.js`, and `ScheduledTasks.js` no longer reuse the session title or scheduled task id as a fixed notification `tag` (macOS `UNUserNotificationCenter` ignores `renotify: true` and replaces an existing notification with the same `tag` without sliding out a banner). `renotify: true` is now set only when a caller explicitly supplies a `tag`.
+
 ## [2.0.71] - 2026-12-11
 
 ### New Features
