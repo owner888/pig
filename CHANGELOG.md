@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.74] - 2026-12-11
+
+### Fixed
+
+- Fixed ordered Markdown lists in `pig web` resetting their numbering to `1.` after an interrupting bullet list: `markdown.js` now emits `<ol start="N">` from the first item's number (CommonMark) so subsequent numbered items continue at their own number.
+
 ## [2.0.73] - 2026-12-11
 
 ### Fixed
