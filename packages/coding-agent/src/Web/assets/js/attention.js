@@ -10,7 +10,10 @@
  *
  * The notification goes through the service worker (`sw.js`), never the `Notification` constructor:
  * Android Chrome throws on it, so a phone with permission granted, over https, showed nothing.
- * `renotify`, because Android replaces a notification with the same tag without a sound otherwise.
+ * No fixed `tag` on turn completions: macOS `UNUserNotificationCenter` ignores `renotify` and
+ * silently replaces an unclicked notification with the same `tag` in Notification Center without
+ * sliding out a banner. When a caller does pass a `tag`, `renotify: true` is paired with it for
+ * Android.
  *
  * A page can only say something while it runs, and iOS freezes one seconds after it is left. So a
  * browser that allows it is also subscribed to Web Push (`/api/push/subscribe`), and the page tells
@@ -84,7 +87,7 @@ export function notifyAway({ title, body, onOpen, pushed = false }) {
   document.title = `(${unseen}) ✓ ${document.title.replace(MARK, "")}`;
   dot(true);
   chime();
-  showNotification({ title, body, tag: title, onOpen, pushed });
+  showNotification({ title, body, onOpen, pushed });
 }
 
 /**
@@ -96,8 +99,13 @@ export function showNotification({ title, body, tag, onOpen, pushed = pushing })
   if (!canNotify() || Notification.permission !== "granted" || (pushed && pushing)) return;
   const id = ++lastId;
   if (onOpen) opens.set(id, onOpen);
+  const options = { body, icon: "/favicon.svg", data: { id } };
+  if (tag) {
+    options.tag = tag;
+    options.renotify = true;
+  }
   register()
-    .then((reg) => reg.showNotification(title, { body, tag, renotify: true, icon: "/favicon.svg", data: { id } }))
+    .then((reg) => reg.showNotification(title, options))
     .catch((e) => console.error("pig: the notification was not shown", e));
 }
 

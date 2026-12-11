@@ -45,7 +45,7 @@ final class WebPush
      * Send `$message` to every browser of `$user`'s, without waiting. Returns whether the account
      * had any subscription to send to.
      *
-     * @param array{title: string, body: string, tag: string, cwd?: string|null, sessionFile?: string|null} $message
+     * @param array{title: string, body: string, tag?: string, cwd?: string|null, sessionFile?: string|null} $message
      * @param (Closure(array<string, string>): string)|null $body the body in each browser's own words
      *        (`PushStore::add()`'s labels), in place of `$message`'s
      */

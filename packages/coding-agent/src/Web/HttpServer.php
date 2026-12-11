@@ -2036,7 +2036,6 @@ final class HttpServer
             $pushedUsers = $this->pushAway(array_keys($managed->watchers), [
                 'title' => $title,
                 'body' => is_string($event['body'] ?? null) ? $event['body'] : '',
-                'tag' => $title,
                 'cwd' => $managed->cwd,
                 'sessionFile' => $managed->sessionFile,
             ]);
@@ -2770,7 +2769,7 @@ final class HttpServer
      * the subscription. Returns the account ids that were actually pushed to.
      *
      * @param list<string> $users account ids ('' for the one password)
-     * @param array{title: string, body: string, tag: string, cwd?: string|null, sessionFile?: string|null} $message
+     * @param array{title: string, body: string, tag?: string, cwd?: string|null, sessionFile?: string|null} $message
      * @param (Closure(array<string, string>): string)|null $body the body in a subscription's words, when it depends on them
      * @return array<string, true>
      */
@@ -2821,7 +2820,6 @@ final class HttpServer
         $this->pushAway($users, [
             'title' => $task->name,
             'body' => '',
-            'tag' => 'pig-scheduled-' . $task->id,
             'cwd' => $task->cwd,
             'sessionFile' => is_string($run['sessionFile'] ?? null) ? $run['sessionFile'] : null,
         ], static fn (array $labels): string => ($labels[$status] ?? $status) . ($error !== null ? ': ' . $error : ''));

@@ -26,6 +26,7 @@ The page, the WebSocket, tabs, login, the terminal drawer, the service. Moved ou
 - [Over a lossy tunnel, `get_messages: no answer in 30s` looped forever](#over-a-lossy-tunnel-get_messages-no-answer-in-30s-looped-forever)
 - [A pinch zoom left empty space under the prompt for good](#a-pinch-zoom-left-empty-space-under-the-prompt-for-good)
 - [Over HTTPS with multiple devices, background tabs sometimes only chimed or stayed silent](#over-https-with-multiple-devices-background-tabs-sometimes-only-chimed-or-stayed-silent)
+- [On macOS Chrome, the second notification for the same session never slid out a banner](#on-macos-chrome-the-second-notification-for-the-same-session-never-slid-out-a-banner)
 
 ## A failed LLM send in Web mode showed no error at all (the error was swallowed)
 
@@ -516,5 +517,24 @@ notification when `pushed && pushing`. `unlockAudio()` unlocks/resumes `AudioCon
 
 Regression tests: `WebModeTest::testASystemNotifyIsPushedOnlyWhileNoPageIsLookedAt`,
 `WebNotificationTest::testNotificationsGoThroughTheServiceWorker`, `WebPushTest`.
+
+## On macOS Chrome, the second notification for the same session never slid out a banner
+
+**Symptom**: the first completion notification for a session popped a banner on macOS Chrome, but
+every subsequent turn of the same session silently updated the existing entry in Notification Center
+with no banner and no sound — even though `renotify: true` was set.
+
+**Cause**: `HttpServer::onSessionEvent()`, `attention.js`, and `sw.js` all passed `tag: title`
+(and `ScheduledTasks` passed `tag: "pig-scheduled-" + task.id`). macOS Chrome maps `tag` to
+`UNNotificationRequest.identifier`, and `UNUserNotificationCenter` ignores `renotify: true` and
+silently replaces any existing delivered notification with the same identifier without showing a
+new banner.
+
+**Rule**: do not reuse `title` or task id as a fixed `tag` on `systemNotify` or scheduled-run
+notifications; omit `tag` (and `renotify`, since `renotify: true` without `tag` throws `TypeError`)
+so each completed turn gets a fresh OS notification identifier and slides out a banner. Only set
+`options.tag` + `options.renotify = true` when a caller explicitly supplies a `tag`.
+
+Regression test: `WebNotificationTest::testNotificationsGoThroughTheServiceWorker`.
 
 **Test**: `WebAutoFocusTest::testAPinchZoomIsNotTakenForTheIpadsBar`.

@@ -731,7 +731,7 @@ export function watchScheduledTasks({ onAttention }) {
         const before = last.get(task.id)?.lastRun;
         if (!run || (before?.id === run.id && before.status === run.status)) continue;
         if (!["done", "error", "needs_input"].includes(run.status)) continue;
-        showNotification({ title: task.name, body: statusLabel(run.status) + (run.error ? ": " + run.error : ""), tag: "pig-scheduled-" + task.id });
+        showNotification({ title: task.name, body: statusLabel(run.status) + (run.error ? ": " + run.error : "") });
       }
     }
     last = now;

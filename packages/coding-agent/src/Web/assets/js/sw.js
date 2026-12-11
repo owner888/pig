@@ -12,16 +12,20 @@
 
 self.addEventListener("push", (event) => {
   // Every push is shown: iOS takes one that shows nothing as a reason to drop the subscription.
+  // Do not default `tag` to `title`: macOS UNUserNotificationCenter ignores `renotify` and
+  // silently replaces an existing notification with the same tag without sliding out a banner.
   const message = event.data ? event.data.json() : {};
   const title = message.title || "pig";
-  const tag = message.tag || title;
-  event.waitUntil(self.registration.showNotification(title, {
+  const options = {
     body: message.body || "",
-    tag,
-    renotify: true,
     icon: "/favicon.svg",
     data: { cwd: message.cwd ?? null, sessionFile: message.sessionFile ?? null },
-  }));
+  };
+  if (message.tag) {
+    options.tag = message.tag;
+    options.renotify = true;
+  }
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
