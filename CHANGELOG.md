@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.73] - 2026-12-11
+
+### Fixed
+
+- Fixed Web UI notification Service Worker (`sw.js`) staying on an older cached version after `pig update && pig web restart`: `attention.js` now registers `sw.js` with `{ updateViaCache: "none" }` and calls `reg.update()` on load, and `sw.js` calls `self.skipWaiting()` on `install` so updates activate immediately.
+
 ## [2.0.72] - 2026-12-11
 
 ### Fixed
