@@ -47,7 +47,12 @@ const canNotify = () => window.isSecureContext && "Notification" in window && "s
 
 /** `sw.js`, registered once. Not `navigator.serviceWorker.ready`: that waits for one controlling this page, and `sw.js` controls none. */
 function register() {
-  worker ??= navigator.serviceWorker.register("/assets/js/sw.js");
+  worker ??= navigator.serviceWorker
+    .register("/assets/js/sw.js", { updateViaCache: "none" })
+    .then((reg) => {
+      reg.update().catch(() => {});
+      return reg;
+    });
   return worker;
 }
 

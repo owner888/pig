@@ -533,7 +533,9 @@ new banner.
 **Rule**: do not reuse `title` or task id as a fixed `tag` on `systemNotify` or scheduled-run
 notifications; omit `tag` (and `renotify`, since `renotify: true` without `tag` throws `TypeError`)
 so each completed turn gets a fresh OS notification identifier and slides out a banner. Only set
-`options.tag` + `options.renotify = true` when a caller explicitly supplies a `tag`.
+`options.tag` + `options.renotify = true` when a caller explicitly supplies a `tag`. Also register
+`sw.js` with `{ updateViaCache: "none" }`, call `reg.update()`, and call `self.skipWaiting()` on
+`install` so upgrades to `sw.js` activate immediately without leaving browsers stuck on an old worker.
 
 Regression test: `WebNotificationTest::testNotificationsGoThroughTheServiceWorker`.
 

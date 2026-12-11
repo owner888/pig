@@ -10,6 +10,8 @@
  * brought back opens it. With no pig tab left, it opens the page.
  */
 
+self.addEventListener("install", () => self.skipWaiting());
+
 self.addEventListener("push", (event) => {
   // Every push is shown: iOS takes one that shows nothing as a reason to drop the subscription.
   // Do not default `tag` to `title`: macOS UNUserNotificationCenter ignores `renotify` and

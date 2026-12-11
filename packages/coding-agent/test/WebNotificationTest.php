@@ -30,12 +30,13 @@ final class WebNotificationTest extends TestCase
         $this->assertFileExists($js . '/sw.js');
         $attention = (string) file_get_contents($js . '/attention.js');
         $sw = (string) file_get_contents($js . '/sw.js');
-        $this->assertStringContainsString('register("/assets/js/sw.js")', $attention);
+        $this->assertStringContainsString('register("/assets/js/sw.js", { updateViaCache: "none" })', $attention);
         $this->assertStringContainsString('export function showNotification(', $attention);
         $this->assertStringContainsString('pushed && pushing', $attention);
         $this->assertStringContainsString('"pointerdown"', $attention);
         $this->assertStringNotContainsString('tag: title', $attention, 'Do not reuse title as tag: macOS UNUserNotificationCenter ignores renotify and suppresses banners on replacement.');
         $this->assertStringNotContainsString('message.tag || title', $sw, 'Do not default push tag to title: macOS UNUserNotificationCenter suppresses banners on replacement.');
+        $this->assertStringContainsString('skipWaiting()', $sw);
         $this->assertStringContainsString('notificationclick', $sw);
     }
 }
