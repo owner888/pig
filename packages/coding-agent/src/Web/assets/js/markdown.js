@@ -195,15 +195,17 @@ function renderBlocks(rawMd) {
       continue;
     }
 
-    // 3.4 Ordered lists: 1. / 2.
+    // 3.4 Ordered lists: 1. / 2. — a list starts at its first item's own number (CommonMark),
+    // so "2." after an interrupting bullet list still reads 2, not a fresh 1.
     if (/^\s*\d+\.\s+(.+)/.test(line)) {
+      const start = parseInt(line.match(/^\s*(\d+)\./)[1], 10);
       const listItems = [];
       while (i < lines.length && /^\s*\d+\.\s+(.+)/.test(lines[i])) {
         const itemContent = lines[i].replace(/^\s*\d+\.\s+/, "");
         listItems.push(`<li>${renderInline(itemContent)}</li>`);
         i++;
       }
-      out.push(`<ol>${listItems.join("")}</ol>`);
+      out.push(`<ol${start !== 1 ? ` start="${start}"` : ""}>${listItems.join("")}</ol>`);
       continue;
     }
 

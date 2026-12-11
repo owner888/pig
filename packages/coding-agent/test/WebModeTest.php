@@ -2465,6 +2465,12 @@ final class WebModeTest extends TestCase
         const pictureCards = pictures.slice(pictures.indexOf("file-cards"));
         assert.equal((pictureCards.match(/class="file-card"/g) || []).length, 1, "the PDF's card; the picture shown in the text has none");
         assert.doesNotMatch(pictureCards, /a_b\.png/);
+
+        // An ordered list interrupted by a bullet list goes on from its own number, not from 1.
+        const numbered = renderMarkdown("1. **One**\n- a\n2. **Two**\n- b\n3. **Three**");
+        assert.match(numbered, /<ol><li><strong>One<\/strong><\/li><\/ol>/);
+        assert.match(numbered, /<ol start="2"><li><strong>Two/);
+        assert.match(numbered, /<ol start="3"><li><strong>Three/);
         console.log("file links ok");
         JS;
 
