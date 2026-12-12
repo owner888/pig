@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-12T21:56:32Z';
+    public const string GENERATED_AT = '2026-12-12T22:19:35Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2118,7 +2118,7 @@ final class BuiltinCatalog
         'openai/gpt-5.6-luna-pro' => ['OpenAI: GPT-5.6 Luna Pro', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 0.2, 1.2, 0.02, 0.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 0.4, 1.8, 0.04, 0.5]]],
         'openai/gpt-5.6-luna-pro:batch' => ['OpenAI: GPT-5.6 Luna Pro (batch)', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 0.1, 0.6, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 0.2, 0.9, 0.02, 0.25]]],
         'openai/gpt-5.6-luna:batch' => ['OpenAI: GPT-5.6 Luna (batch)', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 0.1, 0.6, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 0.2, 0.9, 0.02, 0.25]]],
-        'openai/gpt-5.6-sol' => ['OpenAI: GPT-5.6 Sol', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 5.0, 30.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 10.0, 45.0, 1.0, 12.5]]],
+        'openai/gpt-5.6-sol' => ['OpenAI: GPT-5.6 Sol', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 5.5, 33.0, 0.55, 6.875, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 11.0, 49.5, 1.1, 13.75]]],
         'openai/gpt-5.6-sol-pro' => ['OpenAI: GPT-5.6 Sol Pro', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 5.0, 30.0, 0.5, 6.25, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 10.0, 45.0, 1.0, 12.5]]],
         'openai/gpt-5.6-sol-pro:batch' => ['OpenAI: GPT-5.6 Sol Pro (batch)', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 2.5, 15.0, 0.25, 3.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 5.0, 22.5, 0.5, 6.25]]],
         'openai/gpt-5.6-sol:batch' => ['OpenAI: GPT-5.6 Sol (batch)', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 2.5, 15.0, 0.25, 3.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 5.0, 22.5, 0.5, 6.25]]],
@@ -2200,7 +2200,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
         'qwen/qwen3.6-27b' => ['Qwen: Qwen3.6 27B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.249, 2.43, 0.09462, 0.0],
         'qwen/qwen3.6-27b:tee' => ['Qwen: Qwen3.6 27B (TEE)', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.249, 2.43, 0.09462, 0.0],
-        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.12, 0.9, 0.108, 0.0],
+        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.117, 0.878, 0.105, 0.0],
         'qwen/qwen3.6-flash' => ['Qwen: Qwen3.6 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.1875, 1.125, 0.0, 0.234375, 'tiers' => [[256_000, 0.75, 3.0, 0.0, 0.9375]]],
         'qwen/qwen3.6-plus' => ['Qwen: Qwen3.6 Plus', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.325, 1.95, 0.0, 0.40625, 'tiers' => [[256_000, 1.3, 3.9, 0.0, 1.625]]],
         'qwen/qwen3.7-flash' => ['Qwen: Qwen3.7 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.03, 0.13, 0.006, 0.038, 'tiers' => [[32_000, 0.1, 0.4, 0.02, 0.125], [256_000, 0.2, 0.8, 0.04, 0.25]]],
