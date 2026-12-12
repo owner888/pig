@@ -65,6 +65,11 @@ while (($raw = fgets(STDIN)) !== false) {
         $respond(['messages' => $messages]);
     } elseif ($type === 'prompt') {
         $text = (string) ($cmd['message'] ?? '');
+        if ($text === 'handled:') {
+            // An input hook takes the prompt; no agent events follow the RPC response.
+            $respond(['disposition' => 'handled']);
+            continue;
+        }
         $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => $text]], 'timestamp' => (int) (microtime(true) * 1000)];
         $respond(['disposition' => 'started']);
         $streaming = true;

@@ -758,17 +758,18 @@ export function scheduleConfirmCard({ call, req, answer }) {
 
   const titleKey = { create: "sched_card_create", update: "sched_card_update", delete: "sched_card_delete", enable: "sched_card_enable", disable: "sched_card_disable", run: "sched_card_run" }[action] || "sched_card_create";
   const name = facts.Name || args.name || "";
-  // The schedule in the person's own words and timezone, from the call when it says one.
+  // The server summary is the schedule being saved, even when this browser is in another zone.
   let when = facts.When || "";
-  if (args.cron) when = describeTrigger({ type: "cron", cron: args.cron }, args.timezone || null) + " " + offsetLabel();
-  else if (args.at) when = t("sched_once_at", { when: args.at });
-  else if (args.manual === true) when = t("sched_manual");
+  if (!facts.When && args.cron) when = describeTrigger({ type: "cron", cron: args.cron }, args.timezone || null) + " " + offsetLabel();
+  else if (!facts.When && args.at) when = t("sched_once_at", { when: args.at });
+  else if (!facts.When && args.manual === true) when = t("sched_manual");
 
   const raw = Object.entries(args).filter(([k]) => k !== "action");
   const rows = [
     [t("sched_card_task"), name],
     ...(when ? [[t("sched_card_schedule"), when]] : []),
-    ...(action === "create" || action === "update" ? [[t("sched_card_where"), t("sched_card_your_computer")]] : []),
+    ...(action === "create" || action === "update" ? [[t("sched_card_where"), facts.Folder || t("sched_card_your_computer")]] : []),
+    ...(facts.Permission ? [[t("sched_permission"), t(facts.Permission.startsWith("auto") ? "sched_perm_auto_hint" : "sched_perm_ask_hint")]] : []),
     [t("sched_card_source"), t("sched_card_your_request")],
     ...(facts.Prompt ? [[t("sched_card_instructions"), facts.Prompt]] : []),
     ...(!facts.Name ? [[t("sched_card_details"), req.message || ""]] : []),

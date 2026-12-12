@@ -30,8 +30,8 @@ use RuntimeException;
  * - **The server that runs the schedule makes the change** (`ScheduleClient`), and without one
  *   there is no change: the tasks only run while `pig web` does.
  * - **A run only reports by default.** The guidelines tell the model to write a run's prompt so it
- *   asks before pulling or editing. A question in a run waits for the person (`needs_input`) when
- *   the task's permission is `ask`; `auto` — the Claude app's default, and this tool's for a new
+ *   reports findings without changing anything unless asked. A run waits for confirmation
+ *   (`needs_input`) when its permission is `ask`; `auto` — the Claude app's default, and this tool's for a new
  *   task — answers its confirmations yes (`ScheduleManager::observe()`).
  */
 final class ScheduleTool
@@ -95,7 +95,7 @@ final class ScheduleTool
     {
         return [
             'When the user wants something to happen on a schedule, use the schedule tool.',
-            'Write a scheduled task\'s prompt to stand on its own (the folder, what to check, what to report) and, unless the user asked otherwise, to ask before pulling, committing or editing files.',
+            'Write a scheduled task\'s prompt to stand on its own (the folder, what to check, what to report) and run within the scope authorized at creation: report findings without changing files unless asked to make changes; perform requested changes without asking again.',
         ];
     }
 

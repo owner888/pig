@@ -39,10 +39,11 @@ final class CronExpression
     ];
 
     /**
-     * How far ahead `next()` looks before deciding the expression never matches — `0 0 30 2 *`
-     * (February 30th) parses and names no day. Four years and a day covers every leap cycle.
+     * How far ahead `next()` looks before deciding the expression never matches.
+     * Calendar checks reject February 30th at parse time. Allow eight years for February 29th
+     * on either side of a century that is not a leap year.
      */
-    private const int HORIZON_DAYS = 1462;
+    private const int HORIZON_DAYS = 2923;
 
     /**
      * @param array<int, true> $minutes
@@ -79,6 +80,13 @@ final class CronExpression
             $sets[] = self::field($field, $names[$at]);
         }
 
+        // With an unrestricted weekday, at least one selected month must contain a selected
+        // day. Use a leap year so February 29 remains valid; a restricted weekday can match by OR.
+        $firstDay = min(array_keys($sets[2]));
+        if ($fields[4] === '*' && array_filter(array_keys($sets[3]), static fn (int $m): bool => checkdate($m, $firstDay, 2000)) === []) {
+            throw new InvalidArgumentException("Cron expression '{$expression}' never matches");
+        }
+
         $weekdays = [];
         foreach (array_keys($sets[4]) as $day) {
             $weekdays[$day % 7] = true;
@@ -99,7 +107,7 @@ final class CronExpression
     /**
      * The first whole minute strictly after `$after` that matches, in `$after`'s timezone.
      *
-     * @throws InvalidArgumentException when nothing matches within four years (February 30th)
+     * @throws InvalidArgumentException when nothing matches within the search horizon
      */
     public function next(DateTimeImmutable $after): DateTimeImmutable
     {

@@ -6,10 +6,13 @@ namespace Pig\CodingAgent\Web\Schedule;
 
 use Closure;
 use InvalidArgumentException;
+use Pig\Ai\UserMessage;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Accounts\User;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Session\AgentSession;
+use Pig\CodingAgent\Session\CustomEntry;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Web\ManagedSession;
@@ -65,7 +68,7 @@ final class ScheduleManager
     /** Seconds the timer sleeps at most before looking at the clock again. */
     public const float MAX_WAIT = 60.0;
 
-    /** Runs kept per task; the oldest go first. */
+    /** Runs kept per task; evict the oldest finished run, never the one still in flight. */
     public const int MAX_RUNS = 50;
 
     public const string RUNNING = 'running';
@@ -629,6 +632,10 @@ final class ScheduleManager
         $entry = ['task' => $taskId, 'run' => $runId];
 
         try {
+            if (!self::hasRunPrompt($file, $runId)) {
+                throw new RuntimeException('No matching prompt for this run at the end of its conversation; not replayed.');
+            }
+
             $owner = $this->tasks[$taskId]->owner ?? null;
             $managed = $this->pool->open($cwd, $file, $owner, $this->environmentFor($owner));
         } catch (Throwable $e) {
@@ -651,6 +658,24 @@ final class ScheduleManager
         } catch (Throwable $e) {
             $this->finish($key, self::ERROR, 'Not carried on after the server stopped: ' . $e->getMessage());
         }
+    }
+
+    /** A receipt precedes the user message. Neither yesterday's answer nor a receipt alone is this turn. */
+    private static function hasRunPrompt(string $file, string $runId): bool
+    {
+        $users = 0;
+        foreach (array_reverse(SessionManager::open($file)->branchEntries()) as $entry) {
+            $message = $entry->message;
+            if ($message instanceof UserMessage) {
+                if (++$users > 1) {
+                    return false;
+                }
+            } elseif ($message instanceof CustomEntry && $message->customType === AgentSession::REQUEST_ENTRY) {
+                return $users === 1 && ($message->data['requestId'] ?? null) === 'schedule:' . $runId;
+            }
+        }
+
+        return false;
     }
 
     private function launch(ScheduledTask $task, string $runId): void
@@ -707,7 +732,10 @@ final class ScheduleManager
                 $client->setThinkingLevel($task->thinkingLevel);
             }
 
-            $client->prompt($task->prompt);
+            if ($client->prompt($task->prompt, requestId: 'schedule:' . $runId) === 'handled') {
+                // An input hook handled it without starting a turn: no agent_settled will follow.
+                $this->finish($key, self::DONE, null);
+            }
         } catch (Throwable $e) {
             // The child is the pool's: with no turn running, its idle timer stops it.
             $this->finish($key, self::ERROR, $e->getMessage());
@@ -796,7 +824,15 @@ final class ScheduleManager
     private function appendRun(string $taskId, array $run): void
     {
         $this->runs[$taskId][] = $run;
-        $this->runs[$taskId] = array_slice($this->runs[$taskId], -self::MAX_RUNS);
+        if (count($this->runs[$taskId]) > self::MAX_RUNS) {
+            // A long-running turn may collect fifty skips before it settles or needs recovery.
+            foreach ($this->runs[$taskId] as $at => $old) {
+                if (!in_array($old['status'], [self::RUNNING, self::NEEDS_INPUT], true)) {
+                    array_splice($this->runs[$taskId], $at, 1);
+                    break;
+                }
+            }
+        }
     }
 
     /**

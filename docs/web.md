@@ -148,11 +148,12 @@ Click the top-right **`🖥️ Nodes`** button to open the full-featured SSH and
 
 ### 9. Scheduled Tasks
 Click the **`Scheduled`** button at the top of the left sidebar to open the scheduled task manager:
-- **Conversational Task Management (`schedule` tool)**: Beyond the visual panel, you can also manage schedules directly through conversation in the terminal or Web UI (e.g. "every morning at 9, check for upstream changes"). The built-in `schedule` tool (`builtin:schedule`) supports listing, creating, updating, pausing, resuming, and running tasks; any modification prompts for confirmation before taking effect.
+- **Create by asking**: In a Web conversation, `schedule` shows the folder, instructions, schedule and permission for you to confirm once. Use the Scheduled page to edit, pause, run or delete the task.
 - **Dedicated Task Conversations (Claude-style)**: Each scheduled task has its own persistent conversation, appearing in the sidebar with a clock icon the moment it is created. Subsequent runs continue within the same conversation, allowing the model to inspect previous outputs; finished runs display a blue unread dot (cleared upon opening); runs due while you are actively speaking in the conversation are skipped.
 - **Flexible Scheduling**: Supports manual-only, hourly, daily, weekdays, weekly, once, or custom 5-field `cron` expressions in the browser's timezone.
-- **Human-in-the-Loop Interaction**: If a run encounters a hook question or confirmation prompt, it pauses waiting for input and illuminates a status dot in the sidebar; clicking the conversation allows seamless inspection and answering.
-- **Sleep Catch-Up Recovery**: Runs missed while the machine slept or the web daemon was stopped execute once upon waking, preventing burst floods.
+- **Run without repeated approval**: Specify the scope at creation: “check and report” does not authorize edits; “fix and test” does. New tasks default to `auto`, which answers confirmation dialogs yes. Choose `ask` to answer them yourself. A question requiring text or a choice still waits in either mode. Scope is an instruction, not a per-tool permission filter.
+- **Service**: Keep `pig web start -d` running. Only the instance holding the schedule lock runs tasks; an already-running second instance does not automatically take over if the owner exits.
+- **Sleep Catch-Up Recovery**: Runs missed while the machine slept or the web daemon was stopped execute once upon waking, rather than replaying every missed occurrence. On restart, pig resumes an interrupted run only if its own prompt can be verified in the conversation. Otherwise the run is marked failed, not resent or credited with a previous answer. This includes in-flight runs from before receipts were recorded; saved tasks and future occurrences are unaffected.
 
 ---
 

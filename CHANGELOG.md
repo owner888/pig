@@ -53,10 +53,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### Changed
 
 - Changed the `Io\Poll` backend of `Loop` (PHP 8.6) to cache the next timer, the `Duration` objects and single-reader dispatch, with an inlined fast path in `run()` and `Loop::setStrictStreamValidation(false)` to skip the per-tick closed-stream check; HPACK now looks the static table up in O(1) and the decoder caches bounded read-only blocks. From `owner888/php-async` and `owner888/php-http`.
+- Scheduled task instructions describe the scope authorized at creation instead of prompting again by default. The creation card shows the resolved folder, schedule and confirmation mode.
 
 ### Fixed
 
 - Fixed a forked child deleting the temporary CA bundle `TlsRoots` wrote for its parent at shutdown: only the process that wrote it unlinks it now.
+- Scheduled runs verify their own prompt before recovering, so an earlier answer cannot count as success. Active runs survive log rotation, and impossible calendar dates are rejected before a task is saved.
 
 ## [2.0.74] - 2026-12-11
 

@@ -323,8 +323,11 @@ cancels, ⌘/Ctrl+Enter schedules.
   cannot fire that home's tasks.
 - A question asked with nobody bound is kept in `ManagedSession::$pendingUi` and replayed on bind;
   an `extension_ui_response` relayed by the page removes it, `agent_settled` clears the rest.
-- **A run a stopped server left going is carried on from its conversation.** `start()` opens the
-  run's session file (`SessionPool::open()`) and sends pig's own `continue` command
+- **A stopped run is carried on only from its own prompt.** The child's `pig.request` entry for
+  `schedule:<run id>` must precede the current user turn on the active branch. Without both (including
+  old unfinished runs without receipts), record an error; never replay a prompt or credit an old answer
+  on guesswork. This is an internal receipt, not a confirmation dialog. Log rotation keeps unfinished
+  runs even after fifty skips. Once the turn is verified, the server sends pig's own `continue` command
   (`AgentSession::continueRun()`): a last turn that failed or was aborted is dropped (with a
   `context_edit`, as a retry drops it) and the run goes again; a conversation ending on an answer is
   `finished` and the run is DONE; one ending on tool calls without results has them answered and goes
@@ -368,9 +371,9 @@ developer's decisions:
   message of its own. No server: an error saying to run `pig web start -d`, not a file written for a
   server that might come later. A server that holds the lock and wrote no address is one older than
   the tool, and the error says `pig web restart`.
-- **A run reports by default**: the guidelines tell the model to write a run's prompt to stand on its
-  own and to ask before pulling, committing or editing. A question in a run already waits
-  (`needs_input`).
+- **Authorize the scope at creation, not at every occurrence.** Write a self-contained prompt:
+  a check reports findings without changing anything; a requested fix runs and tests without asking
+  again. `auto` answers confirms, not arbitrary questions, and is not a per-tool scope check.
 
 The timezone is this machine's (`ScheduleTool::localTimezone()`: `TZ`, `/etc/localtime`'s target,
 `/etc/timezone`, PHP's), shown in the dialog; `at` is read in it. Tests:

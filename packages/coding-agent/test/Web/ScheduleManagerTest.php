@@ -7,11 +7,13 @@ namespace Pig\CodingAgent\Test\Web;
 use Closure;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
+use Pig\Ai\UserMessage;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Accounts\User;
 use Pig\CodingAgent\Database\Databases;
 use Pig\CodingAgent\Rpc\RpcClient;
+use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Web\ManagedSession;
@@ -396,6 +398,18 @@ final class ScheduleManagerTest extends TestCase
         self::assertSame([], $manager->unread());
     }
 
+    public function testAHookHandledPromptFinishesWithoutWaitingForAgentSettled(): void
+    {
+        Async::run(function (): void {
+            $manager = $this->manager();
+            $manager->start();
+            $id = $manager->save($this->task(['prompt' => 'handled:']))->id;
+            $manager->runNow($id);
+            $this->until(fn (): bool => $manager->runs($id)[0]['status'] === ScheduleManager::DONE, 'the handled prompt');
+            self::assertFalse($manager->list()[0]['running']);
+        });
+    }
+
     public function testATurnThatEndsInAnErrorIsAFailedRunThatSaysWhy(): void
     {
         Async::run(function (): void {
@@ -492,6 +506,42 @@ final class ScheduleManagerTest extends TestCase
             self::assertSame('The previous run was still going.', self::lastRun($manager, $id)['error']);
             self::assertSame(ScheduleManager::NEEDS_INPUT, $manager->runs($id)[1]['status']);
         });
+    }
+
+    public function testFiftySkippedOccurrencesDoNotEvictTheRunWaitingForInput(): void
+    {
+        Async::run(function (): void {
+            $manager = $this->manager();
+            $manager->start();
+            $id = $manager->save($this->task(['prompt' => 'ask: may I?', 'cron' => '* * * * *']))->id;
+            $manager->runNow($id);
+            $this->until(fn (): bool => $manager->runs($id)[0]['status'] === ScheduleManager::NEEDS_INPUT, 'the question');
+            $waiting = $manager->runs($id)[0];
+            for ($i = 0; $i < ScheduleManager::MAX_RUNS; $i++) {
+                $this->now += 60_000;
+                $this->until(fn (): bool => $manager->runs($id)[0]['startedAt'] === $this->now, 'the skip');
+            }
+
+            $runs = $manager->runs($id);
+            self::assertCount(ScheduleManager::MAX_RUNS, $runs);
+            self::assertSame($waiting, $runs[array_key_last($runs)]);
+        });
+    }
+
+    public function testAnImpossibleCronCannotDisarmAnotherTriggerSilently(): void
+    {
+        $manager = $this->manager();
+        $manager->start();
+        $original = $manager->save($this->task());
+        try {
+            $manager->save($this->task(['id' => $original->id, 'triggers' => [
+                ['type' => 'once', 'runAt' => $this->now + 60_000], ['type' => 'cron', 'cron' => '0 0 30 2 *'],
+            ]]));
+            self::fail('Expected the impossible date to be refused.');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('never matches', $e->getMessage());
+        }
+        self::assertSame($original->nextRunAt(), $manager->list()[0]['nextRunAt']);
     }
 
     public function testTheQuestionIsKeptForWhoeverOpensTheConversationAndAnAnswerCarriesOn(): void
@@ -617,10 +667,13 @@ final class ScheduleManagerTest extends TestCase
     }
 
     /** A run the last server left going, whose conversation reads `$saved`, as the file records it. */
-    private function leftGoing(string $saved, string $status = 'running'): string
+    private function leftGoing(string $saved, string $status = 'running', string $receipt = 'schedule:r1'): string
     {
-        $file = $this->dir . '/left-going.jsonl';
-        file_put_contents($file, $saved);
+        $session = SessionManager::create($this->dir);
+        $session->persist();
+        $session->appendCustomEntry(AgentSession::REQUEST_ENTRY, ['requestId' => $receipt]);
+        $session->append(new UserMessage($saved));
+        $file = $session->path;
         file_put_contents($this->dir . '/scheduled-tasks.json', json_encode([
             'tasks' => [ScheduledTask::fromArray($this->task(['id' => 'tx']))->toArray()],
             'runs' => ['tx' => [['id' => 'r1', 'trigger' => 'schedule', 'status' => $status, 'startedAt' => 1, 'sessionFile' => $file, 'cwd' => $this->dir]]],
@@ -656,6 +709,29 @@ final class ScheduleManagerTest extends TestCase
             self::assertSame(ScheduleManager::RUNNING, self::lastRun($manager, 'tx')['status']);
             $this->until(static fn (): bool => (self::lastRun($manager, 'tx')['status'] ?? null) === ScheduleManager::DONE, 'the run to be carried on');
             self::assertNull(self::lastRun($manager, 'tx')['error']);
+        });
+    }
+
+    public function testAnEarlierRunsAnswerIsNotCreditedToANewRun(): void
+    {
+        Async::run(function (): void {
+            $this->leftGoing('FINISHED', receipt: 'schedule:previous');
+            $manager = $this->manager();
+            $manager->start();
+            $this->until(fn (): bool => self::lastRun($manager, 'tx')['status'] === ScheduleManager::ERROR, 'missing receipt');
+            self::assertSame([], $this->spawned);
+        });
+    }
+
+    public function testAReceiptWrittenBeforeTheUserMessageCannotClaimThePreviousAnswer(): void
+    {
+        Async::run(function (): void {
+            $file = $this->leftGoing('FINISHED', receipt: 'schedule:previous');
+            SessionManager::open($file)->appendCustomEntry(AgentSession::REQUEST_ENTRY, ['requestId' => 'schedule:r1']);
+            $manager = $this->manager();
+            $manager->start();
+            $this->until(fn (): bool => self::lastRun($manager, 'tx')['status'] === ScheduleManager::ERROR, 'missing prompt');
+            self::assertSame([], $this->spawned);
         });
     }
 

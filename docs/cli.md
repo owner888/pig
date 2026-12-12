@@ -201,7 +201,7 @@ Built-in extensions add two more tools. They are off by default; the MCP extensi
 | `codemode` | Run a PHP script that calls the other tools, for example in parallel with `parallel_settled()`; only the script's output reaches the model |
 | `tool_search` | Search tools that are not declared to the model (`codemode` and `deferred` exposure, such as MCP tools) and declare the matches for the next call |
 
-A third built-in extension, pig's own `schedule`, adds the `schedule` tool, which is on by default: the model creates, lists and removes [scheduled tasks](/docs/latest/web#9-scheduled-tasks) with it. Turn it off with `-schedule` in `--tools` or `defaultTools`.
+A third built-in extension, pig's own `schedule`, adds the `schedule` tool, which is on by default: in Web conversations the model asks once before creating [scheduled tasks](/docs/latest/web#9-scheduled-tasks) with it. Turn it off with `-schedule` in `--tools` or `defaultTools`.
 
 A fourth, also pig's own, `read-only` adds no tool: its `tool_call` hook refuses a call to a tool that is not read-only when the run has no `bash`, `powershell`, `edit` or `write`. That is what keeps `--tools read,mcp__db__drop` from dropping the table. Read-only means `read`, `grep`, `find` or `ls`, or a tool whose `readOnlyHint` is true, as `tool_search` and the MCP resource tools declare; a tool that declares nothing counts as writing, as MCP's defaults have it. `codemode` is let through: its sandbox cannot touch files or run commands, and each tool a script calls passes the hook as a call of its own. Turn the hook off with `-builtin:read-only` in the `extensions` setting.
 

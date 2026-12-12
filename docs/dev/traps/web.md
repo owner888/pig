@@ -540,3 +540,11 @@ so each completed turn gets a fresh OS notification identifier and slides out a 
 Regression test: `WebNotificationTest::testNotificationsGoThroughTheServiceWorker`.
 
 **Test**: `WebAutoFocusTest::testAPinchZoomIsNotTakenForTheIpadsBar`.
+
+## A scheduled run could inherit the previous run's answer after restart
+
+The scheduler persisted the conversation path before sending the prompt. A crash between those
+writes left `continue` looking at yesterday's finished turn. A path identifies the conversation,
+not a run. `ScheduleManager::hasRunPrompt()` checks the current branch for both the run's request
+receipt and its user message before calling `continue`. A receipt alone can predate the message.
+`ScheduleManagerTest` covers both crash windows and retaining a waiting run across fifty skips.

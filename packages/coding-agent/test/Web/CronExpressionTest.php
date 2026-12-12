@@ -40,6 +40,8 @@ final class CronExpressionTest extends TestCase
         yield 'both day fields restricted means either' => ['0 9 1 * 1', '2026-10-02 00:00:00', '2026-10-05 09:00 Mon'];
         yield 'the month rolls over' => ['0 0 1 * *', '2026-10-11 00:00:00', '2026-11-01 00:00 Sun'];
         yield 'the 31st skips the short months' => ['0 0 31 * *', '2026-11-01 00:00:00', '2026-12-31 00:00 Thu'];
+        yield 'weekday still matches in February' => ['0 0 30 2 1', '2026-02-01 00:00:00', '2026-02-02 00:00 Mon'];
+        yield '2100 is not a leap year' => ['0 0 29 2 *', '2096-02-29 00:00:00', '2104-02-29 00:00 Fri'];
         yield 'leap day waits for a leap year' => ['0 0 29 2 *', '2026-10-11 00:00:00', '2028-02-29 00:00 Tue'];
     }
 
