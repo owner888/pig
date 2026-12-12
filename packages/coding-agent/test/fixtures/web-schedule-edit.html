@@ -1,0 +1,53 @@
+<!doctype html>
+<meta charset="utf-8">
+<main></main><output>pending</output>
+<script type="module">
+// Run in a browser outside Asia/Shanghai. Exercise the actual editor and inspect its POST.
+import { createScheduledPages } from '../../src/Web/assets/js/components/ScheduledTasks.js';
+const output = document.querySelector('output');
+try {
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (browserZone === 'Asia/Shanghai') throw new Error('Set the browser timezone to America/Los_Angeles');
+  const task = { id: 't1', name: 'Weekly check', cwd: '/test', prompt: 'Before', enabled: true,
+    timezone: 'Asia/Shanghai', triggers: [
+      { type: 'cron', cron: '0 9 * * 1' }, { type: 'cron', cron: '15 21 * * *' },
+      { type: 'cron', cron: '10 6 1,15 * *' }, { type: 'once', runAt: Date.parse('2030-11-03T09:30:45.123Z') },
+    ] };
+  let saved;
+  window.fetch = async (url, init) => {
+    if (url === '/api/scheduled/save') saved = JSON.parse(init.body);
+    const data = url === '/api/scheduled' ? { tasks: [task], owner: true, problems: [] } :
+      url === '/api/scheduled/save' ? { task } : url === '/api/models' ? [] : { runs: [], workspaces: [] };
+    return { status: 200, ok: true, json: async () => data };
+  };
+  const pages = createScheduledPages({host: document.querySelector('main'), onShow() {}, onHide() {}});
+  pages.openTask(task.id);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  document.querySelector('.sp-instructions').click();
+  const form = document.querySelector('form.sf');
+  form.elements.prompt.value = 'After';
+  form.requestSubmit();
+  if (saved?.prompt !== 'After' || saved.timezone !== task.timezone || JSON.stringify(saved.triggers) !== JSON.stringify(task.triggers)) {
+    throw new Error('Prompt-only edit changed the schedule: ' + JSON.stringify(saved));
+  }
+  await new Promise(resolve => setTimeout(resolve, 0));
+  document.querySelector('.sp-instructions').click();
+  const edit = document.querySelector('form.sf');
+  const weekly = edit.querySelector('.sf-time');
+  weekly.value = '10:15';
+  weekly.dispatchEvent(new Event('change'));
+  const once = edit.querySelector('.sf-once');
+  once.value = '2030-11-04T11:42';
+  once.dispatchEvent(new Event('change'));
+  edit.requestSubmit();
+  if (saved.timezone !== task.timezone || saved.triggers[0].cron !== '15 10 * * 1' || saved.triggers[3].runAt !== new Date(once.value).getTime()) {
+    throw new Error('Changed times were not saved in their displayed zones');
+  }
+  await new Promise(resolve => setTimeout(resolve, 0));
+  await pages.openNew();
+  const fresh = document.querySelector('form.sf');
+  fresh.requestSubmit();
+  if (saved.timezone !== browserZone) throw new Error('New task did not use the browser timezone');
+  output.textContent = 'PASS';
+} catch (e) { output.textContent = String(e); }
+</script>

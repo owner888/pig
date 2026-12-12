@@ -795,9 +795,18 @@ final class ScheduleManagerTest extends TestCase
     {
         file_put_contents($this->dir . '/scheduled-tasks.json', '{not json');
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('scheduled-tasks.json is not JSON');
-        $this->manager()->start();
+        $manager = $this->manager();
+        try {
+            $manager->start();
+            self::fail('Expected an invalid schedule file to be refused.');
+        } catch (RuntimeException $e) {
+            self::assertStringContainsString('scheduled-tasks.json is not JSON', $e->getMessage());
+        }
+
+        self::assertNull(ScheduleManager::owner($this->dir), 'a failed startup must release the lock');
+        file_put_contents($this->dir . '/scheduled-tasks.json', '{"tasks":[],"runs":{}}');
+        $manager->start();
+        self::assertTrue($manager->owns(), 'startup can be retried after repairing the file');
     }
 
     public function testASecondServerShowsTheTasksAndRefusesToChangeThem(): void
@@ -815,6 +824,29 @@ final class ScheduleManagerTest extends TestCase
 
         $this->expectExceptionObject(new RuntimeException('Another pig web server is running the scheduled tasks; change them there.'));
         $other->save($this->task());
+    }
+
+    public function testHandoffCannotWriteBackASnapshotReadUnderThePreviousOwner(): void
+    {
+        $first = $this->manager();
+        $first->start();
+        $who = new User('account-id', 'account', false);
+        $task = $first->save($this->task(), $who);
+
+        // While the second server validates the snapshot it just read, the owner edits and exits.
+        $second = $this->manager(elsewhere: function () use ($first, $who, $task): bool {
+            if ($first->owns()) {
+                $first->save([...$task->toArray(), 'prompt' => 'updated at handoff'], $who);
+                $first->stop();
+            }
+            return false;
+        });
+        $second->start();
+        $second->stop();
+
+        $next = $this->manager();
+        $next->start();
+        self::assertSame('updated at handoff', $next->list()[0]['prompt']);
     }
 
     public function testStoppingLetsAnotherServerTakeTheSchedule(): void

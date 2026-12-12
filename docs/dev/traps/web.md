@@ -548,3 +548,19 @@ writes left `continue` looking at yesterday's finished turn. A path identifies t
 not a run. `ScheduleManager::hasRunPrompt()` checks the current branch for both the run's request
 receipt and its user message before calling `continue`. A receipt alone can predate the message.
 `ScheduleManagerTest` covers both crash windows and retaining a waiting run across fifty skips.
+
+## Editing a schedule abroad changed the next occurrence
+
+The form used the viewer's local preview as its initial fields and submitted the browser timezone.
+A Monday rule that crossed midnight was left unconverted, then saved under the wrong zone. Edit the
+stored cron and zone together; an untouched `once` row keeps its original epoch milliseconds, not a
+round trip through a minute-resolution local input. Browser regression: serve
+`packages/coding-agent/test/fixtures/web-schedule-edit.html` and open it in `America/Los_Angeles`.
+
+## A scheduler handed off its lock but lost its final edit
+
+An arriving server read the file before trying the lock. If the owner saved and stopped during
+that read, startup recovery wrote the stale snapshot back. `ScheduleManager::start()` now takes
+the lock before loading; a server that failed to acquire it never writes that snapshot.
+`ScheduleManagerTest::testHandoffCannotWriteBackASnapshotReadUnderThePreviousOwner` interleaves
+both servers without sleeps.

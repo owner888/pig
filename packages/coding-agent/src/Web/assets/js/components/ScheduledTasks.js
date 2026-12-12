@@ -11,8 +11,8 @@ import { showNotification } from "../attention.js";
  *
  * A task has any number of triggers (`ScheduledTask::$triggers`), each a cron expression — every
  * frequency the form offers is written as one — or a single time; none is a task that runs only
- * when asked. All in the browser's own timezone, recorded with the task: "every day at 09:00" is
- * the person's 09:00 whatever the server's clock says.
+ * when asked. A new task records the browser's timezone. A recurring rule is edited in that
+ * saved zone; a one-time trigger is an instant, shown in the viewer's local time.
  *
  * `watchScheduledTasks()` is the part that runs with no page open: it keeps the sidebar entry's dot
  * in step with any run that is waiting for an answer, and raises a browser notification when a run
@@ -109,7 +109,7 @@ function triggerFields(trigger) {
   if (!trigger) return fields;
   if (trigger.type === "once") {
     const d = new Date(trigger.runAt);
-    return { ...fields, kind: "once", once: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` };
+    return { ...fields, kind: "once", runAt: trigger.runAt, once: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` };
   }
   const m = /^(\d{1,2}) (\*|\d{1,2}) \* \* (\*|1-5|[0-7])$/.exec(trigger.cron || "");
   if (m && m[2] === "*" && m[3] === "*") return { ...fields, frequency: "hourly", minute: Number(m[1]) };
@@ -124,7 +124,9 @@ function triggerFields(trigger) {
 
 /** A row of the form as what the server stores, or null when it is not filled in. */
 function triggerFor(f) {
-  if (f.kind === "once") return f.once ? { type: "once", runAt: new Date(f.once).getTime() } : null;
+  // datetime-local shows local minutes only. Preserve the instant (including the DST fold)
+  // unless the person actually edits it.
+  if (f.kind === "once") return f.once ? { type: "once", runAt: f.runAt ?? new Date(f.once).getTime() } : null;
   const [h, min] = (f.time || "09:00").split(":").map(Number);
   switch (f.frequency) {
     case "hourly": return { type: "cron", cron: `${Number(f.minute) || 0} * * * *` };
@@ -165,7 +167,13 @@ function localTrigger(trigger, timezone) {
 
 /** One trigger in words, in the browser's time: "每天 7:52". */
 export function describeTrigger(trigger, timezone = null) {
-  trigger = localTrigger(trigger, timezone);
+  const local = localTrigger(trigger, timezone);
+  const label = describeLocalTrigger(local);
+  // A custom rule or a weekly rule crossing midnight cannot be displayed as a local preset.
+  return trigger.type === "cron" && timezone && timezone !== TIMEZONE && local === trigger ? `${label} (${timezone})` : label;
+}
+
+function describeLocalTrigger(trigger) {
   const f = triggerFields(trigger);
   if (f.kind === "once") return t("sched_once_at", { when: formatMoment(trigger.runAt) });
   const [h, m] = f.time.split(":");
@@ -505,7 +513,9 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     let mode = task ? (task.permissionMode || "ask") : "auto";
     let model = task?.model || "";
     let modelLabel = t("sched_default_model");
-    const rows = triggersOf(task).map((x) => triggerFields(localTrigger(x, task?.timezone)));
+    // Edit the rule as stored. The viewer's conversion is for the read-only preview.
+    const timezone = editing ? task.timezone : TIMEZONE;
+    const rows = triggersOf(task).map(triggerFields);
     if (!task) rows.push(triggerFields(null));
     // `manual` is the form's way of saying "no trigger": a row of its own kind, alone.
     const manual = { on: editing && rows.length === 0 };
@@ -548,7 +558,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
               <label class="sf-label">${escapeHtml(t("sched_thinking"))}
                 <select class="sf-input" name="thinkingLevel"><option value="">${escapeHtml(t("sched_default_thinking"))}</option>${LEVELS.map((l) => `<option value="${l}">${l}</option>`).join("")}</select>
               </label>
-              <div class="sf-hint">${escapeHtml(t("sched_timezone", { tz: TIMEZONE }))}</div>
+              <div class="sf-hint">${escapeHtml(t("sched_timezone", { tz: timezone }))}</div>
             </div>
           </details>
           <div class="sf-error" hidden></div>
@@ -613,6 +623,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
           ${r.kind === "cron" && r.frequency === "hourly" ? `<label class="sf-chip outline sf-minute-wrap">${escapeHtml(t("sched_minute_prefix"))}<input type="number" min="0" max="59" class="sf-minute" value="${r.minute}">${escapeHtml(t("sched_minute_suffix"))}</label>` : ""}
           ${r.kind === "cron" && r.frequency === "custom" ? `<input class="sf-chip outline sf-cron mono" placeholder="0 9 * * 1-5" value="${escapeHtml(r.cron)}">` : ""}
           ${r.kind === "once" ? `<input type="datetime-local" class="sf-chip outline sf-once" value="${r.once}">` : ""}
+          ${timezone !== TIMEZONE && r.kind !== "manual" ? `<small>${escapeHtml(r.kind === "once" ? TIMEZONE : timezone)}</small>` : ""}
           <span class="sf-row-gap"></span>
           ${r.kind === "manual" ? "" : `<button type="button" class="sf-row-btn" title="${escapeHtml(t(i === 0 ? "sched_add_trigger" : "sched_remove_trigger"))}">${i === 0 ? ICONS.plus : ICONS.minus}</button>`}
         `;
@@ -637,7 +648,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
         row.querySelector(".sf-weekday")?.addEventListener("change", (e) => { r.weekday = Number(e.target.value); });
         row.querySelector(".sf-minute")?.addEventListener("input", (e) => { r.minute = Number(e.target.value); });
         row.querySelector(".sf-cron")?.addEventListener("input", (e) => { r.cron = e.target.value; });
-        row.querySelector(".sf-once")?.addEventListener("change", (e) => { r.once = e.target.value; });
+        row.querySelector(".sf-once")?.addEventListener("change", (e) => { r.once = e.target.value; delete r.runAt; });
         row.querySelector(".sf-row-btn")?.addEventListener("click", () => {
           if (i === 0) rows.push(triggerFields(null)); else rows.splice(i, 1);
           drawRows();
@@ -664,7 +675,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
         prompt: field("prompt").value,
         cwd: field("cwd").value.trim(),
         triggers,
-        timezone: TIMEZONE,
+        timezone,
         model: model || null,
         thinkingLevel: field("thinkingLevel").value || null,
         permissionMode: mode,

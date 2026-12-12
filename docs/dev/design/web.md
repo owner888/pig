@@ -291,8 +291,9 @@ file, so it is the same on every device; a question waiting for an answer keeps 
 Vixie semantics: `7` is Sunday, two restricted day fields OR) or `once`; none is a task that runs only
 when asked. The next run is the soonest of them; a `once` trigger is dropped when it fires, and a
 task left with no trigger by that is switched off. A task written with one `schedule` / `cron` /
-`runAt` (before there could be more) reads as one trigger. All in the **browser's** timezone; the
-page shows each in the viewer's own time. Tasks and runs are `~/.pig/agent/scheduled-tasks.json`.
+`runAt` (before there could be more) reads as one trigger. A new task takes the **browser's** timezone. Editing a recurring rule keeps that
+zone, even when the editor's browser is elsewhere. A one-time trigger is an instant: its input is
+browser-local and an unedited input keeps the original milliseconds. The next-run preview is local. Tasks and runs are `~/.pig/agent/scheduled-tasks.json`.
 
 **Permission, per task** — the Claude app's: `auto` (the default for a new task, as there) answers a
 run's confirmations yes as they come (`ScheduleManager::observe()` relays the
@@ -317,8 +318,8 @@ cancels, ⌘/Ctrl+Enter schedules.
   *now*, not the occurrence, so a week asleep is one run. Saving or switching on resets the anchor.
 - **The timer wakes at least once a minute** and compares against the wall clock, so sleep and clock
   changes are noticed within a minute.
-- **One server runs the schedule**: the first takes `flock` on `scheduled-tasks.lock`; the others
-  show the tasks and refuse writes with a 409.
+- **One server runs the schedule**: the first takes `flock` on `scheduled-tasks.lock` **before reading the snapshot**
+  it will recover and write back; the others read for display only, show the tasks and refuse writes with a 409.
 - **`WebMode` starts it, not `HttpServer::start()`**, so a test that serves the page from a real home
   cannot fire that home's tasks.
 - A question asked with nobody bound is kept in `ManagedSession::$pendingUi` and replayed on bind;

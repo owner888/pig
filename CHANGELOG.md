@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.76] - 2026-12-13
+
+### Changed
+
+- Refreshed pricing for two OpenRouter models so cost estimates reflect the current catalogue.
+
+### Fixed
+
+- Editing a scheduled task from another timezone now preserves its recurring schedule and untouched one-time instants.
+- The scheduler acquires its lock before reading the snapshot it will recover, so handing off between servers cannot overwrite the previous owner's final edit.
+
 ## [2.0.75] - 2026-12-13
 
 ### Added

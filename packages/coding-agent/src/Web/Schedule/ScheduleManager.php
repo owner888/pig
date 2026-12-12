@@ -151,12 +151,21 @@ final class ScheduleManager
         }
 
         $this->started = true;
-        $this->load();
-
-        if (!$this->takeLock()) {
-            return;
+        try {
+            // Only a snapshot read under the lock may be written back during recovery.
+            $owner = $this->takeLock();
+            $this->load();
+            if ($owner) {
+                $this->recoverAndArm();
+            }
+        } catch (Throwable $e) {
+            $this->stop();
+            throw $e;
         }
+    }
 
+    private function recoverAndArm(): void
+    {
         // Runs this file says are going were going in a server that is not here any more. One whose
         // conversation was written is carried on from it; one that never wrote anything has nothing
         // to carry on from, and says so.
