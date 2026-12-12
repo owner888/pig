@@ -43,7 +43,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.75] - 2026-12-13
 
 ### Added
 
@@ -52,6 +52,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Changed
 
+- Refreshed the built-in model catalogue. GPT-6.3 Astra is available on OpenAI and Codex with upstream's 272k default window and long-context pricing; models removed from the OpenAI list or retired by Copilot are no longer offered there.
 - Changed the `Io\Poll` backend of `Loop` (PHP 8.6) to cache the next timer, the `Duration` objects and single-reader dispatch, with an inlined fast path in `run()` and `Loop::setStrictStreamValidation(false)` to skip the per-tick closed-stream check; HPACK now looks the static table up in O(1) and the decoder caches bounded read-only blocks. From `owner888/php-async` and `owner888/php-http`.
 - Scheduled task instructions describe the scope authorized at creation instead of prompting again by default. The creation card shows the resolved folder, schedule and confirmation mode.
 
