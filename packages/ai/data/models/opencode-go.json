@@ -1222,6 +1222,15 @@
         "provider": "opencode-go",
         "baseUrl": "https://opencode.ai/inference/go/openai/v1",
         "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+        },
         "input": [
             "text",
             "image"

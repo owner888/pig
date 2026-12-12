@@ -249,7 +249,7 @@ final class OpenRouterChatImagesTest extends TestCase
 
         // The catalogue's count as last generated from models.dev and OpenRouter, including
         // gemini-nano-banana-3. Every row below must still have image output and a valid API.
-        $this->assertCount(78, $images);
+        $this->assertCount(77, $images);
 
         foreach ($images as $model) {
             $this->assertSame(['openrouter', 'https://openrouter.ai/api/v1'], [$model->provider, $model->baseUrl], $model->id);

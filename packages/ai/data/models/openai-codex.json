@@ -543,5 +543,61 @@
                 }
             }
         }
+    },
+    {
+        "type": "chat",
+        "id": "gpt-6.3-astra",
+        "name": "GPT-6.3 Astra",
+        "api": "openai-codex-responses",
+        "provider": "openai-codex",
+        "baseUrl": "https://chatgpt.com/backend-api",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": "low",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 8.0,
+            "output": 40.0,
+            "cacheRead": 0.4,
+            "cacheWrite": 10.0,
+            "tiers": [
+                {
+                    "inputTokensAbove": 272000,
+                    "input": 16.0,
+                    "output": 60.0,
+                    "cacheRead": 0.8,
+                    "cacheWrite": 20.0
+                }
+            ]
+        },
+        "contextWindow": 272000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsOpenAIGrammarTools": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsToolSearch": true,
+            "supportsAdditionalTools": true,
+            "supportsMidConvoEffort": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
     }
 ]

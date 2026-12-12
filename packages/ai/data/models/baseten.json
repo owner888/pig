@@ -53,7 +53,7 @@
             "low": "low",
             "medium": null,
             "high": "high",
-            "xhigh": "xhigh",
+            "xhigh": null,
             "max": "max"
         },
         "input": [
@@ -104,7 +104,7 @@
             "low": "low",
             "medium": null,
             "high": "high",
-            "xhigh": "xhigh",
+            "xhigh": null,
             "max": "max"
         },
         "input": [
@@ -169,7 +169,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 1048576,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -220,7 +220,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -271,7 +271,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 1048576,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -457,7 +457,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -503,7 +503,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -554,7 +554,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -656,7 +656,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,

@@ -55,10 +55,10 @@ final class ThinkingLevelTest extends TestCase
         );
         $this->assertSame(ThinkingLevel::Low, ThinkingLevel::clampedFor($model, ThinkingLevel::Minimal));
 
-        // And gpt-5, which cannot be switched off, is not offered off.
-        $gpt5 = \Pig\Ai\Models::find('openai', 'gpt-5');
-        $this->assertNotNull($gpt5);
-        $this->assertSame(ThinkingLevel::Minimal, ThinkingLevel::clampedFor($gpt5, ThinkingLevel::Off));
+        // On Codex, Astra cannot switch off: minimal is the first available level.
+        $astra = \Pig\Ai\Models::find('openai-codex', 'gpt-6.3-astra');
+        $this->assertNotNull($astra);
+        $this->assertSame(ThinkingLevel::Minimal, ThinkingLevel::clampedFor($astra, ThinkingLevel::Off));
     }
 
     public function testEveryLevelButOffReachesTheProviderUnderItsOwnName(): void

@@ -347,8 +347,8 @@ final class ModelsTest extends TestCase
     public function testBedrockRowsAreUpstreamsCatalogueRows(): void
     {
         // Pinned from upstream's published catalogue (`amazon-bedrock.json`, pi-ai 1.1.0), as models.dev
-        // lists Bedrock at the last `generate-models.php` (five new regional/global profiles in December 2026).
-        $this->assertCount(211, self::of(Models::AMAZON_BEDROCK));
+        // lists Bedrock at the last `generate-models.php` (including the GPT-6.3 Astra profiles).
+        $this->assertCount(214, self::of(Models::AMAZON_BEDROCK));
 
         $opus = Models::find(Models::AMAZON_BEDROCK, 'global.anthropic.claude-opus-4-6-v1');
         $this->assertNotNull($opus);
@@ -389,7 +389,7 @@ final class ModelsTest extends TestCase
         // base URL.
         // Less the models models.dev has since retired, plus GPT-6.1 Terra (upstream 363ad78), less
         // `gpt-5-chat-latest` (upstream #12450).
-        $this->assertCount(39, self::of(Models::AZURE));
+        $this->assertCount(37, self::of(Models::AZURE));
         $this->assertNull(Models::find(Models::AZURE, 'gpt-5-chat-latest'));
         $this->assertNull(Models::find('openai', 'gpt-5-chat-latest'));
 
@@ -412,7 +412,7 @@ final class ModelsTest extends TestCase
             ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'],
             Models::find(Models::AZURE, 'gpt-6-sol')?->thinkingLevelMap,
         );
-        $this->assertNull(Models::find(Models::AZURE, 'o3')?->compat);
+        $this->assertNull(Models::find(Models::AZURE, 'o3'));
 
         // DeepSeek V4 Pro on Chat Completions, under Azure's compat and Azure's level map.
         $deepseek = Models::find(Models::AZURE, 'deepseek-v4-pro');
@@ -435,8 +435,8 @@ final class ModelsTest extends TestCase
     {
         // Pinned from upstream's published catalogue (`openai-codex.json`, pi-ai 1.1.0), less the two
         // models the backend rejects for ChatGPT accounts (#11173), plus GPT-6.1 Terra (363ad78) and
-        // GPT-6.2 Astra and Sol (e56d35ce).
-        $this->assertCount(10, self::of(Models::OPENAI_CODEX));
+        // GPT-6.2 Astra and Sol (e56d35ce), plus GPT-6.3 Astra.
+        $this->assertCount(11, self::of(Models::OPENAI_CODEX));
 
         $luna = Models::find(Models::OPENAI_CODEX, 'gpt-5.6-luna');
         $this->assertNotNull($luna);
@@ -469,9 +469,10 @@ final class ModelsTest extends TestCase
      * `/backend-api/codex/models` reports (500K Sol, 272K Astra). And #12269: Codex's GPT-6 take effort
      * changes as `configuration_update` items too.
      */
-    public function testGpt62IsOfferedByOpenAiAzureAndCodexWithoutOff(): void
+    public function testGpt62And63AreOfferedByOpenAiAzureAndCodexWithoutOff(): void
     {
         $prices = [
+            'gpt-6.3-astra' => new Pricing(8.0, 40.0, 0.4, 10.0, [new ModelCostTier(272_000, 16.0, 60.0, 0.8, 20.0)]),
             'gpt-6.2-astra' => new Pricing(8.0, 40.0, 0.4, 10.0, [new ModelCostTier(272_000, 16.0, 60.0, 0.8, 20.0)]),
             'gpt-6.2-sol' => new Pricing(2.0, 10.0, 0.1, 2.5, [new ModelCostTier(272_000, 4.0, 15.0, 0.2, 5.0)]),
         ];
@@ -487,7 +488,7 @@ final class ModelsTest extends TestCase
             }
 
             $this->assertSame(272_000, Models::find('openai', $id)?->contextWindow);
-            $this->assertSame(1_050_000, Models::find(Models::AZURE, $id)?->contextWindow);
+            $this->assertSame($id === 'gpt-6.3-astra' ? 272_000 : 1_050_000, Models::find(Models::AZURE, $id)?->contextWindow);
 
             foreach (['openai', Models::OPENAI_CODEX] as $provider) {
                 $compat = Models::find($provider, $id)?->compat;
@@ -803,15 +804,15 @@ final class ModelsTest extends TestCase
         // Upstream's `processZaiModels()` compat: no `developer` role, the `zai` thinking format,
         // and `zaiToolStream` for every model but the GLM-4.5 ones (no longer listed), whose endpoint
         // does not take `tool_stream`.
-        $glm = Models::find('zai', 'glm-4.7');
+        $glm = Models::find('zai', 'glm-5.3');
         $this->assertNotNull($glm);
         $this->assertInstanceOf(OpenAiCompat::class, $glm->compat);
         $this->assertTrue($glm->compat->zaiToolStream);
         $this->assertSame('zai', $glm->compat->thinkingFormat);
         $this->assertFalse($glm->compat->developerRole);
-        // No verified efforts on the row, so `reasoning_effort` stays off — written out, as the
-        // generator writes detection's `false` into the compat (`applyOpenAICompletionsCompatMetadata()`).
-        $this->assertFalse($glm->compat->reasoningEffort);
+        // The coding plan lists verified efforts on GLM-5.3.
+        $this->assertTrue($glm->compat->reasoningEffort);
+        $this->assertSame(['low', 'high', 'max'], $glm->supportedThinkingLevels());
         $this->assertFalse($glm->compat->store);
         $this->assertSame('max_tokens', $glm->compat->maxTokensField);
     }
@@ -942,7 +943,6 @@ final class ModelsTest extends TestCase
         // so `off` was offered on gpt-5 (which cannot be switched off) and xhigh came from an id
         // list that named three models.
         foreach ([
-            ['openai', 'gpt-5', ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
             ['openai', 'gpt-5.1', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
             ['openai', 'gpt-5.2', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
             ['openai', 'gpt-5.5', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -950,7 +950,6 @@ final class ModelsTest extends TestCase
             ['openai', 'gpt-5.6-sol', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
             ['openai', 'gpt-6-astra', ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
             ['openai', 'gpt-6-sol', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
-            ['openai', 'o3', ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
             [Models::COPILOT, 'gpt-5.6-sol', ['off' => null, 'minimal' => 'low', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
             [Models::COPILOT, 'gpt-6-sol', ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
             [Models::COPILOT, 'gpt-6.1-sol', ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
@@ -960,9 +959,9 @@ final class ModelsTest extends TestCase
             $this->assertSame($map, $model->thinkingLevelMap, "{$provider}/{$id}");
         }
 
-        // What the map is for: Copilot's GPT-6 offers xhigh, and gpt-5 does not offer off.
+        // What the map is for: Copilot's GPT-6 offers xhigh, and gpt-5.5-pro does not offer off.
         $this->assertTrue(Models::find(Models::COPILOT, 'gpt-6-sol')?->supportsXhigh());
-        $this->assertNotContains('off', Models::find('openai', 'gpt-5')?->supportedThinkingLevels() ?? []);
+        $this->assertNotContains('off', Models::find('openai', 'gpt-5.5-pro')->supportedThinkingLevels());
     }
 
     public function testTheOpenAiModelsThatChargeForCacheWritesTakeTheExplicitCacheMode(): void
@@ -1008,9 +1007,8 @@ final class ModelsTest extends TestCase
         $this->assertEquals([new ModelCostTier(272_000, 60.0, 270.0, 0.0, 0.0)], $pro->pricing->tiers);
         $this->assertEquals(new Pricing(4.0, 20.0, 0.4, 5.0, [new ModelCostTier(272_000, 8.0, 30.0, 0.8, 10.0)]), Models::find('openai', 'gpt-5.6-sol')?->pricing);
 
-        // "models.dev reports gpt-5-pro output as 272000 (a duplicate of the input sub-limit); the
-        // actual max output is 128000."
-        $this->assertSame(128_000, Models::find('openai', 'gpt-5-pro')?->maxTokens);
+        // The retired id is not resurrected by the output-limit correction (covered by GenerateModelsTest).
+        $this->assertNull(Models::find('openai', 'gpt-5-pro'));
 
         // The cap is OpenAI's own endpoint only: Copilot resells GPT-6 Sol at its own window.
         $this->assertGreaterThan(272_000, Models::find(Models::COPILOT, 'gpt-6-sol')?->contextWindow ?? 0);
@@ -1283,7 +1281,7 @@ final class ModelsTest extends TestCase
         foreach ([
             [Models::ANTHROPIC, 'claude-fable-5'], [Models::ANTHROPIC, 'claude-fable-5-1'], [Models::ANTHROPIC, 'claude-fable-5-2'],
             [Models::ANTHROPIC, 'claude-opus-5-5'], [Models::ANTHROPIC, 'claude-sonnet-5-5'],
-            [Models::COPILOT, 'claude-fable-5'], [Models::COPILOT, 'claude-fable-5.1'],
+            [Models::COPILOT, 'claude-fable-5.1'], [Models::COPILOT, 'claude-fable-5.2'],
             [Models::COPILOT, 'claude-opus-5.5'],
             // Upstream #12429: the hosts the per-provider lists missed, which 400 on `disabled`.
             [Models::COPILOT, 'claude-sonnet-5.5'],
@@ -1329,14 +1327,12 @@ final class ModelsTest extends TestCase
      */
     public function testCopilotsCompletionsModelsWithEffortLevelsAreSentTheirEffort(): void
     {
-        $argon = Models::find(Models::COPILOT, 'gemini-4-argon');
-        $this->assertInstanceOf(OpenAiCompat::class, $argon?->compat);
-        $this->assertTrue($argon->compat->reasoningEffort);
-        $this->assertSame(['low', 'medium', 'high'], $argon->supportedThinkingLevels());
-
-        $kimi = Models::find(Models::COPILOT, 'kimi-k3');
-        $this->assertTrue($kimi?->compat instanceof OpenAiCompat && $kimi->compat->reasoningEffort === true);
-        $this->assertSame(['low', 'high', 'max'], $kimi->supportedThinkingLevels());
+        foreach (['gemini-4-carbon' => ['low', 'medium', 'high'], 'gemini-4-neon' => ['low', 'medium', 'high', 'xhigh']] as $id => $levels) {
+            $model = Models::find(Models::COPILOT, $id);
+            $this->assertInstanceOf(OpenAiCompat::class, $model?->compat, $id);
+            $this->assertTrue($model->compat->reasoningEffort, $id);
+            $this->assertSame($levels, $model->supportedThinkingLevels(), $id);
+        }
     }
 
     public function testCopilotsResponsesModelsSayOnlyThatGptFiveAndLaterTakeGrammarTools(): void
@@ -1351,8 +1347,8 @@ final class ModelsTest extends TestCase
         // Upstream #12316 adds mid-conversation system messages for gpt-5.3-codex and the MAI-Code
         // models, and `supportsMidConvoEffort` for the GPT-6 family.
         $topLevelTools = ['gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-pro', 'gpt-5.5'];
-        $transcript = [...$topLevelTools, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol'];
-        $midConvoEffort = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol'];
+        $transcript = [...$topLevelTools, 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'];
+        $midConvoEffort = ['gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.3-astra'];
 
         foreach (self::of(Models::COPILOT) as $model) {
             if ($model->api !== Api::OpenAiResponses) {
@@ -1403,12 +1399,11 @@ final class ModelsTest extends TestCase
         $this->assertNull($plain->supportsToolSearch);
         $this->assertNull($plain->supportsMidConvoSystemMessages);
 
-        // Copilot's Kimi K3 on completions: system text mid-conversation, and no tool additions,
-        // because "GitHub Copilot forwards K3 text but silently drops its tool-bearing message".
-        $kimi = Models::find(Models::COPILOT, 'kimi-k3')?->compat;
-        $this->assertInstanceOf(OpenAiCompat::class, $kimi);
-        $this->assertTrue($kimi->supportsMidConvoSystemMessages);
-        $this->assertNull($kimi->supportsMidConvoToolAdditions);
+        // Copilot no longer offers Kimi K3. Do not transfer its transcript exception to Gemini.
+        $gemini = Models::find(Models::COPILOT, 'gemini-4-carbon')?->compat;
+        $this->assertInstanceOf(OpenAiCompat::class, $gemini);
+        $this->assertNull($gemini->supportsMidConvoSystemMessages);
+        $this->assertNull($gemini->supportsMidConvoToolAdditions);
     }
 
     public function testACopilotConversationIsPricedAtModelsDevsListPricesAsUpstreamPricesIt(): void
@@ -1434,7 +1429,7 @@ final class ModelsTest extends TestCase
         // `GITHUB_COPILOT_EXTENDED_CONTEXT_MODELS`: GitHub's 1,000,000 for every id it lists. pig had
         // five of them at models.dev's 1,050,000 — a window past the real one, where compaction
         // fires too late — and the ids not on the list keep the catalogue's figure.
-        foreach (['claude-opus-4.8', 'claude-sonnet-4.6', 'claude-sonnet-5', 'claude-fable-5', 'claude-opus-5.5', 'gpt-5.3-codex', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna'] as $id) {
+        foreach (['claude-opus-4.8', 'claude-sonnet-4.6', 'claude-sonnet-5', 'claude-opus-5.5', 'gpt-5.3-codex', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna'] as $id) {
             $this->assertSame(1_000_000, Models::find(Models::COPILOT, $id)?->contextWindow, $id);
         }
 

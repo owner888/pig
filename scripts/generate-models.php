@@ -225,6 +225,7 @@ const OPENAI_SHORT_CONTEXT_CAPPED_MODEL_IDS = [
     'gpt-6.1-terra',
     'gpt-6.2-astra',
     'gpt-6.2-sol',
+    'gpt-6.3-astra',
 ];
 
 /** Upstream's `OPENAI_LONG_CONTEXT_PRICING_MODEL_IDS`: the `openai` rows that get the 272k tier. */
@@ -243,6 +244,7 @@ const OPENAI_LONG_CONTEXT_PRICING_MODEL_IDS = [
     'gpt-6.1-terra',
     'gpt-6.2-astra',
     'gpt-6.2-sol',
+    'gpt-6.3-astra',
 ];
 
 /**
@@ -261,6 +263,7 @@ const OPENAI_STANDARD_COSTS = [
     'gpt-6-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.2, 'cacheWrite' => 2.5],
     'gpt-6.1-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.1, 'cacheWrite' => 2.5],
     'gpt-6.1-terra' => ['input' => 1.0, 'out' => 5.0, 'cacheRead' => 0.05, 'cacheWrite' => 1.25],
+    'gpt-6.3-astra' => ['input' => 8.0, 'out' => 40.0, 'cacheRead' => 0.4, 'cacheWrite' => 10.0],
     'gpt-6.2-astra' => ['input' => 8.0, 'out' => 40.0, 'cacheRead' => 0.4, 'cacheWrite' => 10.0],
     'gpt-6.2-sol' => ['input' => 2.0, 'out' => 10.0, 'cacheRead' => 0.1, 'cacheWrite' => 2.5],
 ];
@@ -305,6 +308,7 @@ const AZURE_DEEPSEEK_V4_PRO_COST = ['input' => 1.925, 'out' => 3.828, 'cacheRead
  * @var array<string, array{0: string, 1: int, 2: bool, 3: string|array{input: float, out: float, cacheRead: float, cacheWrite: float}, 4: bool}>
  */
 const CODEX_MODELS = [
+    'gpt-6.3-astra' => ['GPT-6.3 Astra', 272_000, true, 'standard', true],
     'gpt-6.2-astra' => ['GPT-6.2 Astra', 272_000, true, 'standard', true],
     'gpt-6.2-sol' => ['GPT-6.2 Sol', 500_000, true, 'standard', true],
     'gpt-6.1-sol' => ['GPT-6.1 Sol', 500_000, true, 'standard', true],
