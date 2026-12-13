@@ -290,12 +290,21 @@ final class ScheduleManager
         foreach ($this->tasksOf($who) as $id => $task) {
             $runs = $this->runs[$id] ?? [];
             $last = $runs === [] ? null : $runs[array_key_last($runs)];
+            // A later skipped occurrence isn't the turn whose question or result the page shows.
+            $execution = null;
+            for ($i = count($runs) - 1; $i >= 0; --$i) {
+                if ($runs[$i]['status'] !== self::SKIPPED) {
+                    $execution = $runs[$i];
+                    break;
+                }
+            }
 
             $list[] = [
                 ...$task->toArray(),
                 'nextRunAt' => $this->nextRunAt($task),
                 'running' => $this->activeRunOf($id) !== null,
                 'lastRun' => $last,
+                'lastExecution' => $execution,
                 'unread' => $this->hasUnread($id),
             ];
         }
@@ -515,9 +524,9 @@ final class ScheduleManager
         if ($type === 'response' && ($event['command'] ?? null) === 'get_state' && is_string($event['data']['sessionFile'] ?? null)) {
             $this->updateRun($entry, ['sessionFile' => $event['data']['sessionFile']]);
         } elseif ($type === 'extension_ui_request' && ($event['method'] ?? null) === 'confirm' && is_string($event['id'] ?? null)
-            && ($this->tasks[$entry['task']]->permissionMode ?? ScheduledTask::ASK) === ScheduledTask::AUTO) {
-            // The task's permission is "auto": a yes, at once, as the Claude app's run carries on
-            // without stopping for approval. The browsers showing the question see it answered.
+            && ($this->runOf($entry)['permissionMode'] ?? null) === ScheduledTask::AUTO) {
+            // Only an explicit auto on this run can confirm, even after edits or a restart.
+            // A legacy run without a recorded mode waits for the person.
             unset($managed->pendingUi[$event['id']]);
             $managed->client->relay(['type' => 'extension_ui_response', 'id' => $event['id'], 'confirmed' => true]);
         } elseif ($type === 'extension_ui_request' && in_array($event['method'] ?? null, SessionPool::DIALOGS, true)) {
@@ -623,7 +632,7 @@ final class ScheduleManager
             return;
         }
 
-        $this->appendRun($task->id, $run);
+        $this->appendRun($task->id, [...$run, 'permissionMode' => $task->permissionMode]);
         $this->write();
         ($this->onChange)();
 

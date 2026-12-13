@@ -564,3 +564,11 @@ that read, startup recovery wrote the stale snapshot back. `ScheduleManager::sta
 the lock before loading; a server that failed to acquire it never writes that snapshot.
 `ScheduleManagerTest::testHandoffCannotWriteBackASnapshotReadUnderThePreviousOwner` interleaves
 both servers without sleeps.
+
+## Skips hid confirmations and task edits changed their answer
+
+An overlap skip is appended to history while an older turn is still waiting. `lastRun` then points
+at the skip; use `lastExecution` for the task card, waiting indicator and notifications. Confirmations
+must read the run's persisted `permissionMode`, not the editable task. `ScheduleManagerTest` covers
+both edit directions, resumed runs without a snapshot, and completion after a skip. Browser check:
+`packages/coding-agent/test/fixtures/web-schedule-attention.html`.

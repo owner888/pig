@@ -505,6 +505,42 @@ final class ScheduleManagerTest extends TestCase
 
             self::assertSame('The previous run was still going.', self::lastRun($manager, $id)['error']);
             self::assertSame(ScheduleManager::NEEDS_INPUT, $manager->runs($id)[1]['status']);
+            $summary = $manager->list()[0];
+            self::assertSame(ScheduleManager::SKIPPED, $summary['lastRun']['status']);
+            self::assertSame($manager->runs($id)[1], $summary['lastExecution']);
+
+            $this->pools[0]->all()[0]->client->relay(['type' => 'extension_ui_response', 'id' => 'q1', 'confirmed' => true]);
+            $this->until(fn (): bool => !$manager->list()[0]['running'], 'the waiting run to finish');
+            self::assertSame(ScheduleManager::DONE, $manager->list()[0]['lastExecution']['status']);
+            self::assertSame(ScheduleManager::SKIPPED, $manager->runs($id)[0]['status']);
+        });
+    }
+
+    public function testAPermissionEditOnlyAffectsTheNextRun(): void
+    {
+        Async::run(function (): void {
+            $manager = $this->manager();
+            $manager->start();
+            foreach (['ask' => 'auto', 'auto' => 'ask'] as $original => $edited) {
+                $task = $manager->save($this->task(['prompt' => 'ask: may I?', 'permissionMode' => $original]));
+                $manager->runNow($task->id);
+                // The run is already registered, but its child has not asked for confirmation yet.
+                $manager->save([...$task->toArray(), 'permissionMode' => $edited]);
+                foreach ([$original, $edited] as $i => $mode) {
+                    if ($i === 1) {
+                        $manager->runNow($task->id);
+                    }
+                    $this->until(fn (): bool => self::lastRun($manager, $task->id)['status'] !== ScheduleManager::RUNNING, 'the confirmation');
+                    $run = self::lastRun($manager, $task->id);
+                    self::assertSame($mode === 'ask' ? ScheduleManager::NEEDS_INPUT : ScheduleManager::DONE, $run['status']);
+                    self::assertSame($mode, $run['permissionMode']);
+                    if ($mode === 'ask') {
+                        $child = $this->pools[0]->find($task->cwd, $task->sessionFile);
+                        $child->client->relay(['type' => 'extension_ui_response', 'id' => 'q1', 'confirmed' => true]);
+                        $this->until(fn (): bool => self::lastRun($manager, $task->id)['status'] === ScheduleManager::DONE, 'the approved run');
+                    }
+                }
+            }
         });
     }
 
@@ -696,6 +732,32 @@ final class ScheduleManagerTest extends TestCase
 
             self::assertNull(self::lastRun($manager, 'tx')['error']);
             self::assertSame($file, self::lastRun($manager, 'tx')['sessionFile']);
+        });
+    }
+
+    public static function resumedPermissions(): iterable
+    {
+        yield 'old run never presumed automatic' => [null, 'auto', ScheduleManager::NEEDS_INPUT];
+        yield 'ask remains ask' => ['ask', 'auto', ScheduleManager::NEEDS_INPUT];
+        yield 'auto remains auto' => ['auto', 'ask', ScheduleManager::DONE];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('resumedPermissions')]
+    public function testRecoveryUsesOnlyThePermissionSavedWithTheRun(?string $snapshot, string $taskMode, string $expected): void
+    {
+        Async::run(function () use ($snapshot, $taskMode, $expected): void {
+            $this->leftGoing('ASK_ON_RESUME');
+            $path = $this->dir . '/scheduled-tasks.json';
+            $data = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+            $data['tasks'][0]['permissionMode'] = $taskMode;
+            if ($snapshot !== null) {
+                $data['runs']['tx'][0]['permissionMode'] = $snapshot;
+            }
+            file_put_contents($path, json_encode($data, JSON_THROW_ON_ERROR));
+            $manager = $this->manager();
+            $manager->start();
+            $this->until(fn (): bool => self::lastRun($manager, 'tx')['status'] !== ScheduleManager::RUNNING, 'the resumed confirmation');
+            self::assertSame($expected, self::lastRun($manager, 'tx')['status']);
         });
     }
 

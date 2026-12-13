@@ -46,6 +46,9 @@ while (($raw = fgets(STDIN)) !== false) {
         'type' => 'response', 'command' => $type, 'id' => $id, 'success' => true, 'data' => $data ?: null,
     ], static fn ($v) => $v !== null));
 
+    // Reuse the blocking confirmation below for a persisted turn that asks when resumed.
+    $resumeQuestion = $type === 'continue' && is_file($sessionFile)
+        && str_contains((string) file_get_contents($sessionFile), 'ASK_ON_RESUME');
     if ($type === 'get_state') {
         $respond([
             'sessionFile' => $sessionFile,
@@ -63,15 +66,15 @@ while (($raw = fgets(STDIN)) !== false) {
         $respond(['tokens' => ['input' => 10, 'output' => 20, 'cacheRead' => 0, 'cacheWrite' => 0, 'total' => 30], 'cost' => 0.001]);
     } elseif ($type === 'get_messages') {
         $respond(['messages' => $messages]);
-    } elseif ($type === 'prompt') {
-        $text = (string) ($cmd['message'] ?? '');
+    } elseif ($type === 'prompt' || $resumeQuestion) {
+        $text = $resumeQuestion ? 'ask: resume?' : (string) ($cmd['message'] ?? '');
         if ($text === 'handled:') {
             // An input hook takes the prompt; no agent events follow the RPC response.
             $respond(['disposition' => 'handled']);
             continue;
         }
         $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => $text]], 'timestamp' => (int) (microtime(true) * 1000)];
-        $respond(['disposition' => 'started']);
+        $respond($resumeQuestion ? ['outcome' => 'continued'] : ['disposition' => 'started']);
         $streaming = true;
         $out(['type' => 'agent_start']);
         $out(['type' => 'turn_start']);

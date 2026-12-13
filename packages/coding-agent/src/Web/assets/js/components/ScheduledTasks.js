@@ -365,8 +365,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
       const card = document.createElement("button");
       card.type = "button";
       card.className = "sp-card" + (task.enabled ? "" : " off");
-      const last = task.lastRun;
-      const status = task.running ? (last?.status || "running") : (task.unread ? "unread" : null);
+      const status = task.running ? task.lastExecution.status : (task.unread ? "unread" : null);
       card.innerHTML = `
         <div class="sp-card-title"><span>${escapeHtml(task.name)}</span>${status ? `<span class="sp-status-dot ${escapeHtml(status)}" title="${escapeHtml(status === "unread" ? t("sched_unread") : statusLabel(status))}"></span>` : ""}</div>
         <div class="sp-card-prompt">${escapeHtml(task.prompt)}</div>
@@ -391,7 +390,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
         <div class="sp-head">
           <h1 class="sp-title">${escapeHtml(task.name)}</h1>
           <div class="sp-tools">
-            <button class="sp-run-btn" ${state.owner && !task.running ? "" : "disabled"}>${ICONS.play}<span>${escapeHtml(t(task.running ? "sched_status_running" : "sched_run_now"))}</span></button>
+            <button class="sp-run-btn" ${state.owner && !task.running ? "" : "disabled"}>${ICONS.play}<span>${escapeHtml(task.running ? statusLabel(task.lastExecution.status) : t("sched_run_now"))}</span></button>
             <label class="sp-switch-label"><span>${escapeHtml(t(task.enabled ? "sched_on" : "sched_off"))}</span><input type="checkbox" class="sp-switch" ${task.enabled ? "checked" : ""} ${state.owner ? "" : "disabled"}></label>
             <button class="sp-icon-btn sp-more-btn" title="${escapeHtml(t("more_options"))}">${ICONS.more}</button>
           </div>
@@ -734,12 +733,14 @@ export function watchScheduledTasks({ onAttention }) {
     try { data = await api("/api/scheduled"); } catch (err) { return; }
 
     const now = new Map(data.tasks.map((task) => [task.id, task]));
-    onAttention(data.tasks.some((task) => task.lastRun?.status === "needs_input"), data.tasks);
+    onAttention(data.tasks.some((task) => task.lastExecution?.status === "needs_input"), data.tasks);
 
     if (last) {
       for (const task of data.tasks) {
-        const run = task.lastRun;
-        const before = last.get(task.id)?.lastRun;
+        const run = task.lastExecution;
+        const before = last.get(task.id)?.lastExecution;
+        // A tentative launch that found the conversation busy exposes the prior execution again.
+        if (task.lastRun?.status === "skipped" && task.lastRun.id === before?.id) continue;
         if (!run || (before?.id === run.id && before.status === run.status)) continue;
         if (!["done", "error", "needs_input"].includes(run.status)) continue;
         showNotification({ title: task.name, body: statusLabel(run.status) + (run.error ? ": " + run.error : "") });

@@ -298,7 +298,10 @@ browser-local and an unedited input keeps the original milliseconds. The next-ru
 **Permission, per task** — the Claude app's: `auto` (the default for a new task, as there) answers a
 run's confirmations yes as they come (`ScheduleManager::observe()` relays the
 `extension_ui_response`), so the run does not stop; `ask` leaves them for the person (`needs_input`).
-A question that wants a choice or some text waits in both. A task from before the choice existed is
+A run records its permission at start, and only that snapshot can authorize an automatic yes, even
+after recovery. An old run without one asks. In the list, `lastRun` is the latest occurrence,
+including skips; `lastExecution` is the latest non-skipped run, used by cards and attention so an
+overlap cannot hide a question or its eventual outcome. A question that wants a choice or some text waits in both. A task from before the choice existed is
 `ask`, which is what runs did then.
 
 **The pages** (`ScheduledTasks.js`), laid out as the Claude app lays its own out at the developer's

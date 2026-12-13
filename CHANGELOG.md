@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.77] - 2026-12-13
+
+### Changed
+
+- Refreshed pricing and limits for nine model entries from Hugging Face and OpenRouter.
+
+### Fixed
+
+- The Scheduled page and sidebar keep showing a run waiting for input even when later occurrences are skipped. History still records every skip.
+- A scheduled run keeps its original confirmation mode across edits and restarts. Permission edits apply to the next run; recovered runs without a recorded mode ask instead of auto-confirming.
+
 ## [2.0.76] - 2026-12-13
 
 ### Changed
