@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.79] - 2026-12-13
+
+### Fixed
+
+- The async DNS helper works on PHP 8.3–8.5 with ext-sockets enabled. It uses the system's default address family instead of the `AF_UNSPEC` constant exposed starting in PHP 8.6. Upgrade from 2.0.78 if hostname lookups fail.
+
 ## [2.0.78] - 2026-12-13
 
 ### Fixed

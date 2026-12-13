@@ -71,10 +71,12 @@ final class DnsTest extends TestCase
         // Stub only the system calls in a clean PHP child so the test needs neither public DNS nor IPv6 routing.
         $fixture = <<<'PHP'
             namespace Pig\Async\Test\ResolverFixture;
-            const AF_UNSPEC = 0;
             const SOCK_STREAM = 1;
             function function_exists(string $name): bool { return true; }
-            function socket_addrinfo_lookup(string $host, mixed ...$args): array|false {
+            function socket_addrinfo_lookup(string $host, ?string $service, array $hints): array|false {
+                if ($hints !== ['ai_socktype' => SOCK_STREAM]) {
+                    throw new \LogicException('Address family must use the system default, even on PHP before AF_UNSPEC is exposed');
+                }
                 return $host === 'dual.test' ? ['ipv6', 'ipv4'] : false;
             }
             function socket_addrinfo_explain(string $addr): array {

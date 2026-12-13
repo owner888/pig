@@ -29,7 +29,8 @@ final class Dns
     private const string LOOKUP = <<<'PHP'
         $host = $argv[1];
         if (function_exists('socket_addrinfo_lookup')) {
-            $addresses = socket_addrinfo_lookup($host, null, ['ai_family' => AF_UNSPEC, 'ai_socktype' => SOCK_STREAM]);
+            // Leaving ai_family unset requests both families, including on PHP before it exposes AF_UNSPEC.
+            $addresses = socket_addrinfo_lookup($host, null, ['ai_socktype' => SOCK_STREAM]);
             $ipv6 = '';
             foreach ($addresses ?: [] as $address) {
                 $numeric = socket_addrinfo_explain($address)['ai_addr'];
