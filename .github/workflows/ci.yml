@@ -8,17 +8,12 @@ on:
 
 jobs:
   test:
-    name: PHP ${{ matrix.php }}${{ matrix.experimental && ' (experimental)' || '' }}
+    name: PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
-    continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4', '8.5']
-        experimental: [false]
-        include:
-          - php: '8.6'
-            experimental: true
+        php: ['8.3', '8.4', '8.5', '8.6']
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -34,12 +29,7 @@ jobs:
         run: composer validate --strict
 
       - name: Install dependencies
-        run: |
-          if [ "${{ matrix.experimental }}" = "true" ]; then
-            composer install --no-interaction --prefer-dist --no-progress --ignore-platform-req=php+
-          else
-            composer install --no-interaction --prefer-dist --no-progress
-          fi
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Lint
         run: php test/lint.php
