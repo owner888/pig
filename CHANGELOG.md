@@ -43,10 +43,11 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.78] - 2026-12-13
 
 ### Fixed
 
+- DNS failures and IPv6-only hostnames no longer send a second, blocking lookup through the terminal or Web event loop. Pig resolves IPv4 and IPv6 in a helper process and reports failures without retrying on the main thread.
 - A running Web standby checks for a released schedule lock each minute, so the schedule can resume without restarting that server. Shutdown drains the previous owner's children before handing over.
 - A temporary failure to save a due run no longer consumes its trigger or leaves a phantom running entry. The scheduler retries before sending the prompt. A failed result write is retried without repeating the turn.
 - Scheduled turns can recover once from a lost or stalled worker without resending the prompt. A failed recovery no longer leaves future occurrences waiting for that worker. Time spent waiting for input does not count as a stall.
