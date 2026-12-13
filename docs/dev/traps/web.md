@@ -572,3 +572,23 @@ at the skip; use `lastExecution` for the task card, waiting indicator and notifi
 must read the run's persisted `permissionMode`, not the editable task. `ScheduleManagerTest` covers
 both edit directions, resumed runs without a snapshot, and completion after a skip. Browser check:
 `packages/coding-agent/test/fixtures/web-schedule-attention.html`.
+
+## A live standby stayed read-only and a lost child blocked every later trigger
+
+The lock used to be tried only at startup. Reacquire under the same lock before loading, drain the
+old children before unlocking, and reject launches queued under a previous ownership cycle.
+`ScheduleManagerTest` exercises two contenders and a standby with a stale conversation.
+
+A quiet scheduled child may still answer `get_state` while its tool never finishes. Count actual
+turn events, not state responses. Check the run id again after a probe suspends: a pooled child
+can already be on the next run. Detach the failed attempt before stopping the child, or its shutdown
+events can settle the replacement. `testALostWorkerIsReplacedWithoutResendingItsPrompt` covers exit,
+silence and a non-responsive worker.
+
+## A failed launch write consumed a one-time task
+
+`wake()` advanced the anchor and removed the timer, then the run save threw before the child was
+started. Restore the old task and history and retry after a minute only when nothing has been sent.
+`ScheduleManagerTest::testAnOccurrenceIsNotLostWhenItsFirstSaveFails` rejects exactly that write.
+After a result has arrived, retry only its persistence on the next tick, not execution
+(`testAResultWriteIsRetriedWithoutExecutingTheTaskAgain`).

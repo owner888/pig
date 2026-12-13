@@ -81,18 +81,25 @@ final class ScheduleManagerTest extends TestCase
      * @param (Closure(?string): array<string, string>)|null $environmentFor
      * @param (Closure(?string): bool)|null $elsewhere
      */
-    private function manager(?string $url = null, ?ScheduleStore $store = null, ?Closure $environmentFor = null, ?Closure $elsewhere = null, ?Closure $onFinished = null): ScheduleManager
-    {
+    private function manager(
+        ?string $url = null,
+        ?ScheduleStore $store = null,
+        ?Closure $environmentFor = null,
+        ?Closure $elsewhere = null,
+        ?Closure $onFinished = null,
+        float $timeout = 5.0,
+        float $tick = 0.02,
+    ): ScheduleManager {
         $manager = null;
         $pool = new SessionPool(
-            spawn: function (string $cwd, ?string $file, ?string $theme = null, bool $incognito = false, ?string $owner = null, array $environment = []): RpcClient {
+            spawn: function (string $cwd, ?string $file, ?string $theme = null, bool $incognito = false, ?string $owner = null, array $environment = []) use ($timeout): RpcClient {
                 $this->spawned[] = ['owner' => $owner, 'environment' => $environment];
 
                 return new RpcClient(
                     cwd: $cwd,
                     binary: self::FAKE,
                     arguments: $file !== null ? ['--session', $file] : [],
-                    timeout: 5.0,
+                    timeout: $timeout,
                 );
             },
             onEvent: static function (ManagedSession $managed, array $event) use (&$manager): void {
@@ -108,7 +115,7 @@ final class ScheduleManagerTest extends TestCase
             },
             $this->dir,
             fn (): int => $this->now,
-            0.02,
+            $tick,
             $url,
             $store,
             $environmentFor,
@@ -472,6 +479,97 @@ final class ScheduleManagerTest extends TestCase
     }
 
     // ---- a question nobody is there to answer ----------------------------------------------
+
+    public static function lostWorkers(): iterable
+    {
+        yield 'stopped responding' => ['deaf'];
+        yield 'process exited' => ['exit'];
+        yield 'answers probes but never progresses' => ['silent'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('lostWorkers')]
+    public function testALostWorkerIsReplacedWithoutResendingItsPrompt(string $mode): void
+    {
+        Async::run(function () use ($mode): void {
+            $manager = $this->manager(timeout: 0.4, tick: $mode === 'silent' ? 0.002 : 0.02);
+            $manager->start();
+            $task = $manager->save($this->task(['prompt' => "stall: {$mode}"]));
+            $manager->runNow($task->id);
+            $this->until(fn (): bool => ($this->pools[0]->all()[0]->running ?? false), 'the stuck turn');
+            $run = self::lastRun($manager, $task->id);
+            // The fixture speaks RPC but does not persist messages. Write the real recovery receipt.
+            $file = SessionManager::open($run['sessionFile']);
+            $file->appendCustomEntry(AgentSession::REQUEST_ENTRY, ['requestId' => 'schedule:' . $run['id']]);
+            $file->append(new UserMessage($task->prompt));
+            $child = $this->pools[0]->all()[0];
+            if ($mode === 'exit') {
+                $child->client->relay(['type' => 'die']);
+            }
+            $this->until(fn (): bool => !$manager->list()[0]['running'], 'a replacement to finish');
+            $after = self::lastRun($manager, $task->id);
+            self::assertSame(ScheduleManager::DONE, $after['status'], $after['error'] ?? '');
+            self::assertSame($run['id'], $after['id']);
+            self::assertArrayHasKey('workerRestartedAt', $after);
+            self::assertFalse($child->client->isRunning());
+            self::assertCount(2, $this->spawned);
+            self::assertCount(1, $manager->runs($task->id));
+        });
+    }
+
+    public function testAStallWithoutAReceiptFailsButDoesNotBlockTheNextOccurrence(): void
+    {
+        Async::run(function (): void {
+            $manager = $this->manager(timeout: 0.4);
+            $manager->start();
+            $task = $manager->save($this->task(['prompt' => 'stall: deaf']));
+            $manager->runNow($task->id);
+            $this->until(fn (): bool => !$manager->list()[0]['running'], 'unverified stall to fail');
+            self::assertSame(ScheduleManager::ERROR, self::lastRun($manager, $task->id)['status']);
+            self::assertStringContainsString('No matching prompt', self::lastRun($manager, $task->id)['error']);
+            $manager->save([...$task->toArray(), 'prompt' => 'working again']);
+            $this->now += 86_400_000;
+            $this->until(fn (): bool => self::lastRun($manager, $task->id)['status'] === ScheduleManager::DONE, 'tomorrow');
+            self::assertCount(2, $this->spawned);
+        });
+    }
+
+    public function testAReplacementIsBoundedAndAWaitingQuestionHasNoExpiry(): void
+    {
+        Async::run(function (): void {
+            $manager = $this->manager(tick: 0.001);
+            $manager->start();
+            $task = $manager->save($this->task(['prompt' => 'ask: ASK_ON_RESUME']));
+            $manager->runNow($task->id);
+            $this->until(fn (): bool => self::lastRun($manager, $task->id)['status'] === ScheduleManager::NEEDS_INPUT, 'a question');
+            $run = self::lastRun($manager, $task->id);
+            $file = SessionManager::open($run['sessionFile']);
+            $file->appendCustomEntry(AgentSession::REQUEST_ENTRY, ['requestId' => 'schedule:' . $run['id']]);
+            $file->append(new UserMessage($task->prompt));
+            $this->pools[0]->all()[0]->client->relay(['type' => 'die']);
+            $this->until(fn (): bool => count($this->spawned) === 2 && self::lastRun($manager, $task->id)['status'] === ScheduleManager::NEEDS_INPUT, 'the resumed question');
+            $slow = $manager->save($this->task(['prompt' => 'stall: silent']));
+            $manager->runNow($slow->id);
+            $this->until(fn (): bool => ($this->pools[0]->find($slow->cwd, $slow->sessionFile)?->running === true), 'another long turn');
+            $working = $this->pools[0]->find($slow->cwd, $slow->sessionFile);
+            // Let more than 360 maintenance ticks elapse, without sleeping for six hours.
+            $ticks = 0;
+            $timer = Loop::get()->repeat(0.001, static function () use (&$ticks, $manager, $working): void {
+                if (++$ticks % 40 === 0) {
+                    $manager->observe($working, ['type' => 'tool_execution_update']);
+                }
+            });
+            $this->until(static function () use (&$ticks): bool {
+                return $ticks > 365;
+            }, 'the inactivity limit');
+            Loop::get()->cancel($timer);
+            self::assertSame(ScheduleManager::RUNNING, self::lastRun($manager, $slow->id)['status']);
+            self::assertSame(ScheduleManager::NEEDS_INPUT, self::lastRun($manager, $task->id)['status']);
+            $this->pools[0]->all()[0]->client->relay(['type' => 'die']);
+            $this->until(fn (): bool => !$manager->list()[0]['running'], 'the second loss to stop retrying');
+            self::assertSame(ScheduleManager::ERROR, self::lastRun($manager, $task->id)['status']);
+            self::assertCount(3, $this->spawned);
+        });
+    }
 
     public function testAQuestionParksTheRunUntilSomebodyAnswersIt(): void
     {
@@ -909,6 +1007,176 @@ final class ScheduleManagerTest extends TestCase
         $next = $this->manager();
         $next->start();
         self::assertSame('updated at handoff', $next->list()[0]['prompt']);
+    }
+
+    public function testOnlyOneLiveStandbyTakesOverAndCatchesUpFromTheLastSave(): void
+    {
+        Async::run(function (): void {
+            $owner = $this->manager();
+            $first = $this->manager('http://first');
+            $second = $this->manager('http://second');
+            $stopped = $this->manager();
+            foreach ([$owner, $stopped, $first, $second] as $server) {
+                $server->start();
+            }
+            $stopped->stop();
+            $id = $owner->save($this->task())->id;
+            $owner->stop();
+            $this->now += 7 * 86_400_000;
+            $this->until(fn (): bool => $first->owns() || $second->owns(), 'an automatic handoff');
+            [$winner, $other] = $first->owns() ? [$first, $second] : [$second, $first];
+            self::assertFalse($other->owns());
+            self::assertFalse($stopped->owns());
+            self::assertSame($winner === $first ? 'http://first' : 'http://second', ScheduleManager::owner($this->dir)['url']);
+            $this->until(fn (): bool => (self::lastRun($winner, $id)['status'] ?? null) === ScheduleManager::DONE, 'one catch-up');
+            $winner->stop();
+            $this->until($other->owns(...), 'a second automatic handoff');
+            self::assertCount(1, $other->runs($id));
+            self::assertCount(1, $this->spawned);
+        });
+    }
+
+    public function testAStandbyDoesNotContinueAnIdleChildWithAnOutdatedBranch(): void
+    {
+        Async::run(function (): void {
+            $owner = $this->manager();
+            $other = $this->manager();
+            $owner->start();
+            $other->start();
+            $file = $this->leftGoing('recover the new turn');
+            $old = $this->pools[1]->open($this->dir, $file);
+            $owner->stop();
+            $this->until($other->owns(...), 'handoff with an open tab');
+            $this->until(fn (): bool => self::lastRun($other, 'tx')['status'] === ScheduleManager::DONE, 'fresh session');
+            self::assertFalse($old->client->isRunning());
+            self::assertCount(2, $this->spawned);
+        });
+    }
+
+    public function testTheLockIsHeldWhileTheOldChildrenAreWindingDown(): void
+    {
+        Async::run(function (): void {
+            $owner = $this->manager();
+            $other = $this->manager();
+            $owner->start();
+            $other->start();
+            $owner->stop(static function () use ($other): void {
+                Async::delay(0.08);
+                self::assertFalse($other->owns());
+            });
+            $this->until($other->owns(...), 'handoff after the drain');
+        });
+    }
+
+    private function unreliableStore(): ScheduleStore
+    {
+        return new class implements ScheduleStore {
+            public bool $broken = false;
+            public array $saved = [];
+
+            public function load(): array
+            {
+                return ['tasks' => [], 'runs' => []];
+            }
+
+            public function save(array $tasks, array $runs): void
+            {
+                if ($this->broken) {
+                    throw new RuntimeException('Temporarily unavailable');
+                }
+                $this->saved = $runs;
+            }
+        };
+    }
+
+    public function testAResultWriteIsRetriedWithoutExecutingTheTaskAgain(): void
+    {
+        Async::run(function (): void {
+            $store = $this->unreliableStore();
+            $manager = $this->manager(store: $store);
+            $manager->start();
+            $task = $manager->save($this->task(['prompt' => 'ask: save result']));
+            $manager->runNow($task->id);
+            $this->until(fn (): bool => self::lastRun($manager, $task->id)['status'] === ScheduleManager::NEEDS_INPUT, 'the question');
+            $store->broken = true;
+            $managed = $this->pools[0]->all()[0];
+            try {
+                $manager->observe($managed, ['type' => 'agent_settled']);
+                self::fail('The write was not rejected');
+            } catch (RuntimeException $e) {
+                self::assertSame('Temporarily unavailable', $e->getMessage());
+            }
+            $store->broken = false;
+            $this->until(fn (): bool => $store->saved[$task->id][0]['status'] === ScheduleManager::DONE, 'the result to be saved');
+            self::assertCount(1, $this->spawned);
+            self::assertCount(1, $store->saved[$task->id]);
+        });
+    }
+
+    public function testAnOccurrenceIsNotLostWhenItsFirstSaveFails(): void
+    {
+        Async::run(function (): void {
+            $store = $this->unreliableStore();
+            $manager = $this->manager(store: $store);
+            $manager->start();
+            $task = $manager->save($this->task(['schedule' => 'once', 'runAt' => $this->now + 1000]));
+            $store->broken = true;
+            $errors = [];
+            Loop::get()->setErrorHandler(static function (\Throwable $error) use (&$errors): void {
+                $errors[] = $error->getMessage();
+            });
+            $this->now += 1000;
+            try {
+                $this->until(static function () use (&$errors): bool {
+                    return $errors !== [];
+                }, 'the store to reject the launch');
+            } finally {
+                Loop::get()->setErrorHandler(null);
+                $store->broken = false;
+            }
+            Async::delay(0.001); // Assert on a new dispatch, outside the temporary loop handler.
+            self::assertSame(['Temporarily unavailable'], $errors);
+            self::assertSame([], $this->spawned);
+            self::assertSame([], $manager->runs($task->id), 'no phantom running record');
+            $this->until(fn (): bool => (self::lastRun($manager, $task->id)['status'] ?? null) === ScheduleManager::DONE, 'the retried trigger');
+            self::assertCount(1, $this->spawned);
+            self::assertFalse($manager->list()[0]['enabled']);
+        });
+    }
+
+    public function testARepairedScheduleIsRetriedWithoutRestartingWeb(): void
+    {
+        Async::run(function (): void {
+            $path = $this->dir . '/scheduled-tasks.json';
+            file_put_contents($path, '{');
+            $manager = $this->manager();
+            try {
+                $manager->start();
+                self::fail('Accepted an invalid schedule');
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString('scheduled-tasks.json', $error->getMessage());
+            }
+            self::assertSame('{', file_get_contents($path));
+            file_put_contents($path, json_encode(['tasks' => [$this->task(['id' => 'restored'])], 'runs' => []]));
+            $this->until($manager->owns(...), 'automatic retry after repair');
+            self::assertSame('restored', $manager->list()[0]['id']);
+        });
+    }
+
+    public function testStoppingBeforeTheLaunchFiberRunsCannotSendAnOldPrompt(): void
+    {
+        Async::run(function (): void {
+            $owner = $this->manager();
+            $owner->start();
+            $id = $owner->save($this->task())->id;
+            $owner->runNow($id);
+            $owner->stop();
+            $next = $this->manager();
+            $next->start();
+            Async::delay(0.05);
+            self::assertSame([], $this->spawned);
+            self::assertSame(ScheduleManager::ERROR, self::lastRun($next, $id)['status']);
+        });
     }
 
     public function testStoppingLetsAnotherServerTakeTheSchedule(): void

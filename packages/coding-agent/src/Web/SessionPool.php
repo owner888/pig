@@ -314,12 +314,13 @@ final class SessionPool
         // pool unregisters first, so a browser's next `start_session` for this key spawns a
         // fresh child: that is the restart, and it is the browser's to ask for.
         $client->onClose(function (string $because) use ($managed): void {
-            if (!$managed->closing) {
+            $unexpected = !$managed->closing;
+            if ($unexpected) {
                 $managed->closing = true;
                 $this->clearIdleTimer($managed);
                 $this->unregister($managed);
             }
-            ($this->onEvent)($managed, ['type' => 'session_ended', 'reason' => $because]);
+            ($this->onEvent)($managed, ['type' => 'session_ended', 'reason' => $because, 'unexpected' => $unexpected]);
         });
 
         $client->start();
@@ -389,7 +390,7 @@ final class SessionPool
         }
     }
 
-    private function close(ManagedSession $managed): void
+    public function close(ManagedSession $managed): void
     {
         if ($managed->closing) {
             return;

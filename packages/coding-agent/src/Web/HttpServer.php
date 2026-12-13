@@ -512,8 +512,7 @@ final class HttpServer
         $this->ptyManager = null;
         $this->terminalClient = [];
 
-        $this->schedules->stop();
-        $this->pool->shutdown();
+        $this->schedules->stop($this->pool->shutdown(...));
     }
 
     /** What a page that fell behind is sent once it has caught up: the newest of each. */

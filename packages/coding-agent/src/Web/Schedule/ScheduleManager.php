@@ -11,6 +11,7 @@ use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Accounts\User;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Rpc\RpcError;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\CustomEntry;
 use Pig\CodingAgent\Session\SessionManager;
@@ -23,8 +24,8 @@ use Throwable;
 /**
  * Scheduled tasks for the web shell: when each one runs, starting the run, and what became of it.
  *
- * pig's own, after the Claude app's scheduled tasks; upstream has none. It needs no machinery of its
- * own beyond a timer per task, because the rest is already here: a task's conversation is an
+ * pig's own, after the Claude app's scheduled tasks; upstream has none. A timer per task and a
+ * shared maintenance tick use the existing loop. A task's conversation is an
  * ordinary session file the sidebar lists, made when the task is saved (`ScheduledTask::$sessionFile`),
  * and a run is a turn in it — sent to the child a tab already has on that file, or to one the
  * `SessionPool` starts for it (`SessionPool::open()`), which opening the conversation then binds to.
@@ -45,7 +46,7 @@ use Throwable;
  * - **One server runs the schedule.** `pig web start -d`, `pig --mode web` and `/web` can all be up
  *   at once in one home, and two of them firing the same task is two runs. The first takes a lock on
  *   `scheduled-tasks.lock` and keeps it; the others show the tasks and refuse to change them,
- *   because their copy would be out of date the moment the owner wrote. The owner writes where it
+ *   until one takes the released lock and reloads under it. The owner writes where it
  *   listens into the lock file, so pig elsewhere on this machine — the `schedule` tool — can find it
  *   (`owner()`) and ask it to make a change (`ScheduleClient`).
  * - **The timer wakes at least once a minute**, rather than sleeping until the next occurrence.
@@ -68,6 +69,10 @@ final class ScheduleManager
     /** Seconds the timer sleeps at most before looking at the clock again. */
     public const float MAX_WAIT = 60.0;
 
+    /** Count minute ticks without activity, never elapsed wall time across sleep. */
+    private const int PROBE_EVERY = 5;
+    private const int STALLED_AFTER = 6 * 60;
+
     /** Runs kept per task; evict the oldest finished run, never the one still in flight. */
     public const int MAX_RUNS = 50;
 
@@ -84,7 +89,11 @@ final class ScheduleManager
     /** @var resource|null held for as long as this manager runs the schedule */
     private mixed $lock = null;
 
-    private bool $started = false;
+    /** One minute tick for lock takeover and worker supervision. Also identifies this start/stop cycle. */
+    private ?string $maintenance = null;
+
+    /** A result already observed is retried as a write, never as a prompt. */
+    private bool $pendingRunWrite = false;
 
     /** @var array<string, ScheduledTask> by id, in the order they were saved */
     private array $tasks = [];
@@ -101,7 +110,7 @@ final class ScheduleManager
     /** @var array<string, string> taskId => loop timer id */
     private array $timers = [];
 
-    /** @var array<int, array{task: string, run: string, error: ?string}> by spl_object_id of the child */
+    /** @var array<int, array{task: string, run: string, error: ?string, child: ManagedSession, quiet: int, probing: bool}> */
     private array $active = [];
 
     /**
@@ -146,22 +155,43 @@ final class ScheduleManager
      */
     public function start(): void
     {
-        if ($this->started) {
+        if ($this->owns()) {
             return;
         }
 
-        $this->started = true;
-        try {
-            // Only a snapshot read under the lock may be written back during recovery.
-            $owner = $this->takeLock();
-            $this->load();
-            if ($owner) {
-                $this->recoverAndArm();
+        $this->maintenance ??= Loop::get()->repeat($this->maxWait, function (): void {
+            if ($this->owns()) {
+                $this->checkWorkers();
+                if ($this->pendingRunWrite) {
+                    $this->write();
+                    ($this->onChange)();
+                }
+            } elseif ($this->claim()) {
+                ($this->onChange)();
             }
+        });
+        if (!$this->claim()) {
+            $this->load();
+        }
+    }
+
+    private function claim(): bool
+    {
+        if (!$this->takeLock()) {
+            return false;
+        }
+
+        try {
+            // A standby's display snapshot may predate the previous owner's final write.
+            $this->load();
+            $this->recoverAndArm();
         } catch (Throwable $e) {
-            $this->stop();
+            // Leave the maintenance timer armed: a repaired store can recover without a restart.
+            $this->releaseLock();
             throw $e;
         }
+
+        return true;
     }
 
     private function recoverAndArm(): void
@@ -198,7 +228,7 @@ final class ScheduleManager
         $this->write();
 
         foreach ($resume as [$taskId, $runId, $file, $cwd]) {
-            Async::spawn(fn () => $this->carryOn($taskId, $runId, $file, $cwd));
+            $this->deferRun(fn () => $this->carryOn($taskId, $runId, $file, $cwd));
         }
 
         foreach ($this->tasks as $task) {
@@ -206,16 +236,28 @@ final class ScheduleManager
         }
     }
 
-    /** Disarm every timer and let another server take the schedule. Runs in flight are the pool's to stop. */
-    public function stop(): void
+    /** @param (Closure(): void)|null $drain Stop the old children before a standby can open the same files. */
+    public function stop(?Closure $drain = null): void
     {
+        if ($this->maintenance !== null) {
+            Loop::get()->cancel($this->maintenance);
+            $this->maintenance = null;
+        }
+        $this->active = [];
         foreach ($this->timers as $timer) {
             Loop::get()->cancel($timer);
         }
 
         $this->timers = [];
-        $this->started = false;
+        try {
+            $drain?->__invoke();
+        } finally {
+            $this->releaseLock();
+        }
+    }
 
+    private function releaseLock(): void
+    {
         if ($this->lock !== null) {
             flock($this->lock, LOCK_UN);
             fclose($this->lock);
@@ -520,6 +562,14 @@ final class ScheduleManager
         }
 
         $type = $event['type'] ?? null;
+        // Polling a tab's state is not progress on the turn.
+        if (in_array($type, [
+            'agent_start', 'turn_start', 'message_start', 'message_update', 'message_end',
+            'tool_execution_start', 'tool_execution_update', 'tool_execution_end', 'turn_end',
+            'auto_compaction_start', 'auto_compaction_end', 'auto_retry_start', 'auto_retry_end',
+        ], true)) {
+            $this->active[$key]['quiet'] = 0;
+        }
 
         if ($type === 'response' && ($event['command'] ?? null) === 'get_state' && is_string($event['data']['sessionFile'] ?? null)) {
             $this->updateRun($entry, ['sessionFile' => $event['data']['sessionFile']]);
@@ -539,7 +589,12 @@ final class ScheduleManager
             $aborted = ($event['aborted'] ?? false) === true;
             $this->finish($key, $error !== null || $aborted ? self::ERROR : self::DONE, $error ?? ($aborted ? 'Stopped before it finished.' : null));
         } elseif ($type === 'session_ended') {
-            $this->finish($key, self::ERROR, 'The agent process ended: ' . (is_string($event['reason'] ?? null) ? $event['reason'] : 'no reason given'));
+            $reason = 'The agent process ended: ' . (is_string($event['reason'] ?? null) ? $event['reason'] : 'no reason given');
+            if (($event['unexpected'] ?? false) && $managed->running) {
+                $this->replaceWorker($key, $reason);
+            } else {
+                $this->finish($key, self::ERROR, $reason);
+            }
         } elseif ($managed->pendingUi === [] && ($this->runOf($entry)['status'] ?? null) === self::NEEDS_INPUT) {
             $this->updateRun($entry, ['status' => self::RUNNING]);
         }
@@ -585,7 +640,6 @@ final class ScheduleManager
         if ($next !== null && $next <= ($this->now)()) {
             // The anchor moves to now and not to the occurrence: everything missed since is one run.
             $task = $task->fired(($this->now)());
-            $this->tasks[$id] = $task;
             $this->fire($task, 'schedule');
         }
 
@@ -618,26 +672,50 @@ final class ScheduleManager
             'seen' => false,
         ];
 
-        if ($this->activeRunOf($task->id) !== null) {
-            $this->appendRun($task->id, [
-                ...$run,
-                'status' => self::SKIPPED,
-                'finishedAt' => $run['startedAt'],
-                'error' => 'The previous run was still going.',
-                'seen' => true,
-            ]);
-            $this->write();
-            ($this->onChange)();
+        $id = $task->id;
+        $previous = $this->tasks[$id];
+        $history = $this->runs[$id] ?? [];
+        $skip = $this->activeRunOf($id) !== null;
+        $this->tasks[$id] = $task;
+        $this->appendRun($id, $skip ? [
+            ...$run,
+            'status' => self::SKIPPED,
+            'finishedAt' => $run['startedAt'],
+            'error' => 'The previous run was still going.',
+            'seen' => true,
+        ] : [...$run, 'permissionMode' => $task->permissionMode]);
 
+        try {
+            $this->write();
+        } catch (Throwable $e) {
+            // Nothing was sent. Restore even a spent once trigger and retry at the normal
+            // maintenance interval, not in a tight loop on an already overdue timer.
+            $this->tasks[$id] = $previous;
+            $this->runs[$id] = $history;
+            if ($trigger === 'schedule') {
+                $this->timers[$id] = Loop::get()->delay($this->maxWait, fn () => $this->wake($id));
+            }
+            throw $e;
+        }
+
+        ($this->onChange)();
+        if ($skip) {
             return;
         }
 
-        $this->appendRun($task->id, [...$run, 'permissionMode' => $task->permissionMode]);
-        $this->write();
-        ($this->onChange)();
-
         // The commands below park their fiber until the child answers, and a loop timer is not in one.
-        Async::spawn(fn () => $this->launch($task, $runId));
+        $this->deferRun(fn () => $this->launch($task, $runId));
+    }
+
+    /** A queued launch or recovery must not outlive the lock under which it was scheduled. */
+    private function deferRun(Closure $run): void
+    {
+        $cycle = $this->maintenance;
+        Async::spawn(function () use ($cycle, $run): void {
+            if ($this->owns() && $cycle !== null && $cycle === $this->maintenance) {
+                $run();
+            }
+        });
     }
 
     /**
@@ -648,13 +726,32 @@ final class ScheduleManager
     private function carryOn(string $taskId, string $runId, string $file, string $cwd): void
     {
         $entry = ['task' => $taskId, 'run' => $runId];
+        if (!isset($this->tasks[$taskId])) {
+            return;
+        }
 
         try {
             if (!self::hasRunPrompt($file, $runId)) {
                 throw new RuntimeException('No matching prompt for this run at the end of its conversation; not replayed.');
             }
 
-            $owner = $this->tasks[$taskId]->owner ?? null;
+            // A standby may have opened this file before the former owner started the turn.
+            // Never send continue to a stale in-memory branch, or interrupt a person's own turn.
+            $existing = $this->pool->find($cwd, $file);
+            if ($existing !== null) {
+                if ($existing->running) {
+                    throw new RuntimeException('The conversation is busy with another turn; not replayed.');
+                }
+                $cycle = $this->maintenance;
+                $this->pool->close($existing);
+                if ($cycle !== $this->maintenance || !isset($this->tasks[$taskId])) {
+                    return;
+                }
+                if ($this->pool->find($cwd, $file) !== null || !self::hasRunPrompt($file, $runId)) {
+                    throw new RuntimeException('The conversation changed during recovery; not replayed.');
+                }
+            }
+            $owner = $this->tasks[$taskId]->owner;
             $managed = $this->pool->open($cwd, $file, $owner, $this->environmentFor($owner));
         } catch (Throwable $e) {
             $this->updateRun($entry, [
@@ -666,8 +763,7 @@ final class ScheduleManager
             return;
         }
 
-        $key = spl_object_id($managed);
-        $this->active[$key] = [...$entry, 'error' => null];
+        $key = $this->track($managed, $entry);
 
         try {
             if ($managed->client->continueRun() === 'finished') {
@@ -736,8 +832,7 @@ final class ScheduleManager
             return;
         }
 
-        $key = spl_object_id($managed);
-        $this->active[$key] = [...$entry, 'error' => null];
+        $key = $this->track($managed, $entry);
         $client = $managed->client;
 
         try {
@@ -748,6 +843,10 @@ final class ScheduleManager
 
             if ($task->thinkingLevel !== null) {
                 $client->setThinkingLevel($task->thinkingLevel);
+            }
+
+            if (($this->active[$key]['run'] ?? null) !== $runId) {
+                return;
             }
 
             if ($client->prompt($task->prompt, requestId: 'schedule:' . $runId) === 'handled') {
@@ -793,6 +892,83 @@ final class ScheduleManager
     private function environmentFor(?string $owner): array
     {
         return $this->environmentFor !== null ? ($this->environmentFor)($owner) : [];
+    }
+
+    /** @param array{task: string, run: string} $entry */
+    private function track(ManagedSession $managed, array $entry): int
+    {
+        $key = spl_object_id($managed);
+        $this->active[$key] = [...$entry, 'error' => null, 'child' => $managed, 'quiet' => 0, 'probing' => false];
+
+        return $key;
+    }
+
+    private function checkWorkers(): void
+    {
+        foreach ($this->active as $key => $entry) {
+            if ($entry['child']->pendingUi !== []) {
+                $this->active[$key]['quiet'] = 0;
+                continue;
+            }
+            // Count awake ticks, not wall time: waking from a long sleep is not a stalled tool.
+            $quiet = ++$this->active[$key]['quiet'];
+            if ($quiet % self::PROBE_EVERY === 0 && !$entry['probing']) {
+                $this->active[$key]['probing'] = true;
+                $this->deferRun(fn () => $this->probe($key, $entry['run']));
+            }
+        }
+    }
+
+    private function probe(int $key, string $runId): void
+    {
+        $entry = $this->active[$key] ?? null;
+        if ($entry === null || $entry['run'] !== $runId) {
+            return;
+        }
+
+        try {
+            $state = $entry['child']->client->getState();
+            $busy = $state['isStreaming'] || ($state['isCompacting'] ?? false) || ($state['isRetrying'] ?? false);
+            $reason = $busy ? 'No progress for six hours.' : 'The agent went idle without settling the run.';
+        } catch (RpcError $e) {
+            $busy = false;
+            $reason = 'The agent failed its health check: ' . $e->getMessage();
+        }
+
+        // The probe parks this fiber. The same child may now be working on another run.
+        if (($this->active[$key]['run'] ?? null) !== $runId) {
+            return;
+        }
+        $this->active[$key]['probing'] = false;
+        $quiet = $this->active[$key]['quiet'];
+        if ($quiet >= self::PROBE_EVERY && (!$busy || $quiet >= self::STALLED_AFTER) && $entry['child']->pendingUi === []) {
+            $this->replaceWorker($key, $reason);
+        }
+    }
+
+    private function replaceWorker(int $key, string $reason): void
+    {
+        $entry = $this->active[$key];
+        unset($this->active[$key]);
+        $this->deferRun(function () use ($entry, $reason): void {
+            $cycle = $this->maintenance;
+            $this->pool->close($entry['child']);
+            if ($cycle !== $this->maintenance || ($run = $this->runOf($entry)) === null) {
+                return;
+            }
+
+            // One replacement, including across server restarts. Never send the prompt again.
+            if (isset($run['workerRestartedAt'])) {
+                $this->updateRun($entry, ['status' => self::ERROR, 'error' => $reason, 'finishedAt' => ($this->now)()]);
+                return;
+            }
+            $this->updateRun($entry, [
+                'status' => self::RUNNING,
+                'workerRestartedAt' => ($this->now)(),
+                'workerRestartReason' => $reason,
+            ]);
+            $this->carryOn($entry['task'], $entry['run'], $run['sessionFile'], $entry['child']->cwd);
+        });
     }
 
     private function finish(int $key, string $status, ?string $error): void
@@ -886,7 +1062,22 @@ final class ScheduleManager
             }
 
             $this->runs[$entry['task']][$at] = $updated;
-            $this->write();
+            try {
+                $this->write();
+            } catch (Throwable $e) {
+                $this->pendingRunWrite = true;
+                // A launch or replacement awaiting this write has no worker tracking it yet.
+                // It must not remain running forever when the write prevents dispatch.
+                if ($updated['status'] === self::RUNNING && !in_array($entry['run'], array_column($this->active, 'run'), true)) {
+                    $this->runs[$entry['task']][$at] = [
+                        ...$updated,
+                        'status' => self::ERROR,
+                        'error' => 'Run not dispatched: ' . $e->getMessage(),
+                        'finishedAt' => ($this->now)(),
+                    ];
+                }
+                throw $e;
+            }
             ($this->onChange)();
 
             $status = $updated['status'] ?? null;
@@ -1012,6 +1203,7 @@ final class ScheduleManager
             [...array_values(array_map(static fn (ScheduledTask $t): array => $t->toArray(), $this->tasks)), ...$this->broken],
             $this->runs,
         );
+        $this->pendingRunWrite = false;
     }
 
     private function ensureDirectory(): void

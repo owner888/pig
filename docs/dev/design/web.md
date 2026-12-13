@@ -322,7 +322,15 @@ cancels, ⌘/Ctrl+Enter schedules.
 - **The timer wakes at least once a minute** and compares against the wall clock, so sleep and clock
   changes are noticed within a minute.
 - **One server runs the schedule**: the first takes `flock` on `scheduled-tasks.lock` **before reading the snapshot**
-  it will recover and write back; the others read for display only, show the tasks and refuse writes with a 409.
+  it will recover and write back; the others refuse writes with a 409 and retry the lock once a minute.
+  Shutdown disarms scheduling before draining children, and releases the lock last. Deferred launches
+  belong to one lock cycle. A standby must discard a stale idle child before continuing a verified turn.
+- **One worker replacement per run**: the same minute tick probes after five quiet ticks. Pending
+  questions do not age. Progress resets the count, but a successful health check is not progress:
+  after 360 quiet ticks even a responsive worker is replaced. A lost worker or an idle worker that
+  never settled follows the same path. `workerRestartedAt` and `workerRestartReason` are persisted
+  before continuing, so repeated worker failures do not form a retry loop. A failed store load releases
+  the lock and the next tick retries.
 - **`WebMode` starts it, not `HttpServer::start()`**, so a test that serves the page from a real home
   cannot fire that home's tasks.
 - A question asked with nobody bound is kept in `ManagedSession::$pendingUi` and replayed on bind;

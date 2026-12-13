@@ -82,11 +82,20 @@ while (($raw = fgets(STDIN)) !== false) {
         $partial = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $reply]], 'stopReason' => 'stop'];
         // `ask:` parks the turn on a hook's question until it is answered, reading and answering
         // other commands meanwhile, as a real child's loop does; `fail:` ends the turn in an error.
-        if (str_starts_with($text, 'ask:')) {
-            $out(['type' => 'extension_ui_request', 'id' => 'q1', 'method' => 'confirm', 'title' => 'Allow?', 'message' => $text]);
+        // A stalled turn still holds stdin open: it may answer probes but never settles by itself.
+        if (str_starts_with($text, 'ask:') || str_starts_with($text, 'stall:')) {
+            if (str_starts_with($text, 'ask:')) {
+                $out(['type' => 'extension_ui_request', 'id' => 'q1', 'method' => 'confirm', 'title' => 'Allow?', 'message' => $text]);
+            }
             while (($inner = fgets(STDIN)) !== false) {
                 $c = json_decode(trim($inner), true);
                 if (!is_array($c)) {
+                    continue;
+                }
+                if (($c['type'] ?? '') === 'die') {
+                    exit(3);
+                }
+                if (($c['type'] ?? '') === 'get_state' && $text === 'stall: deaf') {
                     continue;
                 }
                 if (($c['type'] ?? '') === 'extension_ui_response' && ($c['id'] ?? null) === 'q1') {
