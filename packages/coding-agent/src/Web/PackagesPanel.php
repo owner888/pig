@@ -10,9 +10,12 @@ use Pig\Ai\Http\HttpTransport;
 use Pig\Ai\Http\Request;
 use Pig\Ai\Http\Retrying;
 use Pig\Ai\Utils\PigUserAgent;
+use Pig\Async\Async;
+use Pig\Async\Future;
 use Pig\CodingAgent\Config;
 use Pig\CodingAgent\Extensions\ExtensionUi;
 use Pig\CodingAgent\Extensions\WebPanel;
+use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Packages\ComposerSource;
 use Pig\CodingAgent\Packages\GitSource;
 use Pig\CodingAgent\Packages\LocalSource;
@@ -59,6 +62,13 @@ final class PackagesPanel
     /** A clone or a Composer run that has not finished in this long is not going to. */
     public const float COMMAND_TIMEOUT = 600.0;
 
+    /** Upstream's UPDATE_CHECK_CONCURRENCY, so a panel does not start every checkout at once. */
+    private const int UPDATE_CHECK_CONCURRENCY = 4;
+
+    /** @var Future<array<string, true>>|null Shared by concurrent panel requests only. */
+    private ?Future $updateCheck = null;
+    /** @var list<string> */
+    private array $checkedPackages = [];
     private const array STRINGS = [
         'en' => [
             'install' => 'Install…',
@@ -69,19 +79,18 @@ final class PackagesPanel
             'remove_confirm' => 'Remove {name}? Its files go, and so does what its install wrote to settings.json.',
             'installed' => 'Installed {source}. New conversations load it; /reload loads it in an open one.',
             'updated' => 'Updated. New conversations load the new version; /reload loads it in an open one.',
+            'no_update' => 'No updates available.',
+            'no_update_confirmed' => 'No package update was confirmed.',
             'removed' => 'Removed {name}.',
             'empty' => 'No packages installed. Install one, or find one at pigagent.dev/packages.',
-            'user' => 'global',
             'project' => 'this project',
             'missing' => 'not installed',
             'extensions' => '{n} extension(s)',
             'skills' => '{n} skill(s)',
             'prompts' => '{n} prompt(s)',
             'themes' => '{n} theme(s)',
-            'restart' => 'The page picks a change up at once; open conversations with /reload.',
             'installed_heading' => 'Installed ({n})',
             'market_heading' => 'Market',
-            'market_note' => 'GitHub repositories with the topic pig-package, most stars first — the list pigagent.dev/packages shows.',
             'market_loading' => 'Asking GitHub…',
             'market_empty' => 'No repository has the topic pig-package yet.',
             'market_failed' => 'GitHub did not answer: {error}',
@@ -96,19 +105,18 @@ final class PackagesPanel
             'remove_confirm' => '删除 {name}？它的文件会被删除，安装时写进 settings.json 的内容也会一并删除。',
             'installed' => '已安装 {source}。新对话会加载它；已打开的对话用 /reload 加载。',
             'updated' => '已更新。新对话会加载新版本；已打开的对话用 /reload 加载。',
+            'no_update' => '没有可用更新。',
+            'no_update_confirmed' => '未确认有插件完成更新。',
             'removed' => '已删除 {name}。',
             'empty' => '还没有安装插件。点「安装」，或到 pigagent.dev/packages 找一个。',
-            'user' => '全局',
             'project' => '本项目',
             'missing' => '未安装',
             'extensions' => '{n} 个扩展',
             'skills' => '{n} 个技能',
             'prompts' => '{n} 个提示模板',
             'themes' => '{n} 个主题',
-            'restart' => '改动对页面立即生效；已打开的对话用 /reload 加载。',
             'installed_heading' => '已安装（{n}）',
             'market_heading' => '插件市场',
-            'market_note' => 'GitHub 上添加了 pig-package topic 的仓库，按 star 排序，和 pigagent.dev/packages 是同一份。',
             'market_loading' => '正在查询 GitHub…',
             'market_empty' => '还没有仓库添加 pig-package topic。',
             'market_failed' => 'GitHub 没有响应：{error}',
@@ -122,6 +130,7 @@ final class PackagesPanel
      * @param HttpTransport|null $http what asks GitHub for the market — another test seam
      * @param (Closure(): void)|null $changed called after a command changed the packages, so the
      *        page's server loads its extensions again (`HttpServer::reloadExtensions()`)
+     * @param (Closure(array{source:string,scope:string,installedPath:string}): bool)|null $checkUpdate fixture probe
      */
     public function __construct(
         private readonly string $cwd,
@@ -129,6 +138,7 @@ final class PackagesPanel
         private readonly ?Closure $run = null,
         private readonly ?HttpTransport $http = null,
         private readonly ?Closure $changed = null,
+        private readonly ?Closure $checkUpdate = null,
     ) {
     }
 
@@ -149,10 +159,12 @@ final class PackagesPanel
     public function render(string $locale): array
     {
         $manager = new PackageManager($this->cwd, $this->settings(), $this->home);
+        $packages = $manager->listConfiguredPackages();
         $counts = $this->resourceCounts($manager);
+        $updates = $this->checkUpdates($manager, $packages);
         $items = [];
 
-        foreach ($manager->listConfiguredPackages() as $package) {
+        foreach ($packages as $package) {
             $source = $package['source'];
             $local = $package['scope'] === 'project';
             $path = $package['installedPath'];
@@ -168,7 +180,7 @@ final class PackagesPanel
             $args = ['source' => $source, 'local' => $local];
             $actions = [];
 
-            if (!PackageSource::parse($source) instanceof LocalSource) {
+            if (isset($updates[self::packageKey($package)])) {
                 $actions[] = ['label' => self::say($locale, 'update'), 'action' => 'update', 'args' => $args];
             }
 
@@ -182,10 +194,10 @@ final class PackagesPanel
 
             $items[] = [
                 'title' => self::name($source),
-                'detail' => implode(' · ', [$source, ...$brings]),
+                'detail' => implode(' · ', $brings),
                 'meta' => implode(' · ', array_filter([
                     $path === null ? self::say($locale, 'missing') : $this->version($path),
-                    self::say($locale, $package['scope']),
+                    $local ? self::say($locale, 'project') : null,
                 ])),
                 'tone' => $path === null ? 'warning' : null,
                 'actions' => $actions,
@@ -194,7 +206,7 @@ final class PackagesPanel
 
         $buttons = [['label' => self::say($locale, 'install'), 'action' => 'install']];
 
-        if ($items !== []) {
+        if ($updates !== []) {
             $buttons[] = ['label' => self::say($locale, 'update_all'), 'action' => 'update'];
         }
 
@@ -204,14 +216,82 @@ final class PackagesPanel
                 ['label' => self::say($locale, 'installed_heading', ['n' => count($items)]), 'blocks' => [
                     ['type' => 'actions', 'actions' => $buttons],
                     ['type' => 'list', 'items' => $items, 'empty' => self::say($locale, 'empty')],
-                    ['type' => 'text', 'text' => self::say($locale, 'restart'), 'tone' => 'muted'],
                 ]],
                 ['label' => self::say($locale, 'market_heading'), 'blocks' => [
-                    ['type' => 'text', 'text' => self::say($locale, 'market_note'), 'tone' => 'muted'],
                     ['type' => 'lazy', 'section' => self::MARKET, 'placeholder' => self::say($locale, 'market_loading')],
                 ]],
             ]],
         ];
+    }
+
+    /**
+     * Probe only while rendering the installed packages. Concurrent requests for the same
+     * packages join the running check; a later open or refresh checks again.
+     *
+     * @return array<string, true>
+     */
+    private function checkUpdates(PackageManager $manager, array $packages): array
+    {
+        if (PackageManager::offline()) {
+            return [];
+        }
+
+        $keys = array_map(self::packageKey(...), $packages);
+        if ($this->updateCheck === null || $keys !== $this->checkedPackages) {
+            $this->checkedPackages = $keys;
+            $this->updateCheck = Async::spawn(fn (): array => $this->probeUpdates($manager, $packages));
+        }
+
+        $check = $this->updateCheck;
+        try {
+            return $check->await();
+        } finally {
+            if ($this->updateCheck === $check) {
+                $this->updateCheck = null;
+            }
+        }
+    }
+
+    /** @return array<string, true> */
+    private function probeUpdates(PackageManager $manager, array $packages): array
+    {
+        $eligible = array_filter($packages, static function (array $package): bool {
+            $source = PackageSource::parse($package['source']);
+
+            return $package['installedPath'] !== null && !$source instanceof LocalSource && !$source->pinned();
+        });
+
+        $updates = [];
+        foreach (array_chunk($eligible, self::UPDATE_CHECK_CONCURRENCY) as $batch) {
+            $checks = [];
+            foreach ($batch as $package) {
+                $checks[self::packageKey($package)] = Async::spawn(function () use ($manager, $package): bool {
+                    if ($this->checkUpdate !== null) {
+                        return ($this->checkUpdate)($package);
+                    }
+
+                    return PackageSource::parse($package['source']) instanceof GitSource
+                        ? $manager->hasAvailableUpdate($package['installedPath'])
+                        : $manager->composerHasAvailableUpdate($package['source'], $package['scope']);
+                });
+            }
+            foreach ($checks as $key => $check) {
+                try {
+                    if ($check->await()) {
+                        $updates[$key] = true;
+                    }
+                } catch (Throwable $error) {
+                    Logger::warning('Package update check: ' . $error->getMessage());
+                }
+            }
+        }
+
+        return $updates;
+    }
+
+    private static function packageKey(array $package): string
+    {
+        return $package['scope'] . "\0" . $package['source'] . "\0" . $package['installedPath'];
     }
 
     /**
@@ -257,8 +337,8 @@ final class PackagesPanel
             $source = "git:github.com/{$repo['full_name']}";
             $here = isset($installed[strtolower("github.com/{$repo['full_name']}")]);
             $items[] = [
-                'title' => $repo['name'] ?? $repo['full_name'],
-                'detail' => trim(($repo['full_name']) . (is_string($repo['description'] ?? null) && $repo['description'] !== '' ? " · {$repo['description']}" : '')),
+                'title' => is_string($repo['name'] ?? null) && $repo['name'] !== '' ? $repo['name'] : basename($repo['full_name']),
+                'detail' => is_string($repo['description'] ?? null) ? trim($repo['description']) : '',
                 'meta' => '★ ' . (int) ($repo['stargazers_count'] ?? 0) . ($here ? ' · ' . self::say($locale, 'is_installed') : ''),
                 'active' => $here,
                 'actions' => $here ? [] : [['label' => self::say($locale, 'install'), 'action' => 'install', 'args' => ['source' => $source]]],
@@ -290,7 +370,7 @@ final class PackagesPanel
                 return $this->pig(['install', $source], $ui, self::say($locale, 'installed', ['source' => $source]));
 
             case 'update':
-                return $this->pig(['update', ...($source === null ? ['--extensions'] : [$source])], $ui, self::say($locale, 'updated'));
+                return $this->pig(['update', ...($source === null ? ['--extensions'] : [$source])], $ui, self::say($locale, 'updated'), $locale);
 
             case 'remove':
                 if ($source === null) {
@@ -308,9 +388,9 @@ final class PackagesPanel
      *
      * @param list<string> $arguments
      */
-    private function pig(array $arguments, ExtensionUi $ui, string $done): ?string
+    private function pig(array $arguments, ExtensionUi $ui, string $done, ?string $updateLocale = null): ?string
     {
-        [$exit, , $stderr] = $this->run !== null
+        [$exit, $stdout, $stderr] = $this->run !== null
             ? ($this->run)($arguments, $this->cwd)
             : Process::runAsync([PHP_BINARY, RpcClient::defaultBinary(), ...$arguments], self::COMMAND_TIMEOUT, $this->cwd);
 
@@ -320,12 +400,22 @@ final class PackagesPanel
             return $lines === [] ? 'pig ' . implode(' ', $arguments) . " failed ({$exit})." : end($lines);
         }
 
+        $this->updateCheck = null;
+
         // The page's own copy goes with the files: a removed package's panel and usage, an
         // installed one's, the moment the command is done.
         if ($this->changed !== null) {
             ($this->changed)();
         }
 
+        if ($updateLocale !== null) {
+            $output = self::plain($stdout);
+            if (preg_match('/^.+ (?:is|are) already up to date\r?$/m', $output) === 1) {
+                $done = self::say($updateLocale, 'no_update');
+            } elseif (preg_match('/^Updated [1-9]\d* packages?:\r?$/m', $output) !== 1) {
+                $done = self::say($updateLocale, 'no_update_confirmed');
+            }
+        }
         $ui->notify($done, 'info');
 
         return null;

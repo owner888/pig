@@ -592,3 +592,13 @@ started. Restore the old task and history and retry after a minute only when not
 `ScheduleManagerTest::testAnOccurrenceIsNotLostWhenItsFirstSaveFails` rejects exactly that write.
 After a result has arrived, retry only its persistence on the next tick, not execution
 (`testAResultWriteIsRetriedWithoutExecutingTheTaskAgain`).
+
+## Every Git package in Web looked like it had an update
+
+The button used to mean “can run `pig update`”, and the success notice ignored a successful
+CLI no-op. `PackagesPanel` shows an Update button only after `PackageManager` confirms one; it
+does not put a status label on every package. Only opening or refreshing the panel checks, with
+concurrent requests sharing their in-flight probe. There is no startup check, cache timer, or
+polling. Limit parallel probes as the upstream CLI does and never run an update to check
+availability. `PackagesPanelTest` covers concurrent openings, failures, button visibility,
+and the no-op notice.

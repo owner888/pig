@@ -43,6 +43,18 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.80] - 2026-12-14
+
+### Changed
+
+- Added four model entries and refreshed metadata for 30 models across Hugging Face, OpenRouter and Vercel AI Gateway.
+
+### Fixed
+
+- Web Packages checks for updates only when the panel opens or refreshes. It offers Update only
+  for packages with a confirmed update and reports when an update command finds nothing to do.
+  Both lists omit source paths and explanatory banners so package names and actions stay visible.
+
 ## [2.0.79] - 2026-12-13
 
 ### Fixed
