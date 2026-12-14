@@ -1014,7 +1014,7 @@ final class ExtensionApi
      * Clean up external resources owned by the session being deleted. The user has already
      * confirmed the deletion. A throw keeps the local session so the cleanup can be retried.
      *
-     * @param Closure(string, list<\Pig\CodingAgent\Session\CustomEntry>): void $handler target session ID and entries of this type
+     * @param Closure(string, list<\Pig\CodingAgent\Session\CustomEntry>, string): void $handler target session ID, entries of this type, and canonical local JSONL path
      */
     public function registerSessionDeletionHandler(string $customType, Closure $handler): void
     {

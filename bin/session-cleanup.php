@@ -36,7 +36,13 @@ try {
         ob_start();
         try {
             $resources = (new PackageManager($cwd, $settings))->resolve(static fn (): string => 'skip');
-            [, $problems] = ExtensionLoader::load($cwd, $settings->extensions(), projectTrusted: false, disabled: $settings->disabledExtensions(), packageExtensions: static fn (): array => $resources->enabled('extensions'));
+            [, $problems] = ExtensionLoader::load(
+                $cwd,
+                $settings->extensionResources($cwd),
+                projectTrusted: false,
+                disabled: $settings->disabledExtensions(),
+                packageExtensions: static fn (): array => $resources->enabledResources('extensions'),
+            );
         } finally {
             ob_end_clean();
         }

@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.81] - 2026-12-14
+
+### Changed
+
+- Added three model entries and refreshed metadata for 14 models in the built-in catalogue.
+- Session deletion hooks receive the canonical local JSONL path so extensions can distinguish an owning session from a copied file with the same ID.
+
+### Fixed
+
+- The `pig -r` picker loads cleanup handlers from installed packages before removing a saved session.
+
 ## [2.0.80] - 2026-12-14
 
 ### Changed

@@ -59,7 +59,7 @@ final class SessionDeletion
             }
             $handlers = array_intersect_key(ExtensionApi::sessionDeletionHandlers(), $target['groups']);
             if ($handlers !== []) {
-                return self::run($store, $target, $handlers);
+                return self::run($store, $path, $target, $handlers);
             }
             if (!$discover || !$store instanceof JsonlSessionStore) {
                 return null;
@@ -83,15 +83,19 @@ final class SessionDeletion
         }
     }
 
-    private static function run(SessionStore $store, array $target, array $handlers): ?string
+    private static function run(SessionStore $store, string $path, array $target, array $handlers): ?string
     {
         // A server process must not use its own CLI credentials to delete another user's
         // external session. Local JSONL sessions belong to the CLI's current user.
         if (!$store instanceof JsonlSessionStore) {
             return 'External session cleanup requires the owning local CLI session';
         }
+        $canonical = realpath($path);
+        if ($canonical === false) {
+            return 'External cleanup cannot identify the local session';
+        }
         foreach ($handlers as $type => $handler) {
-            $handler($target['id'], $target['groups'][$type]);
+            $handler($target['id'], $target['groups'][$type], $canonical);
         }
         return null;
     }

@@ -28,12 +28,13 @@ final class SessionDeletionTest extends TestCase
             $session->persist();
             $api = new ExtensionApi($root, 'fixture.php');
             $called = [];
-            $api->registerSessionDeletionHandler('fixture-linked', static function (string $id, array $entries) use (&$called, $file): void {
+            $canonical = realpath($file);
+            $api->registerSessionDeletionHandler('fixture-linked', static function (string $id, array $entries, string $path) use (&$called, $file): void {
                 self::assertFileExists($file);
-                $called = [$id, array_map(static fn ($entry) => $entry->data, $entries)];
+                $called = [$id, array_map(static fn ($entry) => $entry->data, $entries), $path];
             });
             self::assertNull(SessionList::deleteSessionFile($file));
-            self::assertSame([$session->id, [['externalId' => 'fixture-one']]], $called);
+            self::assertSame([$session->id, [['externalId' => 'fixture-one']], $canonical], $called);
             self::assertFileDoesNotExist($file);
         } finally {
             ExtensionApi::forgetSessionDeletionHandlers();
@@ -71,15 +72,16 @@ final class SessionDeletionTest extends TestCase
         }
     }
 
-    public function testStartupPickerDiscoversInstalledHandlerInIsolatedProcess(): void
+    public function testStartupPickerDiscoversAnInstalledPackagesHandlerInIsolatedProcess(): void
     {
         $root = sys_get_temp_dir() . '/pig-delete-startup-' . bin2hex(random_bytes(6));
         mkdir($root, 0700);
-        mkdir($root . '/home/extensions', 0700, true);
-        mkdir($root . '/home/sessions', 0700, true);
+        $home = $root . '/home';
+        mkdir($home . '/fixture-package/extensions', 0700, true);
+        mkdir($home . '/sessions', 0700, true);
         $marker = $root . '/cleanup.json';
         $env = [];
-        foreach (['HOME' => $root . '/home', 'PIG_CODING_AGENT_DIR' => $root . '/home', 'PI_HOME' => $root . '/home', 'PIG_DELETE_TEST_MARKER' => $marker] as $key => $value) {
+        foreach (['HOME' => $home, 'PIG_CODING_AGENT_DIR' => $home, 'PI_HOME' => $home, 'PIG_DELETE_TEST_MARKER' => $marker] as $key => $value) {
             $env[$key] = getenv($key);
             putenv($key . '=' . $value);
         }
@@ -87,21 +89,23 @@ final class SessionDeletionTest extends TestCase
         SessionManager::useSessionStore(new JsonlSessionStore());
         ExtensionApi::forgetSessionDeletionHandlers();
         try {
-            file_put_contents($root . '/home/extensions/fixture.php', <<<'PHP'
+            file_put_contents($home . '/settings.json', '{"packages":["./fixture-package"]}');
+            file_put_contents($home . '/fixture-package/extensions/fixture.php', <<<'PHP'
 <?php
 return static function (\Pig\CodingAgent\Extensions\ExtensionApi $api): void {
-    $api->registerSessionDeletionHandler('fixture-linked', static function (string $id, array $entries): void {
-        file_put_contents(getenv('PIG_DELETE_TEST_MARKER'), json_encode([$id, $entries[0]->data]));
+    $api->registerSessionDeletionHandler('fixture-linked', static function (string $id, array $entries, string $path): void {
+        file_put_contents(getenv('PIG_DELETE_TEST_MARKER'), json_encode([$id, $entries[0]->data, $path]));
     });
 };
 PHP);
-            $path = $root . '/home/sessions/test.jsonl';
+            $path = $home . '/sessions/test.jsonl';
             $session = SessionManager::create($root, $path);
             $session->appendCustomEntry('fixture-linked', ['externalId' => 'fixture-startup']);
             $session->persist();
+            $canonical = realpath($path);
             self::assertNull(SessionList::deleteSessionFile($path, discoverDeleteHandlers: true));
             self::assertFileDoesNotExist($path);
-            self::assertSame([$session->id, ['externalId' => 'fixture-startup']], json_decode(file_get_contents($marker), true));
+            self::assertSame([$session->id, ['externalId' => 'fixture-startup'], $canonical], json_decode(file_get_contents($marker), true));
             self::assertSame([], ExtensionApi::sessionDeletionHandlers()); // no factories ran in the picker itself
         } finally {
             ExtensionApi::forgetSessionDeletionHandlers();

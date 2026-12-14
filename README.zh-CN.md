@@ -149,7 +149,7 @@ pig
 - **订阅账号直接登录**：在对话中输入 `/login`，支持免配置 Key 直接登录 Claude Pro/Max、GitHub Copilot、用 Sign in with ChatGPT 登录 ChatGPT 套餐（用于 `openai` 模型，OpenAI 会为 pig 注册一个专属客户端）、用旧方式登录 ChatGPT Plus/Pro（用于 `openai-codex` 模型，如 `openai-codex/gpt-6.1-sol`——浏览器回调到 `localhost:1455`，或在无浏览器的机器上用设备码）、Kimi Code（用于 `kimi-coding` 模型，设备码登录）、Google AI Ultra plan（用于 `google-ai-ultra` 模型，需要在 `PIG_GOOGLE_AI_ULTRA_CLIENT_ID` 和 `PIG_GOOGLE_AI_ULTRA_CLIENT_SECRET` 中提供获 Google 批准的客户端：pig 自己还没有获批的客户端）或（安装 `pig-antigravity` 包之后）Google Antigravity。Claude 登录与 pi 1.0 一致提供两种方式：浏览器回调到 `localhost:53692`（默认），或在无浏览器的机器上从 Anthropic 页面复制代码粘贴。凭据自动安全持久化于 `~/.pig/agent/auth.json`（或与 `~/.pi/agent/auth.json` 互通共享）。
 - **恢复与续接历史会话**：
   - `pig -c` / `pig --continue`：毫秒级秒开接上当前目录下最新修改的历史会话。
-  - `pig -r` / `pig --resume`：唤出历史会话选择器——支持模糊词、`"短语"` 或 `re:<正则>` 搜索；Tab 在本目录与全部项目之间切换，`Ctrl+S` 循环切换树状 / 最近 / 模糊排序，`Ctrl+N` 只看已命名会话，`Ctrl+D` 删除。
+  - `pig -r` / `pig --resume`：唤出历史会话选择器——支持模糊词、`"短语"` 或 `re:<正则>` 搜索；Tab 在本目录与全部项目之间切换，`Ctrl+S` 循环切换树状 / 最近 / 模糊排序，`Ctrl+N` 只看已命名会话，`Ctrl+D` 删除。已安装的扩展也可清理与该本地会话明确关联的资源，例如 Antigravity 会话。
   - 已安装扩展可通过 `registerSessionDeletionHandler()` 注册关联会话清理：用户完成原有删除确认后，先清理确切归属所选本地会话的外部对话，再删除 JSONL；失败时保留本地会话。外部删除可能是永久性的，即使 JSONL 进入废纸篓。
   - `pig --session <id|path>`：按会话 ID 前缀或文件路径打开会话；只在别的项目里找到的 ID 会询问是否分叉到当前项目。恢复的会话在它自己的工作目录里继续。
   - `pig --fork <id|path>` 把一个会话复制成当前项目的新会话；`pig --session-id <id>` 打开或新建该 ID 的会话；`pig --no-session` 运行但不保存对话。
