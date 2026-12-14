@@ -26,7 +26,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 384000,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,

@@ -2570,9 +2570,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.774044,
-            "output": 1.5863,
-            "cacheRead": 0.2,
+            "input": 0.762212,
+            "output": 1.5028,
+            "cacheRead": 0.21,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6766,9 +6766,9 @@
             "image"
         ],
         "cost": {
-            "input": 1.5,
-            "output": 7.5,
-            "cacheRead": 0.15,
+            "input": 0.192,
+            "output": 15.9,
+            "cacheRead": 0.182,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -7134,9 +7134,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.02,
-            "output": 0.09,
-            "cacheRead": 0.005,
+            "input": 0.03,
+            "output": 0.15,
+            "cacheRead": 0.006,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -13180,13 +13180,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.45,
-            "output": 3.0,
-            "cacheRead": 0.1,
+            "input": 0.035,
+            "output": 1.5,
+            "cacheRead": 0.0175,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1000000,
-        "maxTokens": 900000,
+        "contextWindow": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16218,13 +16218,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.4,
-            "cacheRead": 0.002,
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 393216,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16309,9 +16309,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.54912,
-            "output": 1.64736,
-            "cacheRead": 0.017472,
+            "input": 0.55,
+            "output": 2.0,
+            "cacheRead": 0.3,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16344,13 +16344,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.0458,
-            "output": 0.27,
-            "cacheRead": 0.035,
+            "input": 0.06,
+            "output": 0.18,
+            "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 384000,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -16525,7 +16525,7 @@
             "cacheWrite": 0.083333
         },
         "contextWindow": 1048576,
-        "maxTokens": 65536,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -17053,9 +17053,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0356,
-            "output": 0.0815,
-            "cacheRead": 0.03,
+            "input": 0.074,
+            "output": 0.24,
+            "cacheRead": 0.02,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -17145,9 +17145,9 @@
             "image"
         ],
         "cost": {
-            "input": 1.2,
-            "output": 4.0,
-            "cacheRead": 0.22,
+            "input": 1.4,
+            "output": 4.4,
+            "cacheRead": 0.26,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
