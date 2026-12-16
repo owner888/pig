@@ -98,7 +98,7 @@ final class CloudflareTest extends TestCase
 
     public function testTheGatewaysClaudeGoesToTheAnthropicPassthroughWithoutAnApiKeyHeader(): void
     {
-        $model = $this->rehosted(self::row('cloudflare-ai-gateway', 'claude-sonnet-4-5'), 'https://gateway.ai.cloudflare.com', anthropic: true);
+        $model = $this->rehosted(self::model(Api::AnthropicMessages, Cloudflare::CLOUDFLARE_AI_GATEWAY_ANTHROPIC_BASE_URL), 'https://gateway.ai.cloudflare.com', anthropic: true);
 
         $message = self::send($model, new SimpleStreamOptions(apiKey: 'cf-key', env: ['CLOUDFLARE_ACCOUNT_ID' => 'account-id', 'CLOUDFLARE_GATEWAY_ID' => 'gw']));
 
@@ -128,7 +128,7 @@ final class CloudflareTest extends TestCase
         );
         $this->assertThrows(
             ProviderError::class,
-            static fn () => Stream::simple(self::row('cloudflare-ai-gateway', 'gpt-5'), new Context([new UserMessage('hi')]), new SimpleStreamOptions(apiKey: 'cf-key', env: ['CLOUDFLARE_ACCOUNT_ID' => 'a', 'CLOUDFLARE_GATEWAY_ID' => ''])),
+            static fn () => Stream::simple(self::model(Api::OpenAiResponses, Cloudflare::CLOUDFLARE_AI_GATEWAY_OPENAI_BASE_URL), new Context([new UserMessage('hi')]), new SimpleStreamOptions(apiKey: 'cf-key', env: ['CLOUDFLARE_ACCOUNT_ID' => 'a', 'CLOUDFLARE_GATEWAY_ID' => ''])),
             'Provider is not configured: cloudflare-ai-gateway',
         );
     }

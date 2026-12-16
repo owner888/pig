@@ -1220,3 +1220,14 @@ last frame as the complete screen. The oracle now forces `renderNow(true)` at ea
 and collects that synchronized frame immediately, with no intervening timer. Runtime rendering
 is unchanged.
 
+## Regeneration changed a live model listing, not the provider protocol
+
+**Symptom**: regenerating the model catalogue failed Cloudflare gateway routing and
+configuration tests and an OpenRouter image catalogue test.
+
+**Cause**: two protocol tests looked up particular model IDs that disappeared from the
+Cloudflare listing. The third asserted the number of image models before a new one was added.
+
+**Rule**: use a fixture model for protocol tests that do not depend on a published ID. Test
+each generated image row's API, output and metadata, not the changing number of rows.
+
