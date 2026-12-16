@@ -43,6 +43,28 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.88] - 2026-12-16
+
+### Added
+
+- Show the OpenSSH keepalive settings used by a live alias without changing its policy. Warn before discarding unsaved remote edits.
+- Expand an SSH terminal to the viewport. On touchscreens, select visible local or SSH output and preview pasted text without granting clipboard read access.
+
+### Changed
+
+- End old Web terminals and reconnect open pages when account permissions or runtime settings change. Check detached terminals for expired logins too.
+- Wait for the SSH process to start before enabling input. Show its exit status and keep raw configuration and file-command errors out of workbench replies.
+- Refresh the model catalogue to match models.dev: add Baseten’s DeepSeek V4.1 Flash 1214 Fast, remove two OpenCode Go Muse Spark contributor entries and update OpenRouter pricing and token limits.
+
+### Fixed
+
+- Require an authenticated WebSocket endpoint for Web sessions. Never infer administrator access from a missing browser login. Only a POST can sign out and end terminals.
+- Reject new shells and file operations when an SSH alias no longer matches a live shell for the same login. Check the target again when opening a directory entry.
+- Preserve leading blank lines and CRLF endings in the remote editor. Reject invalid UTF-8 and NUL bytes rather than opening text that cannot round-trip safely.
+- Stop WebSocket close acknowledgments from releasing more output or logging a peer that has already gone. Keep warnings for failed data writes.
+- Detect a stuck browser connection even when the socket still reports OPEN, then reattach terminals without resending input.
+- Keep terminal tabs accessible on narrow phones and confirm pastes containing line breaks or control characters before they reach the shell.
+
 ## [2.0.87] - 2026-12-16
 
 ### Added

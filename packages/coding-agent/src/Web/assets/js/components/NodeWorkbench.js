@@ -89,6 +89,8 @@ export class NodeWorkbench {
             <div class="node-subtabs-right" id="node-terminal-tabs-ctrl">
               <div class="web-term-tabs-list"></div>
               <button class="node-subtab-add-term" id="node-add-term-btn" data-i18n-attr="title:node_new_terminal" title="New Terminal">+</button>
+              <button class="web-term-btn term-clipboard" data-i18n-attr="title:term_clipboard">⎘</button>
+              <button class="web-term-btn node-max-btn" data-i18n-attr="title:term_fullscreen" aria-pressed="false">⛶</button>
             </div>
           </div>
 
@@ -131,7 +133,9 @@ export class NodeWorkbench {
     this.subtabsBar = this.element.querySelector("#node-subtabs-bar");
     this.emptyView = this.element.querySelector("#node-empty-view");
     this.paneTerminal = this.element.querySelector("#node-pane-terminal");
-    this.updateKeys = terminalKeys(this.paneTerminal);
+    this.updateKeys = terminalKeys(this.paneTerminal, this.element.querySelector(".term-clipboard"));
+    this.maxBtn = this.element.querySelector(".node-max-btn");
+    this.maxBtn.addEventListener("click", () => this.maximize(!this.element.classList.contains("maximized")));
     this.element.querySelector(".node-mobile-back").addEventListener("click", () => this.selectNode(null));
     this.element.querySelector(".node-mobile-close").addEventListener("click", () => this.close());
     this.terminalInstancesEl = this.element.querySelector("#node-terminal-instances");
@@ -262,8 +266,17 @@ export class NodeWorkbench {
     }
 
     if (msg.event === "failure") {
+      if (msg.action === "list" || msg.action === "read") {
+        if (msg.requestId !== this.fileRequest || msg.nodeId !== this.selectedNodeId) return;
+        this.fileRequest = null;
+        this.sftpFileListEl.replaceChildren();
+      }
       if (msg.requestId === this.pendingConnect?.requestId) this.pendingConnect = null;
       if (this.pendingSave?.requestId === msg.requestId) this.finishSave(false);
+      if (msg.targetChanged) {
+        alert(t("node_session_changed"));
+        return;
+      }
       alert(msg.conflict ? t("node_file_conflict") : t("node_ssh_error", { message: msg.message || t("node_operation_failed") }));
       return;
     }
@@ -288,6 +301,7 @@ export class NodeWorkbench {
       if (msg.nodeId !== this.selectedNodeId || msg.requestId !== this.fileRequest) return;
       this.fileRequest = null;
       if (msg.action === "list") {
+        this.directoryTarget = msg.data.target;
         this.remoteEntries = msg.data.entries;
         this.currentRemotePath = msg.data.path;
         this.sftpPathInput.value = this.currentRemotePath;
@@ -315,7 +329,14 @@ export class NodeWorkbench {
     });
   }
 
+  maximize(on) {
+    this.element.classList.toggle("maximized", on);
+    this.maxBtn.setAttribute("aria-pressed", String(on));
+    this.maxBtn.textContent = on ? "⊡" : "⛶";
+  }
+
   close() {
+    this.maximize(false);
     this.updateKeys(null);
     this.element.style.display = "none";
     this.isOpen = false;
@@ -352,7 +373,7 @@ export class NodeWorkbench {
       html += `<div class="node-group-label">${escapeHtml(groupName)}</div>`;
       for (const node of groupNodes) {
         const isSelected = node.id === this.selectedNodeId;
-        const isConnected = this.hasLiveTerminal(node.id);
+        const isConnected = this.remoteTerminals.get(node.id)?.some(tab => !tab.exited && !tab.starting && !tab.reconnecting);
         html += `
           <div class="node-item ${isSelected ? "active" : ""}" data-node-id="${escapeHtml(node.id)}">
             <div class="node-item-status ${isConnected ? "connected" : ""}"></div>
@@ -402,9 +423,11 @@ export class NodeWorkbench {
       this.fileRequest = this.pendingConnect = null;
       this.remoteEntries = [];
       this.sftpFileListEl.replaceChildren();
+      this.directoryTarget = null;
       this.currentRemotePath = this.nodes.find(n => n.id === id)?.defaultDir || "/";
       this.sftpPathInput.value = this.currentRemotePath;
     }
+    if (!id) this.maximize(false);
     this.selectedNodeId = id;
     this.element.classList.toggle("node-selected", !!id);
     this.emptyView.style.display = id ? "none" : "flex";
@@ -425,6 +448,7 @@ export class NodeWorkbench {
     if (!node) return;
 
     this.headerNameEl.textContent = node.name;
+    this.subtabsBar.querySelector(".node-subtabs-right").dataset.label = node.name;
     this.headerTargetEl.textContent = this.nodeTarget(node);
     this.editBtn.style.display = node.auth === "config" ? "none" : "";
     this.connectBtn.disabled = !!node.removed;
@@ -434,12 +458,18 @@ export class NodeWorkbench {
     const isConnected = this.hasLiveTerminal(id);
     const reconnecting = this.remoteTerminals.get(id)?.some(tab => tab.reconnecting);
     this.disconnectBtn.disabled = !!reconnecting;
-    this.statusBadgeEl.textContent = t(reconnecting ? "disconnected" : isConnected ? "node_connected" : "node_disconnected");
-    this.statusBadgeEl.className = "node-badge " + (isConnected ? "connected" : "");
+    const tab = this.activeTerminal();
+    const status = tab?.reconnecting ? "disconnected" : tab?.starting ? "node_starting" :
+      tab?.exitCode === 255 ? "node_ssh_failed" : tab && !tab.exited ? "node_connected" : "node_disconnected";
+    this.statusBadgeEl.textContent = t(status);
+    this.statusBadgeEl.className = "node-badge " + (status === "node_connected" ? "connected" : "");
 
+    const policy = node.auth === "config" && !tab?.exited && tab?.keepAlive;
+    this.fpBadgeEl.classList.toggle("node-keepalive", !!policy);
     if (node.auth === "config") {
       this.fpBadgeEl.style.display = "inline-flex";
-      this.fpBadgeEl.textContent = "OpenSSH";
+      this.fpBadgeEl.textContent = !policy ? "OpenSSH" : policy.interval
+        ? t("node_keepalive", policy) : t("node_keepalive_off");
       this.fpBadgeEl.title = t("node_config_trust");
     } else if (node.fingerprint) {
       this.fpBadgeEl.style.display = "inline-block";
@@ -469,6 +499,7 @@ export class NodeWorkbench {
 
   switchSubTab(tabName) {
     if (tabName !== this.activeSubTab) this.pendingConnect = null;
+    if (tabName !== "terminal") this.maximize(false);
     this.activeSubTab = tabName;
     this.element.querySelectorAll(".node-subtab-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-subtab") === tabName);
@@ -526,7 +557,8 @@ export class NodeWorkbench {
     term.open(container);
     bindTerminalTouchScroll(term);
 
-    const tab = { id: termId, term, fit, container, exited: false };
+    const tab = { id: termId, term, fit, container, exited: false, starting: !prior, keepAlive: prior?.node.keepAlive };
+    term.options.disableStdin = true;
     tab.detach = bindTerminalSession(tab, () => this.renderTerminals(), !!prior);
     const terms = this.remoteTerminals.get(nodeId) || [];
     terms.push(tab);
@@ -575,7 +607,9 @@ export class NodeWorkbench {
     for (const [index, tab] of (this.remoteTerminals.get(id) || []).entries()) {
       const el = document.createElement("div");
       el.className = "web-term-tab" + (tab === this.activeTerminal() ? " active" : "");
-      el.textContent = `SSH ${index + 1}` + (tab.exited ? " [exit]" : tab.reconnecting ? ` ${t("disconnected")}` : "");
+      el.textContent = `SSH ${index + 1}` + (tab.exited ? ` [${tab.exitCode ?? "exit"}]` :
+        tab.reconnecting ? ` ${t("disconnected")}` : tab.starting ? " …" : "");
+      if (tab.exitCode === 255) el.title = t("node_ssh_failed");
       el.addEventListener("click", () => {
         this.activeTerminalIds.set(id, tab.id);
         this.showTerminal();
@@ -624,12 +658,12 @@ export class NodeWorkbench {
     this.requestFile("list", path);
   }
 
-  requestFile(action, path) {
+  requestFile(action, path, target) {
     if (!network.isOpen() || !this.selectedNodeId) return;
     this.fileRequest = action + "-" + Math.random().toString(36).slice(2);
     network.send({
       type: "node_request", action, requestId: this.fileRequest,
-      nodeId: this.selectedNodeId, payload: { path },
+      nodeId: this.selectedNodeId, payload: { path, target },
     });
   }
 
@@ -674,11 +708,7 @@ export class NodeWorkbench {
         const basePath = this.currentRemotePath.replace(/\/+$/, "");
         const target = basePath + "/" + name;
 
-        if (isDir) {
-          this.browseRemoteDir(target);
-        } else {
-          this.requestFile("read", target);
-        }
+        this.requestFile(isDir ? "list" : "read", target, this.directoryTarget);
       });
     });
   }
@@ -691,9 +721,9 @@ export class NodeWorkbench {
 
   finishSave(success) {
     if (!this.pendingSave) return;
-    const { modal } = this.pendingSave;
+    const { modal, dismiss } = this.pendingSave;
     this.pendingSave = null;
-    if (success) modal.remove();
+    if (success) dismiss();
     else modal.querySelectorAll("button, textarea").forEach(el => el.disabled = false);
   }
 
@@ -709,7 +739,7 @@ export class NodeWorkbench {
           <button class="modal-close-btn" id="sftp-edit-close">✕</button>
         </div>
         <div style="padding:14px;">
-          <textarea class="node-editor-textarea" style="width:100%; height:380px; font-family:var(--font-mono); font-size:var(--text-sm); background:var(--color-background); border:1px solid var(--color-border); color:var(--color-text-primary); padding:10px; border-radius:var(--radius-md); resize:none;" spellcheck="false">${escapeHtml(text)}</textarea>
+          <textarea class="node-editor-textarea" style="width:100%; height:380px; font-family:var(--font-mono); font-size:var(--text-sm); background:var(--color-background); border:1px solid var(--color-border); color:var(--color-text-primary); padding:10px; border-radius:var(--radius-md); resize:none;" spellcheck="false" autocomplete="off"></textarea>
         </div>
         <div class="modal-footer" style="padding:10px 14px; display:flex; justify-content:flex-end; gap:8px;">
           <button class="btn btn-secondary" id="sftp-edit-cancel">${escapeHtml(t("cancel"))}</button>
@@ -720,8 +750,28 @@ export class NodeWorkbench {
 
     document.body.appendChild(modal);
 
-    modal.querySelector("#sftp-edit-close").addEventListener("click", () => modal.remove());
-    modal.querySelector("#sftp-edit-cancel").addEventListener("click", () => modal.remove());
+    const editor = modal.querySelector(".node-editor-textarea");
+    // HTML drops an initial newline inside textarea. Assign text directly and compare
+    // against the browser's LF view, not the original CRLF bytes used for the revision.
+    editor.value = text;
+    const initial = editor.value;
+    const warn = event => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const dismiss = () => {
+      window.removeEventListener("beforeunload", warn);
+      modal.remove();
+    };
+    const cancel = () => {
+      if (editor.value === initial || confirm(t("node_discard_changes"))) dismiss();
+    };
+    editor.addEventListener("input", () => {
+      if (editor.value !== initial) window.addEventListener("beforeunload", warn);
+      else window.removeEventListener("beforeunload", warn);
+    });
+    modal.querySelector("#sftp-edit-close").addEventListener("click", cancel);
+    modal.querySelector("#sftp-edit-cancel").addEventListener("click", cancel);
 
     modal.querySelector("#sftp-edit-save").addEventListener("click", () => {
       const node = this.nodes.find(n => n.id === nodeId);
@@ -735,11 +785,17 @@ export class NodeWorkbench {
         return;
       }
       const requestId = "write-" + Math.random().toString(36).slice(2);
-      this.pendingSave = { requestId, modal, nodeId };
+      this.pendingSave = { requestId, modal, nodeId, dismiss };
+      let content = editor.value;
+      if (text.includes("\r")) {
+        const endings = text.match(/\r\n?|\n/g);
+        let line = 0;
+        content = content.replace(/\n/g, () => endings[line++] ?? endings[0]);
+      }
       modal.querySelectorAll("button, textarea").forEach(el => el.disabled = true);
       network.send({
         type: "node_request", action: "write", requestId, nodeId,
-        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target, revision },
+        payload: { path, text: content, target, revision },
       });
     });
   }

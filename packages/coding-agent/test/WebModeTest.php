@@ -1089,6 +1089,8 @@ final class WebModeTest extends TestCase
             $this->wsSend($other, ['type' => 'terminal_list']);
             $seen = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_list');
             $this->assertSame([['type' => 'terminal_list', 'terminals' => []]], $seen, 'separate logins, even for one user');
+            $this->assertSame(405, $http->send(new Request('GET', "{$url}/api/logout", $session))->status);
+            $this->assertSame(200, $http->send(new Request('GET', "{$url}/api/models", $session))->status);
             $this->assertSame(200, $post('/api/logout', [], $session)->status);
             $this->wsSend($other, ['type' => 'terminal_attach', 'terminalId' => 'private-shell']);
             $gone = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_exit');
@@ -1227,6 +1229,18 @@ final class WebModeTest extends TestCase
             $owner = $this->wsOpen($port, $ada);
             $other = $this->wsOpen($port, $bob);
             try {
+                foreach (['state', 'terminal_open', 'list', 'read', 'write'] as $action) {
+                    $this->wsSend($other, ['type' => 'node_request', 'action' => $action, 'requestId' => $action]);
+                    $denied = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'node_event');
+                    $this->assertSame('failure', $denied[0]['event']);
+                    $this->assertSame($action, $denied[0]['requestId']);
+                    $this->assertStringContainsString('admin', $denied[0]['message']);
+                    $this->assertArrayNotHasKey('data', $denied[0]);
+                }
+                $this->wsSend($other, ['type' => 'probe']);
+                $this->wsSend($other, ['type' => 'terminal_list']);
+                $pong = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_list');
+                $this->assertSame(['probe_ack', 'terminal_list'], array_column($pong, 'type'));
                 $this->wsSend($owner, ['type' => 'node_request', 'action' => 'forget_host_key', 'nodeId' => 'fixture-absent']);
                 $updates = $this->wsCollect($owner, static fn (array $m) => ($m['event'] ?? null) === 'state');
                 $this->assertSame('state', end($updates)['event']);
@@ -1250,6 +1264,11 @@ final class WebModeTest extends TestCase
             $this->assertSame(400, $post('/api/accounts/add', ['name' => 'dan', 'password' => 'short'], $ada)->status);
             $this->assertSame(400, $post('/api/accounts/update', ['name' => 'ada', 'admin' => false], $ada)->status, 'the last admin');
             $this->assertSame(200, $post('/api/accounts/update', ['name' => 'carol', 'runtime' => 'host'], $ada)->status);
+
+            $carol = $this->wsOpen($port, $as('carol', 'long enough'));
+            $this->assertSame(200, $post('/api/accounts/update', ['name' => 'carol', 'runtime' => 'docker'], $ada)->status);
+            $this->assertTrue($this->wsClosedBy($carol), 'runtime changes must take effect without waiting for a heartbeat');
+            fclose($carol);
 
             // A new password, or no account at all, logs bob out.
             $this->assertSame(200, $post('/api/accounts/password', ['name' => 'bob', 'password' => 'new battery'], $ada)->status);

@@ -24,6 +24,7 @@ use RuntimeException;
 final class NodeManager
 {
     public const FILE_CONFLICT = 73;
+    public const TARGET_CHANGED = 74;
     public const MAX_FILE_SIZE = 524288; // 512 KiB matching upstream pi-web-ui
 
     private readonly string $nodesFile;
@@ -307,10 +308,10 @@ final class NodeManager
         $safePath = escapeshellarg($path);
         $sshCmd = $this->buildSshCommand($node, sprintf('LC_ALL=C ls -lan -- %s', $safePath));
 
-        [$exitCode, $stdout, $stderr] = Process::runAsync($sshCmd, timeout: 15.0);
+        [$exitCode, $stdout] = Process::runAsync($sshCmd, timeout: 15.0);
 
         if ($exitCode !== 0) {
-            throw new RuntimeException(trim($stderr) ?: "SSH command failed with exit code {$exitCode}");
+            throw new RuntimeException("SSH command failed with exit code {$exitCode}");
         }
 
         $entries = [];
@@ -349,14 +350,18 @@ final class NodeManager
         $safePath = escapeshellarg($path);
         $sshCmd = $this->buildSshCommand($node, sprintf('head -c %d < %s', self::MAX_FILE_SIZE + 1, $safePath));
 
-        [$exitCode, $stdout, $stderr, $truncated] = Process::runAsync($sshCmd, timeout: 15.0, maxBuffer: self::MAX_FILE_SIZE + 1);
+        [$exitCode, $stdout, , $truncated] = Process::runAsync($sshCmd, timeout: 15.0, maxBuffer: self::MAX_FILE_SIZE + 1);
 
         if ($exitCode !== 0) {
-            throw new RuntimeException(trim($stderr) ?: "SSH read failed with exit code {$exitCode}");
+            throw new RuntimeException("SSH read failed with exit code {$exitCode}");
         }
 
         if ($truncated || strlen($stdout) > self::MAX_FILE_SIZE) {
             throw new RuntimeException('文件超过 512 KiB 限制');
+        }
+
+        if (str_contains($stdout, "\0") || preg_match('//u', $stdout) !== 1) {
+            throw new RuntimeException('Only UTF-8 text files can be edited.');
         }
 
         return $stdout;
@@ -379,7 +384,7 @@ final class NodeManager
         }
         $safePath = escapeshellarg($path);
         if ($target !== $this->fileTarget($node)) {
-            throw new RuntimeException('SSH target changed. Reopen the file.');
+            throw new RuntimeException('SSH target changed. Reopen the file.', self::TARGET_CHANGED);
         }
         // A broken SSH stream can look like a clean EOF to cat. Stage next to the target,
         // check the complete byte count and metadata, then rename on the same filesystem.
@@ -422,18 +427,27 @@ final class NodeManager
         }
     }
 
-    /** The editor must not follow an alias to a different server after a config edit. */
-    public function fileTarget(NodeProfile $node): array|string
+    /**
+     * The workbench must not follow an alias to another server after a config edit.
+     * Read keepalives from the same lookup: a second ssh -G could run Match exec again.
+     * @param-out array{interval: int, countMax: int}|null $keepAlive
+     */
+    public function fileTarget(NodeProfile $node, ?array &$keepAlive = null): array|string
     {
+        $keepAlive = null;
         if ($node->auth !== 'config') {
             return [$node->username, $node->host, $node->port];
         }
 
         $cmd = $this->buildSshCommand($node);
         array_splice($cmd, 1, 0, ['-G']);
-        [$exit, $config, $error, $truncated] = Process::runAsync($cmd, timeout: 10.0, maxBuffer: 262144);
+        [$exit, $config, , $truncated] = Process::runAsync($cmd, timeout: 10.0, maxBuffer: 262144);
         if ($exit !== 0 || $truncated || $config === '') {
-            throw new RuntimeException(trim($error) ?: 'Could not resolve the SSH configuration');
+            throw new RuntimeException('Could not resolve the SSH configuration');
+        }
+        if (preg_match('/^serveraliveinterval (\d+)$/mi', $config, $interval)
+            && preg_match('/^serveralivecountmax (\d+)$/mi', $config, $count)) {
+            $keepAlive = ['interval' => (int) $interval[1], 'countMax' => (int) $count[1]];
         }
         // Do not send identity paths, proxy commands or environment settings to the browser.
         return hash('sha256', $config);

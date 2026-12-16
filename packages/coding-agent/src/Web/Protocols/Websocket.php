@@ -153,8 +153,7 @@ final class Websocket implements ProtocolInterface
 
         // Client requested connection close
         if ($opcode === self::OPCODE_CLOSE) {
-            $connection->sendRaw(self::createFrame('', self::OPCODE_CLOSE));
-            $connection->close();
+            $connection->replyToClose(self::createFrame('', self::OPCODE_CLOSE));
 
             return null;
         }

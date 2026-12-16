@@ -759,3 +759,42 @@ not the textarea's normalized text. The remote shell compares after staging, hol
 per-file directory lock across compare and rename. Exit 73 means conflict; the editor keeps
 the draft. The lock coordinates workbench writers, not arbitrary external processes.
 Test: `NodeManagerTest`.
+
+## A new alias target appeared alongside the old shell
+
+The original `ssh` process keeps its destination when an alias changes. A fresh `ls` or
+second shell resolves it again. Compare the server's launch-time target with the new target
+for every live shell of this login and node. A listing pins its entries too. Reserve the
+terminal id before `ssh -G` yields and check ownership again before starting the PTY. A start
+acknowledgment enables input, not a claim that the user authenticated. Do not guess from a
+prompt, which the remote shell controls. Test: `WebNodeHttpTest`.
+
+## An OPEN browser socket stopped delivering input
+
+The page cannot see protocol pongs. A foreground round trip has to be acknowledged even
+if output continues arriving. Leave suspended tabs to the existing sleep recovery. Conversely
+a detached terminal has no socket left to recheck a revoked login for it. The server heartbeat
+checks those logins too. Account edits invalidate a socket's cached User immediately.
+Tests: `WebMessageBlocksTest`, `WebModeTest`.
+
+## The phone drawer gave the tab strip ten pixels
+
+Reserving 380px for desktop actions on a 390px phone left tabs and the add button clipped.
+Let flex lay out the controls actually visible. The workbench inherits the modal backdrop's
+padding; clear it for full viewport use. Phone text selection uses a snapshot of xterm's
+visible lines, never HTML. Confirm even a trailing newline before xterm handles a paste.
+Test: `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## Two-byte writes failed during client disconnects
+
+The PHP client sends CLOSE and releases TCP without waiting. A successful close reply used to
+run `onDrain` and release more output; a late one reported EPIPE or ECONNRESET. Keep the
+reply separate, with no drain callback. Match the handshake, never the length: an ordinary
+two-byte write must still report failure. Test: `WebsocketProtocolTest`.
+
+## A remote editor removed its first blank line
+
+Parsing HTML inside a textarea drops a leading newline; its value also normalizes CRLF.
+Assign `.value` directly, compare against that normalized initial value, restore the original
+line endings on save, and keep the revision over the unmodified bytes. Attach `beforeunload`
+only while dirty and remove it on save or explicit discard. Test: `fixtures/web-terminal.html`.

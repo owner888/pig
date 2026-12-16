@@ -267,11 +267,22 @@ class TcpConnection
         $this->flush();
     }
 
+    /** A final control frame must neither interrupt a partial write nor trigger more output. */
+    public function replyToClose(string $frame): void
+    {
+        if (!$this->isClosed && !$this->hasBacklog()) {
+            $this->drainListener = null;
+            $this->sendBuffer = $frame;
+            $this->flush(closeReply: true);
+        }
+        $this->close();
+    }
+
     /**
      * Write what the socket takes now, a chunk at a time; wait for room for the rest, or for the
      * system to have buffer again (`NO_BUFFER_RETRY`); close on anything else.
      */
-    private function flush(): void
+    private function flush(bool $closeReply = false): void
     {
         while ($this->sendBuffer !== '' && !$this->isClosed) {
             $problem = null;
@@ -287,6 +298,11 @@ class TcpConnection
             }
 
             if ($written === false) {
+                // Some clients send CLOSE and immediately drop TCP. Only the acknowledgment
+                // can expect EPIPE or ECONNRESET (Darwin/Linux), never an application frame.
+                if ($closeReply && $problem !== null && preg_match('/errno=(32|54|104)\b/', $problem)) {
+                    return;
+                }
                 if ($problem !== null && preg_match('/errno=(55|105)\b|No buffer space/i', $problem) === 1) {
                     $this->disarmWritable();
                     $this->retryTimer ??= Loop::get()->delay(self::NO_BUFFER_RETRY, function (): void {

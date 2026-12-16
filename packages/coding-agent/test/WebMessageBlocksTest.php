@@ -425,6 +425,18 @@ final class WebMessageBlocksTest extends TestCase
             sockets[0].onopen();
             intervals.forEach((fn) => fn());          // an ordinary five seconds: nothing happens
             const quiet = sockets.length;
+            let sent;
+            sockets[0].send = data => { sent = JSON.parse(data).type; };
+            const tick = () => { now += 5000; intervals.forEach(fn => fn()); };
+            for (let i = 0; i < 3; i++) tick();
+            if (sent !== "probe") throw Error("no foreground probe");
+            sockets[0].onmessage({ data: '{"type":"probe_ack"}' });
+            for (let i = 0; i < 3; i++) tick();
+            if (sockets.length !== 1) throw Error("healthy socket replaced");
+            for (let i = 0; i < 3; i++) tick();
+            if (network.ws || !sockets[0].closed) throw Error("silent socket kept");
+            network.reconnectNow();
+            sockets[1].onopen();
             now += 60_000;                             // the lid was closed for a minute
             intervals.forEach((fn) => fn());
             sockets[sockets.length - 1].onopen?.();
@@ -437,10 +449,10 @@ final class WebMessageBlocksTest extends TestCase
         $result = json_decode(implode('', $out), true);
 
         $this->assertSame(1, $result['quiet'], 'no new connection without a sleep');
-        $this->assertSame(2, $result['sockets'], 'a new connection after it');
+        $this->assertSame(3, $result['sockets'], 'a new connection after it');
         $this->assertTrue($result['oldClosed']);
-        $this->assertSame(1, $result['lost'], 'what waited on the old one is told it is gone');
-        $this->assertSame(2, $result['binds'], 'the tab bound again, which reloads its conversation and state');
+        $this->assertSame(2, $result['lost'], 'what waited on the old one is told it is gone');
+        $this->assertSame(3, $result['binds'], 'the tab bound again, which reloads its conversation and state');
     }
 
     public function testWithTheServerGoneWhoIsLoggedInIsAskedOnceNotOnEveryRetry(): void

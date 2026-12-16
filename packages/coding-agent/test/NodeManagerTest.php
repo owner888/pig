@@ -72,6 +72,7 @@ final class NodeManagerTest extends TestCase
                 $this->assertContains($terminal ? '-tt' : '-T', $cmd);
                 $this->assertNotContains('-i', $cmd);
                 $this->assertNotContains('-p', $cmd);
+                $this->assertStringNotContainsString('ServerAlive', implode(' ', $cmd), 'never override an alias’s policy');
                 $this->assertNotContains('UserKnownHostsFile=/dev/null', $cmd);
             }
 
@@ -182,6 +183,7 @@ final class NodeManagerTest extends TestCase
         $list = $mgr2->listNodes();
         $this->assertSame('node-1', $list[0]['id']);
         $this->assertTrue($list[0]['hasSecret']);
+        $this->assertStringNotContainsString('mypassphrase', json_encode($list, JSON_THROW_ON_ERROR));
         $this->assertSame(0600, fileperms($this->tempDir . '/nodes.json') & 0777);
         $this->assertSame(0600, fileperms($this->tempDir . '/nodes-secrets.json') & 0777);
     }
@@ -294,6 +296,8 @@ final class NodeManagerTest extends TestCase
         $this->assertContains('/keys/id_rsa', $cmd);
         $this->assertContains('-tt', $cmd);
         $this->assertContains('deploy@remote.example.com', $cmd);
+        $this->assertContains('ServerAliveInterval=15', $cmd);
+        $this->assertContains('ServerAliveCountMax=3', $cmd);
         $this->assertContains('ls -la', $cmd);
     }
 
@@ -319,6 +323,16 @@ final class NodeManagerTest extends TestCase
             symlink($copy, $link);
             Async::run(function () use ($mgr, $node, $ssh, $copy, $link): void {
                 $target = $mgr->fileTarget($node);
+                foreach (["abc\0xyz", "\xff\xfeinvalid"] as $binary) {
+                    file_put_contents($copy, $binary);
+                    try {
+                        $mgr->readRemoteFile($node, $copy);
+                        $this->fail('Binary file was accepted');
+                    } catch (\RuntimeException $e) {
+                        $this->assertStringContainsString('UTF-8', $e->getMessage());
+                    }
+                }
+                file_put_contents($copy, 'original');
                 $mgr->writeRemoteFile($node, $copy, '', $target, hash('sha256', 'original'));
                 $this->assertSame('', file_get_contents($copy));
                 $text = str_repeat("你好\n", 50000);

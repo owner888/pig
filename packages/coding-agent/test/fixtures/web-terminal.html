@@ -105,6 +105,20 @@ try {
   check(sent.at(-1).data === '\x1bOA', 'application cursor mode');
   await new Promise(resolve => current.term.write('\x1b[?1l', resolve));
 
+  const originalConfirm = win.confirm;
+  let prompts = 0;
+  win.confirm = () => { prompts++; return false; };
+  const paste = (tab, text) => {
+    const clipboardData = new win.DataTransfer();
+    clipboardData.setData("text/plain", text);
+    tab.term.textarea.dispatchEvent(new win.ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }));
+  };
+  sent.length = 0;
+  press('Ctrl');
+  paste(current, 'echo hello\n');
+  check(prompts === 1 && !sent.length, 'declining even one trailing newline must not send a command');
+  paste(current, 'c');
+  check(sent.at(-1).data === 'c', 'paste must clear Ctrl');
   const inputCount = received.length;
   // The bundled xterm scrolls the wheel itself; touch must work on that same scrollback.
   const term = current.term;
@@ -142,6 +156,11 @@ try {
   check(!swipe(50, 200, 2) && position() === bottom, 'multi-touch gestures should not scroll history');
   check(swipe(50, 200) && position() < bottom, 'swiping down must reveal earlier output');
   const earlier = position();
+  drawer.element.querySelector('.term-clipboard').click();
+  const clip = page.querySelector('.terminal-clipboard');
+  check(clip.open && clip.querySelector('pre').textContent.includes(`line ${earlier}\n`), 'copy the visible scrolled lines');
+  clip.close();
+  await frameReady();
   await write('more output\r\n');
   check(position() === earlier, 'new output must not pull a reader back to the bottom');
   check(swipe(300, 50) && position() === term.buffer.active.baseY, 'swiping up must return to the latest output');
@@ -171,12 +190,25 @@ try {
   await workbench.openRemoteTerminal('fixture-node');
   await frameReady();
   const remote = workbench.remoteTerminals.get('fixture-node')[0];
+  deliver({ type: 'node_event', event: 'result', action: 'terminal_open', nodeId: 'fixture-node', terminalId: remote.id });
   deliver({ type: 'terminal_output', terminalId: remote.id, data: 'SSH output', offset: 10 });
   await new Promise(resolve => remote.term.write('', resolve));
   check(remote.term.buffer.active.getLine(0).translateToString(true) === 'SSH output', 'the SSH tab must display PTY output');
   key(workbench.element, 'Ctrl').click();
   remote.term.input('d');
   check(sent.at(-1).terminalId === remote.id && sent.at(-1).data === '\x04', 'SSH shortcuts target the selected PTY');
+  workbench.element.querySelector('.node-max-btn').click();
+  check(workbench.element.classList.contains('maximized') && !workbench.sidebarListEl.offsetWidth, 'full screen SSH hides navigation');
+  workbench.element.querySelector('.term-clipboard').click();
+  const box = page.querySelector('.terminal-clipboard');
+  box.querySelector('textarea').value = '你好\nsecond line';
+  box.querySelector('.btn-primary').click();
+  check(prompts === 2 && box.open, 'cancelled SSH paste keeps the draft');
+  win.confirm = () => true;
+  box.querySelector('.btn-primary').click();
+  check(sent.at(-1).terminalId === remote.id && sent.at(-1).data === '你好\rsecond line', 'only paste into the same terminal, without an extra Enter');
+  win.confirm = originalConfirm;
+  workbench.element.querySelector('.node-max-btn').click();
   const a = 'fixture-node';
   const b = 'other';
   const reply = (request, data) => deliver({ type: 'node_event', event: 'result', action: request.action,
@@ -228,6 +260,27 @@ try {
   save.click();
   reply(sent.at(-1), { success: true });
   check(!save.isConnected, 'close the editor only after a successful save');
+  const unload = () => win.dispatchEvent(new win.Event('beforeunload', { cancelable: true }));
+  workbench.showFileEditor(b, '/test', '\r\n第一行\r\n', ['dev', 'other.example', 22], 'test-revision');
+  const edit = page.querySelector('.node-editor-textarea');
+  check(edit.value === '\n第一行\n' && unload(), 'opening a CRLF file must preserve a leading blank line');
+  edit.value += 'next\n';
+  edit.dispatchEvent(new win.Event('input'));
+  win.confirm = () => false;
+  page.querySelector('#sftp-edit-close').click();
+  check(edit.isConnected && !unload(), 'a dirty editor protects both Close and refresh');
+  page.querySelector('#sftp-edit-save').click();
+  check(sent.at(-1).payload.text === '\r\n第一行\r\nnext\r\n', 'save CRLF, not textarea-normalized LF');
+  reply(sent.at(-1), { success: true });
+  check(!edit.isConnected && unload(), 'save success removes the unload guard');
+  workbench.showFileEditor(b, '/test', 'plain', ['dev', 'other.example', 22], 'test-revision');
+  const draft = page.querySelector('.node-editor-textarea');
+  draft.value += '!';
+  draft.dispatchEvent(new win.Event('input'));
+  win.confirm = () => true;
+  page.querySelector('#sftp-edit-cancel').click();
+  check(!draft.isConnected && unload(), 'explicit discard cleans up');
+  win.confirm = originalConfirm;
   workbench.switchSubTab('terminal');
   await workbench.openRemoteTerminal(b);
   await frameReady();
@@ -278,10 +331,16 @@ try {
   aliasRow().click();
   await frameReady();
   check(sent.filter(m => m.nodeId === alias.id && m.action === 'terminal_open').length === 1, 'selecting an existing shell must reuse it');
+  check(shell.starting && shell.term.options.disableStdin, 'do not send input while OpenSSH config resolves');
+  deliver({ type: 'node_event', event: 'result', action: 'terminal_open', nodeId: alias.id, terminalId: shell.id,
+    data: { keepAlive: { interval: 27, countMax: 4 } } });
+  check(workbench.fpBadgeEl.textContent.includes('27') && workbench.fpBadgeEl.textContent.includes('4'), 'show the effective OpenSSH keepalive policy');
+  check(!shell.starting && !shell.term.options.disableStdin, 'enable input only after the original PTY starts');
   workbench.switchSubTab('sftp');
   check(sent.at(-1).action === 'list' && sent.at(-1).nodeId === alias.id, 'files must use the same alias without a direct key scan');
-  reply(sent.at(-1), listing);
+  reply(sent.at(-1), { ...listing, target: 'settings-digest' });
   workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
+  check(sent.at(-1).payload.target === 'settings-digest', 'a file read must match the alias used for its listing');
   reply(sent.at(-1), { path: '/demo/example.txt', text: 'native', target: 'settings-digest' });
   page.querySelector('#sftp-edit-save').click();
   check(sent.at(-1).payload.target === 'settings-digest', 'return the original effective OpenSSH target');

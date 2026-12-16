@@ -26,6 +26,7 @@ use Pig\CodingAgent\Sandbox\SshSandbox;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Web\Node\NodeManager;
+use Pig\CodingAgent\Web\Node\NodeProfile;
 use Pig\CodingAgent\Web\Node\SshConfig;
 use Pig\CodingAgent\Web\Protocols\Http;
 use Pig\CodingAgent\Web\Protocols\Websocket;
@@ -54,8 +55,8 @@ use Throwable;
  * `get_messages`, `set_model` as `rpc_command` lines over its socket, which is pi-web's shape and
  * also means every command a host can send, a browser can.
  *
- * **The socket protocol**, pi-web's, three lines in and three out. Keep-alive is the WebSocket
- * protocol's own ping and pong (`armHeartbeat()`), which a browser answers by itself:
+ * **The socket protocol**, pi-web's, three lines in and three out. The server sends protocol pings
+ * (`armHeartbeat()`); a visible page separately probes the full round trip.
  *
  * | in | out |
  * |---|---|
@@ -112,7 +113,7 @@ final class HttpServer
      */
     private array $wsLooking = [];
 
-    /** @var array<string, array{user: User, session: ?string, client: string, node?: array}> Only the original login can resume a PTY. */
+    /** @var array<string, array{user: User, session: ?string, client: string, node?: array, target?: array|string}> Only the original login can resume a PTY. */
     private array $terminalOwners = [];
 
     /** Where Docker accounts work (`Settings::sandbox()`), read when first needed. */
@@ -604,6 +605,19 @@ final class HttpServer
         return $this->ptyManager;
     }
 
+    /** Never put files or a second shell for a changed alias alongside the original live shell. */
+    private function checkWorkbenchTarget(NodeProfile $node, int $connectionId, mixed $target): void
+    {
+        foreach ($this->terminalOwners as $id => $owner) {
+            if (($owner['node']['id'] ?? null) === $node->id
+                && $owner['session'] === ($this->wsSessions[$connectionId] ?? null)
+                && $this->ptyManager?->get((string) $id)?->isRunning()
+                && $owner['target'] !== $target) {
+                throw new \RuntimeException('SSH target changed. Disconnect the original shell first.', NodeManager::TARGET_CHANGED);
+            }
+        }
+    }
+
     /** A revoked login must lose detached shells and retained history too. */
     private function endTerminals(string $key): void
     {
@@ -647,6 +661,18 @@ final class HttpServer
                 Websocket::ping($wsClient);
             }
 
+            // A sleeping page may have no socket left when its login expires.
+            $checked = [];
+            foreach ($this->terminalOwners as $id => $owner) {
+                $key = $owner['session'];
+                if ($key === null || isset($checked[$key]) || isset($this->terminalClient[$id])) {
+                    continue;
+                }
+                $checked[$key] = true;
+                if ($this->login->sessionUser($key) != $owner['user']) {
+                    $this->endTerminals($key);
+                }
+            }
             $this->armHeartbeat();
         });
     }
@@ -706,6 +732,15 @@ final class HttpServer
             return true;
         }
 
+        if (!in_array($path, ['/api/logout', '/api/login', '/api/login/setup'], true)) {
+            return false;
+        }
+
+        if ($req['method'] !== 'POST') {
+            $conn->sendResponse(405, $json, (string) json_encode(['ok' => false, 'error' => 'POST only.']));
+            return true;
+        }
+
         if ($path === '/api/logout') {
             // The session's WebSockets go with it: a page kept open on one would otherwise stay
             // live until its first `fetch` came back 401, with the session already gone.
@@ -722,16 +757,6 @@ final class HttpServer
                 }
                 $this->endTerminals($key);
             }
-
-            return true;
-        }
-
-        if ($path !== '/api/login' && $path !== '/api/login/setup') {
-            return false;
-        }
-
-        if ($req['method'] !== 'POST') {
-            $conn->sendResponse(405, $json, (string) json_encode(['ok' => false, 'error' => 'POST only.']));
 
             return true;
         }
@@ -770,7 +795,13 @@ final class HttpServer
         }
 
         // 0. WebSocket upgrade handling (RFC 6455)
-        if ($path === '/ws' || ($req['headers']['upgrade'] ?? '') === 'websocket') {
+        if ($path === '/ws') {
+            // Only a browser login can own a socket, never a public asset or a local API token.
+            $user = $this->login->user($req['headers']);
+            if ($user === null) {
+                $conn->sendResponse(401, $json, '{"error":"Not logged in."}');
+                return;
+            }
             if (Websocket::handshake($req, $conn)) {
                 $this->wsClients[$connectionId] = $conn;
                 $this->clientIds[$connectionId] = bin2hex(random_bytes(8));
@@ -778,7 +809,7 @@ final class HttpServer
                 if ($key !== null) {
                     $this->wsSessions[$connectionId] = $key;
                 }
-                $this->wsUsers[$connectionId] = $this->userOf($req);
+                $this->wsUsers[$connectionId] = $user;
 
                 return;
             }
@@ -1514,6 +1545,11 @@ final class HttpServer
 
         $type = (string) ($data['type'] ?? '');
 
+        if ($type === 'probe') {
+            $conn->send(['type' => 'probe_ack']);
+            return;
+        }
+
         if ($type === 'start_session') {
             $asked = is_string($data['cwd'] ?? null) && trim($data['cwd']) !== '' ? $data['cwd'] : '';
             $rawCwd = $asked !== '' ? $asked : $this->cwd;
@@ -1536,7 +1572,7 @@ final class HttpServer
             // cannot start (no `bin/pig`, a bad `--session` path) is an `error` line for this
             // tab and nothing else, not a server that falls over.
             // Somebody else's conversation is answered as one that is not there.
-            $user = $this->wsUsers[$connectionId] ?? new User('', '', true);
+            $user = $this->wsUsers[$connectionId];
             $runtime = $this->sandboxOf($user);
             if ($file !== null && !$incognito && !$this->mayOpen($user, $runtime !== null && $asked !== '' ? $asked : $cwd, $file)) {
                 $conn->send(array_filter([
@@ -1951,6 +1987,7 @@ final class HttpServer
                         return;
                     }
 
+                    // Reserve before ssh -G yields. Close/kill can cancel an in-flight open.
                     $this->terminalClient[$termId] = $connectionId;
                     $this->terminalOwners[$termId] = [
                         'user' => $this->wsUsers[$connectionId],
@@ -1962,123 +1999,74 @@ final class HttpServer
                             ...($node->auth === 'config' ? [] : ['username' => $node->username, 'port' => $node->port]),
                         ],
                     ];
-                    try {
-                        $sshCmd = $this->nodeManager->buildSshCommand($node, interactive: true);
-                        $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
-                        $this->ptyManager()->create($termId, $this->cwd, (int) ($p['cols'] ?? 80), (int) ($p['rows'] ?? 24), $cmdStr);
-                    } catch (Throwable $e) {
-                        if ($this->ptyManager()->get($termId) === null) {
+                    Async::spawn(function () use ($conn, $connectionId, $requestId, $node, $termId, $p): void {
+                        try {
+                            $target = $this->nodeManager->fileTarget($node, $keepAlive);
+                            $this->checkWorkbenchTarget($node, $connectionId, $target);
+                            if (($this->terminalClient[$termId] ?? null) !== $connectionId) {
+                                return;
+                            }
+                            $this->terminalOwners[$termId]['target'] = $target;
+                            $this->terminalOwners[$termId]['node']['keepAlive'] = $keepAlive;
+                            $sshCmd = $this->nodeManager->buildSshCommand($node, interactive: true);
+                            $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
+                            $this->ptyManager()->create($termId, $this->cwd, (int) ($p['cols'] ?? 80), (int) ($p['rows'] ?? 24), $cmdStr);
+                        } catch (Throwable $e) {
+                            if (($this->terminalClient[$termId] ?? null) !== $connectionId) {
+                                return;
+                            }
                             unset($this->terminalClient[$termId], $this->terminalOwners[$termId]);
-                        }
-                        $conn->send(['type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => 1, 'error' => $e->getMessage()]);
-                        return;
-                    }
-
-                    $conn->send([
-                        'type' => 'node_event',
-                        'event' => 'result',
-                        'requestId' => $requestId,
-                        'action' => 'terminal_open',
-                        'terminalId' => $termId,
-                        'nodeId' => $node->id,
-                        'data' => ['terminalId' => $termId],
-                    ]);
-                })(),
-                'list' => (function () use ($conn, $requestId, $nodeId, $p): void {
-                    $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
-                    if ($node === null) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node not found']);
-                        return;
-                    }
-
-                    $path = (string) ($p['path'] ?? $node->defaultDir);
-                    Async::spawn(function () use ($conn, $requestId, $node, $path): void {
-                        try {
-                            $entries = $this->nodeManager->listRemoteDir($node, $path);
                             $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'result',
-                                'requestId' => $requestId,
-                                'action' => 'list',
-                                'nodeId' => $node->id,
-                                'data' => ['path' => $path, 'entries' => $entries],
+                                'type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => 1,
+                                'targetChanged' => $e->getCode() === NodeManager::TARGET_CHANGED, 'error' => $e->getMessage(),
                             ]);
-                        } catch (Throwable $e) {
-                            $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'failure',
-                                'requestId' => $requestId,
-                                'action' => 'list',
-                                'message' => $e->getMessage(),
-                            ]);
+                            return;
                         }
+                        $conn->send([
+                            'type' => 'node_event', 'event' => 'result', 'requestId' => $requestId,
+                            'action' => 'terminal_open', 'terminalId' => $termId, 'nodeId' => $node->id,
+                            'data' => ['terminalId' => $termId, 'keepAlive' => $keepAlive],
+                        ]);
                     });
                 })(),
-                'read' => (function () use ($conn, $requestId, $nodeId, $p): void {
-                    $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
-                    if ($node === null) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node not found']);
-                        return;
-                    }
-
-                    $path = (string) ($p['path'] ?? '');
-                    Async::spawn(function () use ($conn, $requestId, $node, $path): void {
-                        try {
-                            $target = $this->nodeManager->fileTarget($node);
+                'list', 'read', 'write' => Async::spawn(function () use ($conn, $connectionId, $action, $requestId, $nodeId, $p): void {
+                    $reply = ['type' => 'node_event', 'action' => $action, 'requestId' => $requestId, 'nodeId' => $nodeId];
+                    try {
+                        $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
+                        if ($node === null) {
+                            throw new \RuntimeException('Node not found');
+                        }
+                        $path = (string) ($p['path'] ?? ($action === 'list' ? $node->defaultDir : ''));
+                        // writeRemoteFile re-resolves and checks the editor's target itself.
+                        // Don't run a config's Match exec twice per save.
+                        $target = $action === 'write' ? ($p['target'] ?? null) : $this->nodeManager->fileTarget($node);
+                        if ($conn->isClosed()) {
+                            return;
+                        }
+                        $this->checkWorkbenchTarget($node, $connectionId, $target);
+                        if (isset($p['target']) && $p['target'] !== $target) {
+                            throw new \RuntimeException('SSH target changed. Reload the directory.', NodeManager::TARGET_CHANGED);
+                        }
+                        if ($action === 'list') {
+                            $result = ['entries' => $this->nodeManager->listRemoteDir($node, $path), 'target' => $target];
+                        } elseif ($action === 'read') {
                             $text = $this->nodeManager->readRemoteFile($node, $path);
-                            $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'result',
-                                'requestId' => $requestId,
-                                'action' => 'read',
-                                'nodeId' => $node->id,
-                                'data' => ['path' => $path, 'text' => $text, 'target' => $target, 'revision' => hash('sha256', $text)],
-                            ]);
-                        } catch (Throwable $e) {
-                            $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'failure',
-                                'requestId' => $requestId,
-                                'action' => 'read',
-                                'message' => $e->getMessage(),
-                            ]);
+                            $result = ['text' => $text, 'target' => $target, 'revision' => hash('sha256', $text)];
+                        } else {
+                            $this->nodeManager->writeRemoteFile(
+                                $node, $path, (string) ($p['text'] ?? ''), $target, (string) ($p['revision'] ?? ''),
+                            );
+                            $result = ['success' => true];
                         }
-                    });
-                })(),
-                'write' => (function () use ($conn, $requestId, $nodeId, $p): void {
-                    $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
-                    if ($node === null) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node not found']);
-                        return;
+                        $conn->send([...$reply, 'event' => 'result', 'data' => ['path' => $path, ...$result]]);
+                    } catch (Throwable $e) {
+                        $conn->send([
+                            ...$reply, 'event' => 'failure', 'message' => $e->getMessage(),
+                            'conflict' => $e->getCode() === NodeManager::FILE_CONFLICT,
+                            'targetChanged' => $e->getCode() === NodeManager::TARGET_CHANGED,
+                        ]);
                     }
-
-                    $target = $p['target'] ?? null;
-                    $revision = (string) ($p['revision'] ?? '');
-                    $path = (string) ($p['path'] ?? '');
-                    $text = (string) ($p['text'] ?? '');
-                    Async::spawn(function () use ($conn, $requestId, $node, $path, $text, $target, $revision): void {
-                        try {
-                            $this->nodeManager->writeRemoteFile($node, $path, $text, $target, $revision);
-                            $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'result',
-                                'requestId' => $requestId,
-                                'action' => 'write',
-                                'nodeId' => $node->id,
-                                'data' => ['path' => $path, 'success' => true],
-                            ]);
-                        } catch (Throwable $e) {
-                            $conn->send([
-                                'type' => 'node_event',
-                                'event' => 'failure',
-                                'requestId' => $requestId,
-                                'action' => 'write',
-                                'conflict' => $e->getCode() === NodeManager::FILE_CONFLICT,
-                                'message' => $e->getMessage(),
-                            ]);
-                        }
-                    });
-                })(),
+                }),
                 default => $conn->send([
                     'type' => 'node_event',
                     'event' => 'failure',
@@ -2188,7 +2176,7 @@ final class HttpServer
 
             $perClient = $base;
             if ($pushedUsers !== null) {
-                $user = $this->wsUsers[$connectionId] ?? new User('', '', true);
+                $user = $this->wsUsers[$connectionId];
                 $perClient['event']['pushed'] = isset($pushedUsers[$user->id]);
             }
 
@@ -2785,7 +2773,9 @@ final class HttpServer
             return $answer(404, ['ok' => false, 'error' => "There is no account named {$name}."]);
         }
 
-        if ($id !== null && in_array($path, ['/api/accounts/remove', '/api/accounts/password'], true)) {
+        // Existing sockets and detached PTYs still carry the old permissions and runtime.
+        if ($id !== null && (in_array($path, ['/api/accounts/remove', '/api/accounts/password'], true)
+            || !in_array($account, $accounts->users()))) {
             $this->closeSocketsOf($id);
         }
 
@@ -2953,7 +2943,7 @@ final class HttpServer
         ], static fn (array $labels): string => ($labels[$status] ?? $status) . ($error !== null ? ': ' . $error : ''));
     }
 
-    /** Close the pages `$userId` has open: their login sessions have just ended. */
+    /** The login ended or the account's access changed. */
     private function closeSocketsOf(string $userId): void
     {
         foreach ($this->terminalOwners as $id => $owner) {
@@ -3080,7 +3070,10 @@ final class HttpServer
         // pig on this machine, from a conversation started for an account: that account, said in a
         // header that is believed only beside the local token, which nobody else can read.
         $owner = $req['headers'][strtolower(Schedule\ScheduleClient::OWNER_HEADER)] ?? '';
-        if ($owner !== '' && $this->login->enabled() && $this->login->several() && $this->login->hasLocalToken($req['headers'])) {
+        if (!$this->login->hasLocalToken($req['headers'])) {
+            throw new \RuntimeException('Login expired during request');
+        }
+        if ($owner !== '' && $this->login->several()) {
             foreach ($this->login->accounts()->users() as $account) {
                 if ($account->id === $owner) {
                     return $account;

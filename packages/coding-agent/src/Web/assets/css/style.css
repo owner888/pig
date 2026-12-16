@@ -1940,8 +1940,39 @@
       border-color: var(--color-border);
       color: var(--color-text-primary);
     }
-    .terminal-keys { display: none; }
+    .terminal-keys, .term-clipboard { display: none; }
+    .terminal-clipboard {
+      width: min(92vw, 640px);
+      max-height: var(--app-height, 100dvh);
+      padding: var(--space-3);
+      background: var(--color-surface);
+      color: var(--color-text-primary);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
+    }
+    .terminal-clipboard::backdrop { background: color-mix(in srgb, var(--color-shadow) 60%, transparent); }
+    .terminal-clipboard pre, .terminal-clipboard textarea {
+      display: block;
+      width: 100%;
+      margin: 0 0 var(--space-2);
+      padding: var(--space-2);
+      max-height: calc(var(--app-height, 100dvh) * 0.4);
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: var(--text-touch);
+      background: var(--color-background);
+      color: inherit;
+      user-select: text;
+      -webkit-user-select: text;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .terminal-clipboard button + button { margin-left: var(--space-2); }
     @media (any-pointer: coarse) {
+      .term-clipboard { display: flex; }
+      .web-term-btn { width: var(--control-md); height: var(--control-md); }
+      .web-term-header { padding: var(--space-1) var(--space-2); }
+      .web-term-quick-btn { display: none; }
       .web-terminal-drawer:not(.maximized) {
         bottom: calc(100dvh - var(--app-height, 100dvh) - var(--app-offset, 0px));
         max-height: var(--app-height, 100dvh);
@@ -1998,7 +2029,7 @@
       align-items: center;
       gap: 6px;
       overflow: hidden;
-      max-width: calc(100vw - 380px);
+      min-width: 0;
     }
     .web-term-tabs-list {
       display: flex;
@@ -3448,9 +3479,35 @@
     }
 
     .node-mobile-back, .node-mobile-close { display: none; }
+    .node-subtabs-right .web-term-btn { flex-shrink: 0; }
+    .node-workbench-modal.maximized {
+      padding: 0;
+      top: var(--app-offset, 0px);
+      height: var(--app-height, 100dvh);
+    }
+    .node-workbench-modal.maximized .node-workbench-window {
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      border-radius: 0;
+    }
+    .node-workbench-modal.maximized .node-workbench-sidebar,
+    .node-workbench-modal.maximized .node-content-header,
+    .node-workbench-modal.maximized .node-subtabs-left { display: none !important; }
+    .node-workbench-modal.maximized .node-subtabs-right { width: 100%; }
+    .node-workbench-modal.maximized .node-subtabs-right::before {
+      content: attr(data-label);
+      max-width: 32%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--text-sm);
+    }
+    .node-workbench-modal.maximized .node-max-btn { margin-left: auto; }
     @media (max-width: 640px) {
       .web-term-cwd, .web-term-icon { display: none; }
       .node-workbench-modal {
+        padding: 0;
         top: var(--app-offset, 0px);
         height: var(--app-height, 100dvh);
       }
@@ -3459,12 +3516,15 @@
       .node-workbench-modal.node-selected .node-workbench-sidebar,
       .node-workbench-modal:not(.node-selected) .node-workbench-content,
       .node-header-target, .node-header-info .node-badge { display: none; }
-      .node-header-info .node-badge-fp { display: none !important; }
+      .node-header-info .node-badge-fp:not(.node-keepalive) { display: none !important; }
+      .node-header-info { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+      .node-header-name, .node-keepalive { max-width: 100%; }
       .node-header-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .node-mobile-back, .node-mobile-close { display: inline-flex; }
       .node-content-header, .node-subtabs-bar { padding: var(--space-1) var(--space-2); gap: var(--space-1); }
       .node-header-actions, .node-subtabs-left { flex-shrink: 0; }
       .node-subtab-btn { padding: var(--space-2); }
+      .node-subtabs-right { gap: var(--space-1); }
     }
 
     /* Terminal Pane */

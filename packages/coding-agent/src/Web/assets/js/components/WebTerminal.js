@@ -57,6 +57,7 @@ export class WebTerminal {
         <div class="web-term-header-right">
           <button class="web-term-quick-btn" data-cmd="git status" title="git status">git status</button>
           <button class="web-term-quick-btn" data-cmd="ls -la" title="ls -la">ls -la</button>
+          <button class="web-term-btn term-clipboard" title="${escapeHtml(__t("term_clipboard"))}">⎘</button>
           <button class="web-term-btn web-term-clear-btn" title="${escapeHtml(__t("term_clear"))}">🧹</button>
           <button class="web-term-btn web-term-max-btn" title="${escapeHtml(__t("term_fullscreen"))}">⛶</button>
           <button class="web-term-btn web-term-close-btn" title="${escapeHtml(__t("close"))}">✕</button>
@@ -69,7 +70,7 @@ export class WebTerminal {
     this.addTabBtn = this.element.querySelector("#web-term-add-tab-btn");
     this.viewportEl = this.element.querySelector("#web-term-viewport");
     this.cwdBadge = this.element.querySelector(".web-term-cwd");
-    this.updateKeys = terminalKeys(this.element);
+    this.updateKeys = terminalKeys(this.element, this.element.querySelector(".term-clipboard"));
 
     this.bindEvents();
     document.body.appendChild(this.element);

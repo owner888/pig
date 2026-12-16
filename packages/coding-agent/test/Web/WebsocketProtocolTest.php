@@ -7,9 +7,42 @@ namespace Pig\CodingAgent\Test\Web;
 use PHPUnit\Framework\TestCase;
 use Pig\CodingAgent\Web\Protocols\Websocket;
 use Pig\CodingAgent\Web\TcpConnection;
+use Pig\Test\CapturesLog;
 
 final class WebsocketProtocolTest extends TestCase
 {
+    use CapturesLog;
+
+    public function testOnlyTheFinalCloseReplyMayLoseItsPeerQuietly(): void
+    {
+        $close = self::clientFrame(Websocket::OPCODE_CLOSE, pack('n', 1000));
+        [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $connection = new TcpConnection($server, static fn () => null, static fn () => null);
+        $connection->onDrain(static function (): void {
+            self::fail('the close handshake must not release more application frames');
+        });
+        Websocket::decode($close, $connection);
+        $this->assertSame("\x88\x00", fread($client, 2));
+        $this->assertTrue($connection->isClosed());
+        fclose($client);
+
+        $this->capturingLog(function () use ($close): void {
+            foreach ([true, false] as $closing) {
+                [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+                $connection = new TcpConnection($server, static fn () => null, static fn () => null);
+                fclose($client);
+                if ($closing) {
+                    Websocket::decode($close, $connection);
+                    $this->assertSame([], $this->loggedWarnings());
+                } else {
+                    $connection->sendRaw('xy'); // Same length, but this loss matters.
+                    $this->assertStringContainsString('write failed', $this->loggedWarnings()[0]);
+                }
+                $this->assertTrue($connection->isClosed());
+            }
+        });
+    }
+
     public function testHandshakeGeneratesValidRfc6455AcceptHeader(): void
     {
         [$clientSock, $serverSock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);

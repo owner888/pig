@@ -22,6 +22,9 @@ export const clientId = (() => {
 
 /** How often the page looks at the clock to tell that the computer slept. */
 const CLOCK_TICK = 5000;
+// The browser answers protocol pings itself. Only an application round trip tells
+// the page that its writes still reach pig, even while output keeps arriving.
+const PROBE_INTERVAL = 15000;
 
 /**
  * A gap between two looks at the clock longer than this is a sleep (or a tab the browser stopped
@@ -71,7 +74,10 @@ export class SharedNetwork {
     window.addEventListener("online", () => this.restart());
     window.addEventListener("pageshow", event => { if (event.persisted) this.restart(); });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        this.probing = false;
+        return;
+      }
       if (this.slept || sleptBetween(this.lastTick, Date.now())) this.restart();
       else this.reconnectNow();
     });
@@ -88,7 +94,17 @@ export class SharedNetwork {
       const now = Date.now();
       if (sleptBetween(this.lastTick, now)) this.slept = true;
       this.lastTick = now;
-      if (this.slept && document.visibilityState === "visible") this.restart();
+      if (this.closed || document.visibilityState !== "visible") return;
+      if (this.slept) return this.restart();
+      if (!this.ws || now < this.probeAt) return;
+      if (!this.isOpen() || this.probing) {
+        this.dropSocket();
+        this.scheduleReconnect();
+        return;
+      }
+      this.probing = true;
+      this.probeAt = now + PROBE_INTERVAL;
+      this.send({ type: "probe" });
     }, CLOCK_TICK);
   }
 
@@ -188,8 +204,11 @@ export class SharedNetwork {
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${location.host}/ws`);
     this.ws = ws;
+    this.probing = false;
+    this.probeAt = Date.now() + SLEPT_AFTER;
 
     ws.onopen = () => {
+      this.probeAt = Date.now() + PROBE_INTERVAL;
       this.everOpened = true;
       this.failedTries = 0;
       this.loginChecked = false;
@@ -224,6 +243,11 @@ export class SharedNetwork {
       try {
         m = JSON.parse(e.data);
       } catch (err) {
+        return;
+      }
+
+      if (m.type === "probe_ack") {
+        this.probing = false;
         return;
       }
 
@@ -264,6 +288,7 @@ export class SharedNetwork {
     };
 
     ws.onclose = () => {
+      this.ws = null;
       onLost();
       this.scheduleReconnect();
     };
