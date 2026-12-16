@@ -91,7 +91,10 @@ final class WebLoginTest extends TestCase
         $this->assertFalse($this->login()->isLoggedIn([]));
         $this->assertStringNotContainsString((string) $token, (string) file_get_contents("{$this->home}/web-login.json"), 'only its hash is kept');
 
+        $key = $this->login()->sessionKey(self::with($token));
+        $this->assertNotNull($this->login()->sessionUser($key));
         $this->now += WebLogin::SESSION_SECONDS + 1;
+        $this->assertNull($this->login()->sessionUser($key));
         $this->assertFalse($this->login()->isLoggedIn(self::with($token)));
     }
 

@@ -7,7 +7,7 @@ import { autoFocus, escapeHtml, copyText, cleanSessionTitle, formatSessionFilena
 import { t, __t, currentLocale, setLocale, applyI18n, onLocaleChanged, loadExtensionLocales, openLangModal, customLocales, extensionLocales, translateSettings, translateRequest, needsTranslation } from "./i18n.js";
 import { openThemeModal, initTheme, applyTheme, hasTheme, onThemeApplied, currentTheme } from "./theme.js";
 import { clientId, network } from "./network.js";
-import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode } from "./markdown.js";
+import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode, copyQuote } from "./markdown.js";
 import { fileKindOf, fileTileHtml } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
@@ -1055,6 +1055,18 @@ import { Workspace } from "./components/Workspace.js";
       handleFiles(e.target.files);
       fileInput.value = "";
     });
+
+    // Generated markup has no inline scripts. Catch copy before a tool header toggles.
+    document.addEventListener("click", (event) => {
+      const target = event.target.closest?.(".code-copy-btn, .quote-copy-btn, .tool-copy-btn, .tool-body-copy, img[data-tool-image]");
+      if (!target) return;
+      event.stopPropagation();
+      if (target.matches(".code-copy-btn")) copyCode(target);
+      else if (target.matches(".quote-copy-btn")) copyQuote(target);
+      else if (target.matches("img")) openImageLightbox(target.src);
+      else if (target.hasAttribute("data-copy-command")) window.copyToolCommand(target);
+      else window.copyToolOutput(target);
+    }, true);
 
     // A file an answer linked to (`files.js`), as its link in the text or its card under it: an
     // image in the lightbox and a text file in the viewer an attachment opens in; anything else

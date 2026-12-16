@@ -200,10 +200,11 @@ export class NodeWorkbench {
     this.terminalInstancesEl.addEventListener("click", () => this.activeTerminal()?.term.focus());
   }
 
-  connectNode() {
+  connectNode(forFiles = false) {
     if (!network.isOpen() || !this.selectedNodeId || this.pendingConnect) return;
-    this.pendingConnect = "req-" + Math.random().toString(36).slice(2);
-    network.send({ type: "node_request", action: "connect", requestId: this.pendingConnect, nodeId: this.selectedNodeId });
+    const requestId = "req-" + Math.random().toString(36).slice(2);
+    this.pendingConnect = { requestId, forFiles };
+    network.send({ type: "node_request", action: "connect", requestId, nodeId: this.selectedNodeId });
   }
 
   initNetwork() {
@@ -241,25 +242,28 @@ export class NodeWorkbench {
     }
 
     if (msg.event === "failure") {
-      if (msg.requestId === this.pendingConnect) this.pendingConnect = null;
+      if (msg.requestId === this.pendingConnect?.requestId) this.pendingConnect = null;
       if (this.pendingSave?.requestId === msg.requestId) this.finishSave(false);
       alert(t("node_ssh_error", { message: msg.message || t("node_operation_failed") }));
       return;
     }
 
-    if (msg.event === "fingerprint_prompt" || msg.action === "connect") {
-      if (msg.nodeId !== this.selectedNodeId || msg.requestId !== this.pendingConnect) return;
+    if (msg.event === "fingerprint_prompt" || msg.action === "connect" || msg.action === "trust") {
+      const pending = this.pendingConnect;
+      const nodeId = msg.nodeId ?? msg.data?.nodeId;
+      if (!pending || nodeId !== this.selectedNodeId || msg.requestId !== pending.requestId) return;
+      if (msg.event === "fingerprint_prompt") {
+        this.showFingerprintPrompt(nodeId, msg.data.fingerprint, pending);
+        return;
+      }
       this.pendingConnect = null;
-      if (msg.event === "fingerprint_prompt") this.showFingerprintPrompt(msg.nodeId, msg.data.fingerprint);
-      else if (msg.event === "result") this.openRemoteTerminal(msg.nodeId);
+      if (pending.forFiles) this.browseRemoteDir(this.currentRemotePath);
+      else this.openRemoteTerminal(nodeId);
       return;
     }
 
     if (msg.event !== "result") return;
-    if (msg.action === "trust" && msg.requestId === this.pendingConnect && msg.data.nodeId === this.selectedNodeId) {
-      this.pendingConnect = null;
-      this.connectNode();
-    } else if (msg.action === "list" || msg.action === "read") {
+    if (msg.action === "list" || msg.action === "read") {
       // Even two visits to the same node can have overlapping requests.
       if (msg.nodeId !== this.selectedNodeId || msg.requestId !== this.fileRequest) return;
       this.fileRequest = null;
@@ -423,6 +427,7 @@ export class NodeWorkbench {
   }
 
   switchSubTab(tabName) {
+    if (tabName !== this.activeSubTab) this.pendingConnect = null;
     this.activeSubTab = tabName;
     this.element.querySelectorAll(".node-subtab-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-subtab") === tabName);
@@ -433,7 +438,10 @@ export class NodeWorkbench {
     this.paneSftp.style.display = tabName === "sftp" && this.selectedNodeId ? "flex" : "none";
     this.element.querySelector("#node-terminal-tabs-ctrl").style.display = terminal ? "flex" : "none";
     this.showTerminal();
-    if (tabName === "sftp" && this.selectedNodeId) this.browseRemoteDir(this.currentRemotePath);
+    if (tabName === "sftp" && this.selectedNodeId) {
+      if (this.nodes.find(n => n.id === this.selectedNodeId)?.pinned) this.browseRemoteDir(this.currentRemotePath);
+      else this.connectNode(true);
+    }
   }
 
   async openRemoteTerminal(nodeId) {
@@ -451,7 +459,9 @@ export class NodeWorkbench {
       this.loadingTerminal = false;
     }
 
-    if (!network.isOpen() || !this.isOpen || this.selectedNodeId !== nodeId || !this.nodes.includes(node)) return;
+    const current = this.nodes.find(n => n.id === nodeId);
+    if (!network.isOpen() || !this.isOpen || this.selectedNodeId !== nodeId || !node || !current ||
+        current.host !== node.host || current.port !== node.port || current.username !== node.username) return;
     const termId = "ssh-" + Math.random().toString(36).slice(2, 9);
     const container = document.createElement("div");
     container.className = "node-xterm-instance";
@@ -681,7 +691,7 @@ export class NodeWorkbench {
     });
   }
 
-  showFingerprintPrompt(nodeId, fingerprint) {
+  showFingerprintPrompt(nodeId, fingerprint, pending) {
     const modal = document.createElement("div");
     modal.className = "modal-backdrop node-workbench-dialog";
     modal.innerHTML = `
@@ -691,7 +701,7 @@ export class NodeWorkbench {
           <button class="modal-close-btn" id="fp-close">✕</button>
         </div>
         <div style="padding:16px; font-size:var(--text-base); line-height:1.6;">
-          <p style="color:var(--color-text-secondary); margin-bottom:12px;">${escapeHtml(t("node_fingerprint_prompt"))}</p>
+          <p style="color:var(--color-text-secondary); margin-bottom:12px;">${escapeHtml(this.headerTargetEl.textContent)} · ${escapeHtml(t("node_fingerprint_prompt"))}</p>
           <div style="font-family:var(--font-mono); font-size:var(--text-sm); background:color-mix(in srgb, var(--color-primary) 10%, transparent); border:1px solid color-mix(in srgb, var(--color-primary) 25%, transparent); color:var(--color-primary); padding:8px 12px; border-radius:var(--radius-md); word-break:break-all;">${escapeHtml(fingerprint)}</div>
         </div>
         <div class="modal-footer" style="padding:12px 16px; display:flex; justify-content:flex-end; gap:8px;">
@@ -703,18 +713,22 @@ export class NodeWorkbench {
 
     document.body.appendChild(modal);
 
-    modal.querySelector("#fp-close").addEventListener("click", () => modal.remove());
-    modal.querySelector("#fp-cancel").addEventListener("click", () => modal.remove());
+    const cancel = () => {
+      if (this.pendingConnect === pending) this.pendingConnect = null;
+      modal.remove();
+    };
+    modal.querySelector("#fp-close").addEventListener("click", cancel);
+    modal.querySelector("#fp-cancel").addEventListener("click", cancel);
     modal.querySelector("#fp-trust").addEventListener("click", () => {
-      if (!network.isOpen() || nodeId !== this.selectedNodeId) {
-        modal.remove();
+      if (!network.isOpen() || nodeId !== this.selectedNodeId || pending !== this.pendingConnect) {
+        cancel();
         return;
       }
-      this.pendingConnect = "trust-" + Math.random().toString(36).slice(2);
+      pending.requestId = "trust-" + Math.random().toString(36).slice(2);
       network.send({
         type: "node_request",
         action: "trust",
-        requestId: this.pendingConnect,
+        requestId: pending.requestId,
         nodeId,
         payload: { fingerprint },
       });

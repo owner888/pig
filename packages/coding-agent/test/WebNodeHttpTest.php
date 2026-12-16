@@ -67,7 +67,7 @@ final class WebNodeHttpTest extends TestCase
             ]);
             $this->sendWsFrame($socket, (string) $saveReq);
 
-            // 3. Trust fingerprint
+            // 3. Trust without a server-side offer must fail.
             $trustReq = json_encode([
                 'type' => 'node_request',
                 'action' => 'trust',
@@ -106,7 +106,8 @@ final class WebNodeHttpTest extends TestCase
             $actions = array_map(static fn (array $d) => $d['action'] ?? $d['event'] ?? '', $receivedEvents);
             $this->assertContains('state', $actions);
             $this->assertContains('save', $actions);
-            $this->assertContains('trust', $actions);
+            $trust = array_values(array_filter($receivedEvents, static fn (array $m): bool => ($m['action'] ?? null) === 'trust'));
+            $this->assertSame('failure', $trust[0]['event']);
             $this->assertContains('delete', $actions);
 
             $socket->close();

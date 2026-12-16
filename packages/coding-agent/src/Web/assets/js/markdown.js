@@ -144,7 +144,7 @@ function renderBlocks(rawMd) {
     const l = lang ? lang.trim() : "code";
     const idx = codeBlocks.length;
     codeBlocks.push(
-      `<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang-tag">${escapeHtml(l)}</span><button class="code-copy-btn" onclick="copyCode(this)" title="${escapeHtml(t("copy"))}">📋 ${escapeHtml(t("copy"))}</button></div><pre><code class="language-${l}">${escapeHtml(code.trim())}</code></pre></div>`
+      `<div class="code-block-wrapper"><div class="code-block-header"><span class="code-lang-tag">${escapeHtml(l)}</span><button class="code-copy-btn" title="${escapeHtml(t("copy"))}">📋 ${escapeHtml(t("copy"))}</button></div><pre><code class="language-${l}">${escapeHtml(code.trim())}</code></pre></div>`
     );
     return `\n\n__CODE_BLOCK_${idx}__\n\n`;
   });
@@ -179,7 +179,7 @@ function renderBlocks(rawMd) {
         quoteLines.push(lines[i].replace(/^\s*&gt;\s?/, ""));
         i++;
       }
-      out.push(`<blockquote><button class="quote-copy-btn" onclick="event.stopPropagation(); copyQuote(this)" title="${escapeHtml(t("copy"))}">📋</button><div class="quote-body">${quoteLines.map(renderInline).join("<br>")}</div></blockquote>`);
+      out.push(`<blockquote><button class="quote-copy-btn" title="${escapeHtml(t("copy"))}">📋</button><div class="quote-body">${quoteLines.map(renderInline).join("<br>")}</div></blockquote>`);
       continue;
     }
 
@@ -310,11 +310,6 @@ export function copyQuote(btn) {
   });
 }
 
-// Make copyCode and copyQuote available to inline onclick in generated HTML
-if (typeof window !== "undefined") {
-  window.copyCode = copyCode;
-  window.copyQuote = copyQuote;
-}
 
 export function renderDiff(oldText, newText) {
   const oldLines = oldText ? oldText.split("\n") : [];

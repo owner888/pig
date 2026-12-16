@@ -391,13 +391,7 @@ final class PtyProcess
         if ($this->running && $this->pid > 0 && function_exists('posix_kill')) {
             Shell::killTree($this->pid);
             posix_kill($this->pid, SIGTERM);
-            // Grace period before SIGKILL
-            Loop::get()->delay(0.2, function (): void {
-                if ($this->running && $this->pid > 0 && function_exists('posix_kill')) {
-                    Shell::killTree($this->pid);
-                    posix_kill($this->pid, SIGKILL);
-                }
-            });
+            // cleanup() reaps the child now, including SIGKILL if it is still running.
         }
 
         $this->cleanup();

@@ -6,11 +6,15 @@ namespace Pig\CodingAgent\Test;
 
 use PHPUnit\Framework\TestCase;
 use Pig\Async\Async;
+use Pig\CodingAgent\Web\Node\HostKey;
 use Pig\CodingAgent\Web\Node\NodeManager;
 use Pig\CodingAgent\Web\Node\NodeProfile;
 
 final class NodeManagerTest extends TestCase
 {
+    private const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4';
+    private const FP = 'SHA256:lA19YOwnA8sKEBzmWH//YfBfLIamgNX1CzTbbjRJ13M';
+
     private string $tempDir;
 
     protected function setUp(): void
@@ -32,6 +36,35 @@ final class NodeManagerTest extends TestCase
             rmdir($this->tempDir);
         }
         parent::tearDown();
+    }
+
+    public function testConfigImportKeepsHostsSeparateAndIgnoresWildcardBlocks(): void
+    {
+        $home = getenv('HOME');
+        $dir = $this->tempDir . '/.ssh';
+        mkdir($dir, 0700);
+        try {
+            file_put_contents($dir . '/config', <<<'SSH'
+                Host one
+                    HostName one.example
+                    User first
+                Host *
+                    User common
+                Host two
+                    HostName two.example
+                    User second
+                    Port 2022
+                SSH);
+            putenv('HOME=' . $this->tempDir);
+            $hosts = (new NodeManager($this->tempDir))->detectSshConfig();
+            $this->assertSame(['one.example', 'two.example'], array_column($hosts, 'host'));
+            $this->assertSame(['first', 'second'], array_column($hosts, 'username'));
+            $this->assertSame([22, 2022], array_column($hosts, 'port'));
+        } finally {
+            putenv('HOME=' . $home);
+            unlink($dir . '/config');
+            rmdir($dir);
+        }
     }
 
     public function testSaveAndRetrieveNode(): void
@@ -64,6 +97,8 @@ final class NodeManagerTest extends TestCase
         $list = $mgr2->listNodes();
         $this->assertCount(1, $list);
         $this->assertTrue($list[0]['hasSecret']);
+        $this->assertSame(0600, fileperms($this->tempDir . '/nodes.json') & 0777);
+        $this->assertSame(0600, fileperms($this->tempDir . '/nodes-secrets.json') & 0777);
     }
 
     public function testTrustAndForgetFingerprint(): void
@@ -77,15 +112,71 @@ final class NodeManagerTest extends TestCase
 
         $this->assertNull($mgr->getNode('node-fp')?->fingerprint);
 
-        $mgr->trustFingerprint('node-fp', 'SHA256:abc123fakefingerprint');
-        $this->assertSame('SHA256:abc123fakefingerprint', $mgr->getNode('node-fp')?->fingerprint);
+        $path = getenv('PATH');
+        $scan = $this->tempDir . '/ssh-keyscan';
+        try {
+            file_put_contents($scan, "#!/bin/sh\necho 'example.test " . self::KEY . "'\n");
+            chmod($scan, 0700);
+            putenv('PATH=' . $this->tempDir);
+            $this->assertSame(self::FP, $mgr->checkHost($mgr->getNode('node-fp')));
+            $mgr->trustFingerprint('node-fp', self::FP);
+        } finally {
+            putenv('PATH=' . $path);
+            unlink($scan);
+        }
 
-        // Fresh instance retains fingerprint
-        $mgr2 = new NodeManager($this->tempDir);
-        $this->assertSame('SHA256:abc123fakefingerprint', $mgr2->getNode('node-fp')?->fingerprint);
+        $mgr = new NodeManager($this->tempDir);
+        $node = $mgr->getNode('node-fp');
+        $this->assertSame(self::FP, $node->fingerprint);
+        $this->assertNull($mgr->checkHost($node));
+        $this->assertArrayNotHasKey('hostKey', $mgr->listNodes()[0]);
+        $mgr->saveNode(['id' => 'node-fp', 'host' => $node->host, 'name' => 'Renamed']);
+        $this->assertSame(self::KEY, $mgr->getNode('node-fp')->hostKey);
+        $mgr->forgetFingerprint('node-fp');
+        $this->assertNull($mgr->getNode('node-fp')->fingerprint);
+        $this->assertNull($mgr->getNode('node-fp')->hostKey);
+    }
 
-        $mgr2->forgetFingerprint('node-fp');
-        $this->assertNull($mgr2->getNode('node-fp')?->fingerprint);
+    public function testOnlyAnOfferedKeyCanBeTrusted(): void
+    {
+        $mgr = new NodeManager($this->tempDir);
+        $node = $mgr->saveNode(['id' => 'test', 'hostKey' => self::KEY, 'fingerprint' => self::FP]);
+        $this->assertNull($node->hostKey);
+        $this->assertNull($node->fingerprint);
+        $this->expectException(\RuntimeException::class);
+        $mgr->trustFingerprint('test', self::FP);
+    }
+
+    public function testLegacyFingerprintRequiresAnExactMatchAndNeverFallsBack(): void
+    {
+        $other = 'ssh-ed25519 ' . base64_encode(pack('N', 11) . 'ssh-ed25519' . pack('N', 32) . str_repeat('y', 32));
+        $scan = "example.test {$other}\nexample.test " . self::KEY;
+        $this->assertSame(self::KEY, HostKey::fromScan($scan, self::FP)->key);
+        $this->expectException(\RuntimeException::class);
+        HostKey::fromScan("example.test {$other}", self::FP);
+    }
+
+    public function testKeyMismatchIsRefusedBeforeAnyFileOrTerminalCommand(): void
+    {
+        $mgr = new NodeManager($this->tempDir);
+        $node = new NodeProfile('test', 'Test', fingerprint: 'SHA256:other', hostKey: self::KEY);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('does not match');
+        $mgr->buildSshCommand($node, interactive: true);
+    }
+
+    public function testNoScanResultCannotGrantTrust(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        HostKey::fromScan('', null);
+    }
+
+    public function testUnverifiedFileOperationsAreRefusedBeforeStartingSsh(): void
+    {
+        $mgr = new NodeManager($this->tempDir);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Verify the SSH host key');
+        $mgr->buildSshCommand(new NodeProfile('test', 'Test'), 'pwd');
     }
 
     public function testBuildSshCommand(): void
@@ -99,7 +190,8 @@ final class NodeManagerTest extends TestCase
             'username' => 'deploy',
             'auth' => 'key',
             'keyPath' => '/keys/id_rsa',
-            'fingerprint' => 'SHA256:trusted',
+            'fingerprint' => self::FP,
+            'hostKey' => self::KEY,
         ]);
 
         $cmd = $mgr->buildSshCommand($node, 'ls -la', interactive: true);
@@ -108,6 +200,11 @@ final class NodeManagerTest extends TestCase
         $this->assertContains('-p', $cmd);
         $this->assertContains('2200', $cmd);
         $this->assertContains('StrictHostKeyChecking=yes', $cmd);
+        $this->assertContains('KnownHostsCommand=/bin/echo pig-node ' . self::KEY, $cmd);
+        $this->assertContains('HostKeyAlias=pig-node', $cmd);
+        $this->assertContains('UserKnownHostsFile=/dev/null', $cmd);
+        $this->assertContains('GlobalKnownHostsFile=/dev/null', $cmd);
+        $this->assertContains('-S', $cmd);
         $this->assertContains('-i', $cmd);
         $this->assertContains('/keys/id_rsa', $cmd);
         $this->assertContains('-tt', $cmd);
@@ -118,28 +215,57 @@ final class NodeManagerTest extends TestCase
     public function testRemoteSaveReportsTheActualSshResult(): void
     {
         $mgr = new NodeManager($this->tempDir);
-        $node = NodeProfile::fromArray(['id' => 'test', 'host' => 'example.test']);
+        $node = new NodeProfile('test', 'Test', host: 'example.test', fingerprint: self::FP, hostKey: self::KEY);
         $path = getenv('PATH');
         $ssh = $this->tempDir . '/ssh';
-        $copy = $this->tempDir . '/copy';
+        $copy = $this->tempDir . "/test 'file.txt";
+        $link = $this->tempDir . '/link';
         try {
-            file_put_contents($ssh, "#!/bin/sh\nexec /bin/cat > " . escapeshellarg($copy) . "\n");
+            // Run only the remote sh fragment, against this test's directory. No network.
+            file_put_contents($ssh, <<<'SH'
+                #!/bin/sh
+                for cmd do :; done
+                exec /bin/sh -c "$cmd"
+                SH);
             chmod($ssh, 0700);
-            putenv('PATH=' . $this->tempDir);
-            Async::run(function () use ($mgr, $node, $ssh, $copy): void {
+            putenv('PATH=' . $this->tempDir . ':' . $path);
+            file_put_contents($copy, 'original');
+            chmod($copy, 0640);
+            symlink($copy, $link);
+            Async::run(function () use ($mgr, $node, $ssh, $copy, $link): void {
+                $mgr->writeRemoteFile($node, $copy, '');
+                $this->assertSame('', file_get_contents($copy));
                 $text = str_repeat("你好\n", 50000);
-                $mgr->writeRemoteFile($node, '/example.txt', $text);
+                $mgr->writeRemoteFile($node, $copy, $text);
+                $this->assertSame($text, $mgr->readRemoteFile($node, $copy));
+                clearstatcache();
+                $this->assertSame(0640, fileperms($copy) & 0777);
+                try {
+                    $mgr->writeRemoteFile($node, $link, 'not a regular file');
+                    $this->fail('Must not replace a symlink');
+                } catch (\RuntimeException $e) {
+                    $this->assertSame('SSH write failed', $e->getMessage());
+                }
+
+                // A clean EOF after a partial upload must not commit the truncated file.
+                file_put_contents($ssh, <<<'SH'
+                    #!/bin/sh
+                    for cmd do :; done
+                    head -c 4 | /bin/sh -c "$cmd"
+                    SH);
+                try {
+                    $mgr->writeRemoteFile($node, $copy, 'incomplete transfer');
+                    $this->fail('A short upload must fail');
+                } catch (\RuntimeException $e) {
+                    $this->assertSame('SSH write failed', $e->getMessage());
+                }
                 $this->assertSame($text, file_get_contents($copy));
-                file_put_contents($ssh, "#!/bin/sh\nexit 1\n");
-                $this->expectException(\RuntimeException::class);
-                $this->expectExceptionMessage('SSH write failed');
-                $mgr->writeRemoteFile($node, '/example.txt', '');
+                $this->assertSame([], glob($this->tempDir . '/.pig-save.*'));
             });
         } finally {
             putenv('PATH=' . $path);
-            if (is_file($copy)) {
-                unlink($copy);
-            }
+            unlink($link);
+            unlink($copy);
             unlink($ssh);
         }
     }

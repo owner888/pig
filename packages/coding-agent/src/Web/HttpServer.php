@@ -142,7 +142,7 @@ final class HttpServer
     private array $held = [];
     private const float PING_INTERVAL = 25.0;
 
-    private const PAGE_CSP = "frame-ancestors 'none'";
+    private const PAGE_CSP = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'";
 
     /**
      * A browser answers every protocol ping with a pong, so a socket silent for two of them is a
@@ -545,6 +545,19 @@ final class HttpServer
         }
         unset($this->panelUis[$connectionId]);
 
+        if (isset($this->wsClients[$connectionId])) {
+            foreach ($this->terminalClient as $id => $client) {
+                if ($client !== $connectionId) {
+                    continue; // A replacement socket may already have attached.
+                }
+                unset($this->terminalClient[$id]);
+                if ($this->ptyManager?->get((string) $id) === null) {
+                    unset($this->terminalOwners[$id]); // Still waiting for sandbox startup.
+                } else {
+                    $this->ptyManager->detach((string) $id);
+                }
+            }
+        }
         $this->pool->detach($connectionId);
         unset($this->connections[$connectionId], $this->wsClients[$connectionId], $this->clientIds[$connectionId], $this->wsSessions[$connectionId], $this->wsUsers[$connectionId], $this->wsLooking[$connectionId]);
     }
@@ -598,8 +611,15 @@ final class HttpServer
                 return;
             }
 
-            foreach ($this->wsClients as $wsClient) {
+            foreach ($this->wsClients as $id => $wsClient) {
                 if ($wsClient->isClosed()) {
+                    continue;
+                }
+
+                // A cookie can expire or be revoked externally while the socket stays open.
+                $key = $this->wsSessions[$id] ?? null;
+                if ($key !== null && $this->login->sessionUser($key) != $this->wsUsers[$id]) {
+                    $wsClient->close('login session expired or changed');
                     continue;
                 }
 
@@ -1662,7 +1682,7 @@ final class HttpServer
                 })(),
                 'terminal_attach' => (function () use ($conn, $connectionId, $pty, $targetTermId, $data): void {
                     // Attaching must never create a shell or repeat its startup command.
-                    $proc = $pty->get($targetTermId);
+                    $proc = $pty->attach($targetTermId);
                     if ($proc?->isRunning()) {
                         $this->terminalClient[$targetTermId] = $connectionId;
                         if (isset($data['cols'], $data['rows'])) {
@@ -1806,31 +1826,24 @@ final class HttpServer
                         return;
                     }
 
-                    $fp = $this->nodeManager->scanFingerprint($node->host, $node->port);
+                    try {
+                        $fp = $this->nodeManager->checkHost($node);
+                    } catch (Throwable $e) {
+                        if (!$conn->isClosed()) {
+                            $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => $e->getMessage()]);
+                        }
+                        return;
+                    }
                     if ($conn->isClosed()) {
                         return;
                     }
-                    if ($this->nodeManager->getNode($node->id) !== $node) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node changed during connection.']);
-                        return;
-                    }
-                    if ($node->fingerprint === null && $fp !== null) {
+                    if ($fp !== null) {
                         $conn->send([
                             'type' => 'node_event',
                             'event' => 'fingerprint_prompt',
                             'requestId' => $requestId,
                             'nodeId' => $node->id,
                             'data' => ['fingerprint' => $fp],
-                        ]);
-                        return;
-                    }
-
-                    if ($node->fingerprint !== null && $fp !== null && $node->fingerprint !== $fp) {
-                        $conn->send([
-                            'type' => 'node_event',
-                            'event' => 'failure',
-                            'requestId' => $requestId,
-                            'message' => 'Host key changed! Potential security mismatch.',
                         ]);
                         return;
                     }
@@ -1846,8 +1859,11 @@ final class HttpServer
                 }),
                 'trust' => (function () use ($conn, $requestId, $nodeId, $p): void {
                     $fp = (string) ($p['fingerprint'] ?? '');
-                    if ($nodeId && $fp) {
-                        $this->nodeManager->trustFingerprint($nodeId, $fp);
+                    try {
+                        $this->nodeManager->trustFingerprint((string) $nodeId, $fp);
+                    } catch (Throwable $e) {
+                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'action' => 'trust', 'requestId' => $requestId, 'message' => $e->getMessage()]);
+                        return;
                     }
                     $conn->send([
                         'type' => 'node_event',

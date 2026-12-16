@@ -1044,7 +1044,7 @@ final class WebModeTest extends TestCase
             $this->assertSame([302, '/login'], [$page->status, $page->header('location')]);
             $signIn = $http->send(new Request('GET', "{$url}/login"));
             $this->assertSame(200, $signIn->status);
-            $this->assertSame("frame-ancestors 'none'", $signIn->header('content-security-policy'));
+            $this->assertSame("frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'", $signIn->header('content-security-policy'));
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/assets/js/login.js"))->status, 'what the login page needs');
             $this->assertSame(401, $http->send(new Request('GET', "{$url}/assets/js/app.js"))->status, 'but not the rest');
             // An extension that rewrites Origin, port gone, on a stylesheet Chrome marks same-origin.
@@ -1064,7 +1064,7 @@ final class WebModeTest extends TestCase
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/api/models", $session))->status);
             $signedIn = $http->send(new Request('GET', "{$url}/", $session));
             $this->assertSame(200, $signedIn->status);
-            $this->assertSame("frame-ancestors 'none'", $signedIn->header('content-security-policy'));
+            $this->assertSame("frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'", $signedIn->header('content-security-policy'));
             $this->assertStringContainsString('101', $this->wsStatus($port, $session));
             $this->assertNull($http->send(new Request('GET', "{$url}/api/models", $session))->header('access-control-allow-origin'), 'no other site may read it');
 
@@ -1213,6 +1213,25 @@ final class WebModeTest extends TestCase
             $ada = $as('ada', 'correct horse');
             $this->assertSame(['ada', 'bob'], $names($http->send(new Request('GET', "{$url}/api/accounts", $ada))));
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/api/keys", $ada))->status);
+
+            // Node inventory broadcasts and an exited shell's replay stay with their audience.
+            $owner = $this->wsOpen($port, $ada);
+            $other = $this->wsOpen($port, $bob);
+            try {
+                $this->wsSend($owner, ['type' => 'node_request', 'action' => 'forget_host_key', 'nodeId' => 'fixture-absent']);
+                $updates = $this->wsCollect($owner, static fn (array $m) => ($m['event'] ?? null) === 'state');
+                $this->assertSame('state', end($updates)['event']);
+                $this->wsSend($owner, ['type' => 'terminal_create', 'terminalId' => 'fixture-pty', 'command' => 'printf done']);
+                $output = $this->wsCollect($owner, static fn (array $m) => $m['type'] === 'terminal_exit');
+                $this->assertContains('terminal_output', array_column($output, 'type'));
+                $this->wsSend($other, ['type' => 'terminal_attach', 'terminalId' => 'fixture-pty', 'offset' => 0]);
+                $this->wsSend($other, ['type' => 'terminal_list']);
+                $seen = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_list');
+                $this->assertSame([['type' => 'terminal_list', 'terminals' => []]], $seen);
+            } finally {
+                fclose($owner);
+                fclose($other);
+            }
 
             // A response's body is read once: the list is taken from it a single time.
             $added = json_decode($post('/api/accounts/add', ['name' => 'carol', 'password' => 'long enough'], $ada)->body->all(), true)['accounts'];
@@ -2236,8 +2255,10 @@ final class WebModeTest extends TestCase
 
         let reloads = 0;
         let sockets = [];
-        globalThis.window = { addEventListener() {} };
-        globalThis.document = { visibilityState: "visible", addEventListener() {} };
+        const listeners = {};
+        const addEventListener = (type, fn) => { listeners[type] = fn; };
+        globalThis.window = { addEventListener };
+        globalThis.document = { visibilityState: "visible", addEventListener };
         globalThis.sessionStorage = { getItem: () => "c1", setItem() {} };
         globalThis.localStorage = { getItem: () => null, setItem() {} };
         Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
@@ -2280,6 +2301,17 @@ final class WebModeTest extends TestCase
         ws3.onopen();
         ws3.onmessage({ data: JSON.stringify({ type: "session_bound", tabId: "t1", assetVersion: "bbbbbbbb22222222" }) });
         assert.equal(reloads, 1, "a new asset version triggers location.reload()");
+        listeners.offline();
+        assert.equal(network.isOpen(), false, 'disable input without waiting for a TCP timeout');
+        listeners.online();
+        assert.equal(sockets.length, 4);
+        listeners.pageshow({ persisted: true });
+        assert.equal(sockets.length, 5, 'a restored page needs a fresh socket');
+        listeners.visibilitychange();
+        assert.equal(sockets.length, 5, 'a brief tab switch keeps the socket');
+        network.lastTick = Date.now() - 60_000;
+        listeners.visibilitychange();
+        assert.equal(sockets.length, 6, 'wake before the first clock tick must reconnect');
         console.log("reloaded-once");
         process.exit(0);
         JS);

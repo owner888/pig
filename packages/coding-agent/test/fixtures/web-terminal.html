@@ -25,6 +25,22 @@ try {
   const sent = [];
   network.isOpen = () => true;
   network.send = message => sent.push(message);
+  const { renderMarkdown } = await load('markdown.js');
+  const { ToolExecutionComponent } = await load('components/ToolExecutionComponent.js');
+  const sample = page.createElement('section');
+  sample.innerHTML = renderMarkdown('```sh\nabc\n```\n\n> sample') + ToolExecutionComponent.bodyCopyButton();
+  page.body.append(sample);
+  check(!sample.querySelector('[onclick]'), 'copy buttons must work without inline script under CSP');
+  const copied = [];
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: { writeText: async text => copied.push(text) } });
+  const originalCopy = win.copyToolOutput;
+  win.copyToolOutput = () => copied.push('tool');
+  for (const selector of ['.code-copy-btn', '.quote-copy-btn', '.tool-body-copy']) sample.querySelector(selector).click();
+  win.copyToolOutput = originalCopy;
+  delete win.navigator.clipboard;
+  sample.remove();
+  check(copied.join(',') === 'abc,sample,tool', 'copy code, quotes and tool output via delegated clicks');
+
   const focusOutside = () => {
     win.focus();
     page.activeElement.blur();
@@ -122,7 +138,7 @@ try {
   workbench.open();
   deliver({ type: 'node_event', event: 'state', data: { nodes: [
     { id: 'fixture-node', name: 'Fixture', host: 'localhost', username: 'dev', port: 22 },
-    { id: 'other', name: 'Other', host: 'other.example', username: 'dev', port: 22, defaultDir: '/other' },
+    { id: 'other', name: 'Other', host: 'other.example', username: 'dev', port: 22, defaultDir: '/other', pinned: true },
   ] } });
   workbench.selectNode('fixture-node');
   await workbench.openRemoteTerminal('fixture-node');
@@ -141,6 +157,14 @@ try {
   check(!remote.container.offsetHeight && !remote.container.contains(page.activeElement), 'B must not display or focus A');
   workbench.selectNode(a);
   workbench.switchSubTab('sftp');
+  const connect = sent.at(-1);
+  check(connect.action === 'connect', 'SFTP must verify an untrusted host before listing files');
+  deliver({ type: 'node_event', event: 'fingerprint_prompt', nodeId: a, requestId: connect.requestId, data: { fingerprint: 'SHA256:fixture' } });
+  check(page.querySelector('#fp-trust').closest('.modal-card').textContent.includes('dev@localhost:22'), 'trust must name the target');
+  page.querySelector('#fp-trust').click();
+  reply(sent.at(-1), { nodeId: a });
+  check(sent.at(-1).action === 'list', 'trust for SFTP must not open a shell');
+  workbench.nodes.find(n => n.id === a).pinned = true;
   const listing = { path: '/demo', entries: [{ name: 'example.txt', type: 'file', size: 3 }] };
   reply(sent.at(-1), listing);
   workbench.sftpFileListEl.querySelector('.node-sftp-row').click();

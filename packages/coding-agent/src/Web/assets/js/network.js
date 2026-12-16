@@ -63,10 +63,16 @@ export class SharedNetwork {
     this.hideStatus = () => {};
     this.onReachable = () => {};
 
-    window.addEventListener("online", () => this.reconnectNow());
+    // A Wi-Fi switch or a restored page can leave the old connection looking OPEN.
+    window.addEventListener("offline", () => {
+      this.dropSocket();
+      this.scheduleReconnect();
+    });
+    window.addEventListener("online", () => this.restart());
+    window.addEventListener("pageshow", event => { if (event.persisted) this.restart(); });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") return;
-      if (this.slept) this.restart();
+      if (this.slept || sleptBetween(this.lastTick, Date.now())) this.restart();
       else this.reconnectNow();
     });
 
@@ -86,13 +92,7 @@ export class SharedNetwork {
     }, CLOCK_TICK);
   }
 
-  /** A new connection whatever the old one says it is: after a sleep, OPEN is not to be believed. */
-  restart() {
-    this.slept = false;
-    // The sleep is answered; the next connection's messages are measured from now.
-    this.lastTick = Date.now();
-    if (this.closed) return;
-    this.loginChecked = false;
+  dropSocket() {
     if (this.ws) {
       try {
         this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
@@ -106,6 +106,15 @@ export class SharedNetwork {
       this.reconnectTimer = null;
     }
     this.reconnectDelay = 1000;
+  }
+
+  /** A new connection whatever the old one says it is: after a sleep, OPEN is not to be believed. */
+  restart() {
+    this.slept = false;
+    this.lastTick = Date.now();
+    if (this.closed) return;
+    this.loginChecked = false;
+    this.dropSocket();
     this.connect();
   }
 

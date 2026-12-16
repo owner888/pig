@@ -126,6 +126,28 @@ final class PtyTest extends TestCase
         });
     }
 
+    public function testDetachedShellsExpireUnlessTheBrowserReattaches(): void
+    {
+        Async::run(function (): void {
+            $mgr = new PtyManager();
+            try {
+                $abandoned = $mgr->create('abandoned', sys_get_temp_dir());
+                $resumed = $mgr->create('resumed', sys_get_temp_dir());
+                $mgr->detach('abandoned', 0.1);
+                $mgr->detach('resumed', 0.1);
+                $this->assertSame($resumed, $mgr->attach('resumed'));
+                Async::delay(0.25);
+                $this->assertFalse($abandoned->isRunning());
+                $this->assertNull($mgr->get('abandoned'));
+                $this->assertTrue($resumed->isRunning());
+                $mgr->detach('resumed');
+            } finally {
+                $mgr->dispose();
+            }
+            $this->assertNull(Loop::get()->nextTimerIn(), 'No expiry watcher left behind');
+        });
+    }
+
     public function testStoppedTerminalsAreEvictedBeforeLiveShells(): void
     {
         Async::run(function (): void {

@@ -60,6 +60,27 @@ final class PtyProcessTest extends TestCase
         $this->assertSame(0, $exit);
     }
 
+    public function testLargeOutputKeepsOnlyWholeCharactersForReconnect(): void
+    {
+        $command = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('echo str_repeat("\xe4\xbd\xa0", 100000);');
+        $pty = new PtyProcess('history', sys_get_temp_dir(), command: $command);
+        $timer = Loop::get()->delay(5.0, $pty->kill(...));
+        try {
+            while ($pty->isRunning()) {
+                Loop::get()->tick();
+            }
+            $this->assertSame(0, $pty->exitCode());
+            $replay = $pty->replaySince(0);
+            $this->assertTrue($replay['reset']);
+            $this->assertSame(300000, $replay['offset']);
+            $this->assertSame(str_repeat('你', intdiv(204800, 3)), $replay['data']);
+            $this->assertSame(['data' => '你', 'offset' => 300000, 'reset' => false], $pty->replaySince(299997));
+        } finally {
+            Loop::get()->cancel($timer);
+            $pty->kill();
+        }
+    }
+
     public function testACharacterSplitBetweenTwoReadsArrivesWhole(): void
     {
         $chunks = [];

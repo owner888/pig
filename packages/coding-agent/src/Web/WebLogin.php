@@ -289,7 +289,13 @@ final class WebLogin
 
         $token = self::tokenIn($headers);
 
-        return $token === null ? null : $this->accounts()->sessionUser(hash('sha256', $token), $this->now());
+        return $token === null ? null : $this->sessionUser(hash('sha256', $token));
+    }
+
+    /** Recheck a WebSocket's stored session hash without retaining the cookie. */
+    public function sessionUser(string $key): ?User
+    {
+        return $this->accounts()->sessionUser($key, $this->now());
     }
 
     /**

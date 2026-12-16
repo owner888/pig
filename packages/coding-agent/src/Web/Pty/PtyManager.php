@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Web\Pty;
 
 use Closure;
+use Pig\Async\Loop;
 
 /**
  * PtyManager — Manages PTY sessions.
@@ -21,6 +22,9 @@ final class PtyManager
 
     /** @var array<string, PtyProcess> */
     private array $terminals = [];
+
+    /** @var array<string, string> disconnected terminal id => expiry timer */
+    private array $expiry = [];
 
     /**
      * @param Closure(string $terminalId, string $data): void $onOutput
@@ -43,6 +47,7 @@ final class PtyManager
     ): PtyProcess {
         // If an existing terminal with this ID is already running, return it or restart
         if (isset($this->terminals[$id])) {
+            $this->cancelExpiry($id);
             $existing = $this->terminals[$id];
             if ($existing->isRunning()) {
                 $existing->resize($cols, $rows);
@@ -82,6 +87,31 @@ final class PtyManager
         return $process;
     }
 
+    /** Leave time for a suspended phone to come back, but not an abandoned shell forever. */
+    public function detach(string $id, float $grace = 1800.0): void
+    {
+        if (isset($this->terminals[$id]) && !isset($this->expiry[$id])) {
+            $this->expiry[$id] = Loop::get()->delay($grace, function () use ($id): void {
+                unset($this->expiry[$id]);
+                $this->kill($id);
+            });
+        }
+    }
+
+    public function attach(string $id): ?PtyProcess
+    {
+        $this->cancelExpiry($id);
+        return $this->get($id);
+    }
+
+    private function cancelExpiry(string $id): void
+    {
+        if (isset($this->expiry[$id])) {
+            Loop::get()->cancel($this->expiry[$id]);
+            unset($this->expiry[$id]);
+        }
+    }
+
     public function input(string $id, string $data): void
     {
         ($this->terminals[$id] ?? null)?->input($data);
@@ -95,6 +125,7 @@ final class PtyManager
     public function kill(string $id): void
     {
         if (isset($this->terminals[$id])) {
+            $this->cancelExpiry($id);
             $this->terminals[$id]->kill();
             unset($this->terminals[$id]);
             if ($this->onRemove !== null) {

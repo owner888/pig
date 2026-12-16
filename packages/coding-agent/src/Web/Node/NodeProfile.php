@@ -29,6 +29,7 @@ final class NodeProfile
         public ?int $lastConnected = null,
         public readonly ?string $sourceId = null,
         public readonly ?string $sourceKey = null,
+        public ?string $hostKey = null,
     ) {
     }
 
@@ -51,6 +52,7 @@ final class NodeProfile
             lastConnected: isset($data['lastConnected']) ? (int) $data['lastConnected'] : null,
             sourceId: isset($data['sourceId']) && is_string($data['sourceId']) ? $data['sourceId'] : null,
             sourceKey: isset($data['sourceKey']) && is_string($data['sourceKey']) ? $data['sourceKey'] : null,
+            hostKey: is_string($data['hostKey'] ?? null) ? $data['hostKey'] : null,
         );
     }
 
@@ -76,6 +78,7 @@ final class NodeProfile
 
         if ($includeFingerprint) {
             $arr['fingerprint'] = $this->fingerprint;
+            $arr['hostKey'] = $this->hostKey;
         }
 
         return $arr;

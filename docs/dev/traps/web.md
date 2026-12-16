@@ -676,3 +676,37 @@ not at exit: a disconnected owner can still replay a retained terminal. The atta
 carries current dimensions because a resize during a network outage is not delivered.
 
 Tests: `PtyTest::testStoppedTerminalsAreEvictedBeforeLiveShells`, `WebPtyHttpTest`.
+
+## Scanning a host key is not checking a connection
+
+The workbench saved a SHA-256 fingerprint but told SSH to use the system's known hosts.
+File operations could go straight to SSH without even that scan. `NodeManager::checkHost()`
+offers an actual key for confirmation, or matches an existing fingerprint among the returned
+keys. Only the server's pending offer can be trusted. Both terminal and file operations use
+`buildSshCommand()` with that pinned public key, strict checking and no shared master.
+Importing `~/.ssh/config` used to point every alias at the same mutable array. Write to
+`$hosts[$alias]` instead; a wildcard block must not modify the last concrete host.
+
+## EOF can mean a partial remote save
+
+A remote `cat > file` truncates immediately, and a broken upload can deliver a clean EOF.
+Write in a private temporary directory next to the destination and verify length, mode and
+ownership before rename. Refuse symbolic and multiple hard links: rename cannot preserve their
+semantics. `NodeManagerTest` runs the actual remote shell fragment through a local SSH stand-in
+that deliberately cuts a transfer short.
+
+## A socket and a shell can each outlive their owner
+
+A network change can leave an OPEN socket that never delivers, and a frozen tab can become
+visible before the first timer tick. Drop stale sockets on network loss and restore, not on a
+brief tab switch. Recheck login hashes against the account store on the server heartbeat.
+A full reload loses the terminal ids; release disconnected PTYs after a grace period and cancel
+the timer on attach, kill or eviction. Never let an older connection's close detach a newer one.
+
+Tests: `WebModeTest`, `WebLoginTest`, `PtyTest::testDetachedShellsExpireUnlessTheBrowserReattaches`.
+
+## A same-origin script policy also blocks inline event handlers
+
+Markdown and tool output insert buttons after the page loads. Keep their handlers out of the
+generated HTML. `app.js` delegates clicks in capture phase so copying a command does not also
+toggle the tool header. Regression: `packages/coding-agent/test/fixtures/web-terminal.html`.

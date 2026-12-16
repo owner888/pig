@@ -37,7 +37,7 @@ const TOOL_CONFIGS = {
  * so the output gets a button of its own, where code blocks keep theirs.
  */
 function bodyCopyButton() {
-  return `<button class="tool-body-copy" title="${escapeHtml(t("copy_output"))}" onclick="event.stopPropagation(); window.copyToolOutput?.(this)">📋</button>`;
+  return `<button class="tool-body-copy" title="${escapeHtml(t("copy_output"))}">📋</button>`;
 }
 
 /**
@@ -148,8 +148,8 @@ export class ToolExecutionComponent {
         </div>
         <div class="tool-header-right">
           ${this.toolName === "bash" && typeof this.args.command === "string" && this.args.command !== ""
-            ? `<button class="tool-copy-btn" title="${escapeHtml(t("copy_command"))}" onclick="event.stopPropagation(); window.copyToolCommand?.(this)">📋</button>`
-            : `<button class="tool-copy-btn" title="${escapeHtml(t("copy"))}" onclick="event.stopPropagation(); window.copyToolOutput?.(this)">📋</button>`}
+            ? `<button class="tool-copy-btn" title="${escapeHtml(t("copy_command"))}" data-copy-command>📋</button>`
+            : `<button class="tool-copy-btn" title="${escapeHtml(t("copy"))}">📋</button>`}
           <span class="tool-header-status running">
             <span class="tool-status-dot"></span>
             ${escapeHtml(t("tool_running"))}
@@ -438,7 +438,7 @@ export class ToolExecutionComponent {
 
     let imagesHtml = "";
     if (images.length > 0) {
-      imagesHtml = `<div class="msg-images-grid" style="margin-top:8px;">${images.map(img => `<img src="${escapeHtml(img.url || `data:${img.mimeType || 'image/png'};base64,${img.data}`)}" loading="lazy" class="msg-image-thumb" onclick="window.openImageLightbox?.(this.src)" title="${escapeHtml(t("open_full_image"))}">`).join("")}</div>`;
+      imagesHtml = `<div class="msg-images-grid" style="margin-top:8px;">${images.map(img => `<img src="${escapeHtml(img.url || `data:${img.mimeType || 'image/png'};base64,${img.data}`)}" loading="lazy" class="msg-image-thumb" data-tool-image title="${escapeHtml(t("open_full_image"))}">`).join("")}</div>`;
     }
 
     if (this.toolName === "codemode") {

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Web\Node;
 
+use Pig\CodingAgent\Accounts\FileAccounts;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Sandbox\SshTarget;
 use Pig\Tui\Process;
 use RuntimeException;
 
@@ -29,6 +31,9 @@ final class NodeManager
     /** @var array<string, NodeProfile> id => NodeProfile */
     private array $nodes = [];
 
+    /** @var array<string, HostKey> only keys actually offered for confirmation */
+    private array $pendingKeys = [];
+
     /** @var array<string, string> id => secret (password or passphrase) */
     private array $secrets = [];
 
@@ -44,6 +49,7 @@ final class NodeManager
     public function load(): void
     {
         $this->nodes = [];
+        $this->pendingKeys = [];
         $this->secrets = [];
 
         if (is_file($this->nodesFile) && is_readable($this->nodesFile)) {
@@ -74,22 +80,14 @@ final class NodeManager
 
     public function save(): void
     {
-        $dir = dirname($this->nodesFile);
-        if (!is_dir($dir)) {
-            mkdir($dir, 0700, true);
-        }
-
         $nodesData = [
             'nodes' => array_values(array_map(static fn (NodeProfile $n) => $n->toArray(), $this->nodes)),
         ];
 
-        file_put_contents($this->nodesFile, (string) json_encode($nodesData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        FileAccounts::writePrivate($this->nodesFile, json_encode($nodesData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 
         if ($this->secrets !== []) {
-            file_put_contents($this->secretsFile, (string) json_encode($this->secrets, JSON_PRETTY_PRINT));
-            if (is_file($this->secretsFile)) {
-                chmod($this->secretsFile, 0600);
-            }
+            FileAccounts::writePrivate($this->secretsFile, json_encode($this->secrets, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
         } elseif (is_file($this->secretsFile)) {
             unlink($this->secretsFile);
         }
@@ -102,6 +100,8 @@ final class NodeManager
     {
         return array_values(array_map(function (NodeProfile $n): array {
             $arr = $n->toArray();
+            unset($arr['hostKey']);
+            $arr['pinned'] = $n->hostKey !== null;
             $arr['hasSecret'] = isset($this->secrets[$n->id]);
             return $arr;
         }, $this->nodes));
@@ -117,7 +117,15 @@ final class NodeManager
      */
     public function saveNode(array $data, ?string $secret = null): NodeProfile
     {
+        // Trust belongs to the endpoint and is never supplied by the profile editor.
+        unset($data['hostKey'], $data['fingerprint']);
         $node = NodeProfile::fromArray($data);
+        $old = $this->getNode($node->id);
+        if ($old !== null && $old->host === $node->host && $old->port === $node->port) {
+            $node->fingerprint = $old->fingerprint;
+            $node->hostKey = $old->hostKey;
+        }
+        unset($this->pendingKeys[$node->id]);
         $this->nodes[$node->id] = $node;
 
         if ($secret !== null && $secret !== '') {
@@ -137,48 +145,77 @@ final class NodeManager
             return false;
         }
 
-        unset($this->nodes[$id], $this->secrets[$id]);
+        unset($this->nodes[$id], $this->secrets[$id], $this->pendingKeys[$id]);
         $this->save();
 
         return true;
     }
 
+    /** A fingerprint to confirm, or null if OpenSSH already has the exact key to require. */
+    public function checkHost(NodeProfile $node): ?string
+    {
+        if ($node->hostKey !== null) {
+            $this->pinnedKey($node);
+            return null;
+        }
+
+        SshTarget::check($node->host, $node->port, $node->username);
+        unset($this->pendingKeys[$node->id]);
+        [$exit, $output, , $truncated] = Process::runAsync([
+            'ssh-keyscan', '-T', '5', '-p', (string) $node->port, '-t', 'ed25519,ecdsa,rsa', $node->host,
+        ], timeout: 10.0, maxBuffer: 65536);
+        if ($exit !== 0 || $truncated) {
+            throw new RuntimeException('Could not verify the SSH host key');
+        }
+        if ($this->getNode($node->id) !== $node) {
+            throw new RuntimeException('SSH node changed during verification');
+        }
+
+        $key = HostKey::fromScan($output, $node->fingerprint);
+        if ($node->fingerprint === null) {
+            $this->pendingKeys[$node->id] = $key;
+            return $key->fingerprint;
+        }
+        $node->hostKey = $key->key;
+        $this->save();
+        return null;
+    }
+
     public function trustFingerprint(string $id, string $fingerprint): void
     {
         $node = $this->getNode($id);
-        if ($node === null) {
-            throw new RuntimeException("Node '{$id}' not found.");
+        $key = $this->pendingKeys[$id] ?? null;
+        if ($node === null || $key === null || $key->fingerprint !== $fingerprint) {
+            throw new RuntimeException('No matching SSH host key awaiting confirmation');
         }
 
-        $node->fingerprint = $fingerprint;
+        unset($this->pendingKeys[$id]);
+        $node->fingerprint = $key->fingerprint;
+        $node->hostKey = $key->key;
         $this->save();
     }
 
     public function forgetFingerprint(string $id): void
     {
+        unset($this->pendingKeys[$id]);
         $node = $this->getNode($id);
         if ($node !== null) {
             $node->fingerprint = null;
+            $node->hostKey = null;
             $this->save();
         }
     }
 
-    /**
-     * Scans remote host for SSH public key SHA-256 fingerprint.
-     */
-    public function scanFingerprint(string $host, int $port = 22): ?string
+    private function pinnedKey(NodeProfile $node): HostKey
     {
-        $safeHost = escapeshellarg($host);
-        $safePort = (int) $port;
-
-        $cmd = sprintf('ssh-keyscan -p %d -t ed25519,ecdsa,rsa %s 2>/dev/null | ssh-keygen -lf - 2>/dev/null', $safePort, $safeHost);
-        [, $out] = Process::runAsync(['/bin/sh', '-c', $cmd], timeout: 10.0);
-
-        if ($out && preg_match('/SHA256:([a-zA-Z0-9+\/=]+)/', $out, $m)) {
-            return 'SHA256:' . $m[1];
+        if ($node->hostKey === null) {
+            throw new RuntimeException('Verify the SSH host key before connecting');
         }
-
-        return null;
+        $key = new HostKey($node->hostKey);
+        if ($key->fingerprint !== $node->fingerprint) {
+            throw new RuntimeException('SSH host key does not match the trusted fingerprint');
+        }
+        return $key;
     }
 
     /**
@@ -188,27 +225,19 @@ final class NodeManager
      */
     public function buildSshCommand(NodeProfile $node, ?string $remoteCmd = null, bool $interactive = false): array
     {
-        $cmd = ['ssh'];
-
-        $cmd[] = '-p';
-        $cmd[] = (string) $node->port;
-
-        $cmd[] = '-o';
-        $cmd[] = 'ConnectTimeout=10';
-
-        $cmd[] = '-o';
-        $cmd[] = 'ServerAliveInterval=15';
-
-        $cmd[] = '-o';
-        $cmd[] = 'ServerAliveCountMax=3';
-
-        if ($node->fingerprint !== null && $node->fingerprint !== '') {
-            $cmd[] = '-o';
-            $cmd[] = 'StrictHostKeyChecking=yes';
-        } else {
-            $cmd[] = '-o';
-            $cmd[] = 'StrictHostKeyChecking=accept-new';
-        }
+        SshTarget::check($node->host, $node->port, $node->username);
+        $key = $this->pinnedKey($node);
+        // OpenSSH checks the actual handshake, not a prior scan. Supply only the validated
+        // public key via KnownHostsCommand; do not reuse another master's authenticated socket.
+        $algorithm = explode(' ', $key->key, 2)[0];
+        $cmd = [
+            'ssh', '-p', (string) $node->port, '-S', 'none',
+            '-o', 'HostKeyAlgorithms=' . ($algorithm === 'ssh-rsa' ? 'rsa-sha2-512,rsa-sha2-256' : $algorithm),
+            '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
+            '-o', 'StrictHostKeyChecking=yes', '-o', 'VerifyHostKeyDNS=no', '-o', 'UpdateHostKeys=no',
+            '-o', 'UserKnownHostsFile=/dev/null', '-o', 'GlobalKnownHostsFile=/dev/null',
+            '-o', 'HostKeyAlias=pig-node', '-o', 'KnownHostsCommand=/bin/echo pig-node ' . $key->key,
+        ];
 
         if ($node->auth === 'key' && $node->keyPath !== null && $node->keyPath !== '') {
             $expanded = $this->expandPath($node->keyPath);
@@ -282,15 +311,15 @@ final class NodeManager
     public function readRemoteFile(NodeProfile $node, string $path): string
     {
         $safePath = escapeshellarg($path);
-        $sshCmd = $this->buildSshCommand($node, sprintf('cat -- %s', $safePath));
+        $sshCmd = $this->buildSshCommand($node, sprintf('head -c %d < %s', self::MAX_FILE_SIZE + 1, $safePath));
 
-        [$exitCode, $stdout, $stderr] = Process::runAsync($sshCmd, timeout: 15.0);
+        [$exitCode, $stdout, $stderr, $truncated] = Process::runAsync($sshCmd, timeout: 15.0, maxBuffer: self::MAX_FILE_SIZE + 1);
 
         if ($exitCode !== 0) {
             throw new RuntimeException(trim($stderr) ?: "SSH read failed with exit code {$exitCode}");
         }
 
-        if (strlen($stdout) > self::MAX_FILE_SIZE) {
+        if ($truncated || strlen($stdout) > self::MAX_FILE_SIZE) {
             throw new RuntimeException('文件超过 512 KiB 限制');
         }
 
@@ -306,8 +335,30 @@ final class NodeManager
             throw new RuntimeException('文件超过 512 KiB 限制');
         }
 
+        if (!str_starts_with($path, '/')) {
+            throw new RuntimeException('An absolute remote file path is required');
+        }
         $safePath = escapeshellarg($path);
-        $sshCmd = $this->buildSshCommand($node, sprintf('cat > %s', $safePath));
+        // A broken SSH stream can look like a clean EOF to cat. Stage next to the target,
+        // check the complete byte count and metadata, then rename on the same filesystem.
+        $script = <<<'SH'
+            set -eu
+            file=$1
+            [ -f "$file" ] && [ ! -L "$file" ] && [ -w "$file" ] || exit 1
+            meta() { stat -c '%u:%g:%a:%h' "$1" 2>/dev/null || stat -f '%u:%g:%Lp:%l' "$1"; }
+            original=$(meta "$file")
+            [ "${original##*:}" = 1 ] || exit 1
+            dir=$(mktemp -d "$(dirname "$file")/.pig-save.XXXXXXXX")
+            trap 'rm -f "$dir/data"; rmdir "$dir"' EXIT
+            trap 'exit 1' HUP INT TERM
+            cp -p "$file" "$dir/data"
+            cat > "$dir/data"
+            [ "$(wc -c < "$dir/data")" -eq "$2" ]
+            [ "$(meta "$dir/data")" = "$original" ]
+            [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+            mv -f "$dir/data" "$file"
+            SH;
+        $sshCmd = $this->buildSshCommand($node, 'sh -c ' . escapeshellarg($script) . ' pig ' . $safePath . ' ' . strlen($text));
 
         if (!Process::feedAsync($sshCmd, $text, timeout: 15.0)) {
             throw new RuntimeException('SSH write failed');
@@ -341,17 +392,18 @@ final class NodeManager
             }
 
             if (preg_match('/^Host\s+(.+)$/i', $line, $m)) {
+                $currentHost = null;
                 $aliases = preg_split('/\s+/', trim($m[1]));
                 foreach ($aliases as $alias) {
                     if ($alias !== '*' && !str_contains($alias, '?') && !str_contains($alias, '*')) {
-                        $currentHost = [
+                        $currentHost = $alias;
+                        $hosts[$alias] = [
                             'name' => $alias,
                             'host' => $alias,
                             'port' => 22,
                             'username' => getenv('USER') ?: 'root',
                             'keyPath' => null,
                         ];
-                        $hosts[$alias] = &$currentHost;
                         break;
                     }
                 }
@@ -360,13 +412,13 @@ final class NodeManager
 
             if ($currentHost !== null) {
                 if (preg_match('/^HostName\s+(.+)$/i', $line, $m)) {
-                    $currentHost['host'] = trim($m[1]);
+                    $hosts[$currentHost]['host'] = trim($m[1]);
                 } elseif (preg_match('/^Port\s+(\d+)$/i', $line, $m)) {
-                    $currentHost['port'] = (int) $m[1];
+                    $hosts[$currentHost]['port'] = (int) $m[1];
                 } elseif (preg_match('/^User\s+(.+)$/i', $line, $m)) {
-                    $currentHost['username'] = trim($m[1]);
+                    $hosts[$currentHost]['username'] = trim($m[1]);
                 } elseif (preg_match('/^IdentityFile\s+(.+)$/i', $line, $m)) {
-                    $currentHost['keyPath'] = trim($m[1]);
+                    $hosts[$currentHost]['keyPath'] = trim($m[1]);
                 }
             }
         }

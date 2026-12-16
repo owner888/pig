@@ -43,6 +43,22 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.85] - 2026-12-16
+
+### Changed
+
+- Refresh OpenRouter pricing for DeepSeek and Qwen and update the maximum output for Qwen 3.5 35B A3B to match the provider catalogue.
+- Require OpenSSH 8.5+ for the Web node workbench. The SSH client now verifies the confirmed host key during each terminal and file connection instead of relying on a previous scan.
+- Reclaim abandoned Web terminals after 30 minutes disconnected. Keep long-running jobs in `tmux` if a browser may be away longer.
+
+### Fixed
+
+- Stage remote edits in the target directory and check byte count and permissions before replacement so a partial upload cannot truncate the original file.
+- Keep separate `~/.ssh/config` entries distinct when importing nodes instead of pointing every entry at the last host.
+- Write node profiles and saved secrets as private files and clarify in the form and documentation that saved secrets are not encrypted.
+- Reconnect Web terminals after network changes and page restoration even if the previous socket still reports open.
+- Recheck Web login sessions at each heartbeat and disallow inline scripts on the sign-in and workspace pages.
+
 ## [2.0.84] - 2026-12-16
 
 ### Added
