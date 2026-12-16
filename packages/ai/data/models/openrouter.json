@@ -2570,9 +2570,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.559502,
-            "output": 1.5027,
-            "cacheRead": 0.22,
+            "input": 0.888188,
+            "output": 1.5082,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -5280,8 +5280,8 @@
     },
     {
         "type": "chat",
-        "id": "meta/muse-ember-1.1:free",
-        "name": "Meta: Muse Ember 1.1 (free)",
+        "id": "meta/muse-ember-1.1",
+        "name": "Meta: Muse Ember 1.1",
         "api": "openai-completions",
         "provider": "openrouter",
         "baseUrl": "https://openrouter.ai/api/v1",
@@ -5300,13 +5300,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
+            "input": 0.07,
+            "output": 0.35,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 524288,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12568,9 +12568,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.074,
-            "output": 0.108,
-            "cacheRead": 0.066,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.0765,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -12808,9 +12808,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.12,
-            "output": 0.9,
-            "cacheRead": 0.108,
+            "input": 0.117,
+            "output": 0.878,
+            "cacheRead": 0.105,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
