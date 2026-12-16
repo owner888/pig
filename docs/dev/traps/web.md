@@ -733,3 +733,29 @@ On PHP 8.6, `SplFileObject` iteration returned `false` at EOF after a trailing n
 `SshConfig` must not pass it to `preg_match()`. The WebSocket error paths then failed
 again by calling a nonexistent `Websocket::send()`. Send arrays on the connection;
 the protocol only encodes them. Regression: `WebNodeHttpTest` uses a newline-ended config.
+
+## A page reload is not a new terminal
+
+A reload loses xterm's buffers, not necessarily its shell. Use the page's existing `clientId`
+for discovery only. The server checks the user and login session separately, including on
+input and history replay. A duplicated tab can inherit session storage: do not auto-attach
+another socket's live terminal. Restore through `terminal_attach`, never `terminal_create`
+or `terminal_open`. Suppress input until xterm has parsed replayed terminal queries too.
+On touch devices reset a pending modifier when the active terminal changes or disconnects.
+
+Tests: `WebPtyHttpTest`, `WebModeTest`, `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## A slow socket disconnected all terminals on the page
+
+Three PTYs each writing 20 MiB to one unread socket exceeded the 32 MiB queue limit.
+Pause each PTY's read watcher on backlog; resume through the same `onDrain` callback used
+by held tool events. Also resume on detach or takeover: the original socket may never drain.
+Test: `PtyTest::testBackpressureEndsOnDrainOrWhenThePageGoesAway`.
+
+## Atomic replacement alone still lost a second editor's work
+
+A successful rename could overwrite intervening edits. Hash the bytes returned at read time,
+not the textarea's normalized text. The remote shell compares after staging, holding a
+per-file directory lock across compare and rename. Exit 73 means conflict; the editor keeps
+the draft. The lock coordinates workbench writers, not arbitrary external processes.
+Test: `NodeManagerTest`.

@@ -1083,7 +1083,16 @@ final class WebModeTest extends TestCase
             // session (the second login above) is not touched.
             $open = $this->wsOpen($port, $session);
             $other = $this->wsOpen($port, ['Cookie' => strtok((string) $again->header('set-cookie'), ';')]);
+            $this->wsSend($open, ['type' => 'terminal_create', 'terminalId' => 'private-shell', 'command' => 'printf ready; read line']);
+            $this->wsCollect($open, static fn (array $m) => $m['type'] === 'terminal_output');
+            $this->wsSend($other, ['type' => 'terminal_attach', 'terminalId' => 'private-shell']);
+            $this->wsSend($other, ['type' => 'terminal_list']);
+            $seen = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_list');
+            $this->assertSame([['type' => 'terminal_list', 'terminals' => []]], $seen, 'separate logins, even for one user');
             $this->assertSame(200, $post('/api/logout', [], $session)->status);
+            $this->wsSend($other, ['type' => 'terminal_attach', 'terminalId' => 'private-shell']);
+            $gone = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_exit');
+            $this->assertSame('private-shell', end($gone)['terminalId']);
             $this->assertSame(401, $http->send(new Request('GET', "{$url}/api/models", $session))->status, 'logged out');
             $this->assertTrue($this->wsClosedBy($open), 'the logged-out session\'s WebSocket is closed by the server');
             $this->assertFalse($this->wsClosedBy($other), 'another session\'s WebSocket stays');

@@ -23,6 +23,7 @@ use RuntimeException;
  */
 final class NodeManager
 {
+    public const FILE_CONFLICT = 73;
     public const MAX_FILE_SIZE = 524288; // 512 KiB matching upstream pi-web-ui
 
     private readonly string $nodesFile;
@@ -364,7 +365,7 @@ final class NodeManager
     /**
      * Writes remote text file via SSH (capped at 512 KiB).
      */
-    public function writeRemoteFile(NodeProfile $node, string $path, string $text, mixed $target = null): void
+    public function writeRemoteFile(NodeProfile $node, string $path, string $text, mixed $target, string $revision): void
     {
         if (strlen($text) > self::MAX_FILE_SIZE) {
             throw new RuntimeException('文件超过 512 KiB 限制');
@@ -373,8 +374,11 @@ final class NodeManager
         if (!str_starts_with($path, '/')) {
             throw new RuntimeException('An absolute remote file path is required');
         }
+        if (!preg_match('/^[0-9a-f]{64}$/D', $revision)) {
+            throw new RuntimeException('Reopen the file before saving.');
+        }
         $safePath = escapeshellarg($path);
-        if (($target !== null || $node->auth === 'config') && $target !== $this->fileTarget($node)) {
+        if ($target !== $this->fileTarget($node)) {
             throw new RuntimeException('SSH target changed. Reopen the file.');
         }
         // A broken SSH stream can look like a clean EOF to cat. Stage next to the target,
@@ -386,19 +390,34 @@ final class NodeManager
             meta() { stat -c '%u:%g:%a:%h' "$1" 2>/dev/null || stat -f '%u:%g:%Lp:%l' "$1"; }
             original=$(meta "$file")
             [ "${original##*:}" = 1 ] || exit 1
-            dir=$(mktemp -d "$(dirname "$file")/.pig-save.XXXXXXXX")
-            trap 'rm -f "$dir/data"; rmdir "$dir"' EXIT
+            parent=$(dirname "$file")
+            dir=$(mktemp -d "$parent/.pig-save.XXXXXXXX")
+            locked=
+            trap 'if [ -n "$locked" ]; then rmdir "$locked"; fi; rm -f "$dir/data"; rmdir "$dir"' EXIT
             trap 'exit 1' HUP INT TERM
             cp -p "$file" "$dir/data"
             cat > "$dir/data"
             [ "$(wc -c < "$dir/data")" -eq "$2" ]
             [ "$(meta "$dir/data")" = "$original" ]
-            [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+            # Serialize the compare/rename of competing workbench saves, not their uploads.
+            mkdir "$parent/$4" || exit 73
+            locked=$parent/$4
+            [ -f "$file" ] && [ ! -L "$file" ] && [ "$(meta "$file")" = "$original" ] || exit 73
+            if command -v sha256sum >/dev/null 2>&1; then
+                current=$(sha256sum < "$file")
+            else
+                current=$(shasum -a 256 < "$file")
+            fi
+            [ "${current%% *}" = "$3" ] || exit 73
             mv -f "$dir/data" "$file"
             SH;
-        $sshCmd = $this->buildSshCommand($node, 'sh -c ' . escapeshellarg($script) . ' pig ' . $safePath . ' ' . strlen($text));
+        $lock = '.pig-lock-' . hash('sha256', basename($path));
+        $sshCmd = $this->buildSshCommand($node, 'sh -c ' . escapeshellarg($script) . ' pig ' . $safePath . ' ' . strlen($text) . " $revision $lock");
 
-        if (!Process::feedAsync($sshCmd, $text, timeout: 15.0)) {
+        if (!Process::feedAsync($sshCmd, $text, timeout: 15.0, exitCode: $exitCode)) {
+            if ($exitCode === self::FILE_CONFLICT) {
+                throw new RuntimeException('Remote file changed or busy. Reopen before saving.', self::FILE_CONFLICT);
+            }
             throw new RuntimeException('SSH write failed');
         }
     }

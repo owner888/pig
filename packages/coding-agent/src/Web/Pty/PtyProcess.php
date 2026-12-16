@@ -435,6 +435,22 @@ final class PtyProcess
         return $this->rows;
     }
 
+    /** Backpressure the child at its PTY instead of filling the shared WebSocket queue. */
+    public function pauseOutput(): void
+    {
+        if ($this->watcherId !== null) {
+            Loop::get()->cancel($this->watcherId);
+            $this->watcherId = null;
+        }
+    }
+
+    public function resumeOutput(): void
+    {
+        if ($this->running && $this->watcherId === null) {
+            $this->attachLoop();
+        }
+    }
+
     private function attachLoop(): void
     {
         if ($this->stream === null || !is_resource($this->stream)) {
@@ -539,10 +555,7 @@ final class PtyProcess
         }
         $this->flushOutput(final: true);
 
-        if ($this->watcherId !== null) {
-            Loop::get()->cancel($this->watcherId);
-            $this->watcherId = null;
-        }
+        $this->pauseOutput();
         $this->stopWatchingLauncher();
 
         if ($this->process !== null && is_resource($this->process)) {

@@ -1,9 +1,9 @@
-import { network } from "../network.js";
+import { clientId, network } from "../network.js";
 import { __t } from "../i18n.js";
 import { autoFocus, escapeHtml, copyText } from "../utils.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
-import { bindTerminalTouchScroll } from "../terminal-touch.js";
+import { bindTerminalTouchScroll, terminalKeys } from "../terminal-touch.js";
 import { bindTerminalSession } from "../terminal-session.js";
 
 /**
@@ -69,6 +69,7 @@ export class WebTerminal {
     this.addTabBtn = this.element.querySelector("#web-term-add-tab-btn");
     this.viewportEl = this.element.querySelector("#web-term-viewport");
     this.cwdBadge = this.element.querySelector(".web-term-cwd");
+    this.updateKeys = terminalKeys(this.element);
 
     this.bindEvents();
     document.body.appendChild(this.element);
@@ -81,7 +82,7 @@ export class WebTerminal {
     this.addTabBtn.addEventListener("click", () => this.createTab());
 
     this.cwdBadge.addEventListener("click", () => {
-      const activeCwd = this.getActiveCwd() || this.cwd;
+      const activeCwd = this.tabs.find(t => t.id === this.activeTabId)?.cwd || this.getActiveCwd() || this.cwd;
       copyText(activeCwd).then(() => {
         this.cwdBadge.textContent = "✓ " + __t("copied");
         setTimeout(() => this.updateCwdBadge(), 1200);
@@ -133,9 +134,9 @@ export class WebTerminal {
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
 
-  async createTab(command = null, name = null) {
+  async createTab(command = null, name = null, prior = null) {
     // One at a time: a second open while xterm is still on its way would make a second tab.
-    if (this.loadingTab) return;
+    if (this.loadingTab || (this.restoring && !prior)) return;
     this.loadingTab = true;
     let Terminal, FitAddon;
     try {
@@ -147,10 +148,10 @@ export class WebTerminal {
       this.loadingTab = false;
     }
 
-    if (!network.isOpen()) return;
-    const id = "term-" + Math.random().toString(36).slice(2, 9);
+    if (!prior && !network.isOpen()) return;
+    const id = prior?.id || "term-" + Math.random().toString(36).slice(2, 9);
     const tabName = name || `Term ${this.tabCounter++}`;
-    const targetCwd = this.getActiveCwd() || this.cwd || "/";
+    const targetCwd = prior?.cwd || this.getActiveCwd() || this.cwd || "/";
 
     const container = document.createElement("div");
     container.className = "web-term-xterm-instance";
@@ -158,6 +159,7 @@ export class WebTerminal {
     this.viewportEl.appendChild(container);
 
     const term = new Terminal({
+      ...(prior ? { cols: prior.cols, rows: prior.rows } : {}),
       theme: terminalTheme(),
       fontFamily: '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
       fontSize: 13,
@@ -208,11 +210,13 @@ export class WebTerminal {
       fit,
       exited: false,
     };
-    tab.detach = bindTerminalSession(tab, () => this.renderTabs());
+    tab.detach = bindTerminalSession(tab, () => this.renderTabs(), !!prior);
 
     this.tabs.push(tab);
     this.renderTabs();
     this.switchTab(id);
+
+    if (prior) return tab;
 
     // Initial spawn on backend
     requestAnimationFrame(() => {
@@ -226,7 +230,7 @@ export class WebTerminal {
       const initialRows = term.rows && term.rows >= 4 ? term.rows : 24;
 
       network.send({
-        type: "terminal_create",
+        type: "terminal_create", clientId,
         terminalId: id,
         cwd: targetCwd,
         cols: initialCols,
@@ -243,6 +247,7 @@ export class WebTerminal {
     if (!tab) return;
 
     this.activeTabId = id;
+    this.updateCwdBadge();
 
     for (const t of this.tabs) {
       if (t.id === id) {
@@ -300,6 +305,7 @@ export class WebTerminal {
   }
 
   renderTabs() {
+    this.updateKeys(this.tabs.find(t => t.id === this.activeTabId));
     this.tabsListEl.innerHTML = "";
 
     for (const t of this.tabs) {
@@ -369,7 +375,7 @@ export class WebTerminal {
   }
 
   updateCwdBadge() {
-    const targetCwd = this.getActiveCwd() || this.cwd || "~";
+    const targetCwd = this.tabs.find(t => t.id === this.activeTabId)?.cwd || this.getActiveCwd() || this.cwd || "~";
     this.cwdBadge.textContent = targetCwd.length > 36 ? "..." + targetCwd.slice(-33) : targetCwd;
     this.cwdBadge.title = targetCwd;
   }
@@ -387,6 +393,7 @@ export class WebTerminal {
     requestAnimationFrame(() => {
       this.element.classList.add("visible");
       this.isOpen = true;
+      this.updateKeys(this.tabs.find(t => t.id === this.activeTabId));
       this.updateCwdBadge();
 
       if (this.tabs.length === 0) {
@@ -411,6 +418,7 @@ export class WebTerminal {
   }
 
   close() {
+    this.updateKeys(null);
     this.element.classList.remove("visible");
     this.isOpen = false;
     setTimeout(() => {

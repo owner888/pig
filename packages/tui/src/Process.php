@@ -774,17 +774,18 @@ final class Process
     }
 
     /** @param list<string> $command */
-    public static function feedAsync(array $command, string $input, float $timeout): bool
+    public static function feedAsync(array $command, string $input, float $timeout, ?int &$exitCode = null): bool
     {
         if ($command === []) {
             throw new TuiError('Process::feedAsync() needs a command');
         }
         if (Fiber::getCurrent() === null) {
-            return self::feed($command, $input, $timeout);
+            return self::feed($command, $input, $timeout, exitCode: $exitCode);
         }
 
         [$exit, $stopped] = self::pump($command, $timeout, null, null, static fn (): bool => true, $input);
-        return !$stopped && $exit === 0;
+        $exitCode = $stopped ? null : $exit;
+        return $exitCode === 0;
     }
 
     /**
@@ -810,8 +811,9 @@ final class Process
      * @param string|null  $cwd     where to run it; null means wherever pig was started
      * @return bool whether it ran and exited cleanly
      */
-    public static function feed(array $command, string $input, float $timeout = self::DEFAULT_TIMEOUT, bool $detached = false, ?string $cwd = null): bool
+    public static function feed(array $command, string $input, float $timeout = self::DEFAULT_TIMEOUT, bool $detached = false, ?string $cwd = null, ?int &$exitCode = null): bool
     {
+        $exitCode = null;
         if ($command === []) {
             throw new TuiError('Process::feed() needs a command');
         }
@@ -884,7 +886,8 @@ final class Process
         $exit = self::codeOf($status);
         proc_close($process);
 
-        return !$timedOut && $written === $length && $exit === 0;
+        $exitCode = $timedOut ? null : $exit;
+        return $written === $length && $exitCode === 0;
     }
 
     /**

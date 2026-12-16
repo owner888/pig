@@ -126,6 +126,36 @@ final class PtyTest extends TestCase
         });
     }
 
+    public function testBackpressureEndsOnDrainOrWhenThePageGoesAway(): void
+    {
+        Async::run(function (): void {
+            $mgr = new PtyManager();
+            try {
+                $command = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg('echo str_repeat("x", 524288), "END";');
+                foreach (['drain', 'detach', 'attach'] as $id) {
+                    $term = $mgr->create($id, sys_get_temp_dir(), command: $command);
+                    $term->pauseOutput();
+                    Async::delay(0.1);
+                    $this->assertSame(0, $term->outputOffset());
+                    match ($id) {
+                        'detach' => $mgr->detach($id),
+                        'attach' => $mgr->attach($id),
+                        'drain' => $term->resumeOutput(),
+                    };
+                    $deadline = microtime(true) + 5;
+                    while ($term->isRunning() && microtime(true) < $deadline) {
+                        Async::delay(0.01);
+                    }
+                    $this->assertSame(0, $term->exitCode());
+                    $this->assertSame(524291, $term->outputOffset());
+                    $this->assertSame('END', $term->replaySince(524288)['data']);
+                }
+            } finally {
+                $mgr->dispose();
+            }
+        });
+    }
+
     public function testDetachedShellsExpireUnlessTheBrowserReattaches(): void
     {
         Async::run(function (): void {

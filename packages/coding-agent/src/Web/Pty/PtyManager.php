@@ -90,6 +90,8 @@ final class PtyManager
     /** Leave time for a suspended phone to come back, but not an abandoned shell forever. */
     public function detach(string $id, float $grace = 1800.0): void
     {
+        // Once detached there is no slow receiver: keep reading into bounded history.
+        $this->get($id)?->resumeOutput();
         if (isset($this->terminals[$id]) && !isset($this->expiry[$id])) {
             $this->expiry[$id] = Loop::get()->delay($grace, function () use ($id): void {
                 unset($this->expiry[$id]);
@@ -101,7 +103,9 @@ final class PtyManager
     public function attach(string $id): ?PtyProcess
     {
         $this->cancelExpiry($id);
-        return $this->get($id);
+        $term = $this->get($id);
+        $term?->resumeOutput();
+        return $term;
     }
 
     private function cancelExpiry(string $id): void

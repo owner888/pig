@@ -80,6 +80,32 @@ try {
   enter();
   check(received.length === 1 && received[0] === '\r', 'a fresh Enter in the terminal must reach the shell');
 
+  const key = (host, label) => [...host.querySelectorAll('.terminal-keys button')].find(el => el.textContent === label);
+  const press = label => key(drawer.element, label).click();
+  sent.length = 0;
+  press('Ctrl');
+  current.term.input('c');
+  current.term.input('d');
+  press('Alt');
+  current.term.input('b');
+  press('Tab');
+  press('Esc');
+  press('↑');
+  press('Ctrl');
+  press('←');
+  check(JSON.stringify(sent.filter(m => m.type === 'terminal_input').map(m => m.data)) ===
+    JSON.stringify(['\x03', 'd', '\x1bb', '\t', '\x1b', '\x1b[A', '\x1b[1;5D']), 'touch keys and one-shot modifiers');
+  press('Ctrl');
+  drawer.switchTab(first.id);
+  drawer.switchTab(current.id);
+  current.term.input('r');
+  check(sent.at(-1).data === 'r', 'a modifier must not survive a tab switch');
+  await new Promise(resolve => current.term.write('\x1b[?1h', resolve));
+  press('↑');
+  check(sent.at(-1).data === '\x1bOA', 'application cursor mode');
+  await new Promise(resolve => current.term.write('\x1b[?1l', resolve));
+
+  const inputCount = received.length;
   // The bundled xterm scrolls the wheel itself; touch must work on that same scrollback.
   const term = current.term;
   const screen = term.element.querySelector('.xterm-screen');
@@ -120,14 +146,15 @@ try {
   check(position() === earlier, 'new output must not pull a reader back to the bottom');
   check(swipe(300, 50) && position() === term.buffer.active.baseY, 'swiping up must return to the latest output');
   await write('\x1b[?1000h');
-  check(!swipe(50, 200) && received.length === 1, 'touch must leave mouse-tracking applications alone');
+  check(!swipe(50, 200) && received.length === inputCount, 'touch must leave mouse-tracking applications alone');
   await write('\x1b[?1000l\x1b[?1049h');
   check(term.buffer.active.type === 'alternate', 'test did not enter the full-screen buffer');
-  check(!swipe(50, 200) && received.length === 1, 'touch must not send input to a full-screen program');
+  check(!swipe(50, 200) && received.length === inputCount, 'touch must not send input to a full-screen program');
   await write('\x1b[?1049l');
 
   const deliver = message => { for (const listener of network.messageListeners) listener(message); };
   const reconnect = () => { for (const listener of network.openListeners) listener(); };
+  deliver({ type: 'terminal_list', restore: true, terminals: [] });
   deliver({ type: 'terminal_output', terminalId: current.id, data: 'hello 你', offset: 9 });
   reconnect();
   check(sent.some(m => m.type === 'terminal_attach' && m.terminalId === current.id && m.offset === 9),
@@ -147,6 +174,9 @@ try {
   deliver({ type: 'terminal_output', terminalId: remote.id, data: 'SSH output', offset: 10 });
   await new Promise(resolve => remote.term.write('', resolve));
   check(remote.term.buffer.active.getLine(0).translateToString(true) === 'SSH output', 'the SSH tab must display PTY output');
+  key(workbench.element, 'Ctrl').click();
+  remote.term.input('d');
+  check(sent.at(-1).terminalId === remote.id && sent.at(-1).data === '\x04', 'SSH shortcuts target the selected PTY');
   const a = 'fixture-node';
   const b = 'other';
   const reply = (request, data) => deliver({ type: 'node_event', event: 'result', action: request.action,
@@ -179,7 +209,7 @@ try {
   reply(listB, { path: '/other', entries: [] });
   check(workbench.currentRemotePath === '/latest', 'a stale listing must not overwrite newer navigation');
   workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
-  reply(sent.at(-1), { path: '/latest/example.txt', text: 'from B', target: ['dev', 'other.example', 22] });
+  reply(sent.at(-1), { path: '/latest/example.txt', text: 'from B', target: ['dev', 'other.example', 22], revision: 'original-digest' });
   const save = page.querySelector('#sftp-edit-save');
   const alerts = [];
   win.alert = text => alerts.push(text);
@@ -191,9 +221,10 @@ try {
   check(sent.at(-1).action === 'write' && sent.at(-1).nodeId === b && sent.at(-1).payload.text === 'from B', 'save to the original node');
 
   const saveRequest = sent.at(-1);
+  check(saveRequest.payload.revision === 'original-digest', 'save must use the original revision');
   check(saveRequest.payload.target.join(':') === 'dev:other.example:22', 'pin the original host, user and port');
-  deliver({ type: 'node_event', event: 'failure', requestId: saveRequest.requestId, action: 'write', message: 'fixture failure' });
-  check(save.isConnected && !save.disabled, 'a failed save must leave the text available');
+  deliver({ type: 'node_event', event: 'failure', requestId: saveRequest.requestId, action: 'write', conflict: true, message: 'fixture failure' });
+  check(save.isConnected && !save.disabled && page.querySelector('.node-editor-textarea').value === 'from B', 'a save conflict must leave the text available');
   save.click();
   reply(sent.at(-1), { success: true });
   check(!save.isConnected, 'close the editor only after a successful save');
@@ -220,6 +251,8 @@ try {
   for (const listener of network.closeListeners) listener();
   check(remote.term.options.disableStdin && current.term.options.disableStdin, 'disable input while disconnected');
   drawer.sendInput('offline');
+  press('Esc');
+  key(workbench.element, 'Tab').click();
   network.isOpen = () => true;
   reconnect();
   check(!sent.some(m => m.type === 'terminal_input' || [other.id, extra.id].includes(m.terminalId)), 'offline input and closed tabs must not be replayed');
@@ -258,6 +291,29 @@ try {
   workbench.disconnectBtn.click();
   check(!shell.container.isConnected && !aliasRow(), 'closing the last orphaned shell removes the alias');
   workbench.close();
+
+  // Attach-only paths, including an xterm device query in history: no new shell and no reply.
+  const { restoreTerminals } = await load('terminal-session.js');
+  const { WebTerminal } = await load('components/WebTerminal.js');
+  const fresh = new WebTerminal({ getActiveCwd: () => '/' });
+  restoreTerminals(fresh, workbench);
+  reconnect();
+  sent.length = 0;
+  deliver({ type: 'terminal_list', restore: true, terminals: [
+    { id: 'local-again', cols: 80, rows: 24, cwd: '/' },
+    { id: 'ssh-again', cols: 100, rows: 30, node: alias },
+  ] });
+  for (let i = 0; i < 20 && fresh.restoring; i++) await frameReady();
+  const again = fresh.tabs[0];
+  check(again?.reconnecting && again.term.options.disableStdin, 'fresh xterm must wait for replay');
+  check(sent.filter(m => m.type === 'terminal_attach' && m.offset === 0).length === 2 &&
+    !sent.some(m => m.type === 'terminal_create' || m.action === 'terminal_open'), 'restore must only attach');
+  deliver({ type: 'terminal_output', terminalId: again.id, data: 'before\x1b[6n', reset: false, offset: 10 });
+  await new Promise(resolve => again.term.write('', resolve));
+  check(!again.reconnecting && !sent.some(m => m.type === 'terminal_input'), 'replayed queries never reach the shell');
+  deliver({ type: 'terminal_exit', terminalId: 'ssh-again', exitCode: 0 });
+  check(workbench.remoteTerminals.get(alias.id)[0].exited, 'an exited SSH tab remains exited');
+  fresh.closeTab(again.id);
 
   focusOutside();
   check(enter() && page.activeElement === page.body, 'an exited terminal must not claim focus');

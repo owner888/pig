@@ -132,17 +132,28 @@ final class WebPtyHttpTest extends TestCase
                 $id = 'reattach';
                 $first = WebSocket::connect($url, [], timeout: 2.0);
                 $send($first, [
-                    'type' => 'terminal_create', 'terminalId' => $id,
+                    'type' => 'terminal_create', 'terminalId' => $id, 'clientId' => 'this-tab',
                     'command' => "printf 'before 你\\n'; IFS= read -r line; printf 'missed output\\n'; IFS= read -r line; printf 'same shell '; stty size",
                 ]);
                 $seen = $readUntil($first, 'terminal_output', 'before 你');
                 $this->assertSame(strlen($seen['data']), $seen['offset'] ?? null);
                 $send($first, ['type' => 'terminal_input', 'terminalId' => $id, 'data' => "go\n"]);
                 $missed = $readUntil($first, 'terminal_output', 'missed output');
+                $duplicate = WebSocket::connect($url, [], timeout: 2.0);
+                $send($duplicate, ['type' => 'terminal_list', 'restore' => 'this-tab']);
+                $this->assertSame([], $readUntil($duplicate, 'terminal_list')['terminals'], 'a cloned tab cannot take a live shell');
+                $duplicate->close();
                 $first->close();
 
                 $second = WebSocket::connect($url, [], timeout: 2.0);
                 try {
+                    $send($second, ['type' => 'terminal_list', 'restore' => 'other-tab']);
+                    $this->assertSame([], $readUntil($second, 'terminal_list')['terminals']);
+                    $send($second, ['type' => 'terminal_list', 'restore' => 'this-tab']);
+                    $restored = $readUntil($second, 'terminal_list');
+                    $this->assertTrue($restored['restore']);
+                    $this->assertSame([$id], array_column($restored['terminals'], 'id'));
+                    $this->assertArrayNotHasKey('command', $restored['terminals'][0]);
                     $send($second, ['type' => 'terminal_attach', 'terminalId' => $id, 'offset' => $seen['offset'], 'cols' => 117, 'rows' => 33]);
                     $replay = $readUntil($second, 'terminal_output');
                     $this->assertStringContainsString('missed output', $replay['data']);

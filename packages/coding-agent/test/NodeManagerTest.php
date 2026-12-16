@@ -123,11 +123,19 @@ final class NodeManagerTest extends TestCase
             $this->assertContains('remote', array_column($mgr->listRemoteDir($node, $this->tempDir), 'name'));
             $target = $mgr->fileTarget($node);
             $this->assertSame('old', $mgr->readRemoteFile($node, $file));
-            $mgr->writeRemoteFile($node, $file, 'new', $target);
+            $original = hash('sha256', 'old');
+            $mgr->writeRemoteFile($node, $file, 'new', $target, $original);
+            try {
+                $mgr->writeRemoteFile($node, $file, 'stale', $target, $original);
+                $this->fail('A second editor must not overwrite the first save');
+            } catch (\RuntimeException $e) {
+                $this->assertSame(73, $e->getCode());
+            }
+            $this->assertSame('new', file_get_contents($file));
             file_put_contents($dir . '/config', "Host live\n HostName two.example\n");
             foreach ([$target, null] as $stale) {
                 try {
-                    $mgr->writeRemoteFile($node, $file, 'wrong server', $stale);
+                    $mgr->writeRemoteFile($node, $file, 'wrong server', $stale, hash('sha256', 'new'));
                     $this->fail('A changed or missing target must stop the write');
                 } catch (\RuntimeException $e) {
                     $this->assertStringContainsString('target changed', $e->getMessage());
@@ -310,19 +318,37 @@ final class NodeManagerTest extends TestCase
             chmod($copy, 0640);
             symlink($copy, $link);
             Async::run(function () use ($mgr, $node, $ssh, $copy, $link): void {
-                $mgr->writeRemoteFile($node, $copy, '');
+                $target = $mgr->fileTarget($node);
+                $mgr->writeRemoteFile($node, $copy, '', $target, hash('sha256', 'original'));
                 $this->assertSame('', file_get_contents($copy));
                 $text = str_repeat("你好\n", 50000);
-                $mgr->writeRemoteFile($node, $copy, $text);
+                $mgr->writeRemoteFile($node, $copy, $text, $target, hash('sha256', ''));
                 $this->assertSame($text, $mgr->readRemoteFile($node, $copy));
                 clearstatcache();
                 $this->assertSame(0640, fileperms($copy) & 0777);
                 try {
-                    $mgr->writeRemoteFile($node, $link, 'not a regular file');
+                    $mgr->writeRemoteFile($node, $link, 'not a regular file', $target, hash('sha256', $text));
                     $this->fail('Must not replace a symlink');
                 } catch (\RuntimeException $e) {
                     $this->assertSame('SSH write failed', $e->getMessage());
                 }
+
+                // The comparison must happen on the remote end after staging, not just before the upload.
+                file_put_contents($ssh, <<<'SH'
+                    #!/bin/sh
+                    for cmd do :; done
+                    printf changed > "$(dirname "$0")/test 'file.txt"
+                    exec /bin/sh -c "$cmd"
+                    SH);
+                try {
+                    $mgr->writeRemoteFile($node, $copy, 'stale', $target, hash('sha256', $text));
+                    $this->fail('A changed file must remain untouched');
+                } catch (\RuntimeException $e) {
+                    $this->assertSame(NodeManager::FILE_CONFLICT, $e->getCode());
+                }
+                $this->assertSame('changed', file_get_contents($copy));
+                $this->assertSame([], glob($this->tempDir . '/.pig-lock-*'));
+                file_put_contents($copy, $text);
 
                 // A clean EOF after a partial upload must not commit the truncated file.
                 file_put_contents($ssh, <<<'SH'
@@ -331,7 +357,7 @@ final class NodeManagerTest extends TestCase
                     head -c 4 | /bin/sh -c "$cmd"
                     SH);
                 try {
-                    $mgr->writeRemoteFile($node, $copy, 'incomplete transfer');
+                    $mgr->writeRemoteFile($node, $copy, 'incomplete transfer', $target, hash('sha256', $text));
                     $this->fail('A short upload must fail');
                 } catch (\RuntimeException $e) {
                     $this->assertSame('SSH write failed', $e->getMessage());
@@ -361,6 +387,6 @@ final class NodeManagerTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('文件超过 512 KiB 限制');
 
-        $mgr->writeRemoteFile($node, '/tmp/huge.txt', $oversizedText);
+        $mgr->writeRemoteFile($node, '/tmp/huge.txt', $oversizedText, null, '');
     }
 }

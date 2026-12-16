@@ -22,6 +22,7 @@ import { away, catchUp, overCap, DRAWS_MESSAGES } from "./catchup.js";
 import { createHookState, applyHookRequest, widgetsAt, clearWorkspaceWidgets, statusHtml, ansiToHtml, notifyKind, countdownTitle, timeoutSeconds, slashCommandsFrom } from "./hooks.js";
 import { WebTerminal } from "./components/WebTerminal.js";
 import { NodeWorkbench } from "./components/NodeWorkbench.js";
+import { restoreTerminals } from "./terminal-session.js";
 import { createScheduledPages, watchScheduledTasks, scheduleConfirmCard, SCHEDULE_ICONS } from "./components/ScheduledTasks.js";
 import { openCwdPicker, folderName } from "./components/CwdPicker.js";
 import { Workspace } from "./components/Workspace.js";
@@ -4748,6 +4749,7 @@ import { Workspace } from "./components/Workspace.js";
     network.addMessageListener((m) => { if (m.type === "scheduled_update") refreshSidebar(); });
 
     const nodeWorkbench = new NodeWorkbench();
+    restoreTerminals(webTerminal, nodeWorkbench);
     document.getElementById("nodes-btn")?.addEventListener("click", () => nodeWorkbench.open());
     document.getElementById("more-nodes-btn")?.addEventListener("click", () => {
       moreMenuDropdown.style.display = "none";

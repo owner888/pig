@@ -112,7 +112,7 @@ final class HttpServer
      */
     private array $wsLooking = [];
 
-    /** @var array<string, string> terminalId => the account it is (`User::$id`), with accounts */
+    /** @var array<string, array{user: User, session: ?string, client: string, node?: array}> Only the original login can resume a PTY. */
     private array $terminalOwners = [];
 
     /** Where Docker accounts work (`Settings::sandbox()`), read when first needed. */
@@ -525,6 +525,11 @@ final class HttpServer
         }
 
         $client->onDrain(null);
+        foreach ($this->terminalClient as $id => $bound) {
+            if ($bound === $connectionId) {
+                $this->ptyManager?->get((string) $id)?->resumeOutput();
+            }
+        }
 
         foreach ($lines as $line) {
             $client->send($line);
@@ -571,6 +576,10 @@ final class HttpServer
                             'data' => $data,
                             'offset' => $this->ptyManager()->get($terminalId)?->outputOffset(),
                         ]);
+                        if (!$conn->isClosed() && $conn->hasBacklog()) {
+                            $this->ptyManager()->get($terminalId)?->pauseOutput();
+                            $conn->onDrain(fn () => $this->flushHeld($connId));
+                        }
                     }
                 },
                 onExit: function (string $terminalId, ?int $exitCode): void {
@@ -595,6 +604,16 @@ final class HttpServer
         return $this->ptyManager;
     }
 
+    /** A revoked login must lose detached shells and retained history too. */
+    private function endTerminals(string $key): void
+    {
+        foreach ($this->terminalOwners as $id => $owner) {
+            if ($owner['session'] === $key) {
+                $this->ptyManager?->kill((string) $id);
+            }
+        }
+    }
+
     private function armHeartbeat(): void
     {
         if (!$this->isRunning) {
@@ -615,6 +634,7 @@ final class HttpServer
                 $key = $this->wsSessions[$id] ?? null;
                 if ($key !== null && $this->login->sessionUser($key) != $this->wsUsers[$id]) {
                     $wsClient->close('login session expired or changed');
+                    $this->endTerminals($key);
                     continue;
                 }
 
@@ -700,6 +720,7 @@ final class HttpServer
                         $this->wsClients[$id]->close();
                     }
                 }
+                $this->endTerminals($key);
             }
 
             return true;
@@ -1591,22 +1612,55 @@ final class HttpServer
 
         if (str_starts_with($type, 'terminal_')) {
             $pty = $this->ptyManager();
-            $user = $this->wsUsers[$connectionId] ?? new User('', '', true);
+            $user = $this->wsUsers[$connectionId];
             $targetTermId = (string) ($data['terminalId'] ?? $data['id'] ?? '');
 
-            // A terminal is the account's that opened it: nobody else's page may type into it,
-            // read it or list it.
-            if (isset($this->terminalOwners[$targetTermId]) && $this->terminalOwners[$targetTermId] !== $user->id) {
+            $session = $this->wsSessions[$connectionId] ?? null;
+            $owns = fn (string $id): bool => isset($this->terminalOwners[$id])
+                && $this->terminalOwners[$id]['session'] === $session
+                && $this->terminalOwners[$id]['user'] == $user;
+            if (isset($this->terminalOwners[$targetTermId]) && !$owns($targetTermId)) {
+                return;
+            }
+            // Once replaced, the old socket can neither type into nor close the new view.
+            if (in_array($type, ['terminal_input', 'terminal_resize', 'terminal_kill'], true)
+                && isset($this->terminalClient[$targetTermId]) && $this->terminalClient[$targetTermId] !== $connectionId) {
                 return;
             }
 
-            $mine = fn (): array => array_values(array_filter($pty->list(), fn (array $t): bool => ($this->terminalOwners[$t['id']] ?? $user->id) === $user->id));
+            $restore = is_string($data['restore'] ?? null) && $data['restore'] !== '' ? $data['restore'] : null;
+            $mine = function () use ($pty, $owns, $restore): array {
+                $list = [];
+                foreach ($pty->list() as $term) {
+                    $id = $term['id'];
+                    if (!$owns($id)) {
+                        continue;
+                    }
+                    if ($restore !== null) {
+                        $owner = $this->terminalOwners[$id];
+                        // A duplicated browser tab can inherit sessionStorage. Never pull a
+                        // running shell away from a page that still owns its live connection.
+                        if ($owner['client'] !== $restore || isset($this->terminalClient[$id])) {
+                            continue;
+                        }
+                        if (isset($owner['node'])) {
+                            $term['node'] = $owner['node'];
+                        }
+                    }
+                    $list[] = $term;
+                }
+                return $list;
+            };
 
             match ($type) {
-                'terminal_create' => (function () use ($conn, $pty, $data, $connectionId, $user, $mine): void {
+                'terminal_create' => (function () use ($conn, $pty, $data, $connectionId, $user, $session, $mine): void {
                     $id = (string) ($data['terminalId'] ?? $data['id'] ?? bin2hex(random_bytes(6)));
+                    if (isset($this->terminalOwners[$id])) {
+                        $conn->send(['type' => 'terminal_exit', 'terminalId' => $id, 'exitCode' => null]);
+                        return;
+                    }
                     $this->terminalClient[$id] = $connectionId;
-                    $this->terminalOwners[$id] = $user->id;
+                    $this->terminalOwners[$id] = ['user' => $user, 'session' => $session, 'client' => (string) ($data['clientId'] ?? '')];
                     $cwd = (string) ($data['cwd'] ?? $this->cwd);
                     $cols = (int) ($data['cols'] ?? 80);
                     $rows = (int) ($data['rows'] ?? 24);
@@ -1679,7 +1733,11 @@ final class HttpServer
                     // Attaching must never create a shell or repeat its startup command.
                     $proc = $pty->attach($targetTermId);
                     if ($proc?->isRunning()) {
+                        $previous = $this->terminalClient[$targetTermId] ?? null;
                         $this->terminalClient[$targetTermId] = $connectionId;
+                        if ($previous !== null && $previous !== $connectionId) {
+                            $this->wsClients[$previous]->send(['type' => 'terminal_exit', 'terminalId' => $targetTermId, 'exitCode' => null]);
+                        }
                         if (isset($data['cols'], $data['rows'])) {
                             $proc->resize((int) $data['cols'], (int) $data['rows']);
                         }
@@ -1692,20 +1750,15 @@ final class HttpServer
                         $conn->send(['type' => 'terminal_exit', 'terminalId' => $targetTermId, 'exitCode' => $proc?->exitCode()]);
                     }
                 })(),
-                'terminal_input' => (function () use ($pty, $data): void {
-                    $tid = (string) ($data['terminalId'] ?? '');
-                    $inputData = (string) ($data['data'] ?? '');
-                    $pty->input($tid, $inputData);
-                })(),
+                'terminal_input' => $pty->input($targetTermId, (string) ($data['data'] ?? '')),
                 'terminal_resize' => $pty->resize(
-                    (string) ($data['terminalId'] ?? ''),
+                    $targetTermId,
                     (int) ($data['cols'] ?? 80),
                     (int) ($data['rows'] ?? 24),
                 ),
-                'terminal_kill' => (function () use ($conn, $pty, $data, $mine): void {
-                    $id = (string) ($data['terminalId'] ?? '');
-                    $pty->kill($id);
-                    unset($this->terminalOwners[$id], $this->terminalClient[$id]);
+                'terminal_kill' => (function () use ($conn, $pty, $targetTermId, $mine): void {
+                    $pty->kill($targetTermId);
+                    unset($this->terminalOwners[$targetTermId], $this->terminalClient[$targetTermId]);
                     $conn->send([
                         'type' => 'terminal_list',
                         'terminals' => $mine(),
@@ -1714,6 +1767,7 @@ final class HttpServer
                 'terminal_list' => $conn->send([
                     'type' => 'terminal_list',
                     'terminals' => $mine(),
+                    ...($restore !== null ? ['restore' => true] : []),
                 ]),
                 default => null,
             };
@@ -1891,15 +1945,23 @@ final class HttpServer
                 })(),
                 'terminal_open' => (function () use ($conn, $connectionId, $requestId, $nodeId, $data, $p): void {
                     $termId = (string) ($data['terminalId'] ?? 'ssh-' . bin2hex(random_bytes(4)));
-                    $account = ($this->wsUsers[$connectionId] ?? new User('', '', true))->id;
                     $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
-                    if ($node === null || (isset($this->terminalOwners[$termId]) && $this->terminalOwners[$termId] !== $account)) {
+                    if ($node === null || isset($this->terminalOwners[$termId])) {
                         $conn->send(['type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => null]);
                         return;
                     }
 
                     $this->terminalClient[$termId] = $connectionId;
-                    $this->terminalOwners[$termId] = $account;
+                    $this->terminalOwners[$termId] = [
+                        'user' => $this->wsUsers[$connectionId],
+                        'session' => $this->wsSessions[$connectionId] ?? null,
+                        'client' => (string) ($data['clientId'] ?? ''),
+                        // Never include credentials or key paths in restoration metadata.
+                        'node' => [
+                            'id' => $node->id, 'name' => $node->name, 'host' => $node->host, 'auth' => $node->auth,
+                            ...($node->auth === 'config' ? [] : ['username' => $node->username, 'port' => $node->port]),
+                        ],
+                    ];
                     try {
                         $sshCmd = $this->nodeManager->buildSshCommand($node, interactive: true);
                         $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
@@ -1970,7 +2032,7 @@ final class HttpServer
                                 'requestId' => $requestId,
                                 'action' => 'read',
                                 'nodeId' => $node->id,
-                                'data' => ['path' => $path, 'text' => $text, 'target' => $target],
+                                'data' => ['path' => $path, 'text' => $text, 'target' => $target, 'revision' => hash('sha256', $text)],
                             ]);
                         } catch (Throwable $e) {
                             $conn->send([
@@ -1991,11 +2053,12 @@ final class HttpServer
                     }
 
                     $target = $p['target'] ?? null;
+                    $revision = (string) ($p['revision'] ?? '');
                     $path = (string) ($p['path'] ?? '');
                     $text = (string) ($p['text'] ?? '');
-                    Async::spawn(function () use ($conn, $requestId, $node, $path, $text, $target): void {
+                    Async::spawn(function () use ($conn, $requestId, $node, $path, $text, $target, $revision): void {
                         try {
-                            $this->nodeManager->writeRemoteFile($node, $path, $text, $target);
+                            $this->nodeManager->writeRemoteFile($node, $path, $text, $target, $revision);
                             $conn->send([
                                 'type' => 'node_event',
                                 'event' => 'result',
@@ -2010,6 +2073,7 @@ final class HttpServer
                                 'event' => 'failure',
                                 'requestId' => $requestId,
                                 'action' => 'write',
+                                'conflict' => $e->getCode() === NodeManager::FILE_CONFLICT,
                                 'message' => $e->getMessage(),
                             ]);
                         }
@@ -2892,6 +2956,11 @@ final class HttpServer
     /** Close the pages `$userId` has open: their login sessions have just ended. */
     private function closeSocketsOf(string $userId): void
     {
+        foreach ($this->terminalOwners as $id => $owner) {
+            if ($owner['user']->id === $userId) {
+                $this->ptyManager?->kill((string) $id);
+            }
+        }
         foreach ($this->wsUsers as $connectionId => $user) {
             if ($user->id === $userId && isset($this->wsClients[$connectionId]) && !$this->wsClients[$connectionId]->isClosed()) {
                 $this->wsClients[$connectionId]->close();

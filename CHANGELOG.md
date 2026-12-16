@@ -43,6 +43,22 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.87] - 2026-12-16
+
+### Added
+
+- Restore retained local and SSH terminals after reloading the same browser tab without rerunning commands. Add a touchscreen row for Esc, Tab, one-shot Ctrl and Alt, and arrows.
+
+### Changed
+
+- Restrict Web terminals and their history to the login that created them, not just the account. Signing out closes that login's terminals, including detached ones.
+- Refresh Hugging Face pricing for DeepSeek V4 Pro and Kimi K2.6 to keep cost estimates current.
+
+### Fixed
+
+- Pause PTY reads while the WebSocket drains so a slow browser does not disconnect under simultaneous terminal output.
+- Check the original remote file's SHA-256 before replacing it and serialize competing workbench saves. Keep edits open on a conflict instead of overwriting another writer's changes.
+
 ## [2.0.86] - 2026-12-16
 
 ### Changed

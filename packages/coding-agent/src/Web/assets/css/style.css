@@ -1940,6 +1940,40 @@
       border-color: var(--color-border);
       color: var(--color-text-primary);
     }
+    .terminal-keys { display: none; }
+    @media (any-pointer: coarse) {
+      .web-terminal-drawer:not(.maximized) {
+        bottom: calc(100dvh - var(--app-height, 100dvh) - var(--app-offset, 0px));
+        max-height: var(--app-height, 100dvh);
+      }
+      .terminal-keys:not([hidden]) {
+        display: flex;
+        flex: none;
+        gap: var(--space-1);
+        padding: var(--space-1);
+        padding-bottom: max(var(--space-1), env(safe-area-inset-bottom));
+        border-top: 1px solid var(--color-divider);
+        background: var(--color-surface);
+        user-select: none;
+        touch-action: manipulation;
+      }
+      .terminal-keys button {
+        min-width: 0;
+        height: var(--control-lg);
+        flex: 1;
+        padding: 0;
+        border: none;
+        border-radius: var(--radius-sm);
+        color: var(--color-text-primary);
+        background: var(--color-hover);
+        font: inherit;
+        font-size: var(--text-sm);
+      }
+      .terminal-keys button:active, .terminal-keys button[aria-pressed="true"] {
+        color: var(--color-primary);
+        background: color-mix(in srgb, var(--color-primary) 20%, transparent);
+      }
+    }
     .web-term-viewport {
       flex: 1;
       overflow: hidden;
@@ -3411,6 +3445,26 @@
       font-size: var(--text-base);
       max-width: 360px;
       line-height: 1.5;
+    }
+
+    .node-mobile-back, .node-mobile-close { display: none; }
+    @media (max-width: 640px) {
+      .web-term-cwd, .web-term-icon { display: none; }
+      .node-workbench-modal {
+        top: var(--app-offset, 0px);
+        height: var(--app-height, 100dvh);
+      }
+      .node-workbench-window { width: 100%; height: 100%; border-radius: 0; }
+      .node-workbench-sidebar { width: 100%; }
+      .node-workbench-modal.node-selected .node-workbench-sidebar,
+      .node-workbench-modal:not(.node-selected) .node-workbench-content,
+      .node-header-target, .node-header-info .node-badge { display: none; }
+      .node-header-info .node-badge-fp { display: none !important; }
+      .node-header-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .node-mobile-back, .node-mobile-close { display: inline-flex; }
+      .node-content-header, .node-subtabs-bar { padding: var(--space-1) var(--space-2); gap: var(--space-1); }
+      .node-header-actions, .node-subtabs-left { flex-shrink: 0; }
+      .node-subtab-btn { padding: var(--space-2); }
     }
 
     /* Terminal Pane */

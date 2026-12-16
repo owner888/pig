@@ -1,9 +1,9 @@
-import { network } from "../network.js";
+import { clientId, network } from "../network.js";
 import { autoFocus, escapeHtml } from "../utils.js";
 import { t, applyI18n } from "../i18n.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
-import { bindTerminalTouchScroll } from "../terminal-touch.js";
+import { bindTerminalTouchScroll, terminalKeys } from "../terminal-touch.js";
 import { bindTerminalSession } from "../terminal-session.js";
 
 /**
@@ -48,6 +48,7 @@ export class NodeWorkbench {
           <div class="node-sidebar-header">
             <div class="node-sidebar-title-row">
               <span class="node-sidebar-title" data-i18n="nodes_title">SSH 节点工作台</span>
+              <button class="node-btn-icon node-mobile-close" data-i18n-attr="title:close">✕</button>
               <button class="node-btn-icon node-add-btn" data-i18n-attr="title:add_node" title="Add Node">+</button>
             </div>
             <div class="node-sidebar-search-row">
@@ -64,6 +65,7 @@ export class NodeWorkbench {
 
         <div class="node-workbench-content">
           <div class="node-content-header" id="node-content-header" style="display:none;">
+            <button class="node-btn-icon node-mobile-back" data-i18n-attr="title:nodes_title">←</button>
             <div class="node-header-info">
               <span class="node-header-name" id="node-header-name">Node</span>
               <span class="node-header-target" id="node-header-target">user@host:22</span>
@@ -129,6 +131,9 @@ export class NodeWorkbench {
     this.subtabsBar = this.element.querySelector("#node-subtabs-bar");
     this.emptyView = this.element.querySelector("#node-empty-view");
     this.paneTerminal = this.element.querySelector("#node-pane-terminal");
+    this.updateKeys = terminalKeys(this.paneTerminal);
+    this.element.querySelector(".node-mobile-back").addEventListener("click", () => this.selectNode(null));
+    this.element.querySelector(".node-mobile-close").addEventListener("click", () => this.close());
     this.terminalInstancesEl = this.element.querySelector("#node-terminal-instances");
     this.tabsListEl = this.element.querySelector(".web-term-tabs-list");
     this.paneSftp = this.element.querySelector("#node-pane-sftp");
@@ -259,7 +264,7 @@ export class NodeWorkbench {
     if (msg.event === "failure") {
       if (msg.requestId === this.pendingConnect?.requestId) this.pendingConnect = null;
       if (this.pendingSave?.requestId === msg.requestId) this.finishSave(false);
-      alert(t("node_ssh_error", { message: msg.message || t("node_operation_failed") }));
+      alert(msg.conflict ? t("node_file_conflict") : t("node_ssh_error", { message: msg.message || t("node_operation_failed") }));
       return;
     }
 
@@ -288,7 +293,7 @@ export class NodeWorkbench {
         this.sftpPathInput.value = this.currentRemotePath;
         this.renderSftpFiles();
       } else {
-        this.showFileEditor(msg.nodeId, msg.data.path, msg.data.text, msg.data.target);
+        this.showFileEditor(msg.nodeId, msg.data.path, msg.data.text, msg.data.target, msg.data.revision);
       }
     } else if (msg.action === "write" && this.pendingSave?.requestId === msg.requestId && msg.nodeId === this.pendingSave.nodeId) {
       this.finishSave(true);
@@ -298,6 +303,7 @@ export class NodeWorkbench {
   open() {
     this.element.style.display = "flex";
     this.isOpen = true;
+    this.showTerminal();
     this.requestState();
   }
 
@@ -310,6 +316,7 @@ export class NodeWorkbench {
   }
 
   close() {
+    this.updateKeys(null);
     this.element.style.display = "none";
     this.isOpen = false;
     this.fileRequest = this.pendingConnect = null;
@@ -367,7 +374,7 @@ export class NodeWorkbench {
         const id = el.getAttribute("data-node-id");
         if (!id) return;
         this.selectNode(id);
-        if (this.activeSubTab === "terminal" && this.nodes.find(n => n.id === id)?.auth === "config" && !this.hasLiveTerminal(id)) {
+        if (this.activeSubTab === "terminal" && this.nodes.find(n => n.id === id)?.auth === "config" && !this.remoteTerminals.has(id)) {
           this.connectNode();
         }
       });
@@ -399,6 +406,7 @@ export class NodeWorkbench {
       this.sftpPathInput.value = this.currentRemotePath;
     }
     this.selectedNodeId = id;
+    this.element.classList.toggle("node-selected", !!id);
     this.emptyView.style.display = id ? "none" : "flex";
     this.contentHeader.style.display = id ? "flex" : "none";
     this.subtabsBar.style.display = id ? "flex" : "none";
@@ -477,9 +485,9 @@ export class NodeWorkbench {
     }
   }
 
-  async openRemoteTerminal(nodeId) {
+  async openRemoteTerminal(nodeId, prior = null) {
     // xterm on first use (`xterm-loader.js`); one at a time, so a double open is not two tabs.
-    if (this.loadingTerminal) return;
+    if (this.loadingTerminal || (this.restoring && !prior)) return;
     const node = this.nodes.find(n => n.id === nodeId);
     this.loadingTerminal = true;
     let Terminal, FitAddon;
@@ -493,16 +501,18 @@ export class NodeWorkbench {
     }
 
     const current = this.nodes.find(n => n.id === nodeId);
-    if (!network.isOpen() || !this.isOpen || this.activeSubTab !== "terminal" || this.selectedNodeId !== nodeId ||
+    if (!prior && (!network.isOpen() || !this.isOpen || this.activeSubTab !== "terminal" || this.selectedNodeId !== nodeId ||
         !node || !current || current.removed ||
-        current.host !== node.host || current.port !== node.port || current.username !== node.username) return;
-    const termId = "ssh-" + Math.random().toString(36).slice(2, 9);
+        current.host !== node.host || current.port !== node.port || current.username !== node.username)) return;
+    if (prior && !current) this.nodes.push(prior.node);
+    const termId = prior?.id || "ssh-" + Math.random().toString(36).slice(2, 9);
     const container = document.createElement("div");
     container.className = "node-xterm-instance";
     container.style.display = "block";
     this.terminalInstancesEl.appendChild(container);
 
     const term = new Terminal({
+      ...(prior ? { cols: prior.cols, rows: prior.rows } : {}),
       theme: terminalTheme(),
       fontFamily: '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
       fontSize: 13,
@@ -517,16 +527,20 @@ export class NodeWorkbench {
     bindTerminalTouchScroll(term);
 
     const tab = { id: termId, term, fit, container, exited: false };
-    tab.detach = bindTerminalSession(tab, () => this.renderTerminals());
+    tab.detach = bindTerminalSession(tab, () => this.renderTerminals(), !!prior);
     const terms = this.remoteTerminals.get(nodeId) || [];
     terms.push(tab);
     this.remoteTerminals.set(nodeId, terms);
     this.activeTerminalIds.set(nodeId, termId);
+    if (prior) {
+      this.showTerminal();
+      return;
+    }
     this.switchSubTab("terminal");
     fit.fit();
     network.send({
       type: "node_request", action: "terminal_open", requestId: "open-" + termId,
-      nodeId, terminalId: termId, payload: { cols: term.cols, rows: term.rows },
+      nodeId, clientId, terminalId: termId, payload: { cols: term.cols, rows: term.rows },
     });
   }
 
@@ -555,6 +569,7 @@ export class NodeWorkbench {
   renderTerminals() {
     this.renderSidebar();
     const id = this.selectedNodeId;
+    this.updateKeys(this.isOpen && this.activeSubTab === "terminal" ? this.activeTerminal() : null);
     if (id) this.updateHeader(id);
     this.tabsListEl.replaceChildren();
     for (const [index, tab] of (this.remoteTerminals.get(id) || []).entries()) {
@@ -682,7 +697,7 @@ export class NodeWorkbench {
     else modal.querySelectorAll("button, textarea").forEach(el => el.disabled = false);
   }
 
-  showFileEditor(nodeId, path, text, target) {
+  showFileEditor(nodeId, path, text, target, revision) {
     const source = this.nodes.find(n => n.id === nodeId);
     if (!source) return;
     const modal = document.createElement("div");
@@ -724,7 +739,7 @@ export class NodeWorkbench {
       modal.querySelectorAll("button, textarea").forEach(el => el.disabled = true);
       network.send({
         type: "node_request", action: "write", requestId, nodeId,
-        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target },
+        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target, revision },
       });
     });
   }
