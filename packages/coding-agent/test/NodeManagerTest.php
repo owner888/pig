@@ -38,32 +38,109 @@ final class NodeManagerTest extends TestCase
         parent::tearDown();
     }
 
-    public function testConfigImportKeepsHostsSeparateAndIgnoresWildcardBlocks(): void
+    public function testLiveAliasesUseOpenSshWithoutCopyingProfilesOrResolvingOnDiscovery(): void
     {
         $home = getenv('HOME');
         $dir = $this->tempDir . '/.ssh';
         mkdir($dir, 0700);
+        putenv('HOME=' . $this->tempDir);
         try {
             file_put_contents($dir . '/config', <<<'SSH'
-                Host one
-                    HostName one.example
-                    User first
+                Include "nodes *.conf"
+                Host one two !except *.example ? -option user@host # comment
+                    HostName internal.example
+                    IdentityFile ~/.ssh/private
+                    ProxyJump jump
                 Host *
                     User common
-                Host two
-                    HostName two.example
-                    User second
-                    Port 2022
+                Host=three ONE
                 SSH);
-            putenv('HOME=' . $this->tempDir);
-            $hosts = (new NodeManager($this->tempDir))->detectSshConfig();
-            $this->assertSame(['one.example', 'two.example'], array_column($hosts, 'host'));
-            $this->assertSame(['first', 'second'], array_column($hosts, 'username'));
-            $this->assertSame([22, 2022], array_column($hosts, 'port'));
+            file_put_contents($dir . '/nodes a.conf', "Include config\nHost \"jump\" 123\n");
+            $mgr = new NodeManager($this->tempDir);
+            $nodes = $mgr->listNodes();
+            $this->assertSame(['jump', '123', 'one', 'two', 'three'], array_column($nodes, 'name'));
+            $this->assertStringNotContainsString('private', json_encode($nodes, JSON_THROW_ON_ERROR));
+            $this->assertFileDoesNotExist($this->tempDir . '/nodes.json');
+            $id = $nodes[2]['id'];
+            $node = $mgr->getNode($id);
+            $this->assertSame('config', $node->auth);
+            $this->assertNull($mgr->checkHost($node));
+            foreach ([true, false] as $terminal) {
+                $cmd = $mgr->buildSshCommand($node, $terminal ? null : 'pwd', $terminal);
+                $this->assertSame($terminal ? ['--', 'one'] : ['--', 'one', 'pwd'], array_slice($cmd, $terminal ? -2 : -3));
+                $this->assertContains('StrictHostKeyChecking=yes', $cmd);
+                $this->assertContains($terminal ? '-tt' : '-T', $cmd);
+                $this->assertNotContains('-i', $cmd);
+                $this->assertNotContains('-p', $cmd);
+                $this->assertNotContains('UserKnownHostsFile=/dev/null', $cmd);
+            }
+
+            $mgr->saveNode(['name' => 'one', 'auth' => 'config']);
+            $this->assertCount(1, json_decode(file_get_contents($this->tempDir . '/nodes.json'), true)['nodes']);
+            $this->assertFalse($mgr->deleteNode($id));
+            try {
+                $mgr->saveNode(['id' => $id, 'host' => 'other.example']);
+                $this->fail('Config nodes must be read-only');
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('read-only', $e->getMessage());
+            }
+            file_put_contents($dir . '/config', "Host replacement\n");
+            $this->assertNull($mgr->getNode($id));
+            $this->assertSame(['one', 'replacement'], array_column($mgr->listNodes(), 'name'));
+            $this->assertNotSame('config', $mgr->listNodes()[0]['auth']);
         } finally {
-            putenv('HOME=' . $home);
+            putenv($home === false ? 'HOME' : 'HOME=' . $home);
+            unlink($dir . '/nodes a.conf');
             unlink($dir . '/config');
             rmdir($dir);
+        }
+    }
+
+    public function testChangingAnAliasBetweenReadAndSaveStopsTheUpload(): void
+    {
+        $home = getenv('HOME');
+        $path = getenv('PATH');
+        $dir = $this->tempDir . '/.ssh';
+        mkdir($dir, 0700);
+        $ssh = $this->tempDir . '/ssh';
+        $file = $this->tempDir . '/remote';
+        try {
+            file_put_contents($ssh, <<<'SH'
+                #!/bin/sh
+                case "$1" in
+                    -G) cat "$HOME/.ssh/config"; exit ;;
+                esac
+                for cmd do :; done
+                exec /bin/sh -c "$cmd"
+                SH);
+            chmod($ssh, 0700);
+            putenv('HOME=' . $this->tempDir);
+            putenv('PATH=' . $this->tempDir . ':' . $path);
+            file_put_contents($file, 'old');
+            file_put_contents($dir . '/config', "Host live\n HostName one.example\n");
+            $mgr = new NodeManager($this->tempDir);
+            $node = $mgr->getNode('ssh-config:live');
+            $this->assertContains('remote', array_column($mgr->listRemoteDir($node, $this->tempDir), 'name'));
+            $target = $mgr->fileTarget($node);
+            $this->assertSame('old', $mgr->readRemoteFile($node, $file));
+            $mgr->writeRemoteFile($node, $file, 'new', $target);
+            file_put_contents($dir . '/config', "Host live\n HostName two.example\n");
+            foreach ([$target, null] as $stale) {
+                try {
+                    $mgr->writeRemoteFile($node, $file, 'wrong server', $stale);
+                    $this->fail('A changed or missing target must stop the write');
+                } catch (\RuntimeException $e) {
+                    $this->assertStringContainsString('target changed', $e->getMessage());
+                }
+            }
+            $this->assertSame('new', file_get_contents($file));
+        } finally {
+            putenv($home === false ? 'HOME' : 'HOME=' . $home);
+            putenv('PATH=' . $path);
+            unlink($dir . '/config');
+            rmdir($dir);
+            unlink($file);
+            unlink($ssh);
         }
     }
 
@@ -95,7 +172,7 @@ final class NodeManagerTest extends TestCase
         $this->assertSame(2222, $retrieved->port);
 
         $list = $mgr2->listNodes();
-        $this->assertCount(1, $list);
+        $this->assertSame('node-1', $list[0]['id']);
         $this->assertTrue($list[0]['hasSecret']);
         $this->assertSame(0600, fileperms($this->tempDir . '/nodes.json') & 0777);
         $this->assertSame(0600, fileperms($this->tempDir . '/nodes-secrets.json') & 0777);

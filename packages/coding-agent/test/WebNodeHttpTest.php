@@ -21,6 +21,20 @@ final class WebNodeHttpTest extends TestCase
 
     public function testNodeWorkbenchOverWebSocket(): void
     {
+        $home = getenv('HOME');
+        $dir = $home . '/web-node-' . bin2hex(random_bytes(4));
+        mkdir($dir . '/.ssh', 0700, true);
+        file_put_contents($dir . '/.ssh/config', "Host fixture\n IdentityFile ~/.ssh/private\n");
+        putenv('HOME=' . $dir);
+        try {
+            $this->exerciseWorkbench();
+        } finally {
+            putenv('HOME=' . $home);
+        }
+    }
+
+    private function exerciseWorkbench(): void
+    {
         $port = 19891;
         $server = new HttpServer(sys_get_temp_dir(), $port, '127.0.0.1', Auth::inMemory(), login: \Pig\CodingAgent\Web\WebLogin::off());
         $server->start();
@@ -49,6 +63,24 @@ final class WebNodeHttpTest extends TestCase
                 'requestId' => 'req-state-1',
             ]);
             $this->sendWsFrame($socket, (string) $stateReq);
+
+            $state = json_decode($this->readWsFrame($socket), true);
+            $this->assertSame('state', $state['event']);
+            $this->assertSame(['ssh-config:fixture'], array_column($state['data']['nodes'], 'id'));
+            $this->assertStringNotContainsString('private', json_encode($state, JSON_THROW_ON_ERROR));
+            foreach (['save', 'delete', 'forget_host_key', 'trust'] as $action) {
+                $this->sendWsFrame($socket, json_encode([
+                    'type' => 'node_request', 'action' => $action, 'nodeId' => 'ssh-config:fixture',
+                    'payload' => ['id' => 'ssh-config:fixture', 'host' => 'unexpected.example'],
+                ], JSON_THROW_ON_ERROR));
+                $failure = json_decode($this->readWsFrame($socket), true);
+                $this->assertSame('failure', $failure['event']);
+                $this->assertStringContainsString('read-only', $failure['message']);
+            }
+            file_put_contents(getenv('HOME') . '/.ssh/config', "Host updated\n");
+            $this->sendWsFrame($socket, (string) $stateReq);
+            $state = json_decode($this->readWsFrame($socket), true);
+            $this->assertSame(['ssh-config:updated'], array_column($state['data']['nodes'], 'id'));
 
             // 2. Save a node
             $saveReq = json_encode([

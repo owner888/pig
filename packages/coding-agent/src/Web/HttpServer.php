@@ -26,6 +26,7 @@ use Pig\CodingAgent\Sandbox\SshSandbox;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Web\Node\NodeManager;
+use Pig\CodingAgent\Web\Node\SshConfig;
 use Pig\CodingAgent\Web\Protocols\Http;
 use Pig\CodingAgent\Web\Protocols\Websocket;
 use Pig\CodingAgent\Web\Pty\PtyManager;
@@ -425,10 +426,7 @@ final class HttpServer
                                     'error' => 'Internal Server Error: ' . $e->getMessage(),
                                 ]));
                             } elseif (is_string($data)) {
-                                Websocket::send($c, json_encode([
-                                    'type' => 'error',
-                                    'message' => 'Internal server error: ' . $e->getMessage(),
-                                ]));
+                                $c->send(['type' => 'error', 'message' => 'Internal server error']);
                             }
                         }
                     }
@@ -442,10 +440,7 @@ final class HttpServer
                                 'error' => 'Internal Server Error: ' . $e->getMessage(),
                             ]));
                         } elseif ($c->getProtocol() === Websocket::class) {
-                            Websocket::send($c, json_encode([
-                                'type' => 'error',
-                                'message' => 'Internal server error: ' . $e->getMessage(),
-                            ]));
+                            $c->send(['type' => 'error', 'message' => 'Internal server error']);
                         }
                         $c->close();
                     }
@@ -1784,19 +1779,26 @@ final class HttpServer
             $nodeId = isset($data['nodeId']) && is_string($data['nodeId']) ? $data['nodeId'] : null;
             $p = isset($data['payload']) && is_array($data['payload']) ? $data['payload'] : [];
 
+            if (in_array($action, ['delete', 'forget_host_key', 'trust'], true) && str_starts_with((string) $nodeId, SshConfig::PREFIX)) {
+                $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'SSH config entries are read-only']);
+                return;
+            }
+
             match ($action) {
                 'state' => $conn->send([
                     'type' => 'node_event',
                     'event' => 'state',
                     'requestId' => $requestId,
-                    'data' => [
-                        'nodes' => $this->nodeManager->listNodes(),
-                        'sources' => $this->nodeManager->detectSshConfig(),
-                    ],
+                    'data' => ['nodes' => $this->nodeManager->listNodes()],
                 ]),
                 'save' => (function () use ($conn, $requestId, $p): void {
                     $secret = isset($p['secret']) && is_string($p['secret']) ? $p['secret'] : null;
-                    $node = $this->nodeManager->saveNode($p, $secret);
+                    try {
+                        $node = $this->nodeManager->saveNode($p, $secret);
+                    } catch (Throwable $e) {
+                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => $e->getMessage()]);
+                        return;
+                    }
                     $conn->send([
                         'type' => 'node_event',
                         'event' => 'result',
@@ -1960,6 +1962,7 @@ final class HttpServer
                     $path = (string) ($p['path'] ?? '');
                     Async::spawn(function () use ($conn, $requestId, $node, $path): void {
                         try {
+                            $target = $this->nodeManager->fileTarget($node);
                             $text = $this->nodeManager->readRemoteFile($node, $path);
                             $conn->send([
                                 'type' => 'node_event',
@@ -1967,7 +1970,7 @@ final class HttpServer
                                 'requestId' => $requestId,
                                 'action' => 'read',
                                 'nodeId' => $node->id,
-                                'data' => ['path' => $path, 'text' => $text],
+                                'data' => ['path' => $path, 'text' => $text, 'target' => $target],
                             ]);
                         } catch (Throwable $e) {
                             $conn->send([
@@ -1987,16 +1990,12 @@ final class HttpServer
                         return;
                     }
 
-                    // A profile edit on another page may reach us before its broadcast reaches the editor.
-                    if (isset($p['target']) && $p['target'] !== [$node->username, $node->host, $node->port]) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'SSH target changed. Reopen the file.']);
-                        return;
-                    }
+                    $target = $p['target'] ?? null;
                     $path = (string) ($p['path'] ?? '');
                     $text = (string) ($p['text'] ?? '');
-                    Async::spawn(function () use ($conn, $requestId, $node, $path, $text): void {
+                    Async::spawn(function () use ($conn, $requestId, $node, $path, $text, $target): void {
                         try {
-                            $this->nodeManager->writeRemoteFile($node, $path, $text);
+                            $this->nodeManager->writeRemoteFile($node, $path, $text, $target);
                             $conn->send([
                                 'type' => 'node_event',
                                 'event' => 'result',
@@ -2298,10 +2297,7 @@ final class HttpServer
         $payload = [
             'type' => 'node_event',
             'event' => 'state',
-            'data' => [
-                'nodes' => $this->nodeManager->listNodes(),
-                'sources' => $this->nodeManager->detectSshConfig(),
-            ],
+            'data' => ['nodes' => $this->nodeManager->listNodes()],
         ];
 
         foreach ($this->wsClients as $id => $client) {

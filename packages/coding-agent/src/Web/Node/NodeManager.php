@@ -15,7 +15,7 @@ use RuntimeException;
  *
  * Implements:
  * - Persistent node inventory in ~/.pig/agent/nodes.json
- * - Secure credential storage in ~/.pig/agent/nodes-secrets.json (0600)
+ * - Private, unencrypted credential storage in ~/.pig/agent/nodes-secrets.json (0600)
  * - SHA-256 host key fingerprint detection and verification
  * - SSH PTY terminal command builder
  * - SFTP remote file listing, reading, and writing (up to 512 KiB)
@@ -98,17 +98,25 @@ final class NodeManager
      */
     public function listNodes(): array
     {
-        return array_values(array_map(function (NodeProfile $n): array {
+        $nodes = array_values(array_map(function (NodeProfile $n): array {
             $arr = $n->toArray();
             unset($arr['hostKey']);
             $arr['pinned'] = $n->hostKey !== null;
             $arr['hasSecret'] = isset($this->secrets[$n->id]);
             return $arr;
         }, $this->nodes));
+        foreach (SshConfig::nodes() as $node) {
+            // Do not display invented defaults for settings only OpenSSH can resolve.
+            $nodes[] = ['id' => $node->id, 'name' => $node->name, 'group' => $node->group, 'host' => $node->host, 'auth' => 'config'];
+        }
+        return $nodes;
     }
 
     public function getNode(string $id): ?NodeProfile
     {
+        if (str_starts_with($id, SshConfig::PREFIX)) {
+            return SshConfig::nodes()[$id] ?? null;
+        }
         return $this->nodes[$id] ?? null;
     }
 
@@ -120,6 +128,9 @@ final class NodeManager
         // Trust belongs to the endpoint and is never supplied by the profile editor.
         unset($data['hostKey'], $data['fingerprint']);
         $node = NodeProfile::fromArray($data);
+        if (str_starts_with($node->id, SshConfig::PREFIX)) {
+            throw new RuntimeException('SSH config entries are read-only');
+        }
         $old = $this->getNode($node->id);
         if ($old !== null && $old->host === $node->host && $old->port === $node->port) {
             $node->fingerprint = $old->fingerprint;
@@ -154,6 +165,10 @@ final class NodeManager
     /** A fingerprint to confirm, or null if OpenSSH already has the exact key to require. */
     public function checkHost(NodeProfile $node): ?string
     {
+        // Config aliases use the system trust store, including through a ProxyJump.
+        if ($node->auth === 'config') {
+            return null;
+        }
         if ($node->hostKey !== null) {
             $this->pinnedKey($node);
             return null;
@@ -225,6 +240,25 @@ final class NodeManager
      */
     public function buildSshCommand(NodeProfile $node, ?string $remoteCmd = null, bool $interactive = false): array
     {
+        if ($node->auth === 'config') {
+            // Let OpenSSH resolve the original alias, not a reconstructed user@hostname.
+            // A shared master could bypass the host check. File streams must never use a tty.
+            $cmd = [
+                'ssh', '-S', 'none', '-o', 'ControlMaster=no', '-o', 'StrictHostKeyChecking=yes',
+                '-o', 'VerifyHostKeyDNS=no', '-o', 'UpdateHostKeys=no',
+            ];
+            if ($interactive) {
+                $cmd[] = '-tt';
+            } else {
+                array_push($cmd, '-T', '-o', 'BatchMode=yes', '-o', 'ClearAllForwardings=yes', '-o', 'RemoteCommand=none');
+            }
+            array_push($cmd, '--', $node->host);
+            if ($remoteCmd !== null) {
+                $cmd[] = $remoteCmd;
+            }
+            return $cmd;
+        }
+
         SshTarget::check($node->host, $node->port, $node->username);
         $key = $this->pinnedKey($node);
         // OpenSSH checks the actual handshake, not a prior scan. Supply only the validated
@@ -270,7 +304,7 @@ final class NodeManager
     public function listRemoteDir(NodeProfile $node, string $path): array
     {
         $safePath = escapeshellarg($path);
-        $sshCmd = $this->buildSshCommand($node, sprintf('ls -la -- %s', $safePath));
+        $sshCmd = $this->buildSshCommand($node, sprintf('LC_ALL=C ls -lan -- %s', $safePath));
 
         [$exitCode, $stdout, $stderr] = Process::runAsync($sshCmd, timeout: 15.0);
 
@@ -287,7 +321,8 @@ final class NodeManager
                 continue;
             }
 
-            if (preg_match('/^([drwxl-]{10})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+[\d:]+\s+(.+)$/', $trimmed, $m)) {
+            // macOS marks extended attributes with @; ACLs and security contexts add + or .
+            if (preg_match('/^([dl-][rwxstST-]{9})[@+.]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\d+\s+[\d:]+\s+(.+)$/', $trimmed, $m)) {
                 $rawName = $m[3];
                 $name = explode(' -> ', $rawName)[0];
                 if ($name === '.' || $name === '..') {
@@ -329,7 +364,7 @@ final class NodeManager
     /**
      * Writes remote text file via SSH (capped at 512 KiB).
      */
-    public function writeRemoteFile(NodeProfile $node, string $path, string $text): void
+    public function writeRemoteFile(NodeProfile $node, string $path, string $text, mixed $target = null): void
     {
         if (strlen($text) > self::MAX_FILE_SIZE) {
             throw new RuntimeException('文件超过 512 KiB 限制');
@@ -339,6 +374,9 @@ final class NodeManager
             throw new RuntimeException('An absolute remote file path is required');
         }
         $safePath = escapeshellarg($path);
+        if (($target !== null || $node->auth === 'config') && $target !== $this->fileTarget($node)) {
+            throw new RuntimeException('SSH target changed. Reopen the file.');
+        }
         // A broken SSH stream can look like a clean EOF to cat. Stage next to the target,
         // check the complete byte count and metadata, then rename on the same filesystem.
         $script = <<<'SH'
@@ -365,65 +403,21 @@ final class NodeManager
         }
     }
 
-    /**
-     * Discover hosts from ~/.ssh/config.
-     *
-     * @return list<array{name: string, host: string, port: int, username: string, keyPath: ?string}>
-     */
-    public function detectSshConfig(): array
+    /** The editor must not follow an alias to a different server after a config edit. */
+    public function fileTarget(NodeProfile $node): array|string
     {
-        $configFile = (getenv('HOME') ?: '/') . '/.ssh/config';
-        if (!is_file($configFile) || !is_readable($configFile)) {
-            return [];
+        if ($node->auth !== 'config') {
+            return [$node->username, $node->host, $node->port];
         }
 
-        $content = file_get_contents($configFile);
-        if (!is_string($content)) {
-            return [];
+        $cmd = $this->buildSshCommand($node);
+        array_splice($cmd, 1, 0, ['-G']);
+        [$exit, $config, $error, $truncated] = Process::runAsync($cmd, timeout: 10.0, maxBuffer: 262144);
+        if ($exit !== 0 || $truncated || $config === '') {
+            throw new RuntimeException(trim($error) ?: 'Could not resolve the SSH configuration');
         }
-
-        $hosts = [];
-        $currentHost = null;
-
-        foreach (explode("\n", $content) as $line) {
-            $line = trim($line);
-            if ($line === '' || str_starts_with($line, '#')) {
-                continue;
-            }
-
-            if (preg_match('/^Host\s+(.+)$/i', $line, $m)) {
-                $currentHost = null;
-                $aliases = preg_split('/\s+/', trim($m[1]));
-                foreach ($aliases as $alias) {
-                    if ($alias !== '*' && !str_contains($alias, '?') && !str_contains($alias, '*')) {
-                        $currentHost = $alias;
-                        $hosts[$alias] = [
-                            'name' => $alias,
-                            'host' => $alias,
-                            'port' => 22,
-                            'username' => getenv('USER') ?: 'root',
-                            'keyPath' => null,
-                        ];
-                        break;
-                    }
-                }
-                continue;
-            }
-
-            if ($currentHost !== null) {
-                if (preg_match('/^HostName\s+(.+)$/i', $line, $m)) {
-                    $hosts[$currentHost]['host'] = trim($m[1]);
-                } elseif (preg_match('/^Port\s+(\d+)$/i', $line, $m)) {
-                    $hosts[$currentHost]['port'] = (int) $m[1];
-                } elseif (preg_match('/^User\s+(.+)$/i', $line, $m)) {
-                    $hosts[$currentHost]['username'] = trim($m[1]);
-                } elseif (preg_match('/^IdentityFile\s+(.+)$/i', $line, $m)) {
-                    $hosts[$currentHost]['keyPath'] = trim($m[1]);
-                }
-            }
-        }
-
-        return array_values($hosts);
+        // Do not send identity paths, proxy commands or environment settings to the browser.
+        return hash('sha256', $config);
     }
 
     private function expandPath(string $path): string

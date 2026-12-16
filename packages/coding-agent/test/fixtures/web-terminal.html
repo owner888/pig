@@ -179,7 +179,7 @@ try {
   reply(listB, { path: '/other', entries: [] });
   check(workbench.currentRemotePath === '/latest', 'a stale listing must not overwrite newer navigation');
   workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
-  reply(sent.at(-1), { path: '/latest/example.txt', text: 'from B' });
+  reply(sent.at(-1), { path: '/latest/example.txt', text: 'from B', target: ['dev', 'other.example', 22] });
   const save = page.querySelector('#sftp-edit-save');
   const alerts = [];
   win.alert = text => alerts.push(text);
@@ -232,6 +232,31 @@ try {
   reconnect();
   check(remote.exited && current.exited && !sent.some(m => m.terminalId === remote.id || m.terminalId === current.id),
     'exited terminals must stop reattaching');
+  const alias = { id: 'ssh-config:demo', name: 'demo', host: 'demo', group: '~/.ssh/config', auth: 'config' };
+  workbench.element.querySelector('#node-refresh-ssh-btn').click();
+  check(sent.at(-1).action === 'state', 'refresh must request live aliases, not import them');
+  deliver({ type: 'node_event', event: 'state', data: { nodes: [alias] } });
+  const aliasRow = () => workbench.sidebarListEl.querySelector('[data-node-id="ssh-config:demo"]');
+  check(!aliasRow().querySelector('.node-item-delete-btn'), 'aliases have no delete action');
+  aliasRow().click();
+  await frameReady();
+  const shell = workbench.remoteTerminals.get(alias.id)?.[0];
+  check(shell && workbench.headerTargetEl.textContent === 'ssh demo' && !workbench.editBtn.offsetWidth, 'click opens the alias with no profile editor');
+  aliasRow().click();
+  await frameReady();
+  check(sent.filter(m => m.nodeId === alias.id && m.action === 'terminal_open').length === 1, 'selecting an existing shell must reuse it');
+  workbench.switchSubTab('sftp');
+  check(sent.at(-1).action === 'list' && sent.at(-1).nodeId === alias.id, 'files must use the same alias without a direct key scan');
+  reply(sent.at(-1), listing);
+  workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
+  reply(sent.at(-1), { path: '/demo/example.txt', text: 'native', target: 'settings-digest' });
+  page.querySelector('#sftp-edit-save').click();
+  check(sent.at(-1).payload.target === 'settings-digest', 'return the original effective OpenSSH target');
+  reply(sent.at(-1), { success: true });
+  deliver({ type: 'node_event', event: 'state', data: { nodes: [] } });
+  check(shell.container.isConnected && workbench.element.querySelector('#node-add-term-btn').disabled, 'removing an alias must not kill the existing shell or allow new ones');
+  workbench.disconnectBtn.click();
+  check(!shell.container.isConnected && !aliasRow(), 'closing the last orphaned shell removes the alias');
   workbench.close();
 
   focusOutside();

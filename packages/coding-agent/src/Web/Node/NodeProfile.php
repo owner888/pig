@@ -22,7 +22,7 @@ final class NodeProfile
         public readonly string $host = '127.0.0.1',
         public readonly int $port = 22,
         public readonly string $username = 'root',
-        public readonly string $auth = 'key', // 'password' | 'key' | 'agent'
+        public readonly string $auth = 'key', // 'password' | 'key' | 'agent'; 'config' only for discovered aliases
         public readonly ?string $keyPath = null,
         public readonly string $defaultDir = '/',
         public ?string $fingerprint = null,

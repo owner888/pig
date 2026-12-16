@@ -18,7 +18,6 @@ import { bindTerminalSession } from "../terminal-session.js";
 export class NodeWorkbench {
   constructor() {
     this.nodes = [];
-    this.sources = [];
     this.selectedNodeId = null;
     this.pendingConnect = null;
     this.activeSubTab = "terminal"; // "terminal" | "sftp"
@@ -59,7 +58,7 @@ export class NodeWorkbench {
             <div class="node-empty-hint" data-i18n="loading">Loading...</div>
           </div>
           <div class="node-sidebar-footer">
-            <button class="node-import-btn" id="node-import-ssh-btn" data-i18n="node_import_ssh">从 ~/.ssh/config 导入</button>
+            <button class="node-import-btn" id="node-refresh-ssh-btn" data-i18n="node_refresh_ssh">刷新 ~/.ssh/config</button>
           </div>
         </div>
 
@@ -151,10 +150,10 @@ export class NodeWorkbench {
     this.element.querySelector(".node-add-btn").addEventListener("click", () => this.showEditModal());
     this.editBtn.addEventListener("click", () => {
       const node = this.nodes.find((n) => n.id === this.selectedNodeId);
-      if (node) this.showEditModal(node);
+      if (node && node.auth !== "config") this.showEditModal(node);
     });
 
-    this.element.querySelector("#node-import-ssh-btn").addEventListener("click", () => this.importSshConfig());
+    this.element.querySelector("#node-refresh-ssh-btn").addEventListener("click", () => this.requestState());
 
     this.searchInput.addEventListener("input", () => this.renderSidebar());
 
@@ -202,6 +201,14 @@ export class NodeWorkbench {
 
   connectNode(forFiles = false) {
     if (!network.isOpen() || !this.selectedNodeId || this.pendingConnect) return;
+    const node = this.nodes.find(n => n.id === this.selectedNodeId);
+    if (!node || node.removed) return;
+    if (node.auth === "config") {
+      // Only OpenSSH can check this host, possibly through a jump host.
+      if (forFiles) this.browseRemoteDir(this.currentRemotePath);
+      else this.openRemoteTerminal(node.id);
+      return;
+    }
     const requestId = "req-" + Math.random().toString(36).slice(2);
     this.pendingConnect = { requestId, forFiles };
     network.send({ type: "node_request", action: "connect", requestId, nodeId: this.selectedNodeId });
@@ -226,16 +233,24 @@ export class NodeWorkbench {
 
   handleNodeEvent(msg) {
     if (msg.event === "state") {
-      const nodes = Array.isArray(msg.data?.nodes) ? msg.data.nodes : [];
+      const nodes = Array.isArray(msg.data?.nodes) ? [...msg.data.nodes] : [];
       for (const old of this.nodes) {
         const node = nodes.find(n => n.id === old.id);
+        // Refreshing a config file must not kill a job on a now-removed alias.
+        if (!node && old.auth === "config" && this.hasLiveTerminal(old.id)) {
+          nodes.push({ ...old, removed: true });
+          if (this.selectedNodeId === old.id) {
+            this.fileRequest = null;
+            this.switchSubTab("terminal");
+          }
+          continue;
+        }
         if (!node || node.host !== old.host || node.port !== old.port || node.username !== old.username) {
           this.disconnectNode(old.id);
           if (this.selectedNodeId === old.id) this.selectNode(null);
         }
       }
       this.nodes = nodes;
-      this.sources = Array.isArray(msg.data?.sources) ? msg.data.sources : [];
       this.renderSidebar();
       if (this.selectedNodeId) this.updateHeader(this.selectedNodeId);
       return;
@@ -273,7 +288,7 @@ export class NodeWorkbench {
         this.sftpPathInput.value = this.currentRemotePath;
         this.renderSftpFiles();
       } else {
-        this.showFileEditor(msg.nodeId, msg.data.path, msg.data.text);
+        this.showFileEditor(msg.nodeId, msg.data.path, msg.data.text, msg.data.target);
       }
     } else if (msg.action === "write" && this.pendingSave?.requestId === msg.requestId && msg.nodeId === this.pendingSave.nodeId) {
       this.finishSave(true);
@@ -318,7 +333,7 @@ export class NodeWorkbench {
     }
 
     // Group nodes
-    const groups = {};
+    const groups = Object.create(null);
     for (const node of filtered) {
       const g = node.group || "Default";
       groups[g] = groups[g] || [];
@@ -336,9 +351,9 @@ export class NodeWorkbench {
             <div class="node-item-status ${isConnected ? "connected" : ""}"></div>
             <div class="node-item-content">
               <div class="node-item-name">${escapeHtml(node.name)}</div>
-              <div class="node-item-target">${escapeHtml(node.username)}@${escapeHtml(node.host)}:${node.port}</div>
+              <div class="node-item-target">${escapeHtml(this.nodeTarget(node))}</div>
             </div>
-            <button class="node-item-delete-btn" data-delete-id="${escapeHtml(node.id)}" title="${escapeHtml(t("delete"))}">×</button>
+            ${node.auth === "config" ? "" : `<button class="node-item-delete-btn" data-delete-id="${escapeHtml(node.id)}" title="${escapeHtml(t("delete"))}">×</button>`}
           </div>
         `;
       }
@@ -350,7 +365,11 @@ export class NodeWorkbench {
       el.addEventListener("click", (e) => {
         if (e.target.closest(".node-item-delete-btn")) return;
         const id = el.getAttribute("data-node-id");
-        if (id) this.selectNode(id);
+        if (!id) return;
+        this.selectNode(id);
+        if (this.activeSubTab === "terminal" && this.nodes.find(n => n.id === id)?.auth === "config" && !this.hasLiveTerminal(id)) {
+          this.connectNode();
+        }
       });
     });
 
@@ -387,12 +406,22 @@ export class NodeWorkbench {
     this.switchSubTab(this.activeSubTab);
   }
 
+  nodeTarget(node) {
+    if (node.removed) return t("node_alias_removed");
+    if (node.auth === "config") return `ssh ${node.name}`;
+    return `${node.username}@${node.host}:${node.port}`;
+  }
+
   updateHeader(id) {
     const node = this.nodes.find((n) => n.id === id);
     if (!node) return;
 
     this.headerNameEl.textContent = node.name;
-    this.headerTargetEl.textContent = `${node.username}@${node.host}:${node.port}`;
+    this.headerTargetEl.textContent = this.nodeTarget(node);
+    this.editBtn.style.display = node.auth === "config" ? "none" : "";
+    this.connectBtn.disabled = !!node.removed;
+    this.element.querySelector("#node-add-term-btn").disabled = !!node.removed;
+    this.subtabsBar.querySelector('[data-subtab="sftp"]').disabled = !!node.removed;
 
     const isConnected = this.hasLiveTerminal(id);
     const reconnecting = this.remoteTerminals.get(id)?.some(tab => tab.reconnecting);
@@ -400,7 +429,11 @@ export class NodeWorkbench {
     this.statusBadgeEl.textContent = t(reconnecting ? "disconnected" : isConnected ? "node_connected" : "node_disconnected");
     this.statusBadgeEl.className = "node-badge " + (isConnected ? "connected" : "");
 
-    if (node.fingerprint) {
+    if (node.auth === "config") {
+      this.fpBadgeEl.style.display = "inline-flex";
+      this.fpBadgeEl.textContent = "OpenSSH";
+      this.fpBadgeEl.title = t("node_config_trust");
+    } else if (node.fingerprint) {
       this.fpBadgeEl.style.display = "inline-block";
       this.fpBadgeEl.textContent = "🔒 " + (node.fingerprint.length > 20 ? node.fingerprint.slice(0, 18) + "…" : node.fingerprint);
       this.fpBadgeEl.title = node.fingerprint;
@@ -460,7 +493,8 @@ export class NodeWorkbench {
     }
 
     const current = this.nodes.find(n => n.id === nodeId);
-    if (!network.isOpen() || !this.isOpen || this.selectedNodeId !== nodeId || !node || !current ||
+    if (!network.isOpen() || !this.isOpen || this.activeSubTab !== "terminal" || this.selectedNodeId !== nodeId ||
+        !node || !current || current.removed ||
         current.host !== node.host || current.port !== node.port || current.username !== node.username) return;
     const termId = "ssh-" + Math.random().toString(36).slice(2, 9);
     const container = document.createElement("div");
@@ -508,6 +542,10 @@ export class NodeWorkbench {
     if (!tabs.length) {
       this.remoteTerminals.delete(nodeId);
       this.activeTerminalIds.delete(nodeId);
+      if (this.nodes.find(n => n.id === nodeId)?.removed) {
+        this.nodes = this.nodes.filter(n => n.id !== nodeId);
+        if (this.selectedNodeId === nodeId) this.selectNode(null);
+      }
     } else if (this.activeTerminalIds.get(nodeId) === tab.id) {
       this.activeTerminalIds.set(nodeId, (tabs[index] || tabs[index - 1]).id);
     }
@@ -644,7 +682,7 @@ export class NodeWorkbench {
     else modal.querySelectorAll("button, textarea").forEach(el => el.disabled = false);
   }
 
-  showFileEditor(nodeId, path, text) {
+  showFileEditor(nodeId, path, text, target) {
     const source = this.nodes.find(n => n.id === nodeId);
     if (!source) return;
     const modal = document.createElement("div");
@@ -672,7 +710,7 @@ export class NodeWorkbench {
 
     modal.querySelector("#sftp-edit-save").addEventListener("click", () => {
       const node = this.nodes.find(n => n.id === nodeId);
-      if (nodeId !== this.selectedNodeId || !node || node.host !== source.host ||
+      if (nodeId !== this.selectedNodeId || !node || node.removed || node.host !== source.host ||
           node.port !== source.port || node.username !== source.username) {
         alert(t("node_target_changed"));
         return;
@@ -686,7 +724,7 @@ export class NodeWorkbench {
       modal.querySelectorAll("button, textarea").forEach(el => el.disabled = true);
       network.send({
         type: "node_request", action: "write", requestId, nodeId,
-        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target: [source.username, source.host, source.port] },
+        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target },
       });
     });
   }
@@ -850,36 +888,5 @@ export class NodeWorkbench {
 
       modal.remove();
     });
-  }
-
-  importSshConfig() {
-    if (!this.sources.length) {
-      alert("未检测到 ~/.ssh/config 来源");
-      return;
-    }
-
-    let importedCount = 0;
-    for (const s of this.sources) {
-      if (s.name && s.host) {
-        network.send({
-          type: "node_request",
-          action: "save",
-          requestId: "import-" + s.name,
-          payload: {
-            name: s.name,
-            group: "OpenSSH",
-            host: s.host,
-            port: s.port || 22,
-            username: s.username || "root",
-            auth: s.keyPath ? "key" : "agent",
-            keyPath: s.keyPath,
-            defaultDir: "/",
-          },
-        });
-        importedCount++;
-      }
-    }
-
-    alert(t("node_imported", { count: importedCount }));
   }
 }

@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.86] - 2026-12-16
+
+### Changed
+
+- Open SSH config aliases directly in the Web workbench instead of importing copies, so terminals and remote files follow the system's identity, agent and jump-host settings. Require a trusted destination key and reject file saves if effective SSH settings have changed.
+
+### Fixed
+
+- Show remote files with extended attributes or ACLs instead of skipping their directory entries.
+- Send errors through the WebSocket connection so a failed request does not leave the browser waiting for a reply.
+
 ## [2.0.85] - 2026-12-16
 
 ### Changed

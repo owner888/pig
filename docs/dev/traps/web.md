@@ -684,8 +684,7 @@ File operations could go straight to SSH without even that scan. `NodeManager::c
 offers an actual key for confirmation, or matches an existing fingerprint among the returned
 keys. Only the server's pending offer can be trusted. Both terminal and file operations use
 `buildSshCommand()` with that pinned public key, strict checking and no shared master.
-Importing `~/.ssh/config` used to point every alias at the same mutable array. Write to
-`$hosts[$alias]` instead; a wildcard block must not modify the last concrete host.
+This pinning path is for manual profiles. A live config alias uses OpenSSH’s own strict host verification.
 
 ## EOF can mean a partial remote save
 
@@ -710,3 +709,27 @@ Tests: `WebModeTest`, `WebLoginTest`, `PtyTest::testDetachedShellsExpireUnlessTh
 Markdown and tool output insert buttons after the page loads. Keep their handlers out of the
 generated HTML. `app.js` delegates clicks in capture phase so copying a command does not also
 toggle the tool header. Regression: `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## An SSH config alias is not a copied profile
+
+Copying `HostName`, `Port` and `User` lost the alias used to match `IdentityFile`, `ProxyJump`
+and conditional settings. Direct key scans also miss hosts reachable only via a jump host.
+List literal names without invoking `ssh -G` (even that may run `Match exec`). Resolve a
+reserved `ssh-config:` id only from the current files. Pass the original alias to OpenSSH
+with strict host checking for both shells and files. An alias can change while editing:
+compare a digest of `ssh -G` at read and save, not just the alias, and keep the editor on error.
+
+Tests: `NodeManagerTest`, `WebNodeHttpTest`, `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## A macOS directory looked empty over SSH
+
+`ls -l` can append `@`, `+` or `.` to the ten mode characters. Ignoring every such line
+hid the entire test directory. `NodeManager::listRemoteDir()` accepts these markers and
+uses the C locale and numeric owners for predictable fields. Test: `NodeManagerTest`.
+
+## An exception reading config left a WebSocket waiting forever
+
+On PHP 8.6, `SplFileObject` iteration returned `false` at EOF after a trailing newline.
+`SshConfig` must not pass it to `preg_match()`. The WebSocket error paths then failed
+again by calling a nonexistent `Websocket::send()`. Send arrays on the connection;
+the protocol only encodes them. Regression: `WebNodeHttpTest` uses a newline-ended config.
