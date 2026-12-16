@@ -20,6 +20,11 @@ const enter = (options = {}) => page.activeElement.dispatchEvent(new win.Keyboar
 }));
 
 try {
+  const load = path => win.eval(`import(${JSON.stringify(new URL(`assets/js/${path}`, page.baseURI).href)})`);
+  const { network } = await load('network.js');
+  const sent = [];
+  network.isOpen = () => true;
+  network.send = message => sent.push(message);
   const focusOutside = () => {
     win.focus();
     page.activeElement.blur();
@@ -32,6 +37,8 @@ try {
   check(first, 'the first terminal did not load');
   const current = await drawer.createTab();
   check(current, 'the second terminal did not load');
+  await frameReady();
+  await Promise.all(drawer.element.getAnimations().map(animation => animation.finished));
   await frameReady();
   const received = [];
   current.term.onData(data => received.push(data));
@@ -63,10 +70,11 @@ try {
   term.options.smoothScrollDuration = 0;
   const write = data => new Promise(resolve => term.write(data, resolve));
   await write(Array.from({ length: 100 }, (_, i) => `line ${i}\r\n`).join(''));
-  await frameReady();
+  // xterm synchronizes its viewport with the new buffer on a later animation frame.
+  for (let i = 0; i < 8 && term.buffer.active.viewportY !== term.buffer.active.baseY; i++) await frameReady();
   const bottom = term.buffer.active.baseY;
   const position = () => term.buffer.active.viewportY;
-  check(bottom > 0 && position() === bottom, 'test output did not fill the scrollback');
+  check(bottom > 0 && position() === bottom, `test output did not fill the scrollback (${term.cols}x${term.rows}, ${position()}/${bottom})`);
   const wheel = deltaY => {
     const event = new win.WheelEvent('wheel', { deltaY, view: win, bubbles: true, cancelable: true });
     // xterm 6 prefers this legacy value, which synthetic Chrome events otherwise leave at zero.
@@ -102,10 +110,6 @@ try {
   check(!swipe(50, 200) && received.length === 1, 'touch must not send input to a full-screen program');
   await write('\x1b[?1049l');
 
-  const load = path => win.eval(`import(${JSON.stringify(new URL(`assets/js/${path}`, page.baseURI).href)})`);
-  const { network } = await load('network.js');
-  const sent = [];
-  network.send = message => sent.push(message);
   const deliver = message => { for (const listener of network.messageListeners) listener(message); };
   const reconnect = () => { for (const listener of network.openListeners) listener(); };
   deliver({ type: 'terminal_output', terminalId: current.id, data: 'hello 你', offset: 9 });
@@ -118,6 +122,7 @@ try {
   workbench.open();
   deliver({ type: 'node_event', event: 'state', data: { nodes: [
     { id: 'fixture-node', name: 'Fixture', host: 'localhost', username: 'dev', port: 22 },
+    { id: 'other', name: 'Other', host: 'other.example', username: 'dev', port: 22, defaultDir: '/other' },
   ] } });
   workbench.selectNode('fixture-node');
   await workbench.openRemoteTerminal('fixture-node');
@@ -126,9 +131,77 @@ try {
   deliver({ type: 'terminal_output', terminalId: remote.id, data: 'SSH output', offset: 10 });
   await new Promise(resolve => remote.term.write('', resolve));
   check(remote.term.buffer.active.getLine(0).translateToString(true) === 'SSH output', 'the SSH tab must display PTY output');
+  const a = 'fixture-node';
+  const b = 'other';
+  const reply = (request, data) => deliver({ type: 'node_event', event: 'result', action: request.action,
+    nodeId: request.nodeId, requestId: request.requestId, data });
+  remote.term.focus();
+  workbench.selectNode(b);
+  await frameReady();
+  check(!remote.container.offsetHeight && !remote.container.contains(page.activeElement), 'B must not display or focus A');
+  workbench.selectNode(a);
+  workbench.switchSubTab('sftp');
+  const listing = { path: '/demo', entries: [{ name: 'example.txt', type: 'file', size: 3 }] };
+  reply(sent.at(-1), listing);
+  workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
+  const readA = sent.at(-1);
+  workbench.selectNode(b);
+  const listB = sent.at(-1);
+  check(listB.nodeId === b && listB.payload.path === '/other' && !workbench.sftpFileListEl.querySelector('tr'), 'B must load its own directory');
+  reply(readA, { path: '/demo/example.txt', text: 'from A' });
+  check(!page.querySelector('#sftp-edit-save'), 'a late read from A must not open an editor under B');
+  workbench.browseRemoteDir('/latest');
+  reply(sent.at(-1), { ...listing, path: '/latest' });
+  reply(listB, { path: '/other', entries: [] });
+  check(workbench.currentRemotePath === '/latest', 'a stale listing must not overwrite newer navigation');
+  workbench.sftpFileListEl.querySelector('.node-sftp-row').click();
+  reply(sent.at(-1), { path: '/latest/example.txt', text: 'from B' });
+  const save = page.querySelector('#sftp-edit-save');
+  const alerts = [];
+  win.alert = text => alerts.push(text);
+  workbench.selectNode(a);
+  save.click();
+  check(alerts.length === 1 && sent.at(-1).action !== 'write', 'do not save after switching nodes');
+  workbench.selectNode(b);
+  save.click();
+  check(sent.at(-1).action === 'write' && sent.at(-1).nodeId === b && sent.at(-1).payload.text === 'from B', 'save to the original node');
+
+  const saveRequest = sent.at(-1);
+  check(saveRequest.payload.target.join(':') === 'dev:other.example:22', 'pin the original host, user and port');
+  deliver({ type: 'node_event', event: 'failure', requestId: saveRequest.requestId, action: 'write', message: 'fixture failure' });
+  check(save.isConnected && !save.disabled, 'a failed save must leave the text available');
+  save.click();
+  reply(sent.at(-1), { success: true });
+  check(!save.isConnected, 'close the editor only after a successful save');
+  workbench.switchSubTab('terminal');
+  await workbench.openRemoteTerminal(b);
+  await frameReady();
+  const other = workbench.remoteTerminals.get(b)[0];
+  await workbench.openRemoteTerminal(b);
+  await frameReady();
+  const extra = workbench.remoteTerminals.get(b)[1];
+  workbench.element.querySelector('.web-term-tab').click();
+  await frameReady();
+  check(other.container.offsetHeight && !extra.container.offsetHeight && !remote.container.offsetHeight, 'only the chosen SSH tab is visible');
+  workbench.element.querySelector('.web-term-tab.active .web-term-tab-close').click();
+  await frameReady();
+  check(!other.container.isConnected && extra.container.offsetHeight, 'closing the selected tab must reveal its neighbor');
+  workbench.disconnectBtn.click();
+  check(!extra.container.isConnected && [other, extra].every(tab => sent.some(m => m.type === 'terminal_kill' && m.terminalId === tab.id)), 'disconnect must terminate SSH tabs');
+  check(!sent.some(m => m.type === 'terminal_kill' && m.terminalId === remote.id), 'disconnecting B must leave A alone');
+  workbench.selectNode(a);
+  await frameReady();
   sent.length = 0;
+  network.isOpen = () => false;
+  for (const listener of network.closeListeners) listener();
+  check(remote.term.options.disableStdin && current.term.options.disableStdin, 'disable input while disconnected');
+  drawer.sendInput('offline');
+  network.isOpen = () => true;
   reconnect();
-  check(sent.some(m => m.type === 'terminal_attach' && m.terminalId === remote.id && m.offset === 10), 'the SSH tab must resume too');
+  check(!sent.some(m => m.type === 'terminal_input' || [other.id, extra.id].includes(m.terminalId)), 'offline input and closed tabs must not be replayed');
+  check(sent.some(m => m.type === 'terminal_attach' && m.terminalId === remote.id && m.offset === 10 && m.cols === remote.term.cols && m.rows === remote.term.rows), 'resume SSH with current size');
+  deliver({ type: 'terminal_output', terminalId: remote.id, data: '', offset: 10, reset: false });
+  check(!remote.term.options.disableStdin, 'resume input after reattachment');
   deliver({ type: 'terminal_exit', terminalId: remote.id, exitCode: 42 });
   deliver({ type: 'terminal_exit', terminalId: current.id, exitCode: null });
   sent.length = 0;

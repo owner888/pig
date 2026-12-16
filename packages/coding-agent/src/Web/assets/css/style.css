@@ -3340,6 +3340,15 @@
       display: flex;
       gap: 6px;
     }
+    .node-subtabs-right {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    .node-subtabs-right .node-subtab-add-term {
+      flex-shrink: 0;
+    }
     .node-subtab-btn {
       background: transparent;
       border: none;

@@ -286,8 +286,12 @@ export class SharedNetwork {
     this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, 10000);
   }
 
+  isOpen() {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
   send(obj) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.isOpen()) {
       this.ws.send(JSON.stringify(obj));
     }
   }

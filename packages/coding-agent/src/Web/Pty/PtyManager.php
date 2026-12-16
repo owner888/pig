@@ -11,7 +11,7 @@ use Closure;
  *
  * Owned per conversation/client or shared across web sessions.
  * Matches upstream pi-web-ui terminal management semantics:
- * - Cap of 16 live terminals per manager
+ * - Cap of 16 terminals including retained history; never evict a live shell
  * - Reconnect / tab switch scrollback re-emission
  * - Clean disposal on session teardown
  */
@@ -25,10 +25,12 @@ final class PtyManager
     /**
      * @param Closure(string $terminalId, string $data): void $onOutput
      * @param Closure(string $terminalId, ?int $exitCode): void $onExit
+     * @param Closure(string $terminalId): void $onRemove
      */
     public function __construct(
         private readonly ?Closure $onOutput = null,
         private readonly ?Closure $onExit = null,
+        private readonly ?Closure $onRemove = null,
     ) {
     }
 
@@ -50,19 +52,11 @@ final class PtyManager
             unset($this->terminals[$id]);
         }
 
-        // Enforce maximum live terminals
-        $runningCount = 0;
-        foreach ($this->terminals as $term) {
-            if ($term->isRunning()) {
-                $runningCount++;
-            }
-        }
-
-        if ($runningCount >= self::MAX_TERMINALS) {
-            // Prune oldest stopped terminal
-            foreach ($this->terminals as $tid => $term) {
+        // Stopped shells still hold their replay window. Make room in creation order.
+        if (count($this->terminals) >= self::MAX_TERMINALS) {
+            foreach ($this->terminals as $term) {
                 if (!$term->isRunning()) {
-                    unset($this->terminals[$tid]);
+                    $this->kill($term->id);
                     break;
                 }
             }
@@ -79,16 +73,8 @@ final class PtyManager
             $cols,
             $rows,
             $command,
-            onOutput: function (string $tid, string $data): void {
-                if ($this->onOutput !== null) {
-                    ($this->onOutput)($tid, $data);
-                }
-            },
-            onExit: function (string $tid, ?int $code): void {
-                if ($this->onExit !== null) {
-                    ($this->onExit)($tid, $code);
-                }
-            },
+            onOutput: $this->onOutput,
+            onExit: $this->onExit,
         );
 
         $this->terminals[$id] = $process;
@@ -111,6 +97,9 @@ final class PtyManager
         if (isset($this->terminals[$id])) {
             $this->terminals[$id]->kill();
             unset($this->terminals[$id]);
+            if ($this->onRemove !== null) {
+                ($this->onRemove)($id);
+            }
         }
     }
 
@@ -141,8 +130,7 @@ final class PtyManager
     public function dispose(): void
     {
         foreach ($this->terminals as $t) {
-            $t->kill();
+            $this->kill($t->id);
         }
-        $this->terminals = [];
     }
 }

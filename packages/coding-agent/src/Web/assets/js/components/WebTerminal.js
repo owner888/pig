@@ -147,6 +147,7 @@ export class WebTerminal {
       this.loadingTab = false;
     }
 
+    if (!network.isOpen()) return;
     const id = "term-" + Math.random().toString(36).slice(2, 9);
     const tabName = name || `Term ${this.tabCounter++}`;
     const targetCwd = this.getActiveCwd() || this.cwd || "/";
@@ -215,6 +216,7 @@ export class WebTerminal {
 
     // Initial spawn on backend
     requestAnimationFrame(() => {
+      if (!this.tabs.includes(tab) || tab.reconnecting || tab.exited) return;
       try {
         fit.fit();
       } catch (e) {}
@@ -253,6 +255,7 @@ export class WebTerminal {
     this.renderTabs();
 
     requestAnimationFrame(() => {
+      if (tab.id !== this.activeTabId || !this.isOpen) return;
       try {
         tab.fit.fit();
         network.send({
@@ -275,6 +278,7 @@ export class WebTerminal {
     if (index === -1) return;
 
     const tab = this.tabs[index];
+    if (!tab.exited && !network.isOpen()) return;
     network.send({ type: "terminal_kill", terminalId: id });
 
     tab.detach();
@@ -302,13 +306,16 @@ export class WebTerminal {
       const tabEl = document.createElement("div");
       tabEl.className = "web-term-tab" + (t.id === this.activeTabId ? " active" : "");
       tabEl.innerHTML = `
-        <span class="web-term-tab-name">${t.name}</span>
+        <span class="web-term-tab-name">${escapeHtml(t.name)}</span>
         ${t.exited ? `<span class="web-term-tab-status">[exit]</span>` : ""}
+        ${t.reconnecting ? `<span class="web-term-tab-status">${escapeHtml(__t("disconnected"))}</span>` : ""}
         <button class="web-term-tab-close" title="${escapeHtml(__t("close"))}">×</button>
       `;
 
       tabEl.addEventListener("click", () => this.switchTab(t.id));
-      tabEl.querySelector(".web-term-tab-close").addEventListener("click", (e) => this.closeTab(t.id, e));
+      const close = tabEl.querySelector(".web-term-tab-close");
+      close.disabled = !!t.reconnecting;
+      close.addEventListener("click", (e) => this.closeTab(t.id, e));
 
       this.tabsListEl.appendChild(tabEl);
     }
@@ -343,7 +350,7 @@ export class WebTerminal {
 
   focusFromEnter() {
     const tab = this.tabs.find((t) => t.id === this.activeTabId);
-    if (!tab || tab.exited) return false;
+    if (!tab || tab.exited || tab.reconnecting) return false;
 
     // Holding the Enter that restored focus must not run a command in the shell.
     this.blockEnterRepeat = true;
@@ -353,7 +360,7 @@ export class WebTerminal {
 
   sendInput(data) {
     const tab = this.tabs.find((t) => t.id === this.activeTabId);
-    if (!tab || tab.exited) return;
+    if (!tab || tab.exited || tab.reconnecting) return;
     network.send({
       type: "terminal_input",
       terminalId: tab.id,

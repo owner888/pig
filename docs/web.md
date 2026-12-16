@@ -136,7 +136,7 @@ Click the **`[中 / EN]`** button in the top-right header to bring up the center
 Click the top-right **`Terminal`** button or press <code>Ctrl+`</code> (or <code>Cmd+`</code> on macOS) anywhere on the page to slide out a full-featured multi-tab terminal drawer:
 - **True Unix PTY Support**: Driven by PHP's native pseudo-terminal engine with non-blocking micro-batching, providing full support for `vim`, `nvim`, `nano`, `htop`, `tmux`, and `less`.
 - **Concurrent Terminals**: Click the **`+`** button on the tab bar to open multiple concurrent terminal tabs with individual renaming and closing.
-- **Reconnect**: After a network interruption, the terminal reconnects to the same running shell and shows missed output still retained on the server. If the shell has ended, it says so instead of starting another one. The SSH terminal also resumes this way.
+- **Reconnect**: After a network interruption, the terminal reconnects to the same running shell and shows missed output still retained on the server. If the shell has ended, it says so instead of starting another one. The SSH terminal also resumes this way. Input is disabled while reconnecting and is never replayed. The server keeps up to 16 terminals including recent exit history, evicting stopped terminals first.
 - **Native Terminal Feel**: Automatic copy-on-select, right-click/hotkey paste, and dynamic resize adaptation (`SIGWINCH`). With the drawer open and no control focused, **Enter** restores focus to the active terminal without sending a keystroke to the shell. On a touchscreen, swipe up or down to review shell output.
 
 ### 8. SSH Remote Node Workbench & SFTP File Explorer (`NodeWorkbench`)
@@ -144,8 +144,8 @@ Click the top-right **`🖥️ Nodes`** button to open the full-featured SSH and
 - **Node Asset Inventory**: Grouped tree view on the left for managing servers, with search, add, edit, and delete capabilities; passwords and passphrases are stored in encrypted isolation.
 - **One-Click `~/.ssh/config` Discovery**: Automatically scans local OpenSSH configurations to import existing production servers and bastion hosts.
 - **Host Key Fingerprint Verification (SHA-256)**: Prompts for trust on unknown host keys or key changes to prevent man-in-the-middle (MITM) attacks.
-- **Remote SSH Terminal**: Direct interactive terminal streaming via `ssh -tt` in a backend PTY process for remote shell tasks. Swiping on a touchscreen scrolls shell output here too.
-- **Online SFTP File Explorer & Editor**: Visual file tree navigation with directory traversal, file viewing, and online editing/saving (capped at 512 KiB per file).
+- **Remote SSH Terminal**: Use **+** to open another SSH tab, select a tab to switch, or **×** to close it. **Disconnect** ends all SSH tabs for the selected node in this workbench. Hiding the workbench or switching nodes keeps running shells alive. The status shows whether the SSH process is running, not whether login has succeeded. Swipe on a touchscreen to scroll history.
+- **SFTP file explorer and editor**: Browse and edit files up to 512 KiB each. Switching nodes clears the old listing. The editor saves only to the original node and stays open if saving fails. If the connection drops during a save, check the remote file before retrying.
 
 ### 9. Scheduled Tasks
 Click the **`Scheduled`** button at the top of the left sidebar to open the scheduled task manager:

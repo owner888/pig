@@ -479,6 +479,7 @@ final class Process
         ?string $cwd,
         ?AbortSignal $signal,
         Closure $onChunk,
+        ?string $input = null,
     ): array {
         if ($signal?->aborted() ?? false) {
             return [self::STOPPED, true, null];
@@ -491,7 +492,11 @@ final class Process
         });
 
         try {
-            $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
+            $descriptors = [1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+            if ($input !== null) {
+                $descriptors[0] = ['pipe', 'r'];
+            }
+            $process = proc_open($command, $descriptors, $pipes, $cwd);
         } finally {
             restore_error_handler();
         }
@@ -500,7 +505,7 @@ final class Process
             return [self::STOPPED, true, $launchError ?? 'Could not start the command.'];
         }
 
-        $open = 2;
+        $open = count($pipes);
         $watchers = [];
         $finished = new Deferred();
 
@@ -541,6 +546,31 @@ final class Process
                 $finished->complete(null);
             }
         };
+
+        // Feed stdin alongside both readers. A slow SSH upload must not stall every Web socket.
+        if ($input === '') {
+            $close(0);
+        } elseif ($input !== null) {
+            stream_set_blocking($pipes[0], false);
+            $offset = 0;
+            $watchers[0] = Loop::get()->onWritable($pipes[0], static function () use (&$pipes, $input, &$offset, $close, $kill): void {
+                // A child that closes stdin early gives EPIPE, even if it exits successfully.
+                set_error_handler(static fn (): bool => true);
+                try {
+                    $written = fwrite($pipes[0], substr($input, $offset, self::READ_CHUNK));
+                } finally {
+                    restore_error_handler();
+                }
+                if ($written === false) {
+                    $kill();
+                    return;
+                }
+                $offset += $written;
+                if ($offset === strlen($input)) {
+                    $close(0);
+                }
+            });
+        }
 
         // After `$kill`, because a closure captures by value: a reader armed before it existed
         // would hold null, and a line asking to stop would call nothing.
@@ -741,6 +771,20 @@ final class Process
         } finally {
             restore_error_handler();
         }
+    }
+
+    /** @param list<string> $command */
+    public static function feedAsync(array $command, string $input, float $timeout): bool
+    {
+        if ($command === []) {
+            throw new TuiError('Process::feedAsync() needs a command');
+        }
+        if (Fiber::getCurrent() === null) {
+            return self::feed($command, $input, $timeout);
+        }
+
+        [$exit, $stopped] = self::pump($command, $timeout, null, null, static fn (): bool => true, $input);
+        return !$stopped && $exit === 0;
     }
 
     /**

@@ -181,6 +181,21 @@ final class ProcessTest extends TestCase
         $this->assertSame("said this first\n", $stdout);
     }
 
+    public function testSlowStdinDoesNotBlockTheLoopOrLoseBytes(): void
+    {
+        Async::run(function (): void {
+            $ticked = false;
+            Loop::get()->delay(0.02, static function () use (&$ticked): void {
+                $ticked = true;
+            });
+            $reader = 'usleep(100000); exit(stream_get_contents(STDIN) === str_repeat("x", 524288) ? 0 : 1);';
+            $this->assertTrue(Process::feedAsync([PHP_BINARY, '-r', $reader], str_repeat('x', 524288), 3.0));
+            $this->assertTrue($ticked);
+            $this->assertFalse(Process::feedAsync([PHP_BINARY, '-r', 'exit(0);'], str_repeat('x', 524288), 3.0));
+            $this->assertFalse(Process::feedAsync([PHP_BINARY, '-r', 'sleep(10);'], 'data', 0.1));
+        });
+    }
+
     public function testTheLoopKeepsTurningWhileACommandOutlivesItsOutput(): void
     {
         $ticks = 0;

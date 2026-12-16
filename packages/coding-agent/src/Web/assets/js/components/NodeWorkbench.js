@@ -1,5 +1,5 @@
 import { network } from "../network.js";
-import { autoFocus, escapeHtml, openModal } from "../utils.js";
+import { autoFocus, escapeHtml } from "../utils.js";
 import { t, applyI18n } from "../i18n.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
@@ -20,7 +20,7 @@ export class NodeWorkbench {
     this.nodes = [];
     this.sources = [];
     this.selectedNodeId = null;
-    this.connectedNodeIds = new Set();
+    this.pendingConnect = null;
     this.activeSubTab = "terminal"; // "terminal" | "sftp"
 
     // Remote terminals: nodeId => array of { id, term, fit, container, active }
@@ -30,7 +30,8 @@ export class NodeWorkbench {
     // SFTP state
     this.currentRemotePath = "/";
     this.remoteEntries = [];
-    this.currentEditingFile = null;
+    this.fileRequest = null;
+    this.pendingSave = null;
 
     this.isOpen = false;
     this.initElement();
@@ -85,6 +86,7 @@ export class NodeWorkbench {
               <button class="node-subtab-btn" data-subtab="sftp" data-i18n="node_sftp">SFTP 文件</button>
             </div>
             <div class="node-subtabs-right" id="node-terminal-tabs-ctrl">
+              <div class="web-term-tabs-list"></div>
               <button class="node-subtab-add-term" id="node-add-term-btn" data-i18n-attr="title:node_new_terminal" title="New Terminal">+</button>
             </div>
           </div>
@@ -129,6 +131,7 @@ export class NodeWorkbench {
     this.emptyView = this.element.querySelector("#node-empty-view");
     this.paneTerminal = this.element.querySelector("#node-pane-terminal");
     this.terminalInstancesEl = this.element.querySelector("#node-terminal-instances");
+    this.tabsListEl = this.element.querySelector(".web-term-tabs-list");
     this.paneSftp = this.element.querySelector("#node-pane-sftp");
     this.sftpPathInput = this.element.querySelector("#node-sftp-path-input");
     this.sftpFileListEl = this.element.querySelector("#node-sftp-filelist");
@@ -155,15 +158,8 @@ export class NodeWorkbench {
 
     this.searchInput.addEventListener("input", () => this.renderSidebar());
 
-    this.connectBtn.addEventListener("click", () => {
-      if (!this.selectedNodeId) return;
-      network.send({
-        type: "node_request",
-        action: "connect",
-        requestId: "req-" + Math.random().toString(36).slice(2),
-        nodeId: this.selectedNodeId,
-      });
-    });
+    this.connectBtn.addEventListener("click", () => this.connectNode());
+    this.element.querySelector("#node-add-term-btn").addEventListener("click", () => this.connectNode());
 
     this.disconnectBtn.addEventListener("click", () => {
       if (!this.selectedNodeId) return;
@@ -177,11 +173,10 @@ export class NodeWorkbench {
       });
     });
 
-    this.element.querySelector("#node-add-term-btn").addEventListener("click", () => {
-      if (this.selectedNodeId) {
-        this.openRemoteTerminal(this.selectedNodeId);
-      }
-    });
+    new ResizeObserver(() => {
+      const tab = this.activeTerminal();
+      if (tab && this.terminalInstancesEl.clientWidth) this.fitTerminal(tab);
+    }).observe(this.terminalInstancesEl);
 
     this.element.querySelector("#node-sftp-browse-btn").addEventListener("click", () => {
       this.browseRemoteDir(this.sftpPathInput.value.trim());
@@ -202,16 +197,23 @@ export class NodeWorkbench {
       }
     });
 
-    this.terminalInstancesEl.addEventListener("click", () => {
-      const terms = this.remoteTerminals.get(this.selectedNodeId) || [];
-      const active = terms.find((t) => t.container.style.display === "block") || terms[0];
-      if (active && active.term) {
-        active.term.focus();
-      }
-    });
+    this.terminalInstancesEl.addEventListener("click", () => this.activeTerminal()?.term.focus());
+  }
+
+  connectNode() {
+    if (!network.isOpen() || !this.selectedNodeId || this.pendingConnect) return;
+    this.pendingConnect = "req-" + Math.random().toString(36).slice(2);
+    network.send({ type: "node_request", action: "connect", requestId: this.pendingConnect, nodeId: this.selectedNodeId });
   }
 
   initNetwork() {
+    network.addCloseListener(() => {
+      this.fileRequest = this.pendingConnect = null;
+      this.finishSave(false);
+    });
+    network.addOpenListener(() => {
+      if (this.isOpen || this.remoteTerminals.size) this.requestState();
+    });
     network.addMessageListener((msg) => {
       if (!msg || typeof msg !== "object") return;
 
@@ -223,49 +225,64 @@ export class NodeWorkbench {
 
   handleNodeEvent(msg) {
     if (msg.event === "state") {
-      this.nodes = Array.isArray(msg.data?.nodes) ? msg.data.nodes : [];
+      const nodes = Array.isArray(msg.data?.nodes) ? msg.data.nodes : [];
+      for (const old of this.nodes) {
+        const node = nodes.find(n => n.id === old.id);
+        if (!node || node.host !== old.host || node.port !== old.port || node.username !== old.username) {
+          this.disconnectNode(old.id);
+          if (this.selectedNodeId === old.id) this.selectNode(null);
+        }
+      }
+      this.nodes = nodes;
       this.sources = Array.isArray(msg.data?.sources) ? msg.data.sources : [];
       this.renderSidebar();
-      if (this.selectedNodeId) {
-        this.updateHeader(this.selectedNodeId);
-      }
-      return;
-    }
-
-    if (msg.event === "fingerprint_prompt") {
-      this.showFingerprintPrompt(msg.nodeId, msg.data?.fingerprint);
+      if (this.selectedNodeId) this.updateHeader(this.selectedNodeId);
       return;
     }
 
     if (msg.event === "failure") {
+      if (msg.requestId === this.pendingConnect) this.pendingConnect = null;
+      if (this.pendingSave?.requestId === msg.requestId) this.finishSave(false);
       alert(t("node_ssh_error", { message: msg.message || t("node_operation_failed") }));
       return;
     }
 
-    if (msg.event === "result") {
-      if (msg.action === "connect") {
-        this.connectedNodeIds.add(msg.nodeId);
-        this.updateHeader(msg.nodeId);
-        // Automatically open terminal on connect if none exists
-        if (!this.remoteTerminals.get(msg.nodeId)?.length) {
-          this.openRemoteTerminal(msg.nodeId);
-        }
-      } else if (msg.action === "list") {
-        this.remoteEntries = Array.isArray(msg.data?.entries) ? msg.data.entries : [];
-        this.currentRemotePath = msg.data?.path || this.currentRemotePath;
+    if (msg.event === "fingerprint_prompt" || msg.action === "connect") {
+      if (msg.nodeId !== this.selectedNodeId || msg.requestId !== this.pendingConnect) return;
+      this.pendingConnect = null;
+      if (msg.event === "fingerprint_prompt") this.showFingerprintPrompt(msg.nodeId, msg.data.fingerprint);
+      else if (msg.event === "result") this.openRemoteTerminal(msg.nodeId);
+      return;
+    }
+
+    if (msg.event !== "result") return;
+    if (msg.action === "trust" && msg.requestId === this.pendingConnect && msg.data.nodeId === this.selectedNodeId) {
+      this.pendingConnect = null;
+      this.connectNode();
+    } else if (msg.action === "list" || msg.action === "read") {
+      // Even two visits to the same node can have overlapping requests.
+      if (msg.nodeId !== this.selectedNodeId || msg.requestId !== this.fileRequest) return;
+      this.fileRequest = null;
+      if (msg.action === "list") {
+        this.remoteEntries = msg.data.entries;
+        this.currentRemotePath = msg.data.path;
         this.sftpPathInput.value = this.currentRemotePath;
         this.renderSftpFiles();
-      } else if (msg.action === "read") {
-        this.showFileEditor(msg.data?.path, msg.data?.text);
-      } else if (msg.action === "write") {
-        alert("✓ 文件保存成功 / File saved successfully!");
+      } else {
+        this.showFileEditor(msg.nodeId, msg.data.path, msg.data.text);
       }
+    } else if (msg.action === "write" && this.pendingSave?.requestId === msg.requestId && msg.nodeId === this.pendingSave.nodeId) {
+      this.finishSave(true);
     }
   }
 
   open() {
     this.element.style.display = "flex";
     this.isOpen = true;
+    this.requestState();
+  }
+
+  requestState() {
     network.send({
       type: "node_request",
       action: "state",
@@ -276,6 +293,7 @@ export class NodeWorkbench {
   close() {
     this.element.style.display = "none";
     this.isOpen = false;
+    this.fileRequest = this.pendingConnect = null;
   }
 
   renderSidebar() {
@@ -308,15 +326,15 @@ export class NodeWorkbench {
       html += `<div class="node-group-label">${escapeHtml(groupName)}</div>`;
       for (const node of groupNodes) {
         const isSelected = node.id === this.selectedNodeId;
-        const isConnected = this.connectedNodeIds.has(node.id);
+        const isConnected = this.hasLiveTerminal(node.id);
         html += `
-          <div class="node-item ${isSelected ? "active" : ""}" data-node-id="${node.id}">
+          <div class="node-item ${isSelected ? "active" : ""}" data-node-id="${escapeHtml(node.id)}">
             <div class="node-item-status ${isConnected ? "connected" : ""}"></div>
             <div class="node-item-content">
               <div class="node-item-name">${escapeHtml(node.name)}</div>
               <div class="node-item-target">${escapeHtml(node.username)}@${escapeHtml(node.host)}:${node.port}</div>
             </div>
-            <button class="node-item-delete-btn" data-delete-id="${node.id}" title="${escapeHtml(t("delete"))}">×</button>
+            <button class="node-item-delete-btn" data-delete-id="${escapeHtml(node.id)}" title="${escapeHtml(t("delete"))}">×</button>
           </div>
         `;
       }
@@ -343,27 +361,24 @@ export class NodeWorkbench {
             requestId: "del-" + id,
             nodeId: id,
           });
-          if (this.selectedNodeId === id) {
-            this.selectedNodeId = null;
-            this.emptyView.style.display = "flex";
-            this.contentHeader.style.display = "none";
-            this.subtabsBar.style.display = "none";
-            this.paneTerminal.style.display = "none";
-            this.paneSftp.style.display = "none";
-          }
+          // The state broadcast removes the node after the server accepts the deletion.
         }
       });
     });
   }
 
   selectNode(id) {
+    if (id !== this.selectedNodeId) {
+      this.fileRequest = this.pendingConnect = null;
+      this.remoteEntries = [];
+      this.sftpFileListEl.replaceChildren();
+      this.currentRemotePath = this.nodes.find(n => n.id === id)?.defaultDir || "/";
+      this.sftpPathInput.value = this.currentRemotePath;
+    }
     this.selectedNodeId = id;
-    this.renderSidebar();
-    this.updateHeader(id);
-
-    this.emptyView.style.display = "none";
-    this.contentHeader.style.display = "flex";
-    this.subtabsBar.style.display = "flex";
+    this.emptyView.style.display = id ? "none" : "flex";
+    this.contentHeader.style.display = id ? "flex" : "none";
+    this.subtabsBar.style.display = id ? "flex" : "none";
 
     this.switchSubTab(this.activeSubTab);
   }
@@ -375,8 +390,10 @@ export class NodeWorkbench {
     this.headerNameEl.textContent = node.name;
     this.headerTargetEl.textContent = `${node.username}@${node.host}:${node.port}`;
 
-    const isConnected = this.connectedNodeIds.has(id);
-    this.statusBadgeEl.textContent = t(isConnected ? "node_connected" : "node_disconnected");
+    const isConnected = this.hasLiveTerminal(id);
+    const reconnecting = this.remoteTerminals.get(id)?.some(tab => tab.reconnecting);
+    this.disconnectBtn.disabled = !!reconnecting;
+    this.statusBadgeEl.textContent = t(reconnecting ? "disconnected" : isConnected ? "node_connected" : "node_disconnected");
     this.statusBadgeEl.className = "node-badge " + (isConnected ? "connected" : "");
 
     if (node.fingerprint) {
@@ -392,42 +409,37 @@ export class NodeWorkbench {
   }
 
   disconnectNode(id) {
-    this.connectedNodeIds.delete(id);
-    network.send({
-      type: "node_request",
-      action: "disconnect",
-      requestId: "disc-" + id,
-      nodeId: id,
-    });
-    this.updateHeader(id);
+    if (this.selectedNodeId === id) this.pendingConnect = null;
+    for (const tab of [...(this.remoteTerminals.get(id) || [])]) this.closeTerminal(id, tab);
+  }
+
+  hasLiveTerminal(id) {
+    return this.remoteTerminals.get(id)?.some(tab => !tab.exited);
+  }
+
+  activeTerminal() {
+    const id = this.selectedNodeId;
+    return this.remoteTerminals.get(id)?.find(tab => tab.id === this.activeTerminalIds.get(id));
   }
 
   switchSubTab(tabName) {
     this.activeSubTab = tabName;
-    this.subtabsBar.querySelectorAll(".node-subtab-btn").forEach((btn) => {
+    this.element.querySelectorAll(".node-subtab-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.getAttribute("data-subtab") === tabName);
     });
-
-    if (tabName === "terminal") {
-      this.paneTerminal.style.display = "flex";
-      this.paneSftp.style.display = "none";
-      this.element.querySelector("#node-terminal-tabs-ctrl").style.display = "flex";
-      const termId = this.activeTerminalIds.get(this.selectedNodeId);
-      if (termId) this.focusRemoteTerminal(this.selectedNodeId, termId);
-    } else {
-      this.paneTerminal.style.display = "none";
-      this.paneSftp.style.display = "flex";
-      this.element.querySelector("#node-terminal-tabs-ctrl").style.display = "none";
-      const node = this.nodes.find((n) => n.id === this.selectedNodeId);
-      if (node && this.remoteEntries.length === 0) {
-        this.browseRemoteDir(node.defaultDir || "/");
-      }
-    }
+    const terminal = tabName === "terminal" && this.selectedNodeId;
+    if (terminal) this.fileRequest = null;
+    this.paneTerminal.style.display = terminal ? "flex" : "none";
+    this.paneSftp.style.display = tabName === "sftp" && this.selectedNodeId ? "flex" : "none";
+    this.element.querySelector("#node-terminal-tabs-ctrl").style.display = terminal ? "flex" : "none";
+    this.showTerminal();
+    if (tabName === "sftp" && this.selectedNodeId) this.browseRemoteDir(this.currentRemotePath);
   }
 
   async openRemoteTerminal(nodeId) {
     // xterm on first use (`xterm-loader.js`); one at a time, so a double open is not two tabs.
     if (this.loadingTerminal) return;
+    const node = this.nodes.find(n => n.id === nodeId);
     this.loadingTerminal = true;
     let Terminal, FitAddon;
     try {
@@ -439,6 +451,7 @@ export class NodeWorkbench {
       this.loadingTerminal = false;
     }
 
+    if (!network.isOpen() || !this.isOpen || this.selectedNodeId !== nodeId || !this.nodes.includes(node)) return;
     const termId = "ssh-" + Math.random().toString(36).slice(2, 9);
     const container = document.createElement("div");
     container.className = "node-xterm-instance";
@@ -459,69 +472,101 @@ export class NodeWorkbench {
     term.open(container);
     bindTerminalTouchScroll(term);
 
-    const tObj = { id: termId, term, fit, container, exited: false };
-    bindTerminalSession(tObj);
-    let terms = this.remoteTerminals.get(nodeId);
-    if (!terms) {
-      terms = [];
-      this.remoteTerminals.set(nodeId, terms);
-    }
-    terms.push(tObj);
+    const tab = { id: termId, term, fit, container, exited: false };
+    tab.detach = bindTerminalSession(tab, () => this.renderTerminals());
+    const terms = this.remoteTerminals.get(nodeId) || [];
+    terms.push(tab);
+    this.remoteTerminals.set(nodeId, terms);
     this.activeTerminalIds.set(nodeId, termId);
-
-    // Trigger terminal open on backend
-    requestAnimationFrame(() => {
-      try {
-        fit.fit();
-      } catch (e) {}
-
-      network.send({
-        type: "node_request",
-        action: "terminal_open",
-        requestId: "open-" + termId,
-        nodeId,
-        terminalId: termId,
-        payload: {
-          cols: term.cols || 80,
-          rows: term.rows || 24,
-        },
-      });
+    this.switchSubTab("terminal");
+    fit.fit();
+    network.send({
+      type: "node_request", action: "terminal_open", requestId: "open-" + termId,
+      nodeId, terminalId: termId, payload: { cols: term.cols, rows: term.rows },
     });
-
-    this.focusRemoteTerminal(nodeId, termId);
   }
 
-  focusRemoteTerminal(nodeId, termId) {
-    const terms = this.remoteTerminals.get(nodeId) || [];
-    for (const t of terms) {
-      if (t.id === termId) {
-        t.container.style.display = "block";
-        requestAnimationFrame(() => {
-          try {
-            t.fit.fit();
-            network.send({
-              type: "terminal_resize",
-              terminalId: t.id,
-              cols: t.term.cols,
-              rows: t.term.rows,
-            });
-          } catch (e) {}
-          autoFocus(t.term);
-        });
-      } else {
-        t.container.style.display = "none";
+  closeTerminal(nodeId, tab) {
+    if (!tab.exited && !network.isOpen()) return;
+    network.send({ type: "terminal_kill", terminalId: tab.id });
+    tab.detach();
+    tab.term.dispose();
+    tab.container.remove();
+    const tabs = this.remoteTerminals.get(nodeId);
+    const index = tabs.indexOf(tab);
+    tabs.splice(index, 1);
+    if (!tabs.length) {
+      this.remoteTerminals.delete(nodeId);
+      this.activeTerminalIds.delete(nodeId);
+    } else if (this.activeTerminalIds.get(nodeId) === tab.id) {
+      this.activeTerminalIds.set(nodeId, (tabs[index] || tabs[index - 1]).id);
+    }
+    this.showTerminal();
+  }
+
+  renderTerminals() {
+    this.renderSidebar();
+    const id = this.selectedNodeId;
+    if (id) this.updateHeader(id);
+    this.tabsListEl.replaceChildren();
+    for (const [index, tab] of (this.remoteTerminals.get(id) || []).entries()) {
+      const el = document.createElement("div");
+      el.className = "web-term-tab" + (tab === this.activeTerminal() ? " active" : "");
+      el.textContent = `SSH ${index + 1}` + (tab.exited ? " [exit]" : tab.reconnecting ? ` ${t("disconnected")}` : "");
+      el.addEventListener("click", () => {
+        this.activeTerminalIds.set(id, tab.id);
+        this.showTerminal();
+      });
+      const close = document.createElement("button");
+      close.className = "web-term-tab-close";
+      close.title = t("close");
+      close.textContent = "×";
+      close.disabled = !!tab.reconnecting;
+      close.addEventListener("click", e => {
+        e.stopPropagation();
+        this.closeTerminal(id, tab);
+      });
+      el.append(close);
+      this.tabsListEl.append(el);
+    }
+  }
+
+  showTerminal() {
+    const active = this.activeSubTab === "terminal" ? this.activeTerminal() : null;
+    // All nodes share one viewport. Hide and blur the old shell even if the new node has none.
+    for (const tabs of this.remoteTerminals.values()) {
+      for (const tab of tabs) {
+        if (tab !== active && tab.container.contains(document.activeElement)) tab.term.blur();
+        tab.container.style.display = tab === active ? "block" : "none";
       }
+    }
+    this.renderTerminals();
+    if (!active) return;
+    requestAnimationFrame(() => {
+      if (!this.isOpen || this.activeSubTab !== "terminal" || active !== this.activeTerminal()) return;
+      this.fitTerminal(active);
+      this.tabsListEl.querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      autoFocus(active.term);
+    });
+  }
+
+  fitTerminal(tab) {
+    tab.fit.fit();
+    if (!tab.exited && !tab.reconnecting) {
+      network.send({ type: "terminal_resize", terminalId: tab.id, cols: tab.term.cols, rows: tab.term.rows });
     }
   }
 
   browseRemoteDir(path) {
-    if (!this.selectedNodeId) return;
+    this.requestFile("list", path);
+  }
+
+  requestFile(action, path) {
+    if (!network.isOpen() || !this.selectedNodeId) return;
+    this.fileRequest = action + "-" + Math.random().toString(36).slice(2);
     network.send({
-      type: "node_request",
-      action: "list",
-      requestId: "ls-" + Math.random().toString(36).slice(2),
-      nodeId: this.selectedNodeId,
-      payload: { path },
+      type: "node_request", action, requestId: this.fileRequest,
+      nodeId: this.selectedNodeId, payload: { path },
     });
   }
 
@@ -569,14 +614,7 @@ export class NodeWorkbench {
         if (isDir) {
           this.browseRemoteDir(target);
         } else {
-          // Read file
-          network.send({
-            type: "node_request",
-            action: "read",
-            requestId: "read-" + Math.random().toString(36).slice(2),
-            nodeId: this.selectedNodeId,
-            payload: { path: target },
-          });
+          this.requestFile("read", target);
         }
       });
     });
@@ -588,13 +626,23 @@ export class NodeWorkbench {
     return (bytes / 1048576).toFixed(1) + " MB";
   }
 
-  showFileEditor(path, text) {
+  finishSave(success) {
+    if (!this.pendingSave) return;
+    const { modal } = this.pendingSave;
+    this.pendingSave = null;
+    if (success) modal.remove();
+    else modal.querySelectorAll("button, textarea").forEach(el => el.disabled = false);
+  }
+
+  showFileEditor(nodeId, path, text) {
+    const source = this.nodes.find(n => n.id === nodeId);
+    if (!source) return;
     const modal = document.createElement("div");
     modal.className = "modal-backdrop node-workbench-dialog";
     modal.innerHTML = `
       <div class="modal-card" style="width:720px; max-width:92vw;">
         <div class="modal-header">
-          <div class="modal-title">📄 ${escapeHtml(path)}</div>
+          <div class="modal-title">📄 ${escapeHtml(source.name)} · ${escapeHtml(path)}</div>
           <button class="modal-close-btn" id="sftp-edit-close">✕</button>
         </div>
         <div style="padding:14px;">
@@ -613,15 +661,23 @@ export class NodeWorkbench {
     modal.querySelector("#sftp-edit-cancel").addEventListener("click", () => modal.remove());
 
     modal.querySelector("#sftp-edit-save").addEventListener("click", () => {
-      const newText = modal.querySelector(".node-editor-textarea").value;
+      const node = this.nodes.find(n => n.id === nodeId);
+      if (nodeId !== this.selectedNodeId || !node || node.host !== source.host ||
+          node.port !== source.port || node.username !== source.username) {
+        alert(t("node_target_changed"));
+        return;
+      }
+      if (!network.isOpen()) {
+        alert(t("disconnected"));
+        return;
+      }
+      const requestId = "write-" + Math.random().toString(36).slice(2);
+      this.pendingSave = { requestId, modal, nodeId };
+      modal.querySelectorAll("button, textarea").forEach(el => el.disabled = true);
       network.send({
-        type: "node_request",
-        action: "write",
-        requestId: "write-" + Math.random().toString(36).slice(2),
-        nodeId: this.selectedNodeId,
-        payload: { path, text: newText },
+        type: "node_request", action: "write", requestId, nodeId,
+        payload: { path, text: modal.querySelector(".node-editor-textarea").value, target: [source.username, source.host, source.port] },
       });
-      modal.remove();
     });
   }
 
@@ -650,10 +706,15 @@ export class NodeWorkbench {
     modal.querySelector("#fp-close").addEventListener("click", () => modal.remove());
     modal.querySelector("#fp-cancel").addEventListener("click", () => modal.remove());
     modal.querySelector("#fp-trust").addEventListener("click", () => {
+      if (!network.isOpen() || nodeId !== this.selectedNodeId) {
+        modal.remove();
+        return;
+      }
+      this.pendingConnect = "trust-" + Math.random().toString(36).slice(2);
       network.send({
         type: "node_request",
         action: "trust",
-        requestId: "trust-" + nodeId,
+        requestId: this.pendingConnect,
         nodeId,
         payload: { fingerprint },
       });

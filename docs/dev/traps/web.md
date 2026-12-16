@@ -651,3 +651,28 @@ Both HTML entry points send `Content-Security-Policy: frame-ancestors 'none'`; t
 request-origin checks still own authentication and API access.
 
 Test: `WebModeTest::testNothingButTheLoginPageWithoutLoggingIn`.
+
+## The SSH header changed nodes while the terminal and file editor did not
+
+The workbench shares one viewport across nodes. Switching to a node without a terminal used
+to leave the previous shell visible. Directory state survived the switch too: a late read from
+A opened under B and Save picked B from the selection. Show and focus only the current tab
+across **all** nodes, including after a deferred fit. Match file replies by node and request;
+save to the original target only. Disconnect closes the node's tabs via `terminal_kill`, not
+a node action the server does not implement. A running SSH process is not proof of login.
+
+`Process::feed()` returns a boolean, not the status tuple of `runAsync()`. Destructuring it
+reported failure after a successful write. Use `feedAsync()` for the upload so the event
+loop can still serve other sockets, and keep the editor until the matching success arrives.
+
+Tests: `test/fixtures/web-terminal.html` under `packages/coding-agent`, `NodeManagerTest`,
+`ProcessTest::testSlowStdinDoesNotBlockTheLoopOrLoseBytes`.
+
+## Stopped terminal history outgrew the live terminal cap
+
+Counting only running PTYs before pruning retained every sequential exit and its 200 KiB
+replay window. Count all entries, reclaim only stopped ones, and forget ownership at removal,
+not at exit: a disconnected owner can still replay a retained terminal. The attach request
+carries current dimensions because a resize during a network outage is not delivered.
+
+Tests: `PtyTest::testStoppedTerminalsAreEvictedBeforeLiveShells`, `WebPtyHttpTest`.

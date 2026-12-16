@@ -126,6 +126,37 @@ final class PtyTest extends TestCase
         });
     }
 
+    public function testStoppedTerminalsAreEvictedBeforeLiveShells(): void
+    {
+        Async::run(function (): void {
+            $removed = [];
+            $mgr = new PtyManager(onRemove: static function (string $id) use (&$removed): void {
+                $removed[] = $id;
+            });
+            try {
+                $live = $mgr->create('live', sys_get_temp_dir());
+                for ($i = 0; $i < 17; $i++) {
+                    $term = $mgr->create("done-{$i}", sys_get_temp_dir(), command: 'printf done');
+                    $deadline = microtime(true) + 5;
+                    while ($term->isRunning() && microtime(true) < $deadline) {
+                        Async::delay(0.01);
+                    }
+                    $this->assertFalse($term->isRunning());
+                }
+                $this->assertCount(16, $mgr->list());
+                $this->assertSame(['done-0', 'done-1'], $removed);
+                $this->assertNull($mgr->get('done-0'));
+                $this->assertSame($live, $mgr->get('live'));
+                $this->assertTrue($live->isRunning());
+                $this->assertSame('done', $term->replaySince(0)['data']);
+                $mgr->kill('done-16');
+                $this->assertSame('done-16', end($removed));
+            } finally {
+                $mgr->dispose();
+            }
+        });
+    }
+
     public function testPtyManagerEnforcesCapacityLimit(): void
     {
         Async::run(function (): void {

@@ -133,7 +133,7 @@ final class WebPtyHttpTest extends TestCase
                 $first = WebSocket::connect($url, [], timeout: 2.0);
                 $send($first, [
                     'type' => 'terminal_create', 'terminalId' => $id,
-                    'command' => "printf 'before 你\\n'; IFS= read -r line; printf 'missed output\\n'; IFS= read -r line; printf 'same shell\\n'",
+                    'command' => "printf 'before 你\\n'; IFS= read -r line; printf 'missed output\\n'; IFS= read -r line; printf 'same shell '; stty size",
                 ]);
                 $seen = $readUntil($first, 'terminal_output', 'before 你');
                 $this->assertSame(strlen($seen['data']), $seen['offset'] ?? null);
@@ -143,7 +143,7 @@ final class WebPtyHttpTest extends TestCase
 
                 $second = WebSocket::connect($url, [], timeout: 2.0);
                 try {
-                    $send($second, ['type' => 'terminal_attach', 'terminalId' => $id, 'offset' => $seen['offset']]);
+                    $send($second, ['type' => 'terminal_attach', 'terminalId' => $id, 'offset' => $seen['offset'], 'cols' => 117, 'rows' => 33]);
                     $replay = $readUntil($second, 'terminal_output');
                     $this->assertStringContainsString('missed output', $replay['data']);
                     $this->assertStringNotContainsString('before 你', $replay['data']);
@@ -156,7 +156,7 @@ final class WebPtyHttpTest extends TestCase
                     $this->assertStringContainsString('before 你', $reset['data']);
 
                     $send($second, ['type' => 'terminal_input', 'terminalId' => $id, 'data' => "continue\n"]);
-                    $readUntil($second, 'terminal_output', 'same shell');
+                    $readUntil($second, 'terminal_output', '33 117');
                     $this->assertSame(0, $readUntil($second, 'terminal_exit')['exitCode']);
 
                     $send($second, ['type' => 'terminal_attach', 'terminalId' => 'lost', 'offset' => 20]);

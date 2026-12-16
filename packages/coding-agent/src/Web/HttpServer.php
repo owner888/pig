@@ -577,6 +577,10 @@ final class HttpServer
                     }
                     unset($this->terminalClient[$terminalId]);
                 },
+                onRemove: function (string $terminalId): void {
+                    // Keep ownership until the retained output is gone, not just until exit.
+                    unset($this->terminalOwners[$terminalId], $this->terminalClient[$terminalId]);
+                },
             );
         }
 
@@ -1577,7 +1581,7 @@ final class HttpServer
 
             // A terminal is the account's that opened it: nobody else's page may type into it,
             // read it or list it.
-            if ($targetTermId !== '' && isset($this->terminalOwners[$targetTermId]) && $this->terminalOwners[$targetTermId] !== $user->id) {
+            if (isset($this->terminalOwners[$targetTermId]) && $this->terminalOwners[$targetTermId] !== $user->id) {
                 return;
             }
 
@@ -1587,6 +1591,7 @@ final class HttpServer
                 'terminal_create' => (function () use ($conn, $pty, $data, $connectionId, $user, $mine): void {
                     $id = (string) ($data['terminalId'] ?? $data['id'] ?? bin2hex(random_bytes(6)));
                     $this->terminalClient[$id] = $connectionId;
+                    $this->terminalOwners[$id] = $user->id;
                     $cwd = (string) ($data['cwd'] ?? $this->cwd);
                     $cols = (int) ($data['cols'] ?? 80);
                     $rows = (int) ($data['rows'] ?? 24);
@@ -1594,11 +1599,15 @@ final class HttpServer
                         ? $data['command']
                         : null;
 
-                    $open = function (string $cwd, ?string $command) use ($conn, $pty, $id, $cols, $rows, $user, $mine): void {
+                    $open = function (string $cwd, ?string $command) use ($conn, $connectionId, $pty, $id, $cols, $rows, $mine): void {
+                        // The tab may have been closed while its sandbox was starting.
+                        if (($this->terminalClient[$id] ?? null) !== $connectionId) {
+                            return;
+                        }
                         try {
-                            $this->terminalOwners[$id] = $user->id;
                             $proc = $pty->create($id, $cwd, $cols, $rows, $command);
                         } catch (Throwable $e) {
+                            unset($this->terminalClient[$id], $this->terminalOwners[$id]);
                             $conn->send([
                                 'type' => 'terminal_exit',
                                 'terminalId' => $id,
@@ -1628,7 +1637,7 @@ final class HttpServer
                         return;
                     }
 
-                    Async::spawn(function () use ($conn, $runtime, $user, $id, $cwd, $command, $open): void {
+                    Async::spawn(function () use ($conn, $connectionId, $pty, $runtime, $user, $id, $cwd, $command, $open): void {
                         try {
                             $shell = $runtime->ensure($user);
                             $cwd = $runtime->contains($user, $cwd) ? $cwd : $runtime->workspace($user);
@@ -1640,6 +1649,9 @@ final class HttpServer
                             )));
                             $here = $runtime->here($user, $cwd);
                         } catch (Throwable $e) {
+                            if (($this->terminalClient[$id] ?? null) === $connectionId && $pty->get($id) === null) {
+                                unset($this->terminalClient[$id], $this->terminalOwners[$id]);
+                            }
                             $conn->send(['type' => 'terminal_exit', 'terminalId' => $id, 'exitCode' => 1, 'error' => $e->getMessage()]);
 
                             return;
@@ -1653,6 +1665,9 @@ final class HttpServer
                     $proc = $pty->get($targetTermId);
                     if ($proc?->isRunning()) {
                         $this->terminalClient[$targetTermId] = $connectionId;
+                        if (isset($data['cols'], $data['rows'])) {
+                            $proc->resize((int) $data['cols'], (int) $data['rows']);
+                        }
                     }
                     if ($proc !== null) {
                         $offset = is_int($data['offset'] ?? null) ? $data['offset'] : 0;
@@ -1675,7 +1690,7 @@ final class HttpServer
                 'terminal_kill' => (function () use ($conn, $pty, $data, $mine): void {
                     $id = (string) ($data['terminalId'] ?? '');
                     $pty->kill($id);
-                    unset($this->terminalOwners[$id]);
+                    unset($this->terminalOwners[$id], $this->terminalClient[$id]);
                     $conn->send([
                         'type' => 'terminal_list',
                         'terminals' => $mine(),
@@ -1784,7 +1799,7 @@ final class HttpServer
                     ]);
                     $this->broadcastNodeState();
                 })(),
-                'connect' => (function () use ($conn, $requestId, $nodeId): void {
+                'connect' => Async::spawn(function () use ($conn, $requestId, $nodeId): void {
                     $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
                     if ($node === null) {
                         $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node not found']);
@@ -1792,6 +1807,13 @@ final class HttpServer
                     }
 
                     $fp = $this->nodeManager->scanFingerprint($node->host, $node->port);
+                    if ($conn->isClosed()) {
+                        return;
+                    }
+                    if ($this->nodeManager->getNode($node->id) !== $node) {
+                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node changed during connection.']);
+                        return;
+                    }
                     if ($node->fingerprint === null && $fp !== null) {
                         $conn->send([
                             'type' => 'node_event',
@@ -1819,9 +1841,9 @@ final class HttpServer
                         'requestId' => $requestId,
                         'action' => 'connect',
                         'nodeId' => $node->id,
-                        'data' => ['status' => 'connected', 'nodeId' => $node->id],
+                        'data' => ['status' => 'checked', 'nodeId' => $node->id],
                     ]);
-                })(),
+                }),
                 'trust' => (function () use ($conn, $requestId, $nodeId, $p): void {
                     $fp = (string) ($p['fingerprint'] ?? '');
                     if ($nodeId && $fp) {
@@ -1865,7 +1887,9 @@ final class HttpServer
                         $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
                         $this->ptyManager()->create($termId, $this->cwd, (int) ($p['cols'] ?? 80), (int) ($p['rows'] ?? 24), $cmdStr);
                     } catch (Throwable $e) {
-                        unset($this->terminalClient[$termId]);
+                        if ($this->ptyManager()->get($termId) === null) {
+                            unset($this->terminalClient[$termId], $this->terminalOwners[$termId]);
+                        }
                         $conn->send(['type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => 1, 'error' => $e->getMessage()]);
                         return;
                     }
@@ -1947,6 +1971,11 @@ final class HttpServer
                         return;
                     }
 
+                    // A profile edit on another page may reach us before its broadcast reaches the editor.
+                    if (isset($p['target']) && $p['target'] !== [$node->username, $node->host, $node->port]) {
+                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'SSH target changed. Reopen the file.']);
+                        return;
+                    }
                     $path = (string) ($p['path'] ?? '');
                     $text = (string) ($p['text'] ?? '');
                     Async::spawn(function () use ($conn, $requestId, $node, $path, $text): void {
@@ -2259,7 +2288,10 @@ final class HttpServer
             ],
         ];
 
-        foreach ($this->wsClients as $client) {
+        foreach ($this->wsClients as $id => $client) {
+            if ($this->login->several() && !($this->wsUsers[$id] ?? null)?->admin) {
+                continue;
+            }
             if (!$client->isClosed()) {
                 $client->send($payload);
             }

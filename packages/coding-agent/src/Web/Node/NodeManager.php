@@ -172,7 +172,7 @@ final class NodeManager
         $safePort = (int) $port;
 
         $cmd = sprintf('ssh-keyscan -p %d -t ed25519,ecdsa,rsa %s 2>/dev/null | ssh-keygen -lf - 2>/dev/null', $safePort, $safeHost);
-        $out = (string) shell_exec($cmd);
+        [, $out] = Process::runAsync(['/bin/sh', '-c', $cmd], timeout: 10.0);
 
         if ($out && preg_match('/SHA256:([a-zA-Z0-9+\/=]+)/', $out, $m)) {
             return 'SHA256:' . $m[1];
@@ -309,10 +309,8 @@ final class NodeManager
         $safePath = escapeshellarg($path);
         $sshCmd = $this->buildSshCommand($node, sprintf('cat > %s', $safePath));
 
-        [$exitCode, $stdout, $stderr] = Process::feed($sshCmd, $text, timeout: 15.0);
-
-        if ($exitCode !== 0) {
-            throw new RuntimeException(trim($stderr) ?: "SSH write failed with exit code {$exitCode}");
+        if (!Process::feedAsync($sshCmd, $text, timeout: 15.0)) {
+            throw new RuntimeException('SSH write failed');
         }
     }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test;
 
 use PHPUnit\Framework\TestCase;
+use Pig\Async\Async;
 use Pig\CodingAgent\Web\Node\NodeManager;
 use Pig\CodingAgent\Web\Node\NodeProfile;
 
@@ -112,6 +113,35 @@ final class NodeManagerTest extends TestCase
         $this->assertContains('-tt', $cmd);
         $this->assertContains('deploy@remote.example.com', $cmd);
         $this->assertContains('ls -la', $cmd);
+    }
+
+    public function testRemoteSaveReportsTheActualSshResult(): void
+    {
+        $mgr = new NodeManager($this->tempDir);
+        $node = NodeProfile::fromArray(['id' => 'test', 'host' => 'example.test']);
+        $path = getenv('PATH');
+        $ssh = $this->tempDir . '/ssh';
+        $copy = $this->tempDir . '/copy';
+        try {
+            file_put_contents($ssh, "#!/bin/sh\nexec /bin/cat > " . escapeshellarg($copy) . "\n");
+            chmod($ssh, 0700);
+            putenv('PATH=' . $this->tempDir);
+            Async::run(function () use ($mgr, $node, $ssh, $copy): void {
+                $text = str_repeat("你好\n", 50000);
+                $mgr->writeRemoteFile($node, '/example.txt', $text);
+                $this->assertSame($text, file_get_contents($copy));
+                file_put_contents($ssh, "#!/bin/sh\nexit 1\n");
+                $this->expectException(\RuntimeException::class);
+                $this->expectExceptionMessage('SSH write failed');
+                $mgr->writeRemoteFile($node, '/example.txt', '');
+            });
+        } finally {
+            putenv('PATH=' . $path);
+            if (is_file($copy)) {
+                unlink($copy);
+            }
+            unlink($ssh);
+        }
     }
 
     public function testFileSizeLimitExceeded(): void

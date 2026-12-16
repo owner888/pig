@@ -43,6 +43,24 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.84] - 2026-12-16
+
+### Added
+
+- Switch and close individual SSH terminal tabs in the Web node workbench.
+
+### Changed
+
+- Refreshed OpenRouter pricing for Qwen 3.6 35B A3B in the built-in model catalogue.
+
+### Fixed
+
+- Keep terminals, directory listings and file edits on the selected SSH node, even when replies arrive after a switch. Disconnect now ends that node's terminals in this workbench.
+- Restrict SSH node inventory updates to administrators, matching the access rules for node requests.
+- Keep failed remote edits open, recognize successful writes and let other Web requests run during SSH writes and host-key checks.
+- Pause terminal input during reconnect and restore the current window size when the shell resumes.
+- Bound retained Web terminal history to 16 slots including running shells, reclaiming stopped terminals first.
+
 ## [2.0.83] - 2026-12-16
 
 ### Added
