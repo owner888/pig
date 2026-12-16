@@ -1,6 +1,49 @@
 [
     {
         "type": "chat",
+        "id": "DeepSeek-Flash",
+        "name": "DeepSeek V4.1 Flash 1214",
+        "api": "anthropic-messages",
+        "provider": "minimax",
+        "baseUrl": "https://api.minimax.io/anthropic",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 393216,
+        "compat": {
+            "forceAdaptiveThinking": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "MiniMax-M2.7",
         "name": "MiniMax-M2.7",
         "api": "anthropic-messages",

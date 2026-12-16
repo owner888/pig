@@ -2699,13 +2699,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.4,
-            "cacheRead": 0.002,
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.007,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 1048576,
+        "maxTokens": 262144,
         "compat": {
             "allowEmptySignature": true
         },
@@ -4119,9 +4119,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
+            "input": 0.07,
+            "output": 0.35,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -7122,17 +7122,17 @@
             "image"
         ],
         "cost": {
-            "input": 4.0,
-            "output": 20.0,
-            "cacheRead": 0.4,
-            "cacheWrite": 5.0,
+            "input": 5.0,
+            "output": 30.0,
+            "cacheRead": 0.5,
+            "cacheWrite": 6.25,
             "tiers": [
                 {
                     "inputTokensAbove": 271999,
-                    "input": 8.0,
-                    "output": 30.0,
-                    "cacheRead": 0.8,
-                    "cacheWrite": 10.0
+                    "input": 10.0,
+                    "output": 45.0,
+                    "cacheRead": 1.0,
+                    "cacheWrite": 12.5
                 }
             ]
         },
@@ -7168,17 +7168,17 @@
             "image"
         ],
         "cost": {
-            "input": 2.0,
-            "output": 10.0,
-            "cacheRead": 0.2,
-            "cacheWrite": 2.5,
+            "input": 2.5,
+            "output": 15.0,
+            "cacheRead": 0.25,
+            "cacheWrite": 3.125,
             "tiers": [
                 {
                     "inputTokensAbove": 271999,
-                    "input": 4.0,
-                    "output": 15.0,
-                    "cacheRead": 0.4,
-                    "cacheWrite": 5.0
+                    "input": 5.0,
+                    "output": 22.5,
+                    "cacheRead": 0.5,
+                    "cacheWrite": 6.25
                 }
             ]
         },
@@ -7214,17 +7214,17 @@
             "image"
         ],
         "cost": {
-            "input": 8.0,
-            "output": 40.0,
-            "cacheRead": 0.8,
-            "cacheWrite": 10.0,
+            "input": 10.0,
+            "output": 60.0,
+            "cacheRead": 1.0,
+            "cacheWrite": 12.5,
             "tiers": [
                 {
                     "inputTokensAbove": 271999,
-                    "input": 16.0,
-                    "output": 60.0,
-                    "cacheRead": 1.6,
-                    "cacheWrite": 20.0
+                    "input": 20.0,
+                    "output": 90.0,
+                    "cacheRead": 2.0,
+                    "cacheWrite": 25.0
                 }
             ]
         },
@@ -8623,6 +8623,74 @@
     },
     {
         "type": "chat",
+        "id": "quiverai/arrow-2.5",
+        "name": "Arrow 2.5",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 131072,
+        "maxTokens": 65536,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "quiverai/arrow-2.5-telos",
+        "name": "Arrow 2.5 Telos",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 6.0,
+            "output": 30.0,
+            "cacheRead": 0.6,
+            "cacheWrite": 7.5
+        },
+        "contextWindow": 131072,
+        "maxTokens": 125000,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "recursive/flint-v1.1",
         "name": "Flint v1.1",
         "api": "anthropic-messages",
@@ -9630,9 +9698,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.5,
-            "cacheRead": 0.01,
+            "input": 0.0,
+            "output": 0.0,
+            "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
         "contextWindow": 4194304,
@@ -10634,6 +10702,24 @@
     },
     {
         "type": "classifier",
+        "id": "google/gemini-decision-2",
+        "name": "Gemini Decision 2",
+        "api": "typesafe-system-one",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.1,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144
+    },
+    {
+        "type": "classifier",
         "id": "heygen/heygen-decision-1",
         "name": "HeyGen Decision 1",
         "api": "typesafe-system-one",
@@ -10796,6 +10882,24 @@
     },
     {
         "type": "classifier",
+        "id": "nace-ai/drex-max-v2",
+        "name": "Drex Max v2",
+        "api": "typesafe-system-one",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.04,
+            "output": 0.0,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144
+    },
+    {
+        "type": "classifier",
         "id": "openai/gpt-6-luna-decisions",
         "name": "GPT-6 Luna Decisions",
         "api": "typesafe-system-one",
@@ -10922,8 +11026,8 @@
     },
     {
         "type": "classifier",
-        "id": "subquadratic/subq-snap-1.2",
-        "name": "SubQ Snap 1.2",
+        "id": "subquadratic/subq-snap-1.3",
+        "name": "SubQ Snap 1.3",
         "api": "typesafe-system-one",
         "provider": "vercel-ai-gateway",
         "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
@@ -10931,7 +11035,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.04,
+            "input": 0.0,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
