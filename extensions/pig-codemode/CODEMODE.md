@@ -12,6 +12,10 @@ works and `$tools` is in scope. The sandbox has no shell, file system, network o
 `disable_functions` and `open_basedir` enforce it. String, array, math, JSON, regex and date
 functions all work. Scripts reach the outside world only through tools.
 
+Use a nowdoc for literal `command`, `oldText` or `newText`: start with `<<<'TEXT'` (three `<`
+characters), put the content on the following lines, then close with `TEXT`. Nowdocs leave
+shell variables and backslashes unchanged.
+
 A script may start with an options line:
 
 ```php

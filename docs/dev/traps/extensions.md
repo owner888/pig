@@ -773,3 +773,17 @@ metadata and prompt contributions. Pending restore state remains separate.
 **Tests**: `ExtensionContextTest::testSetActiveToolsNarrowsTheOfferedToolsAndPreservesRegisteredSet`,
 `testDuplicateCustomRegistrationsUseTheSameWinningDefinitionForPromptAndExecution`, and
 `ToolExposureTest::testARejectedHiddenNameDoesNotBecomeSelectedWhenItIsLaterRegisteredDeferred`.
+
+## A nowdoc opener with two angle brackets looks like a shift
+
+**Symptom**: `<<'SH'` in a `command` argument failed with `unexpected token "<<"`. PHP
+had not run any tools.
+
+**Cause**: PHP needs `<<<'SH'` for a nowdoc. Two `<` characters are a left-shift token.
+
+**Rule**: keep the original parse error and name the missing `<` only when the reported
+line has a left-shift token where an expression can start, followed by a quoted label
+at the end of the line. Never rewrite or run the script.
+
+**Tests**: `CodemodeTest::testANowdocOpenerMissingAnAngleBracketGetsAHintWithoutRunningTools`
+and `testOtherShiftTokensAndNowdocTextGetNoOpenerHint`.

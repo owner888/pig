@@ -16,6 +16,8 @@ The `codemode` tool lets the model write a PHP script that calls pig's other too
 
 The tool input is raw PHP source, not JSON and not a markdown code fence, with no `<?php`. It runs as the body of a function in a fresh child `php` process, so a top-level `return` works and `$tools` is in scope. The sandbox has no shell, file system, network or `include` (`disable_functions` and `open_basedir` enforce it); string, array, math, JSON, regex and date functions work, and scripts reach everything else through tools.
 
+Use a PHP nowdoc (`<<<'TEXT'`, the literal content, then `TEXT`) for command or edit text that must stay unchanged. If you write `<<'TEXT'` by mistake, codemode points out the missing `<` alongside PHP's parse error. It does not change or rerun the script.
+
 A script may start with an options line. It must be the first line; an options line anywhere else fails the call before the script runs.
 
 ```php

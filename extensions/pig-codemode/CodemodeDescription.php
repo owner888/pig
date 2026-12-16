@@ -72,7 +72,7 @@ final class CodemodeDescription
      */
     private const string EXTRAS = <<<'TEXT'
         A result with pictures in it answers `['text' => ..., 'images' => [block, ...]]`; show one with `image($r['images'][0])`.
-        Text a tool takes as written (`command`, `oldText`, `newText`) goes in a nowdoc, `<<<'TEXT'`: nothing in it is escaped or interpolated, so a shell's `$var` and `'\''` stay as written.
+        Use nowdocs `<<<'TEXT'` for `command`, `oldText`, `newText`: shell `$var` and `'\''` stay literal.
         `$models`: classifiers and image generation, described in the same file.
         TEXT;
 

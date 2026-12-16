@@ -350,10 +350,16 @@ final class CodemodeSandbox
 
         // A parse error PHP words after the symptom, said as the mistake: `Unclosed '['` at the last
         // line, for a `<<<'NEW'` closed with `OLD,` a hundred lines up (`UnclosedHeredoc`);
+        // `unexpected token "<<"`, for a nowdoc missing its third `<` (`NowdocOpener`);
         // `unexpected identifier "dec_src"`, for a shell prompt's `$ dec_src` (`ShellPromptVariable`);
         // `unexpected identifier "s"`, for a `"` inside a `"..."` string (`QuoteInString`).
         if (($result['ok'] ?? false) === false && ($result['error']['name'] ?? null) === 'ParseError') {
-            foreach ([UnclosedHeredoc::hint($code), ShellPromptVariable::hint($code), QuoteInString::hint($code)] as $hint) {
+            foreach ([
+                UnclosedHeredoc::hint($code),
+                NowdocOpener::hint($code, (string) ($result['error']['stack'] ?? '')),
+                ShellPromptVariable::hint($code),
+                QuoteInString::hint($code),
+            ] as $hint) {
                 if ($hint !== null) {
                     $result['error']['message'] .= "\n" . $hint;
                     $result['error']['stack'] = ($result['error']['stack'] ?? '') . "\n" . $hint;

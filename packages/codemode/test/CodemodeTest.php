@@ -601,6 +601,53 @@ final class CodemodeTest extends TestCase
         $this->assertSame(['hi', 'hi'], $result['value']);
     }
 
+    public function testANowdocOpenerMissingAnAngleBracketGetsAHintWithoutRunningTools(): void
+    {
+        $code = <<<'SCRIPT'
+            $runs = parallel_settled([
+                fn () => $tools->bash(['command' => 'first']),
+                fn () => $tools->bash(['command' => <<'SH'
+            SH
+                ]),
+            ]);
+            SCRIPT;
+        $calls = 0;
+        $result = $this->script($code, [['name' => 'bash', 'execute' => static function () use (&$calls): string {
+            $calls++;
+            return 'ran';
+        }]]);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame(0, $calls);
+        $this->assertSame('ParseError', $result['error']['name']);
+        $this->assertStringContainsString('unexpected token "<<" in script line 3', $result['error']['stack']);
+        $hint = "Line 3: the nowdoc opener is missing a `<`. Write `<<<'SH'`.";
+        $this->assertStringContainsString($hint, $result['error']['stack']);
+        $this->assertStringContainsString($hint, $result['error']['message']);
+    }
+
+    public function testOtherShiftTokensAndNowdocTextGetNoOpenerHint(): void
+    {
+        $body = <<<'SCRIPT'
+            $literal = <<<'TEXT'
+            ['command' => <<'SH'
+            SH
+            TEXT;
+            SCRIPT;
+        $result = $this->script($body . "\nreturn 1 << '2'\n;");
+        $this->assertTrue($result['ok']);
+        $this->assertSame(4, $result['value']);
+
+        $result = $this->script($body . "\nreturn << 2;");
+        $this->assertSame('ParseError', $result['error']['name']);
+        $this->assertStringContainsString('unexpected token "<<"', $result['error']['stack']);
+        $this->assertStringNotContainsString('nowdoc opener', $result['error']['stack']);
+
+        $result = $this->script("<< 2; \$shift = 1 << 'SH'\n;");
+        $this->assertSame('ParseError', $result['error']['name']);
+        $this->assertStringNotContainsString('nowdoc opener', $result['error']['stack']);
+    }
+
     /** The mistake from a real run: `newText`'s `<<<'NEW'` closed with `OLD,`. */
     public function testAParseErrorFromANowdocThatNeverClosesNamesItsOpeningLine(): void
     {

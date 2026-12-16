@@ -43,6 +43,14 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.82] - 2026-12-16
+
+### Changed
+
+- Refreshed the built-in model catalogue, including DeepSeek V4.1 Flash and Recraft Remove Background on OpenRouter.
+- Shortened codemode's nowdoc guidance while keeping the literal shell text example.
+- Codemode points out the missing `<` in a mistyped nowdoc opener so the model can fix the line without rewriting the script.
+
 ## [2.0.81] - 2026-12-14
 
 ### Changed
