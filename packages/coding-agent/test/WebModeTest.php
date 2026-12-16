@@ -1042,7 +1042,9 @@ final class WebModeTest extends TestCase
 
             $page = $http->send(new Request('GET', "{$url}/"));
             $this->assertSame([302, '/login'], [$page->status, $page->header('location')]);
-            $this->assertSame(200, $http->send(new Request('GET', "{$url}/login"))->status);
+            $signIn = $http->send(new Request('GET', "{$url}/login"));
+            $this->assertSame(200, $signIn->status);
+            $this->assertSame("frame-ancestors 'none'", $signIn->header('content-security-policy'));
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/assets/js/login.js"))->status, 'what the login page needs');
             $this->assertSame(401, $http->send(new Request('GET', "{$url}/assets/js/app.js"))->status, 'but not the rest');
             // An extension that rewrites Origin, port gone, on a stylesheet Chrome marks same-origin.
@@ -1060,7 +1062,9 @@ final class WebModeTest extends TestCase
             $session = ['Cookie' => strtok($cookie, ';')];
 
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/api/models", $session))->status);
-            $this->assertSame(200, $http->send(new Request('GET', "{$url}/", $session))->status);
+            $signedIn = $http->send(new Request('GET', "{$url}/", $session));
+            $this->assertSame(200, $signedIn->status);
+            $this->assertSame("frame-ancestors 'none'", $signedIn->header('content-security-policy'));
             $this->assertStringContainsString('101', $this->wsStatus($port, $session));
             $this->assertNull($http->send(new Request('GET', "{$url}/api/models", $session))->header('access-control-allow-origin'), 'no other site may read it');
 

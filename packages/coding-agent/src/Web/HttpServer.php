@@ -142,6 +142,8 @@ final class HttpServer
     private array $held = [];
     private const float PING_INTERVAL = 25.0;
 
+    private const PAGE_CSP = "frame-ancestors 'none'";
+
     /**
      * A browser answers every protocol ping with a pong, so a socket silent for two of them is a
      * peer that is gone or asleep — an iPad with its lid shut, a tab iOS has suspended. TCP would
@@ -511,6 +513,7 @@ final class HttpServer
         $this->ptyManager?->dispose();
         $this->ptyManager = null;
         $this->terminalClient = [];
+        $this->terminalOwners = [];
 
         $this->schedules->stop($this->pool->shutdown(...));
     }
@@ -558,6 +561,7 @@ final class HttpServer
                             'type' => 'terminal_output',
                             'terminalId' => $terminalId,
                             'data' => $data,
+                            'offset' => $this->ptyManager()->get($terminalId)?->outputOffset(),
                         ]);
                     }
                 },
@@ -642,7 +646,11 @@ final class HttpServer
         $json = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
 
         if ($path === '/login') {
-            $conn->sendResponse(200, ['Content-Type' => 'text/html; charset=utf-8', 'Cache-Control' => 'no-store'], (string) file_get_contents(__DIR__ . '/assets/login.html'));
+            $conn->sendResponse(200, [
+                'Content-Type' => 'text/html; charset=utf-8',
+                'Cache-Control' => 'no-store',
+                'Content-Security-Policy' => self::PAGE_CSP,
+            ], (string) file_get_contents(__DIR__ . '/assets/login.html'));
 
             return true;
         }
@@ -743,6 +751,7 @@ final class HttpServer
             $conn->sendResponse(200, [
                 'Content-Type' => 'text/html; charset=utf-8',
                 'Cache-Control' => 'no-cache',
+                'Content-Security-Policy' => self::PAGE_CSP,
             ], $html);
 
             return;
@@ -774,7 +783,7 @@ final class HttpServer
             $assetBase = realpath(__DIR__ . '/assets') ?: (__DIR__ . '/assets');
             $target = realpath($assetBase . '/' . $rel);
 
-            if ($target !== false && str_starts_with($target, $assetBase) && is_file($target)) {
+            if ($target !== false && str_starts_with($target, $assetBase . DIRECTORY_SEPARATOR) && is_file($target)) {
                 $ext = strtolower(pathinfo($target, PATHINFO_EXTENSION));
                 $mime = match ($ext) {
                     'css' => 'text/css; charset=utf-8',
@@ -1572,9 +1581,6 @@ final class HttpServer
                 return;
             }
 
-            if ($targetTermId !== '') {
-                $this->terminalClient[$targetTermId] = $connectionId;
-            }
             $mine = fn (): array => array_values(array_filter($pty->list(), fn (array $t): bool => ($this->terminalOwners[$t['id']] ?? $user->id) === $user->id));
 
             match ($type) {
@@ -1607,12 +1613,8 @@ final class HttpServer
                             'terminals' => $mine(),
                         ]);
 
-                        if ($proc->scrollback() !== '') {
-                            $conn->send([
-                                'type' => 'terminal_output',
-                                'terminalId' => $id,
-                                'data' => $proc->scrollback(),
-                            ]);
+                        if ($proc->outputOffset() !== 0) {
+                            $conn->send(['type' => 'terminal_output', 'terminalId' => $id, ...$proc->replaySince(0)]);
                         }
                     };
 
@@ -1645,6 +1647,20 @@ final class HttpServer
 
                         $open($here, $command);
                     });
+                })(),
+                'terminal_attach' => (function () use ($conn, $connectionId, $pty, $targetTermId, $data): void {
+                    // Attaching must never create a shell or repeat its startup command.
+                    $proc = $pty->get($targetTermId);
+                    if ($proc?->isRunning()) {
+                        $this->terminalClient[$targetTermId] = $connectionId;
+                    }
+                    if ($proc !== null) {
+                        $offset = is_int($data['offset'] ?? null) ? $data['offset'] : 0;
+                        $conn->send(['type' => 'terminal_output', 'terminalId' => $targetTermId, ...$proc->replaySince($offset)]);
+                    }
+                    if ($proc === null || !$proc->isRunning()) {
+                        $conn->send(['type' => 'terminal_exit', 'terminalId' => $targetTermId, 'exitCode' => $proc?->exitCode()]);
+                    }
                 })(),
                 'terminal_input' => (function () use ($pty, $data): void {
                     $tid = (string) ($data['terminalId'] ?? '');
@@ -1834,20 +1850,25 @@ final class HttpServer
                     $this->broadcastNodeState();
                 })(),
                 'terminal_open' => (function () use ($conn, $connectionId, $requestId, $nodeId, $data, $p): void {
+                    $termId = (string) ($data['terminalId'] ?? 'ssh-' . bin2hex(random_bytes(4)));
+                    $account = ($this->wsUsers[$connectionId] ?? new User('', '', true))->id;
                     $node = $nodeId ? $this->nodeManager->getNode($nodeId) : null;
-                    if ($node === null) {
-                        $conn->send(['type' => 'node_event', 'event' => 'failure', 'requestId' => $requestId, 'message' => 'Node not found']);
+                    if ($node === null || (isset($this->terminalOwners[$termId]) && $this->terminalOwners[$termId] !== $account)) {
+                        $conn->send(['type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => null]);
                         return;
                     }
 
-                    $sshCmd = $this->nodeManager->buildSshCommand($node, interactive: true);
-                    $termId = (string) ($data['terminalId'] ?? 'ssh-' . bin2hex(random_bytes(4)));
                     $this->terminalClient[$termId] = $connectionId;
-                    $pty = $this->ptyManager();
-                    $cols = (int) ($p['cols'] ?? 80);
-                    $rows = (int) ($p['rows'] ?? 24);
-                    $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
-                    $pty->create($termId, $this->cwd, $cols, $rows, $cmdStr);
+                    $this->terminalOwners[$termId] = $account;
+                    try {
+                        $sshCmd = $this->nodeManager->buildSshCommand($node, interactive: true);
+                        $cmdStr = implode(' ', array_map('escapeshellarg', $sshCmd));
+                        $this->ptyManager()->create($termId, $this->cwd, (int) ($p['cols'] ?? 80), (int) ($p['rows'] ?? 24), $cmdStr);
+                    } catch (Throwable $e) {
+                        unset($this->terminalClient[$termId]);
+                        $conn->send(['type' => 'terminal_exit', 'terminalId' => $termId, 'exitCode' => 1, 'error' => $e->getMessage()]);
+                        return;
+                    }
 
                     $conn->send([
                         'type' => 'node_event',

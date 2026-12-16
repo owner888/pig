@@ -19,6 +19,7 @@ final class PtyProcess
 {
     private const MAX_SCROLLBACK = 204800; // 200 KB scrollback window matching upstream pi-web-ui
     private const FLUSH_INTERVAL_S = 0.016; // 16ms micro-batching window
+    private const MAX_PENDING_INPUT = 1024 * 1024;
 
     /** @var resource|null */
     private mixed $process = null;
@@ -29,9 +30,12 @@ final class PtyProcess
     private int $pid = 0;
     private ?string $slaveDevice = null;
     private ?string $watcherId = null;
+    private ?string $inputWatcher = null;
+    private string $pendingInput = '';
     private ?string $flushTimer = null;
     private string $pendingOutput = '';
     private string $scrollback = '';
+    private int $outputOffset = 0;
     private bool $running = false;
     /** @var resource|null the launcher's report: the slave's name, then EOF once it has exec'd */
     private mixed $ready = null;
@@ -243,26 +247,66 @@ final class PtyProcess
 
     public function input(string $data): void
     {
-        if (!$this->running || $this->stream === null || !is_resource($this->stream)) {
+        if (!$this->running || $this->stream === null || $data === '') {
+            return;
+        }
+        if (strlen($this->pendingInput) + strlen($data) > self::MAX_PENDING_INPUT) {
+            $this->queueOutput("\r\n[pig] Terminal input queue is full. Send a smaller paste.\r\n");
             return;
         }
 
-        $length = strlen($data);
-        $written = 0;
-        while ($written < $length) {
-            $n = fwrite($this->stream, substr($data, $written));
-            if ($n === false || $n === 0) {
-                break;
-            }
-            $written += $n;
+        $this->pendingInput .= $data;
+        if ($this->inputWatcher === null) {
+            $this->flushInput();
         }
-        fflush($this->stream);
+    }
+
+    private function flushInput(): void
+    {
+        $problem = null;
+        set_error_handler(static function (int $no, string $message) use (&$problem): bool {
+            $problem = $message;
+            return true;
+        });
+        try {
+            $written = fwrite($this->stream, substr($this->pendingInput, 0, 16384));
+        } finally {
+            restore_error_handler();
+        }
+
+        if ($written === false && ($problem === null || preg_match('/errno=(11|35)\b|Resource temporarily unavailable|Operation would block/i', $problem) !== 1)) {
+            $this->queueOutput("\r\n[pig] Terminal write failed: " . ($problem ?? 'unknown error') . "\r\n");
+            $this->stopWriting();
+            return;
+        }
+        if ($written !== false && $written > 0) {
+            $this->pendingInput = substr($this->pendingInput, $written);
+        }
+        if ($this->pendingInput === '') {
+            $this->stopWriting();
+        } else {
+            $this->inputWatcher ??= Loop::get()->onWritable($this->stream, $this->flushInput(...));
+        }
+    }
+
+    private function stopWriting(): void
+    {
+        if ($this->inputWatcher !== null) {
+            Loop::get()->cancel($this->inputWatcher);
+            $this->inputWatcher = null;
+        }
+        $this->pendingInput = '';
     }
 
     public function resize(int $cols, int $rows): void
     {
-        $this->cols = self::clampCols($cols);
-        $this->rows = self::clampRows($rows);
+        $cols = self::clampCols($cols);
+        $rows = self::clampRows($rows);
+        if ($cols === $this->cols && $rows === $this->rows) {
+            return;
+        }
+        $this->cols = $cols;
+        $this->rows = $rows;
 
         // Until the launcher has reported, its own `stty` of the starting size may still be to
         // come and would undo this one; the report puts this size back (watchLauncher()).
@@ -359,9 +403,27 @@ final class PtyProcess
         $this->cleanup();
     }
 
-    public function scrollback(): string
+    public function outputOffset(): int
     {
-        return $this->scrollback;
+        return $this->outputOffset;
+    }
+
+    /** @return array{data: string, offset: int, reset: bool} UTF-8 bytes already sent to the browser */
+    public function replaySince(int $offset): array
+    {
+        $start = $this->outputOffset - strlen($this->scrollback);
+        $reset = $offset < $start || $offset > $this->outputOffset;
+
+        return [
+            'data' => $reset ? $this->scrollback : substr($this->scrollback, $offset - $start),
+            'offset' => $this->outputOffset,
+            'reset' => $reset,
+        ];
+    }
+
+    public function exitCode(): ?int
+    {
+        return $this->exitCode;
     }
 
     public function isRunning(): bool
@@ -416,12 +478,6 @@ final class PtyProcess
     private function queueOutput(string $chunk): void
     {
         $this->pendingOutput .= $chunk;
-        $this->scrollback .= $chunk;
-
-        if (strlen($this->scrollback) > self::MAX_SCROLLBACK) {
-            // Cut on a character: a scrollback that starts mid-character is not UTF-8 text.
-            $this->scrollback = ltrim(substr($this->scrollback, -self::MAX_SCROLLBACK), "\x80..\xBF");
-        }
 
         if ($this->flushTimer === null) {
             $this->flushTimer = Loop::get()->delay(self::FLUSH_INTERVAL_S, function (): void {
@@ -460,7 +516,13 @@ final class PtyProcess
         } finally {
             mb_substitute_character($substitute);
         }
-        $this->pendingOutput = (string) substr($this->pendingOutput, $cut);
+        $this->pendingOutput = substr($this->pendingOutput, $cut);
+        // Count and retain exactly the bytes the browser saw, not raw bytes still awaiting UTF-8 repair.
+        $this->outputOffset += strlen($out);
+        $this->scrollback .= $out;
+        if (strlen($this->scrollback) > self::MAX_SCROLLBACK) {
+            $this->scrollback = ltrim(substr($this->scrollback, -self::MAX_SCROLLBACK), "\x80..\xBF");
+        }
 
         if ($this->onOutput !== null) {
             ($this->onOutput)($this->id, $out);
@@ -474,6 +536,7 @@ final class PtyProcess
         }
 
         $this->running = false;
+        $this->stopWriting();
 
         // Flush any remaining output before announcing exit
         if ($this->flushTimer !== null) {

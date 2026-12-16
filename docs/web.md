@@ -59,7 +59,7 @@ pig web uninstall             # Unload and remove the login service
 Because the Web UI can launch terminals (PTY) and execute commands on your machine, it is protected by default:
 - **Accounts**: You log in with a name and a password. On the first visit, while there is no account, the page asks you to make the admin account (or run `pig web password <name>` on the server). A password set before accounts existed becomes the account `admin`'s.
 - **Persistent Sessions**: Login sessions last 30 days and survive daemon restarts; a logout button is accessible from the header and mobile menu.
-- **Cross-Origin & CSRF Defense**: Requests from foreign origins are blocked, and WebSocket connections enforce strict Origin verification to prevent rogue websites from secretly dispatching local commands.
+- **Browser protections**: Cross-origin API and WebSocket requests are refused, and the login and workspace pages cannot be embedded in frames. For remote access, keep the service on loopback behind a private HTTPS tunnel or VPN; do not expose the terminal directly on a public interface.
 
 ### Option 2: Interactive Terminal Control & Preview
 
@@ -136,14 +136,15 @@ Click the **`[中 / EN]`** button in the top-right header to bring up the center
 Click the top-right **`Terminal`** button or press <code>Ctrl+`</code> (or <code>Cmd+`</code> on macOS) anywhere on the page to slide out a full-featured multi-tab terminal drawer:
 - **True Unix PTY Support**: Driven by PHP's native pseudo-terminal engine with non-blocking micro-batching, providing full support for `vim`, `nvim`, `nano`, `htop`, `tmux`, and `less`.
 - **Concurrent Terminals**: Click the **`+`** button on the tab bar to open multiple concurrent terminal tabs with individual renaming and closing.
-- **Native Terminal Feel**: Automatic copy-on-select, right-click/hotkey paste, and dynamic resize adaptation (`SIGWINCH`).
+- **Reconnect**: After a network interruption, the terminal reconnects to the same running shell and shows missed output still retained on the server. If the shell has ended, it says so instead of starting another one. The SSH terminal also resumes this way.
+- **Native Terminal Feel**: Automatic copy-on-select, right-click/hotkey paste, and dynamic resize adaptation (`SIGWINCH`). With the drawer open and no control focused, **Enter** restores focus to the active terminal without sending a keystroke to the shell. On a touchscreen, swipe up or down to review shell output.
 
 ### 8. SSH Remote Node Workbench & SFTP File Explorer (`NodeWorkbench`)
 Click the top-right **`🖥️ Nodes`** button to open the full-featured SSH and SFTP workbench modal:
 - **Node Asset Inventory**: Grouped tree view on the left for managing servers, with search, add, edit, and delete capabilities; passwords and passphrases are stored in encrypted isolation.
 - **One-Click `~/.ssh/config` Discovery**: Automatically scans local OpenSSH configurations to import existing production servers and bastion hosts.
 - **Host Key Fingerprint Verification (SHA-256)**: Prompts for trust on unknown host keys or key changes to prevent man-in-the-middle (MITM) attacks.
-- **Remote SSH Terminal**: Direct interactive terminal streaming via `ssh -tt` in a backend PTY process for remote shell tasks.
+- **Remote SSH Terminal**: Direct interactive terminal streaming via `ssh -tt` in a backend PTY process for remote shell tasks. Swiping on a touchscreen scrolls shell output here too.
 - **Online SFTP File Explorer & Editor**: Visual file tree navigation with directory traversal, file viewing, and online editing/saving (capped at 512 KiB per file).
 
 ### 9. Scheduled Tasks

@@ -48,6 +48,18 @@ final class PtyProcessTest extends TestCase
         $this->assertStringContainsString('33 117', $output);
     }
 
+    public function testInputWaitsForRoomWhenThePtyIsNotYetReading(): void
+    {
+        [$output, $exit] = $this->runInPty(
+            "stty raw -echo; sleep 1; head -c 65536 >/dev/null; printf 'received all input\\n'",
+            [str_repeat('x', 65536)],
+            timeout: 4.0,
+        );
+
+        $this->assertStringContainsString('received all input', $output);
+        $this->assertSame(0, $exit);
+    }
+
     public function testACharacterSplitBetweenTwoReadsArrivesWhole(): void
     {
         $chunks = [];

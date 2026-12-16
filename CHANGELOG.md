@@ -43,6 +43,24 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.83] - 2026-12-16
+
+### Added
+
+- Press Enter when no control is focused to return to the active Web terminal without sending Enter to the shell.
+
+### Changed
+
+- Refreshed the built-in model catalogue with the latest Muse Ember availability and OpenRouter pricing.
+
+### Fixed
+
+- Restored touch scrolling of shell history in the Web terminal drawer and SSH workbench.
+- Reconnect Web terminals to the existing shell and replay missed output without rerunning its command; show when a terminal is gone instead of leaving it unresponsive.
+- Display SSH terminal output and exit status in the workbench, and stop sending unchanged terminal sizes on unrelated Web requests.
+- Queue unwritten PTY input so a large paste cannot lose its tail when the shell is slow to read.
+- Prevent embedding the Web workspace and sign-in pages to protect against clickjacking, and keep static asset resolution strictly within the asset directory.
+
 ## [2.0.82] - 2026-12-16
 
 ### Changed

@@ -1994,7 +1994,6 @@ import { Workspace } from "./components/Workspace.js";
     function pigReachable() {
       if (unreachableTimer) { clearTimeout(unreachableTimer); unreachableTimer = null; }
       if (unreachable) { unreachable = null; hideStatusBanner(); }
-      window.webTerminal?.reattachAll();
     }
     async function fetchJson(url, what) {
       const res = await apiFetch(url);
@@ -3310,18 +3309,19 @@ import { Workspace } from "./components/Workspace.js";
       }
     });
 
-    // Enter with nothing focused goes to the prompt, as in Telegram: after reading, clicking in the
-    // conversation or switching tabs, the next Enter puts the cursor back where typing happens.
-    // Only a bare Enter, and only when it has no other job — a focused button, link, field or
-    // `<summary>` keeps it, and so does anything open over the page (a dialog, the ⌘ HUD, an
-    // image, the terminal, a menu).
+    // An unused Enter puts the cursor back where typing happens: in the open terminal or the prompt.
+    // A focused control, dialog, menu, HUD or lightbox keeps its Enter.
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest("input, textarea, select, button, a[href], summary, [contenteditable], [role='button'], [tabindex]")) return;
       const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => el.getClientRects().length > 0);
-      if (shown(".modal-backdrop, .hud-backdrop, .image-lightbox-overlay, .web-terminal-drawer.visible, .session-dropdown-menu")) return;
+      if (shown(".modal-backdrop, .hud-backdrop, .image-lightbox-overlay, .session-dropdown-menu")) return;
       if (moreMenuDropdown && moreMenuDropdown.style.display !== "none") return;
+      if (webTerminal.isOpen) {
+        if (!e.repeat && webTerminal.focusFromEnter()) e.preventDefault();
+        return;
+      }
       e.preventDefault();
       promptInput.focus();
       const end = promptInput.value.length;

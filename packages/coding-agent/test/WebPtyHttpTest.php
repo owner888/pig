@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test;
 
 use PHPUnit\Framework\TestCase;
+use Pig\Ai\Http\WebSocket;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\Async\Socket;
@@ -108,6 +109,67 @@ final class WebPtyHttpTest extends TestCase
             $socket->close();
             $server->stop();
         });
+    }
+
+    public function testReattachReplaysMissedPtyOutputWithoutRestartingTheShell(): void
+    {
+        $port = 19891;
+        $server = new HttpServer(sys_get_temp_dir(), $port, '127.0.0.1', Auth::inMemory(), login: \Pig\CodingAgent\Web\WebLogin::off());
+        $server->start();
+        try {
+            Async::run(function () use ($port): void {
+                $url = "ws://127.0.0.1:{$port}/ws";
+                $send = static fn (WebSocket $ws, array $message) => $ws->send(json_encode($message, JSON_THROW_ON_ERROR));
+                $readUntil = static function (WebSocket $ws, string $type, string $marker = ''): array {
+                    do {
+                        $frame = $ws->receive(timeout: 2.0);
+                        self::assertNotNull($frame, "The connection closed waiting for {$type}");
+                        $message = json_decode($frame, true, 512, JSON_THROW_ON_ERROR);
+                    } while ($message['type'] !== $type || !str_contains($message['data'] ?? '', $marker));
+                    return $message;
+                };
+
+                $id = 'reattach';
+                $first = WebSocket::connect($url, [], timeout: 2.0);
+                $send($first, [
+                    'type' => 'terminal_create', 'terminalId' => $id,
+                    'command' => "printf 'before 你\\n'; IFS= read -r line; printf 'missed output\\n'; IFS= read -r line; printf 'same shell\\n'",
+                ]);
+                $seen = $readUntil($first, 'terminal_output', 'before 你');
+                $this->assertSame(strlen($seen['data']), $seen['offset'] ?? null);
+                $send($first, ['type' => 'terminal_input', 'terminalId' => $id, 'data' => "go\n"]);
+                $missed = $readUntil($first, 'terminal_output', 'missed output');
+                $first->close();
+
+                $second = WebSocket::connect($url, [], timeout: 2.0);
+                try {
+                    $send($second, ['type' => 'terminal_attach', 'terminalId' => $id, 'offset' => $seen['offset']]);
+                    $replay = $readUntil($second, 'terminal_output');
+                    $this->assertStringContainsString('missed output', $replay['data']);
+                    $this->assertStringNotContainsString('before 你', $replay['data']);
+                    $this->assertSame($missed['offset'], $replay['offset']);
+                    $this->assertFalse($replay['reset']);
+
+                    $send($second, ['type' => 'terminal_attach', 'terminalId' => $id, 'offset' => $missed['offset'] + 1]);
+                    $reset = $readUntil($second, 'terminal_output');
+                    $this->assertTrue($reset['reset']);
+                    $this->assertStringContainsString('before 你', $reset['data']);
+
+                    $send($second, ['type' => 'terminal_input', 'terminalId' => $id, 'data' => "continue\n"]);
+                    $readUntil($second, 'terminal_output', 'same shell');
+                    $this->assertSame(0, $readUntil($second, 'terminal_exit')['exitCode']);
+
+                    $send($second, ['type' => 'terminal_attach', 'terminalId' => 'lost', 'offset' => 20]);
+                    $exit = $readUntil($second, 'terminal_exit');
+                    $this->assertSame('lost', $exit['terminalId']);
+                    $this->assertNull($exit['exitCode']);
+                } finally {
+                    $second->close();
+                }
+            });
+        } finally {
+            $server->stop();
+        }
     }
 
     private function sendWsFrame(Socket $socket, string $payload): void

@@ -3,6 +3,8 @@ import { autoFocus, escapeHtml, openModal } from "../utils.js";
 import { t, applyI18n } from "../i18n.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
+import { bindTerminalTouchScroll } from "../terminal-touch.js";
+import { bindTerminalSession } from "../terminal-session.js";
 
 /**
  * NodeWorkbench Component
@@ -455,16 +457,10 @@ export class NodeWorkbench {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
+    bindTerminalTouchScroll(term);
 
-    term.onData((data) => {
-      network.send({
-        type: "terminal_input",
-        terminalId: termId,
-        data,
-      });
-    });
-
-    const tObj = { id: termId, term, fit, container };
+    const tObj = { id: termId, term, fit, container, exited: false };
+    bindTerminalSession(tObj);
     let terms = this.remoteTerminals.get(nodeId);
     if (!terms) {
       terms = [];

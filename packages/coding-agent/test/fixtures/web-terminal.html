@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Serve with the Web app at / and its files at /assets/; no model or shell backend needed. -->
+<output>pending</output>
+<iframe title="pig web" style="width: 960px; height: 700px"></iframe>
+<script type="module">
+const output = document.querySelector('output');
+const frame = document.querySelector('iframe');
+const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+frame.src = '/';
+await loaded;
+const win = frame.contentWindow;
+const page = win.document;
+const prompt = page.getElementById('prompt-input');
+const drawer = win.webTerminal;
+const frameReady = () => new Promise(resolve => win.requestAnimationFrame(resolve));
+const check = (condition, message) => { if (!condition) throw new Error(message); };
+const enter = (options = {}) => page.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', {
+  key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true, ...options,
+}));
+
+try {
+  const focusOutside = () => {
+    win.focus();
+    page.activeElement.blur();
+    check(page.activeElement === page.body, 'expected page body to have focus');
+  };
+  drawer.open();
+  await frameReady();
+  while (drawer.loadingTab) await frameReady();
+  const first = drawer.tabs[0];
+  check(first, 'the first terminal did not load');
+  const current = await drawer.createTab();
+  check(current, 'the second terminal did not load');
+  await frameReady();
+  const received = [];
+  current.term.onData(data => received.push(data));
+
+  const button = page.getElementById('terminal-btn');
+  button.focus();
+  check(enter() && page.activeElement === button, 'a focused button should keep Enter');
+  focusOutside();
+  check(enter({ shiftKey: true }) && enter({ isComposing: true }) && page.activeElement === page.body,
+    'modified and composing Enter must not move focus');
+
+  const modal = page.createElement('div');
+  modal.className = 'modal-backdrop';
+  modal.style.display = 'block';
+  page.body.append(modal);
+  check(enter() && page.activeElement === page.body, 'Enter must not focus behind a modal');
+  modal.remove();
+
+  check(!enter() && page.activeElement === current.term.textarea && page.activeElement !== first.term.textarea,
+    'bare Enter must focus the active terminal');
+  enter({ repeat: true });
+  check(received.length === 0, 'the focus key and its repeat must not reach the shell');
+  enter();
+  check(received.length === 1 && received[0] === '\r', 'a fresh Enter in the terminal must reach the shell');
+
+  // The bundled xterm scrolls the wheel itself; touch must work on that same scrollback.
+  const term = current.term;
+  const screen = term.element.querySelector('.xterm-screen');
+  term.options.smoothScrollDuration = 0;
+  const write = data => new Promise(resolve => term.write(data, resolve));
+  await write(Array.from({ length: 100 }, (_, i) => `line ${i}\r\n`).join(''));
+  await frameReady();
+  const bottom = term.buffer.active.baseY;
+  const position = () => term.buffer.active.viewportY;
+  check(bottom > 0 && position() === bottom, 'test output did not fill the scrollback');
+  const wheel = deltaY => {
+    const event = new win.WheelEvent('wheel', { deltaY, view: win, bubbles: true, cancelable: true });
+    // xterm 6 prefers this legacy value, which synthetic Chrome events otherwise leave at zero.
+    Object.defineProperty(event, 'wheelDeltaY', { value: -deltaY });
+    screen.dispatchEvent(event);
+  };
+  wheel(-120);
+  check(position() < bottom, 'wheel up must scroll the terminal history');
+  wheel(120);
+  check(position() === bottom, 'wheel down must reach the latest output');
+
+  const swipe = (from, to, fingers = 1) => {
+    const touch = (clientY, identifier) => new win.Touch({ identifier, target: screen, clientY });
+    const points = clientY => Array.from({ length: fingers }, (_, i) => touch(clientY, i));
+    const fire = (type, touches) => screen.dispatchEvent(new win.TouchEvent(type, {
+      touches, changedTouches: touches, bubbles: true, cancelable: true,
+    }));
+    fire('touchstart', points(from));
+    const handled = !fire('touchmove', points(to));
+    fire('touchend', []);
+    return handled;
+  };
+  check(!swipe(50, 200, 2) && position() === bottom, 'multi-touch gestures should not scroll history');
+  check(swipe(50, 200) && position() < bottom, 'swiping down must reveal earlier output');
+  const earlier = position();
+  await write('more output\r\n');
+  check(position() === earlier, 'new output must not pull a reader back to the bottom');
+  check(swipe(300, 50) && position() === term.buffer.active.baseY, 'swiping up must return to the latest output');
+  await write('\x1b[?1000h');
+  check(!swipe(50, 200) && received.length === 1, 'touch must leave mouse-tracking applications alone');
+  await write('\x1b[?1000l\x1b[?1049h');
+  check(term.buffer.active.type === 'alternate', 'test did not enter the full-screen buffer');
+  check(!swipe(50, 200) && received.length === 1, 'touch must not send input to a full-screen program');
+  await write('\x1b[?1049l');
+
+  const load = path => win.eval(`import(${JSON.stringify(new URL(`assets/js/${path}`, page.baseURI).href)})`);
+  const { network } = await load('network.js');
+  const sent = [];
+  network.send = message => sent.push(message);
+  const deliver = message => { for (const listener of network.messageListeners) listener(message); };
+  const reconnect = () => { for (const listener of network.openListeners) listener(); };
+  deliver({ type: 'terminal_output', terminalId: current.id, data: 'hello 你', offset: 9 });
+  reconnect();
+  check(sent.some(m => m.type === 'terminal_attach' && m.terminalId === current.id && m.offset === 9),
+    'reconnect must attach with the last server byte offset');
+
+  const { NodeWorkbench } = await load('components/NodeWorkbench.js');
+  const workbench = new NodeWorkbench();
+  workbench.open();
+  deliver({ type: 'node_event', event: 'state', data: { nodes: [
+    { id: 'fixture-node', name: 'Fixture', host: 'localhost', username: 'dev', port: 22 },
+  ] } });
+  workbench.selectNode('fixture-node');
+  await workbench.openRemoteTerminal('fixture-node');
+  await frameReady();
+  const remote = workbench.remoteTerminals.get('fixture-node')[0];
+  deliver({ type: 'terminal_output', terminalId: remote.id, data: 'SSH output', offset: 10 });
+  await new Promise(resolve => remote.term.write('', resolve));
+  check(remote.term.buffer.active.getLine(0).translateToString(true) === 'SSH output', 'the SSH tab must display PTY output');
+  sent.length = 0;
+  reconnect();
+  check(sent.some(m => m.type === 'terminal_attach' && m.terminalId === remote.id && m.offset === 10), 'the SSH tab must resume too');
+  deliver({ type: 'terminal_exit', terminalId: remote.id, exitCode: 42 });
+  deliver({ type: 'terminal_exit', terminalId: current.id, exitCode: null });
+  sent.length = 0;
+  reconnect();
+  check(remote.exited && current.exited && !sent.some(m => m.terminalId === remote.id || m.terminalId === current.id),
+    'exited terminals must stop reattaching');
+  workbench.close();
+
+  focusOutside();
+  check(enter() && page.activeElement === page.body, 'an exited terminal must not claim focus');
+  drawer.close();
+  check(!enter() && page.activeElement === prompt, 'the chat prompt should receive focus with the drawer closed');
+  output.textContent = 'PASS';
+} catch (error) {
+  output.textContent = String(error);
+}
+</script>

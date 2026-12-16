@@ -3,6 +3,8 @@ import { __t } from "../i18n.js";
 import { autoFocus, escapeHtml, copyText } from "../utils.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
+import { bindTerminalTouchScroll } from "../terminal-touch.js";
+import { bindTerminalSession } from "../terminal-session.js";
 
 /**
  * WebTerminal Component
@@ -23,12 +25,12 @@ export class WebTerminal {
 
     this.isOpen = false;
     this.isMaximized = false;
+    this.blockEnterRepeat = false;
     this.tabs = [];
     this.activeTabId = null;
     this.tabCounter = 1;
 
     this.initElement();
-    this.initNetwork();
     this.observeTheme();
   }
 
@@ -118,25 +120,6 @@ export class WebTerminal {
     });
   }
 
-  initNetwork() {
-    network.addMessageListener((msg) => {
-      if (!msg || typeof msg !== "object") return;
-
-      if (msg.type === "terminal_output") {
-        const tab = this.tabs.find((t) => t.id === msg.terminalId);
-        if (tab && tab.term) {
-          tab.term.write(msg.data);
-        }
-      } else if (msg.type === "terminal_exit") {
-        const tab = this.tabs.find((t) => t.id === msg.terminalId);
-        if (tab) {
-          tab.exitCode = msg.exitCode;
-          tab.term?.write(`\r\n\x1b[90m[Process exited with code ${msg.exitCode ?? 0}]\x1b[0m\r\n`);
-          this.renderTabs();
-        }
-      }
-    });
-  }
 
   observeTheme() {
     const observer = new MutationObserver(() => {
@@ -185,10 +168,19 @@ export class WebTerminal {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
+    bindTerminalTouchScroll(term);
 
-    // Native copy / paste binding
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
+      if (event.key === "Enter" && this.blockEnterRepeat) {
+        if (event.repeat) {
+          event.preventDefault();
+          return false;
+        }
+        this.blockEnterRepeat = false;
+      }
+
+      // Native copy / paste binding
       const key = event.key?.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && key === "v") {
         return false;
@@ -206,14 +198,6 @@ export class WebTerminal {
       return true;
     });
 
-    term.onData((data) => {
-      network.send({
-        type: "terminal_input",
-        terminalId: id,
-        data,
-      });
-    });
-
     const tab = {
       id,
       name: tabName,
@@ -221,8 +205,9 @@ export class WebTerminal {
       container,
       term,
       fit,
-      exitCode: null,
+      exited: false,
     };
+    tab.detach = bindTerminalSession(tab, () => this.renderTabs());
 
     this.tabs.push(tab);
     this.renderTabs();
@@ -292,6 +277,7 @@ export class WebTerminal {
     const tab = this.tabs[index];
     network.send({ type: "terminal_kill", terminalId: id });
 
+    tab.detach();
     tab.term.dispose();
     tab.container.remove();
     this.tabs.splice(index, 1);
@@ -317,7 +303,7 @@ export class WebTerminal {
       tabEl.className = "web-term-tab" + (t.id === this.activeTabId ? " active" : "");
       tabEl.innerHTML = `
         <span class="web-term-tab-name">${t.name}</span>
-        ${t.exitCode !== null ? `<span class="web-term-tab-status">[exit]</span>` : ""}
+        ${t.exited ? `<span class="web-term-tab-status">[exit]</span>` : ""}
         <button class="web-term-tab-close" title="${escapeHtml(__t("close"))}">×</button>
       `;
 
@@ -346,18 +332,6 @@ export class WebTerminal {
     }
   }
 
-  reattachAll() {
-    for (const t of this.tabs) {
-      if (t.exitCode === null && t.term) {
-        network.send({
-          type: "terminal_resize",
-          terminalId: t.id,
-          cols: t.term.cols || 80,
-          rows: t.term.rows || 24,
-        });
-      }
-    }
-  }
 
   clearActive() {
     const tab = this.tabs.find((t) => t.id === this.activeTabId);
@@ -367,11 +341,22 @@ export class WebTerminal {
     }
   }
 
+  focusFromEnter() {
+    const tab = this.tabs.find((t) => t.id === this.activeTabId);
+    if (!tab || tab.exited) return false;
+
+    // Holding the Enter that restored focus must not run a command in the shell.
+    this.blockEnterRepeat = true;
+    tab.term.focus();
+    return true;
+  }
+
   sendInput(data) {
-    if (!this.activeTabId) return;
+    const tab = this.tabs.find((t) => t.id === this.activeTabId);
+    if (!tab || tab.exited) return;
     network.send({
       type: "terminal_input",
-      terminalId: this.activeTabId,
+      terminalId: tab.id,
       data,
     });
   }

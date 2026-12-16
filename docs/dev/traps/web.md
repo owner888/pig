@@ -602,3 +602,52 @@ concurrent requests sharing their in-flight probe. There is no startup check, ca
 polling. Limit parallel probes as the upstream CLI does and never run an update to check
 availability. `PackagesPanelTest` covers concurrent openings, failures, button visibility,
 and the no-op notice.
+
+## Enter to focus the terminal is not Enter to the shell
+
+The page's bare-Enter shortcut puts focus back in the active xterm while the drawer is open.
+It must not send a carriage return or let the same physical key's repeats run a command after
+focus moves. `WebTerminal` blocks those repeats and lets the next fresh Enter through. Controls,
+menus and modals keep their own Enter, and an exited tab does not take focus. Browser regression:
+`packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## A finger could not scroll xterm 6.0's shell output
+
+The bundled xterm 6.0 uses a virtual scrollback driven by wheel events, not a native overflow
+element. Swiping had nothing to scroll. Both Web terminal surfaces use `bindTerminalTouchScroll()`
+to translate single-finger moves into `Terminal.scrollLines()`. The adapter leaves multi-touch,
+the alternate screen and application mouse tracking alone, and never sends keystrokes to the PTY.
+Keep the official vendored files unchanged; revisit the adapter when xterm ships touch scrolling
+in a stable build. Browser regression: `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## A reconnect could leave a terminal on a dead prompt
+
+A resize was doing double duty as reattach, from every successful API request. It could not
+report a missing PTY or restore output that arrived while the browser was away. SSH tabs did
+not subscribe to the terminal output or exit frames at all. Both terminal views now use the
+same stream binding. `terminal_attach` runs on socket open with the last received byte offset;
+it replays retained output only, never starts a shell, and reports exit when it has gone.
+Count the cleaned UTF-8 bytes actually sent, not the raw PTY bytes or the browser's UTF-16
+length. If the offset has fallen outside the retained window, queue a reset before the replay.
+
+Tests: `WebPtyHttpTest::testReattachReplaysMissedPtyOutputWithoutRestartingTheShell`
+and `packages/coding-agent/test/fixtures/web-terminal.html`.
+
+## A short PTY write swallowed the tail of a paste
+
+The non-blocking PTY stopped accepting bytes while a job was not reading; the old input loop
+discarded the rest. A shell waiting for the missing newline or bracketed-paste terminator
+looked hung. Keep the unwritten bytes in order until the writable watcher can send them.
+Cancel that watcher before closing the PTY and reject a paste that would exceed the input
+queue instead of dropping a suffix.
+
+Test: `PtyProcessTest::testInputWaitsForRoomWhenThePtyIsNotYetReading`.
+
+## Same-origin requests are not a framing policy
+
+A top-level cross-origin GET navigation may open the login or workspace on purpose, but that
+exception should not let another page frame controls that act on a signed-in user's machine.
+Both HTML entry points send `Content-Security-Policy: frame-ancestors 'none'`; the login and
+request-origin checks still own authentication and API access.
+
+Test: `WebModeTest::testNothingButTheLoginPageWithoutLoggingIn`.
