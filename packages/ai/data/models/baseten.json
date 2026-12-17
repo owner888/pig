@@ -163,9 +163,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.007,
+            "input": 0.25,
+            "output": 1.0,
+            "cacheRead": 0.005,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -214,9 +214,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.6,
-            "output": 2.4,
-            "cacheRead": 0.014,
+            "input": 0.5,
+            "output": 2.0,
+            "cacheRead": 0.01,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -478,8 +478,8 @@
             "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
-        "contextWindow": 128072,
-        "maxTokens": 128072,
+        "contextWindow": 131072,
+        "maxTokens": 131072,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
@@ -707,7 +707,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 131072,
+        "maxTokens": 524288,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
