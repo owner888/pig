@@ -232,7 +232,9 @@ smart-book's `handle(ctx, $next)` shape without OmniPHP) before `route()`:
 1. `SameOriginMiddleware` — a request whose `Origin` is not the `Host` it was sent to is a 403. No
    `Access-Control-Allow-Origin` anywhere: only the page itself reads the API.
 2. `LoginMiddleware` — without a session, a page is a 302 to `/login`, anything else a 401;
-   `LoginMiddleware::PUBLIC` is what the login page needs.
+   `LoginMiddleware::PUBLIC` is what the login page needs. `/login` redirects a live session
+   to `/` without sending HTML. Otherwise `login.js` shows the form only after the same-origin
+   state check confirms there is no session; a failed check offers a retry.
 
 `WebLogin` is accounts — a name and a `password_hash` each, in `web-login.json` (0600, one account)
 or in the sessions' database (several, `Accounts\SqlAccounts`, docs/dev/design/storage.md phase 4) —

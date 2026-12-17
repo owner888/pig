@@ -133,7 +133,8 @@ export class NodeWorkbench {
     this.subtabsBar = this.element.querySelector("#node-subtabs-bar");
     this.emptyView = this.element.querySelector("#node-empty-view");
     this.paneTerminal = this.element.querySelector("#node-pane-terminal");
-    this.updateKeys = terminalKeys(this.paneTerminal, this.element.querySelector(".term-clipboard"));
+    this.clipboardBtn = this.element.querySelector(".term-clipboard");
+    this.updateKeys = terminalKeys(this.paneTerminal, this.clipboardBtn);
     this.maxBtn = this.element.querySelector(".node-max-btn");
     this.maxBtn.addEventListener("click", () => this.maximize(!this.element.classList.contains("maximized")));
     this.element.querySelector(".node-mobile-back").addEventListener("click", () => this.selectNode(null));
@@ -555,7 +556,7 @@ export class NodeWorkbench {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
-    bindTerminalTouchScroll(term);
+    bindTerminalTouchScroll(term, this.clipboardBtn);
 
     const tab = { id: termId, term, fit, container, exited: false, starting: !prior, keepAlive: prior?.node.keepAlive };
     term.options.disableStdin = true;

@@ -1231,3 +1231,10 @@ Cloudflare listing. The third asserted the number of image models before a new o
 **Rule**: use a fixture model for protocol tests that do not depend on a published ID. Test
 each generated image row's API, output and metadata, not the changing number of rows.
 
+## A long press made the terminal fixture fail on SSH disconnect
+
+`fixtures/web-terminal.html` fakes `send` and `isOpen`, but page boot already tried `/ws`.
+On a static server the retry failed during the longer test, marking tabs as reconnecting and
+disabling Disconnect. Set `network.closed` and call `dropSocket()` before creating fixture
+tabs. Drive connection changes through the fixture's listeners, not the real retry timer.
+

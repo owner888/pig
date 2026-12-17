@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Serve the Web page at / and its files at /assets/. No model or session needed. -->
+<output>pending</output>
+<iframe title="pig web" style="width: 960px; height: 700px"></iframe>
+<script type="module">
+const output = document.querySelector('output');
+const frame = document.querySelector('iframe');
+const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+frame.src = '/';
+await loaded;
+const win = frame.contentWindow;
+const paint = () => new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+const check = (ok, why) => { if (!ok) throw new Error(why); };
+try {
+  const { network } = await win.eval('import("/assets/js/network.js")');
+  network.closed = true;
+  network.dropSocket();
+  for (let i = 0; i < 30 && !network.getActiveTab(); i++) await paint();
+  const tab = network.getActiveTab();
+  const scroller = tab.scroller;
+  const down = win.document.getElementById('scroll-bottom-btn');
+  const atBottom = () => Math.abs(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop) <= 1;
+  const text = delta => tab.onRpcEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta } });
+  tab.onRpcEvent({ type: 'agent_start' });
+  tab.onRpcEvent({ type: 'message_start', message: { role: 'assistant' } });
+  text('History\n\n'.repeat(60));
+  await paint();
+  check(scroller.scrollTop > 500 && atBottom(), 'follow new text by default');
+
+  // Growth during the browser's drag threshold must not move the line under a finger.
+  const line = tab.currentAssistantBlock.querySelector('p');
+  const touch = (type, target) => target.dispatchEvent(new win.TouchEvent(type, { bubbles: true }));
+  const held = scroller.scrollTop;
+  touch('touchstart', line);
+  text('while held\n\n');
+  await paint();
+  check(scroller.scrollTop === held, 'hold the current line until the finger moves');
+  // New Markdown replaces the paragraph. The touch still ends on the old node.
+  touch('touchcancel', line);
+  await paint();
+  check(atBottom(), 'a cancelled touch without scrolling must not disable following');
+
+  // A small movement can be visible to JS before the browser dispatches scroll.
+  touch('touchstart', scroller);
+  scroller.scrollTop -= 8;
+  const first = scroller.scrollTop;
+  text('next line\n\n');
+  touch('touchend', scroller);
+  await paint();
+  check(scroller.scrollTop === first && tab.userScrolledUp, 'a delta must not undo the first 8px');
+  scroller.scrollTop -= 8;
+  await paint();
+  const reading = scroller.scrollTop;
+  text('more\n\n'.repeat(4));
+  await paint();
+  check(scroller.scrollTop === reading && down.offsetWidth, 'reading history while streaming');
+
+  scroller.scrollTop = scroller.scrollHeight;
+  await paint();
+  text('follow again\n\n');
+  await paint();
+  check(atBottom() && !tab.userScrolledUp && !down.offsetWidth, 'resume at the bottom');
+
+  // A block can grow independently of deltas (image decode, tool progress).
+  scroller.scrollTop -= 6;
+  await paint();
+  const beforeResize = scroller.scrollTop;
+  tab.currentAssistantBlock.style.paddingBottom = '60px';
+  await paint();
+  check(scroller.scrollTop === beforeResize, 'a resize must also respect a short scroll');
+  down.click();
+  for (let i = 0; i < 45 && !atBottom(); i++) await paint();
+  text('newest\n\n');
+  await paint();
+  check(atBottom() && !tab.userScrolledUp, 'the return button resumes following');
+  // A new card can try to follow synchronously, before the scroll event.
+  scroller.scrollTop -= 12;
+  const aboveTool = scroller.scrollTop;
+  const toolCallId = 'fixture';
+  tab.onRpcEvent({ type: 'tool_execution_start', toolCallId, toolName: 'read', args: { path: 'example' } });
+  tab.onRpcEvent({ type: 'tool_execution_update', toolCallId, partialResult: { details: { progress: 0.4 } } });
+  await paint();
+  check(scroller.scrollTop === aboveTool && tab.userScrolledUp, 'tool progress must not pull the reader down');
+
+  win.document.querySelector('.session-tab-new').click();
+  const other = network.getActiveTab();
+  check(other !== tab && !down.offsetWidth, 'a new tab follows its own content');
+  tab.onRpcEvent({ type: 'tool_execution_end', toolCallId, result: { content: [] } });
+  tab.onRpcEvent({ type: 'message_start', message: { role: 'assistant' } });
+  tab.onRpcEvent({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: 'thinking\n'.repeat(30) } });
+  await paint();
+  check(!other.userScrolledUp && !down.offsetWidth, 'background thinking must not change the active tab');
+  const tabs = win.document.querySelectorAll('.session-tab');
+  tabs[network.getTabs().indexOf(tab)].click();
+  await paint();
+  check(scroller.scrollTop === aboveTool && down.offsetWidth, 'switching back preserves the reading position');
+  tab.onRpcEvent({ type: 'turn_end' });
+  output.textContent = 'PASS';
+} catch (error) {
+  output.textContent = String(error);
+}
+</script>

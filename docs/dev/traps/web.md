@@ -810,3 +810,38 @@ across the viewport in standalone iOS WebKit. Keep `--app-offset` and `--app-hei
 Check with Safari → Add to Home Screen → Open as Web App, not just responsive mode. Cold
 launch in landscape with the sidebar open, then focus the prompt and rotate with the keyboard
 up. Reproduced and checked on an iPad mini simulator running iPadOS 27.2.
+
+## A long press could not select terminal output
+
+xterm 6.0 disables selection on its root and hit testing on its DOM rows. Enable both on
+`.xterm-rows` for touch devices outside mouse tracking, not on the hidden input. Clear any
+xterm mouse selection first: otherwise its copy handler replaces the native selection with
+the old one. On iPadOS, if the input keeps focus and no native selection appears, a stationary
+hold opens the visible-text snapshot instead.
+
+A swipe now starts on a text span. The first scroll replaces it, and later moves still go
+to the detached span, so listening only on the root stops scrolling after one line. In
+`terminal-touch.js` follow the original target through end or cancel. Test: `fixtures/web-terminal.html`.
+On an iPad also check the system Copy menu and clipboard after scrolling, with and without
+the keyboard; synthetic touch events cannot open that menu.
+
+## Streaming pulled a slow swipe back to the bottom
+
+The first 80px were treated as still following. Every text or thinking delta set `scrollTop`
+again, often followed by the block observer. On an iPad mini simulator, 40 growing deltas
+during a 1.15s swipe pulled the page down 40 times.
+
+In `app.js`, follow streamed growth through the tab's block observer, not each token.
+Respect even small upward motion (allow 1px for rounding at the bottom). A message can
+arrive after `scrollTop` has moved but before `scroll` runs. Check the live position too.
+Defer following while a finger rests on the chat; listen for release on the touched node,
+since rendering Markdown may detach it before `touchend`. Test: `fixtures/web-chat-scroll.html`.
+
+## A signed-in browser flashed the login form
+
+`/login` used to send a visible form even with a valid session. Redirect that request on the
+server. A cross-site navigation can omit the `SameSite=Strict` cookie until the page makes
+its own `/api/login/state` request. Keep the form hidden (including overriding `.login-card`'s
+`display: flex`) and unfocused until that request confirms the browser is signed out. Do not
+weaken the cookie. Test `WebModeTest::testNothingButTheLoginPageWithoutLoggingIn`; also navigate
+from `localhost` to `127.0.0.1` in a signed-in browser with the state response delayed.

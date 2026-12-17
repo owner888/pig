@@ -70,7 +70,8 @@ export class WebTerminal {
     this.addTabBtn = this.element.querySelector("#web-term-add-tab-btn");
     this.viewportEl = this.element.querySelector("#web-term-viewport");
     this.cwdBadge = this.element.querySelector(".web-term-cwd");
-    this.updateKeys = terminalKeys(this.element, this.element.querySelector(".term-clipboard"));
+    this.clipboardBtn = this.element.querySelector(".term-clipboard");
+    this.updateKeys = terminalKeys(this.element, this.clipboardBtn);
 
     this.bindEvents();
     document.body.appendChild(this.element);
@@ -172,7 +173,7 @@ export class WebTerminal {
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(container);
-    bindTerminalTouchScroll(term);
+    bindTerminalTouchScroll(term, this.clipboardBtn);
 
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;

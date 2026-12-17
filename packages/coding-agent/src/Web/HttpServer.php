@@ -711,6 +711,12 @@ final class HttpServer
         $json = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
 
         if ($path === '/login') {
+            if ($this->login->isLoggedIn($req['headers'])) {
+                $conn->sendResponse(302, ['Location' => '/', 'Cache-Control' => 'no-store'], '');
+
+                return true;
+            }
+
             $conn->sendResponse(200, [
                 'Content-Type' => 'text/html; charset=utf-8',
                 'Cache-Control' => 'no-store',

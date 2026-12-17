@@ -17,6 +17,7 @@ const T = zh ? {
   login: "登录",
   mismatch: "两次输入的密码不一样。",
   unreachable: "无法连接 pig。",
+  retry: "重试",
   already_set: "已经有账号了，请直接登录。",
   throttled: "尝试次数太多，请一分钟后再试。",
   weak: "密码至少要 8 位。",
@@ -34,6 +35,7 @@ const T = zh ? {
   login: "Log in",
   mismatch: "The two passwords differ.",
   unreachable: "Could not reach pig.",
+  retry: "Retry",
 };
 
 try {
@@ -47,44 +49,56 @@ const confirmField = $("login-confirm"), error = $("login-error"), submit = $("l
 
 const say = (text) => { error.hidden = !text; error.textContent = text || ""; };
 
-let setup = false;
-try {
-  const state = await (await fetch("/api/login/state", { cache: "no-store" })).json();
-  if (state.loggedIn) location.replace("/");
-  setup = state.setup === true;
-} catch {
-  say(T.unreachable);
+// A cross-site navigation can omit the Strict cookie even though this same-origin
+// request carries it. Never paint or focus the form until a login is needed.
+const state = await fetch("/api/login/state", { cache: "no-store" })
+  .then(response => response.ok ? response.json() : null)
+  .catch(() => null);
+
+if (state?.loggedIn === true) {
+  location.replace("/");
+} else if (state?.loggedIn === false) {
+  showForm(state.setup === true);
+} else {
+  const retry = document.createElement("a");
+  retry.className = "login-error";
+  retry.href = "/login";
+  retry.textContent = `${T.unreachable} ${T.retry}`;
+  document.body.append(retry);
 }
 
-hint.textContent = setup ? T.setupHint : T.loginHint;
-name.placeholder = T.name;
-name.autocomplete = setup ? "off" : "username";
-confirmField.hidden = !setup;
-confirmField.required = setup;
-confirmField.placeholder = T.confirm;
-password.placeholder = setup ? T.newPassword : T.password;
-password.autocomplete = setup ? "new-password" : "current-password";
-submit.textContent = setup ? T.setup : T.login;
-if (!window.matchMedia?.("(hover: none) and (pointer: coarse), (max-width: 768px)").matches) name.focus();
+function showForm(setup) {
+  hint.textContent = setup ? T.setupHint : T.loginHint;
+  name.placeholder = T.name;
+  name.autocomplete = setup ? "off" : "username";
+  confirmField.hidden = !setup;
+  confirmField.required = setup;
+  confirmField.placeholder = T.confirm;
+  password.placeholder = setup ? T.newPassword : T.password;
+  password.autocomplete = setup ? "new-password" : "current-password";
+  submit.textContent = setup ? T.setup : T.login;
+  form.hidden = false;
+  if (!window.matchMedia?.("(hover: none) and (pointer: coarse), (max-width: 768px)").matches) name.focus();
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (setup && password.value !== confirmField.value) { say(T.mismatch); return; }
-  submit.disabled = true;
-  say("");
-  try {
-    const res = await fetch(setup ? "/api/login/setup" : "/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.value.trim(), password: password.value }),
-    });
-    const d = await res.json();
-    if (d.ok) { location.replace("/"); return; }
-    say((zh && T[d.reason]) || d.error);
-    password.select();
-  } catch {
-    say(T.unreachable);
-  } finally {
-    submit.disabled = false;
-  }
-});
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (setup && password.value !== confirmField.value) { say(T.mismatch); return; }
+    submit.disabled = true;
+    say("");
+    try {
+      const res = await fetch(setup ? "/api/login/setup" : "/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.value.trim(), password: password.value }),
+      });
+      const d = await res.json();
+      if (d.ok) { location.replace("/"); return; }
+      say((zh && T[d.reason]) || d.error);
+      password.select();
+    } catch {
+      say(T.unreachable);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+}

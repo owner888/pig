@@ -1044,6 +1044,7 @@ final class WebModeTest extends TestCase
             $this->assertSame([302, '/login'], [$page->status, $page->header('location')]);
             $signIn = $http->send(new Request('GET', "{$url}/login"));
             $this->assertSame(200, $signIn->status);
+            $this->assertMatchesRegularExpression('/<form\b[^>]*\bhidden\b/', $signIn->body->all(), 'wait for the same-origin session check before showing the form');
             $this->assertSame("frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'", $signIn->header('content-security-policy'));
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/assets/js/login.js"))->status, 'what the login page needs');
             $this->assertSame(401, $http->send(new Request('GET', "{$url}/assets/js/app.js"))->status, 'but not the rest');
@@ -1062,6 +1063,9 @@ final class WebModeTest extends TestCase
             $session = ['Cookie' => strtok($cookie, ';')];
 
             $this->assertSame(200, $http->send(new Request('GET', "{$url}/api/models", $session))->status);
+            $bookmark = $http->send(new Request('GET', "{$url}/login", $session));
+            $this->assertSame([302, '/', 'no-store'], [$bookmark->status, $bookmark->header('location'), $bookmark->header('cache-control')]);
+            $this->assertSame('', $bookmark->body->all(), 'no login HTML for a live session');
             $signedIn = $http->send(new Request('GET', "{$url}/", $session));
             $this->assertSame(200, $signedIn->status);
             $this->assertSame("frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'", $signedIn->header('content-security-policy'));
@@ -1096,6 +1100,7 @@ final class WebModeTest extends TestCase
             $gone = $this->wsCollect($other, static fn (array $m) => $m['type'] === 'terminal_exit');
             $this->assertSame('private-shell', end($gone)['terminalId']);
             $this->assertSame(401, $http->send(new Request('GET', "{$url}/api/models", $session))->status, 'logged out');
+            $this->assertSame(200, $http->send(new Request('GET', "{$url}/login", $session))->status, 'a revoked cookie must not cause a redirect loop');
             $this->assertTrue($this->wsClosedBy($open), 'the logged-out session\'s WebSocket is closed by the server');
             $this->assertFalse($this->wsClosedBy($other), 'another session\'s WebSocket stays');
             fclose($other);

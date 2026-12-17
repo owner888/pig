@@ -43,6 +43,18 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.90] - 2026-12-17
+
+### Changed
+
+- Refresh prices for six OpenRouter entries from models.dev and update the output limit for Beam 1.0.
+
+### Fixed
+
+- Prevent a flash of the login form on returning to pig Web. Redirect live sessions before sending the form and keep it hidden while the browser checks its session.
+- Stop streaming replies, thinking and growing tool cards from pulling the conversation back down while you scroll up. Return to the bottom to follow new output again.
+- Allow long-press selection in local and SSH Web terminals on touchscreens. If the keyboard keeps focus and blocks selection, show the visible text for copying instead.
+
 ## [2.0.89] - 2026-12-17
 
 ### Changed

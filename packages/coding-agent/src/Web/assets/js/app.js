@@ -129,8 +129,27 @@ import { Workspace } from "./components/Workspace.js";
         this.scroller = document.createElement("div");
         this.scroller.className = "chat-scroll";
         this.scroller.hidden = true;
-        // Following the turn stops only when the user scrolls up — a scroll this page makes only ever
-        // goes down — and resumes once they are back within 80px of the bottom.
+        // The browser waits for a few pixels of movement before it starts scrolling.
+        // Keep the line under the finger still during that interval too.
+        this.scroller.addEventListener("touchstart", ({ target }) => {
+          this.touching = true;
+          // Streaming Markdown can replace the touched paragraph before release.
+          // The end event still goes to it, not to its former parent.
+          const release = () => {
+            target.removeEventListener("touchend", release);
+            target.removeEventListener("touchcancel", release);
+            this.touching = false;
+            if (this.followOnRelease) {
+              this.followOnRelease = false;
+              scrollToBottomIfNeeded(this);
+            }
+          };
+          target.addEventListener("touchend", release, { passive: true });
+          target.addEventListener("touchcancel", release, { passive: true });
+        }, { passive: true });
+
+        // Even a small step up must stop following before the next delta pulls it back.
+        // scrollTop can be fractional; scrollHeight and clientHeight are rounded.
         this.lastScrollTop = 0;
         this.scroller.addEventListener("scroll", () => {
           const top = this.scroller.scrollTop;
@@ -149,7 +168,7 @@ import { Workspace } from "./components/Workspace.js";
             }
           }
           const d = this.scroller.scrollHeight - top - this.scroller.clientHeight;
-          if (d <= 80) this.userScrolledUp = false;
+          if (d <= 1) this.userScrolledUp = false;
           else if (top < this.lastScrollTop) this.userScrolledUp = true;
           this.lastScrollTop = top;
           if (this === active) scrollBottomBtn.style.display = this.userScrolledUp ? "flex" : "none";
@@ -172,10 +191,7 @@ import { Workspace } from "./components/Workspace.js";
           }
           const grew = h > (this.scroller.lastScrollHeight || 0);
           this.scroller.lastScrollHeight = h;
-          if (grew && !this.userScrolledUp) {
-            this.scroller.scrollTop = h;
-            this.lastScrollTop = this.scroller.scrollTop;
-          }
+          if (grew) scrollToBottomIfNeeded(this);
         });
         this.scrollerObserver = new MutationObserver((records) => {
           for (const r of records) {
@@ -931,15 +947,22 @@ import { Workspace } from "./components/Workspace.js";
       chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: "smooth" });
     });
 
-    function scrollToBottomIfNeeded() {
-      if (!userScrolledUp) {
-        if (chatScroll.dataset?.collapsePad) {
-          delete chatScroll.dataset.collapsePad;
-          chatScroll.style.paddingBottom = "";
-        }
-        chatScroll.scrollTop = chatScroll.scrollHeight;
-        if (T()) T().lastScrollTop = chatScroll.scrollTop;
+    function scrollToBottomIfNeeded(tab = T()) {
+      if (!tab || tab.userScrolledUp || tab.renderTarget) return;
+      const scroller = tab.scroller;
+      // A wheel or touch move may already have changed scrollTop when a message
+      // arrives, before the scroll event updates userScrolledUp.
+      if (scroller.dataset.userToggling || scroller.scrollTop < tab.lastScrollTop) return;
+      if (tab.touching) {
+        tab.followOnRelease = true;
+        return;
       }
+      if (scroller.dataset.collapsePad) {
+        delete scroller.dataset.collapsePad;
+        scroller.style.paddingBottom = "";
+      }
+      scroller.scrollTop = scroller.scrollHeight;
+      tab.lastScrollTop = scroller.scrollTop;
     }
 
     /** The tab bar shows a working dot per tab, so any tab's running state changing redraws it. */
@@ -1680,8 +1703,8 @@ import { Workspace } from "./components/Workspace.js";
         prose.className = "assistant-prose";
         box.appendChild(prose);
       }
+      // The block observer follows growth. Do not force layout and scroll on every delta.
       prose.innerHTML = renderMarkdown(currentAssistantText);
-      scrollToBottomIfNeeded();
     }
 
     // ---- events from a tab's child -----------------------------------------------------------
@@ -1810,7 +1833,6 @@ import { Workspace } from "./components/Workspace.js";
           if (currentThinkingBox.appendDelta) {
             currentThinkingBox.appendDelta(d.delta || "");
           }
-          scrollToBottomIfNeeded();
         } else if (d.type === "text_delta") {
           if (currentThinkingBox?.finish) {
             currentThinkingBox.finish();

@@ -6,34 +6,56 @@ function confirmPaste(text) {
   return !/[\x00-\x08\x0a-\x1f\x7f]/.test(text) || window.confirm(__t("term_confirm_paste"));
 }
 
-/** xterm 6.0 scrolls its buffer on wheel events, but does not scroll it on touch. */
-export function bindTerminalTouchScroll(term) {
+/** Let the browser select text. xterm 6.0 handles the wheel but not touch scrolling. */
+export function bindTerminalTouchScroll(term, clipboard) {
   const element = term.element;
-  let lastY = null;
-  let pixels = 0;
+  let gesture;
 
-  element.addEventListener("touchstart", (e) => {
-    lastY = e.touches.length === 1 ? e.touches[0].clientY : null;
-    pixels = 0;
+  element.addEventListener("touchstart", start => {
+    gesture?.abort();
+    if (start.touches.length !== 1 || term.modes.mouseTrackingMode !== "none") return;
+
+    // xterm's copy handler would otherwise copy a previous mouse selection.
+    if (term.hasSelection()) term.clearSelection();
+    let lastY = start.touches[0].clientY;
+    let pixels = 0;
+    let moved = false;
+
+    // xterm replaces the touched span on the first scroll. Later moves still
+    // target that detached span and no longer bubble to the terminal.
+    const target = start.target;
+    gesture = new AbortController();
+    const options = { signal: gesture.signal, passive: false };
+    target.addEventListener("touchcancel", () => gesture.abort(), options);
+    target.addEventListener("touchend", end => {
+      gesture.abort();
+      // iPadOS may keep the input focused instead of selecting text. On a
+      // stationary hold with no native selection, offer the same snapshot as ⎘.
+      if (!moved && end.timeStamp - start.timeStamp >= 500 && document.activeElement === term.textarea &&
+          term.modes.mouseTrackingMode === "none" && window.getSelection()?.isCollapsed) {
+        if (end.cancelable) end.preventDefault();
+        clipboard.click();
+      }
+    }, options);
+    target.addEventListener("touchmove", e => {
+      moved = true;
+      if (e.touches.length !== 1 || !element.isConnected || term.modes.mouseTrackingMode !== "none") {
+        gesture.abort();
+        return;
+      }
+      const rowHeight = element.clientHeight / term.rows;
+      if (rowHeight === 0 || term.buffer.active.baseY === 0) return;
+      const y = e.touches[0].clientY;
+      pixels += lastY - y;
+      lastY = y;
+      if (e.cancelable) e.preventDefault();
+
+      const lines = Math.trunc(pixels / rowHeight);
+      if (lines === 0) return;
+      pixels -= lines * rowHeight;
+      term.scrollLines(lines);
+    }, options);
   }, { passive: true });
-
-  element.addEventListener("touchmove", (e) => {
-    // Leave pinch gestures and full-screen programs' mouse handling alone.
-    if (e.touches.length !== 1) lastY = null;
-    if (lastY === null || term.buffer.active.baseY === 0 || term.modes.mouseTrackingMode !== "none") return;
-
-    const rowHeight = element.clientHeight / term.rows;
-    if (rowHeight === 0) return;
-    const y = e.touches[0].clientY;
-    pixels += lastY - y;
-    lastY = y;
-    if (e.cancelable) e.preventDefault();
-
-    const lines = Math.trunc(pixels / rowHeight);
-    if (lines === 0) return;
-    pixels -= lines * rowHeight;
-    term.scrollLines(lines);
-  }, { passive: false });
 }
 
 /** One row per pane. Ctrl/Alt apply to one key on the current tab only. */

@@ -1978,6 +1978,13 @@
     }
     .terminal-clipboard button + button { margin-left: var(--space-2); }
     @media (any-pointer: coarse) {
+      /* Let the system select rendered text on long press, except in programs
+         that request mouse events. Keep xterm's helpers and overlays untouched. */
+      .xterm:not(.enable-mouse-events) .xterm-rows {
+        pointer-events: auto;
+        -webkit-user-select: text;
+        user-select: text;
+      }
       .term-clipboard { display: flex; }
       .web-term-btn { width: var(--control-md); height: var(--control-md); }
       .web-term-header { padding: var(--space-1) var(--space-2); }
@@ -3650,7 +3657,7 @@
     .login-title { font-size: var(--text-xl); font-weight: 600; color: var(--color-text-primary); }
     .login-hint { font-size: var(--text-base); color: var(--color-text-secondary); line-height: 1.5; }
     .login-field { padding: 9px 11px; border-radius: var(--radius-md); border: 1px solid var(--color-border); background: var(--color-background); color: var(--color-text-primary); font-size: var(--text-md); font-family: inherit; }
-    .login-field[hidden], .login-error[hidden] { display: none; }
+    .login-card[hidden], .login-field[hidden], .login-error[hidden] { display: none; }
     #login-code { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; }
     .login-error { color: var(--color-error); font-size: var(--text-base); }
     .login-submit { width: 100%; }
