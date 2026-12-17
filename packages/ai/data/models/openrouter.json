@@ -2606,9 +2606,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6775,9 +6775,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.21,
+            "input": 0.207,
             "output": 8.1,
-            "cacheRead": 0.18,
+            "cacheRead": 0.178,
             "cacheWrite": 0.0
         },
         "contextWindow": 770000,
@@ -12568,9 +12568,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.074,
+            "output": 0.108,
+            "cacheRead": 0.066,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13705,13 +13705,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.26,
-            "output": 1.0,
-            "cacheRead": 0.04,
+            "input": 0.125,
+            "output": 0.4,
+            "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16298,9 +16298,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16646,9 +16646,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.21,
+            "input": 0.207,
             "output": 8.1,
-            "cacheRead": 0.18,
+            "cacheRead": 0.178,
             "cacheWrite": 0.0
         },
         "contextWindow": 770000,
