@@ -13,6 +13,7 @@ use Pig\CodingAgent\Prompt\SystemPrompt;
 use Pig\CodingAgent\Tools\BashTool;
 use Pig\CodingAgent\Tools\ReadTool;
 use Pig\CodingAgent\Tools\ToolSet;
+use Pig\CodingAgent\Web\Schedule\ScheduleTool;
 use Pig\Test\AssertsThrows;
 
 final class SystemPromptTest extends ToolTestCase
@@ -205,6 +206,24 @@ final class SystemPromptTest extends ToolTestCase
                 . '</rules>',
             SystemPrompt::sections($this->cwd, ToolSet::CODING, contextFiles: [])['rules'],
         );
+    }
+
+    public function testOnlyTheDefaultWebPromptExplainsHowToDeliverFiles(): void
+    {
+        $link = '[Download](/absolute/path/to/file)';
+        $plain = SystemPrompt::sections($this->cwd, contextFiles: []);
+        $this->assertStringNotContainsString($link, $plain['rules']);
+
+        putenv(ScheduleTool::WEB_CONVERSATION . '=1');
+
+        try {
+            $web = SystemPrompt::sections($this->cwd, contextFiles: []);
+            $this->assertStringContainsString($link, $web['rules']);
+            $this->assertSame(['rules' => $web['rules']], SystemPrompt::diffSections($plain, $web));
+            $this->assertStringNotContainsString($link, SystemPrompt::build($this->cwd, custom: 'Custom.', contextFiles: []));
+        } finally {
+            putenv(ScheduleTool::WEB_CONVERSATION);
+        }
     }
 
     public function testWithBashAndNoSearchToolsBashIsWhatToSearchWith(): void

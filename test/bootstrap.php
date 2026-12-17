@@ -39,7 +39,7 @@ $set = static function (string $name, ?string $value): void {
 };
 
 $set('HOME', $home);
-foreach (['PIG_CODING_AGENT_DIR', 'PI_CODING_AGENT_DIR', 'PI_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME'] as $name) {
+foreach (['PIG_CODING_AGENT_DIR', 'PI_CODING_AGENT_DIR', 'PI_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'PIG_WEB_CONVERSATION'] as $name) {
     $set($name, null);
 }
 

@@ -2522,6 +2522,10 @@ final class WebModeTest extends TestCase
 
         assert.equal(renderMarkdown("[site](https://pigagent.dev)").includes("file-cards"), false, "no cards without files");
 
+        const apk = renderMarkdown("[Download](/tmp/out/app_1.0+42_arm64.apk)");
+        assert.match(apk, /class="file-link" href="\/api\/file\?path=%2Ftmp%2Fout%2Fapp_1\.0%2B42_arm64\.apk"/);
+        assert.match(apk, /class="file-card"[^>]*data-kind="archive"/);
+
         // `![alt](target)`: a local image is a picture in the text, opening in the lightbox, and
         // gets no card; a local file that is not an image is its link and card; a web image is a
         // link, not loaded unasked; anything else is its alt text. Never a `!` and a link.

@@ -763,7 +763,7 @@ final class BashToolTest extends ToolTestCase
 
     public function testTheSessionDescribesItselfFromItsStoreModelAndLevel(): void
     {
-        $inherited = ['PATH' => '/bin', 'PIG_PROVIDER' => 'stale'];
+        $inherited = ['PATH' => '/bin', 'PIG_PROVIDER' => 'stale', 'PIG_WEB_CONVERSATION' => '1'];
 
         $this->assertSame(['PATH' => '/bin'], SessionEnvironment::apply($inherited, null));
         $this->assertSame(

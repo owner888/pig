@@ -857,3 +857,11 @@ through the transition and after release, not just writes or the final scroll po
 can shrink, `fitCollapsePad()` reserves space, keeping only what the reader needs afterwards.
 That space is not the real bottom. Use a flex spacer, not padding: reserving a tall card with
 padding grew a 380px viewport to 510px. Test: `fixtures/web-chat-scroll.html`.
+
+## The agent uploaded a build instead of linking it in the chat
+
+The browser already turns `[Download](/absolute/path/to/file)` into an authenticated
+`/api/file` link. A model building a file does not see the browser or read the Web guide.
+Tell it in the default `SystemPrompt::rules()` for `PIG_WEB_CONVERSATION=1`, not in a tool
+that a custom tab can disable. Keep the marker out of nested shell commands and the test
+environment. The link names a path, not a snapshot; keep separate builds at distinct paths.

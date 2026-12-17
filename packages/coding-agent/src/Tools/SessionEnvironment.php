@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Tools;
 
 use Pig\CodingAgent\Session\AgentSession;
+use Pig\CodingAgent\Web\Schedule\ScheduleTool;
 
 /**
  * The session as the `bash` and `powershell` tools describe it to the command — upstream's
@@ -64,6 +65,9 @@ final readonly class SessionEnvironment
      */
     public static function apply(array $inherited, ?self $session): array
     {
+        // A pig started by a shell command is not itself the Web page's conversation.
+        unset($inherited[ScheduleTool::WEB_CONVERSATION]);
+
         foreach (self::VARIABLES as $name) {
             unset($inherited[$name]);
         }

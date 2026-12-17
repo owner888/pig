@@ -9,6 +9,7 @@ use Pig\Ai\SystemMessage;
 use Pig\Ai\Utils\Text;
 use Pig\CodingAgent\Config;
 use Pig\CodingAgent\Tools\ToolSet;
+use Pig\CodingAgent\Web\Schedule\ScheduleTool;
 
 /**
  * What the model is told before anything else.
@@ -354,6 +355,11 @@ final class SystemPrompt
                     $add($rule);
                 }
             }
+        }
+
+        // pig's Web UI turns Markdown links to absolute paths into authenticated downloads.
+        if (getenv(ScheduleTool::WEB_CONVERSATION) === '1') {
+            $add('In pig web, link requested files as [Download](/absolute/path/to/file). Do not upload elsewhere unless asked.');
         }
 
         $add('Be concise in your responses');

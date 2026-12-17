@@ -43,6 +43,13 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.92] - 2026-12-18
+
+### Changed
+
+- Refresh the model catalogue from models.dev to include Mistral 5 Flash and Nano on OpenRouter and Vercel AI Gateway, new Bedrock and Fireworks profiles, and current prices and token limits.
+- Tell agents in pig Web to link requested files by absolute path so users can download them without a third-party upload. Shell commands no longer inherit the Web conversation marker.
+
 ## [2.0.91] - 2026-12-17
 
 ### Changed
