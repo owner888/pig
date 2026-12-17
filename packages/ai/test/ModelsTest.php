@@ -346,9 +346,9 @@ final class ModelsTest extends TestCase
 
     public function testBedrockRowsAreUpstreamsCatalogueRows(): void
     {
-        // Pinned from upstream's published catalogue (`amazon-bedrock.json`, pi-ai 1.1.0), as models.dev
-        // lists Bedrock at the last `generate-models.php` (including the GPT-6.3 Astra profiles).
-        $this->assertCount(214, self::of(Models::AMAZON_BEDROCK));
+        // Regional profiles come and go. Check the shipped IDs against the generator, not a past count.
+        $generated = array_filter(BuiltinCatalog::chat(), static fn (Model $model): bool => $model->provider === Models::AMAZON_BEDROCK);
+        $this->assertSame(array_column($generated, 'id'), array_column(self::of(Models::AMAZON_BEDROCK), 'id'));
 
         $opus = Models::find(Models::AMAZON_BEDROCK, 'global.anthropic.claude-opus-4-6-v1');
         $this->assertNotNull($opus);
@@ -378,6 +378,7 @@ final class ModelsTest extends TestCase
         $this->assertSame(100_000, $haiku->pricing->tiers[0]->inputTokensAbove);
 
         // `BEDROCK_INFERENCE_PROFILE_ONLY_MODEL_IDS`.
+        $this->assertNotNull(Models::find(Models::AMAZON_BEDROCK, 'global.anthropic.claude-opus-5'));
         $this->assertNull(Models::find(Models::AMAZON_BEDROCK, 'anthropic.claude-opus-5'));
     }
 
