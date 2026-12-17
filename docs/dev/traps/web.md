@@ -865,3 +865,41 @@ The browser already turns `[Download](/absolute/path/to/file)` into an authentic
 Tell it in the default `SystemPrompt::rules()` for `PIG_WEB_CONVERSATION=1`, not in a tool
 that a custom tab can disable. Keep the marker out of nested shell commands and the test
 environment. The link names a path, not a snapshot; keep separate builds at distinct paths.
+
+## A non-blocking socket still buffered two copies of an APK
+
+`/api/file` read a 66.8 MiB build and `Http::encode()` concatenated it with the headers.
+The Web heap peaked at 139.59 MiB before the slow browser had read the first slice.
+
+`FileDownload` uses the open descriptor for length, validator and range. Give the loop
+one chunk per readable turn and remove the watcher on backlog. `onDrain` can fire inside
+`sendRaw`, so rearm the reader there, never read the next chunk recursively. Serialize
+pipelined requests through `TcpConnection::finishResponse()`. After a short file or a failed
+remote `cat`, close instead of appending another response or a successful final zero chunk.
+A regular file reported ready can still block in the filesystem; a chunk bounds bytes,
+not time. Tests: `FileDownloadTest`, `WebModeTest`.
+
+An upload can also wait synchronously: `Process::runAsync()` outside a fiber falls back
+to `run()`. Put both sandbox startup and `feedAsync()` in the fiber. Conversely, a JSONL
+search in a fiber still needs to yield during the scan. Never yield inside the process-wide
+`withSessionStore()` scope that restricts a database account to its own sessions.
+
+## A sidebar row spent 156 ms looking for a name behind a screenshot
+
+A reverse reader joined the last partial line to each 64 KiB block. One 16 MiB line
+copied its tail 256 times. Track byte offsets and read a split line once in
+`JsonlSessionStore::linesFromEnd()`. A checkpoint between lines cannot help inside one.
+During search only the envelope of a tool result is needed, not its image data.
+Tests: `SessionStoreConformance`, `WebModeTest`.
+
+## One login stopped every terminal
+
+Bcrypt used 170 ms in the socket callback. Move the calculation, not the account store,
+to a child. Pass credentials on stdin. Queue account requests before authorization so
+two setup requests cannot both make the first admin. Recheck after verification and
+before opening a session: a password can change while a child runs or a writer waits.
+
+Never hold a shared transaction across a suspension. SQLite account writes retry only a
+busy `BEGIN IMMEDIATE`, restoring the busy timeout before yielding. Do not apply this to
+scheduler snapshots or scoped session stores. Tests: `WebLoginTest`, `SqliteDatabaseTest`,
+`WebModeTest::testConcurrentFirstVisitsKeepOneAdminAndLetTheLoopRun`.

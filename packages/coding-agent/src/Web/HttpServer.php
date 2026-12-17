@@ -144,6 +144,13 @@ final class HttpServer
     private array $held = [];
     private const float PING_INTERVAL = 25.0;
 
+    /** One buffered Web request or non-interactive command result, not a download or PTY. */
+    private const int MAX_HTTP_BYTES = 4 * 1024 * 1024;
+
+    /** Credential checks used to serialize the entire server. Only serialize account changes and logins. */
+    private ?\Pig\Async\Future $accountWork = null;
+    private int $accountRequests = 0;
+
     private const PAGE_CSP = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'";
 
     /**
@@ -448,6 +455,8 @@ final class HttpServer
                 },
             );
 
+            // The page already slices uploads at 4 MiB. Bound buffering before authentication.
+            $conn->maxRequestBody = self::MAX_HTTP_BYTES;
             $this->connections[$id] = $conn;
             $watcher = Loop::get()->onReadable($client, static fn () => $conn->onReadable());
             $conn->setReadableWatcher($watcher);
@@ -639,6 +648,12 @@ final class HttpServer
                 return;
             }
 
+            foreach ($this->connections as $client) {
+                if ($client->idleHttpFor() > self::SILENT_LIMIT) {
+                    $client->close();
+                }
+            }
+
             foreach ($this->wsClients as $id => $wsClient) {
                 if ($wsClient->isClosed()) {
                     continue;
@@ -686,6 +701,7 @@ final class HttpServer
      */
     private function handleRequest(Connection $conn, array $req, int $connectionId): void
     {
+        $conn->beginResponse();
         $conn->httpGzip = preg_match('/\bgzip\b/i', $req['headers']['accept-encoding'] ?? '') === 1;
 
         $next = function () use ($conn, $req, $connectionId): void {
@@ -694,7 +710,36 @@ final class HttpServer
         foreach (array_reverse($this->middlewares) as $middleware) {
             $next = static fn () => $middleware->handle($req, $conn, $next);
         }
-        $next();
+        if ($req['method'] !== 'POST' || (!str_starts_with($req['path'], '/api/accounts/')
+            && !in_array($req['path'], ['/api/login', '/api/login/setup', '/api/logout'], true))) {
+            $next();
+            return;
+        }
+
+        // Run the middleware after waiting too: a queued admin request may no longer be authorized.
+        // A bounded queue also keeps untrusted login traffic from starting unbounded bcrypt jobs.
+        if ($this->accountRequests >= WebLogin::TRIES) {
+            $conn->sendResponse(429, ['Content-Type' => 'application/json'], '{"ok":false,"reason":"throttled"}');
+            return;
+        }
+        $previous = $this->accountWork;
+        ++$this->accountRequests;
+        $this->accountWork = Async::spawn(function () use ($previous, $next, $conn): void {
+            try {
+                $previous?->await();
+                if (!$conn->isClosed()) {
+                    $next();
+                }
+            } catch (Throwable $e) {
+                // No traces or arguments: this request carries a password.
+                Logger::error('[web] account request failed: ' . $e::class);
+                $conn->sendResponse(500, ['Content-Type' => 'application/json'], '{"ok":false,"error":"Account request failed."}');
+            } finally {
+                if (--$this->accountRequests === 0) {
+                    $this->accountWork = null;
+                }
+            }
+        });
     }
 
     /**
@@ -1084,80 +1129,50 @@ final class HttpServer
             $asked = (string) ($req['query']['path'] ?? '');
             $hidden = ($req['query']['hidden'] ?? '') === '1';
 
-            if ($runtime !== null) {
-                Async::spawn(static function () use ($conn, $runtime, $user, $asked, $hidden): void {
-                    $conn->sendResponse(200, ['Content-Type' => 'application/json'], (string) json_encode($runtime->dirs($user, $asked, $hidden)));
-                });
-
-                return;
-            }
-
-            $conn->sendResponse(200, [
-                'Content-Type' => 'application/json',
-            ], (string) json_encode(DirectoryListing::list($asked, $this->cwd, getenv('HOME') ?: '/', $hidden)));
-
-            return;
-        }
-
-        // 9. Sessions list for a directory (matching pi-web /api/sessions?cwd=...)
-        if ($path === '/api/sessions') {
-            $targetCwd = $req['query']['cwd'] ?? $this->cwd;
-            $sessions = $this->asUser($this->userOf($req), static fn (): array => SessionManager::listFor($targetCwd));
-            $items = array_map(static fn ($s) => [
-                'id' => $s->id,
-                'path' => $s->path,
-                'filename' => basename($s->path),
-                'opening' => $s->opening,
-                'timestamp' => $s->timestamp,
-            ], $sessions);
-
-            $conn->sendResponse(200, [
-                'Content-Type' => 'application/json',
-            ], json_encode($items));
-
-            return;
-        }
-
-        // 9a. Every conversation across every project, newest first, for the sidebar (?q= searches)
-        if ($path === '/api/sessions/all') {
-            $limit = max(1, (int) ($req['query']['limit'] ?? 30));
-            $offset = max(0, (int) ($req['query']['offset'] ?? 0));
-            $query = trim((string) ($req['query']['q'] ?? ''));
-
-            $viewer = $this->userOf($req);
-            $scheduled = $this->schedules->sessionTasks($viewer);
-            $taskIds = $this->schedules->sessionTaskIds($viewer);
-            $unread = $this->schedules->unread($viewer);
-
-            [$sessions, $total] = $this->asUser($this->userOf($req), static function () use ($query, $limit, $offset): array {
-                if ($query === '') {
-                    return SessionManager::listAll($limit, $offset, glance: true);
+            $base = $this->cwd;
+            $home = getenv('HOME') ?: '/';
+            Async::spawn(static function () use ($conn, $runtime, $user, $asked, $hidden, $base, $home, $json): void {
+                try {
+                    $listing = $runtime !== null
+                        ? $runtime->dirs($user, $asked, $hidden)
+                        : DirectoryListing::list($asked, $base, $home, $hidden);
+                    $conn->sendResponse(200, $json, json_encode($listing, JSON_THROW_ON_ERROR));
+                } catch (Throwable $e) {
+                    Logger::warning('[web] directory listing failed: ' . $e::class);
+                    $conn->sendResponse(500, $json, '{"ok":false,"error":"Could not list directory."}');
                 }
-
-                $found = SessionManager::searchAll($query, $limit);
-
-                return [$found, count($found)];
             });
+            return;
+        }
 
-            $items = array_map(static fn ($s) => [
-                'id' => $s->id,
-                'path' => $s->path,
-                'filename' => basename($s->path),
-                'cwd' => $s->cwd,
-                'opening' => $s->opening,
-                'timestamp' => $s->timestamp,
-                // Grouped by the last write, which is the order the list is in; the header's
-                // timestamp is when the conversation started.
-                'modified' => $s->modified,
-                'scheduledTask' => $scheduled[basename($s->path)] ?? null,
-                'scheduledTaskId' => $taskIds[basename($s->path)] ?? null,
-                'scheduledUnread' => isset($unread[basename($s->path)]),
-            ], $sessions);
-
-            $conn->sendResponse(200, [
-                'Content-Type' => 'application/json',
-            ], json_encode(['sessions' => $items, 'total' => $total]));
-
+        // JSONL searches read every conversation. A fiber by itself does not make that fair:
+        // yield between lines, including during the backwards scan for a sidebar row's name.
+        if ($path === '/api/sessions' || $path === '/api/sessions/all') {
+            $viewer = $this->userOf($req);
+            Async::spawn(function () use ($conn, $path, $req, $viewer, $json): void {
+                $until = hrtime(true) + 3_000_000;
+                $checkpoint = static function () use ($conn, &$until): void {
+                    if (hrtime(true) >= $until) {
+                        Async::delay(0);
+                        if ($conn->isClosed()) {
+                            throw new \RuntimeException('Session list cancelled');
+                        }
+                        $until = hrtime(true) + 3_000_000;
+                    }
+                };
+                try {
+                    // Never suspend with an account's process-wide SQL view installed.
+                    $result = SessionManager::sessionStore() instanceof SqlSessionStore
+                        ? $this->asUser($viewer, fn () => $this->sessionList($viewer, $path, $req['query'], null))
+                        : $this->sessionList($viewer, $path, $req['query'], $checkpoint);
+                    $conn->sendResponse(200, $json, json_encode($result, JSON_THROW_ON_ERROR));
+                } catch (Throwable $e) {
+                    if (!$conn->isClosed()) {
+                        Logger::error('[web] session list: ' . $e->getMessage());
+                        $conn->sendResponse(500, $json, '{"error":"Could not list sessions"}');
+                    }
+                }
+            });
             return;
         }
 
@@ -1217,8 +1232,7 @@ final class HttpServer
             }
 
             try {
-                $sm = SessionManager::open($safePath);
-                $sm->setSessionName($newName);
+                SessionManager::renameSaved($safePath, $newName);
             } catch (Throwable $e) {
                 $conn->sendResponse(500, $headers, json_encode(['success' => false, 'error' => $e->getMessage()]));
                 return;
@@ -1231,41 +1245,26 @@ final class HttpServer
         // 10.2b Serve local file/image for preview
         if ($path === '/api/file') {
             $filePath = $req['query']['path'] ?? '';
+            if (!is_string($filePath) || $filePath === '' || str_contains($filePath, "\0")) {
+                $conn->sendResponse(400, [], '');
+                return;
+            }
+            if (!in_array($req['method'], ['GET', 'HEAD'], true)) {
+                $conn->sendResponse(405, ['Allow' => 'GET, HEAD'], '');
+                return;
+            }
 
-            // A Docker or SSH account's files are read where its tools read them: a link it made to
-            // the host's `/etc` is the container's `/etc` there.
+            $head = $req['method'] === 'HEAD';
             $user = $this->userOf($req);
             if (($runtime = $this->sandboxOf($user)) !== null) {
-                $fileHeaders = self::fileHeaders((string) $filePath);
-                Async::spawn(static function () use ($conn, $runtime, $user, $filePath, $fileHeaders): void {
-                    try {
-                        [$exit, $bytes] = \Pig\Tui\Process::runAsync($runtime->shell($user)->exec(['cat', '--', (string) $filePath]), 60.0);
-                    } catch (\Pig\Agent\AgentError) {
-                        $exit = 1;
-                        $bytes = '';
-                    }
-                    $exit === 0
-                        ? $conn->sendResponse(200, $fileHeaders, $bytes)
-                        : $conn->sendResponse(404, ['Content-Type' => 'text/plain'], 'File not found');
-                });
-
-                return;
+                try {
+                    FileDownload::remote($conn, $runtime->shell($user), $filePath, $head);
+                } catch (\Pig\Agent\AgentError) {
+                    $conn->sendResponse(404, [], '');
+                }
+            } else {
+                FileDownload::local($conn, $filePath, $req['headers'], $head);
             }
-
-            $realPath = realpath($filePath);
-            if ($realPath && is_file($realPath)) {
-                $stat = stat($realPath);
-                $etag = sprintf('W/"%x-%x"', $stat['mtime'] ?? 0, $stat['size'] ?? 0);
-                $headers = self::fileHeaders($realPath, $etag);
-                str_contains($req['headers']['if-none-match'] ?? '', $etag)
-                    ? $conn->sendResponse(304, $headers, '')
-                    : $conn->sendResponse(200, $headers, file_get_contents($realPath));
-
-                return;
-            }
-
-            $conn->sendResponse(404, ['Content-Type' => 'text/plain'], 'File not found');
-
             return;
         }
 
@@ -1292,42 +1291,37 @@ final class HttpServer
                 $safeName = 'file';
             }
 
-            // A Docker or SSH account's file goes into its own directory, written from where its
-            // tools run: the agent reads it there, and a link it made cannot point the write at
-            // the host.
             $user = $this->userOf($req);
-            if (($runtime = $this->sandboxOf($user)) !== null) {
-                $redirect = ($query['append'] ?? '') === '1' ? '>>' : '>';
+            $runtime = $this->sandboxOf($user);
+            $append = ($query['append'] ?? '') === '1';
+            $body = $req['body'];
+            Async::spawn(static function () use ($conn, $user, $runtime, $id, $safeName, $append, $body, $json): void {
                 try {
-                    $target = $runtime->workspace($user) . "/.pig-uploads/{$id}/{$safeName}";
-                    [$exit, , $errors] = $runtime->ensure($user)->run(['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat ' . $redirect . ' "$1"', 'sh', $target], $req['body']);
-                } catch (\Pig\Agent\AgentError $e) {
-                    [$exit, $errors, $target] = [1, $e->getMessage(), ''];
+                    // Both starting the sandbox and feeding a slow writer must yield to the loop.
+                    $shell = $runtime?->ensure($user);
+                    $dir = $runtime !== null
+                        ? $runtime->workspace($user) . "/.pig-uploads/{$id}"
+                        : rtrim(sys_get_temp_dir(), '/') . '/pig-upload-' . $id;
+                    $target = $dir . '/' . $safeName;
+                    $redirect = $append ? '>>' : '>';
+                    $command = [
+                        'sh', '-c',
+                        'umask 077; mkdir -p -- "$1" && test ! -L "$1" && test ! -L "$2" && exec cat ' . $redirect . ' "$2"',
+                        'sh', $dir, $target,
+                    ];
+                    if ($conn->isClosed()) {
+                        return;
+                    }
+                    $ok = \Pig\Tui\Process::feedAsync($shell ? $shell->exec($command, stdin: true) : $command, $body, 60.0);
+                    $error = 'Could not write uploaded file';
+                } catch (Throwable $e) {
+                    $ok = false;
+                    $error = 'Could not write uploaded file: ' . $e->getMessage();
                 }
-                $exit === 0
-                    ? $conn->sendResponse(200, $json, (string) json_encode(['ok' => true, 'path' => $target]))
-                    : $conn->sendResponse(500, $json, (string) json_encode(['ok' => false, 'error' => 'Could not write uploaded file: ' . trim($errors)]));
-
-                return;
-            }
-
-            $dir = rtrim(sys_get_temp_dir(), '/') . '/pig-upload-' . $id;
-            if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) {
-                $conn->sendResponse(500, $json, (string) json_encode(['ok' => false, 'error' => 'Could not create upload directory']));
-
-                return;
-            }
-
-            $target = $dir . '/' . $safeName;
-            $flags = ($query['append'] ?? '') === '1' ? FILE_APPEND : 0;
-            if (file_put_contents($target, $req['body'], $flags) === false) {
-                $conn->sendResponse(500, $json, (string) json_encode(['ok' => false, 'error' => 'Could not write uploaded file']));
-
-                return;
-            }
-
-            $conn->sendResponse(200, $json, (string) json_encode(['ok' => true, 'path' => $target]));
-
+                $conn->sendResponse($ok ? 200 : 500, $json, (string) json_encode(
+                    $ok ? ['ok' => true, 'path' => $target] : ['ok' => false, 'error' => $error],
+                ));
+            });
             return;
         }
 
@@ -1458,7 +1452,7 @@ final class HttpServer
                         $container = $sandbox->ensure($user);
                         $cd = preg_match('/^cd(?:\s+(.*))?$/', $command, $m) === 1;
                         $inside = $cd ? ['bash', '-c', 't=$1; case $t in "~"*) t=$HOME${t#"~"};; esac; cd -- "${t:-$HOME}" && pwd', 'bash', trim($m[1] ?? '')] : ['bash', '-c', $command];
-                        [$exit, $stdout, $stderr] = \Pig\Tui\Process::runAsync($container->exec($inside, $cwd), timeout: 120.0);
+                        [$exit, $stdout, $stderr] = self::httpCommand($container->exec($inside, $cwd));
                         $conn->sendResponse(200, $headers, (string) json_encode([
                             'success' => true,
                             'stdout' => $cd ? '' : $stdout,
@@ -1512,11 +1506,7 @@ final class HttpServer
 
             \Pig\Async\Async::spawn(function () use ($conn, $headers, $command, $safeCwd): void {
                 try {
-                    [$exit, $stdout, $stderr] = \Pig\Tui\Process::runAsync(
-                        ['bash', '-c', $command],
-                        timeout: 120.0,
-                        cwd: $safeCwd,
-                    );
+                    [$exit, $stdout, $stderr] = self::httpCommand(['bash', '-c', $command], $safeCwd);
 
                     $conn->sendResponse(200, $headers, (string) json_encode([
                         'success' => true,
@@ -1538,6 +1528,25 @@ final class HttpServer
         }
 
         $conn->sendResponse(404, ['Content-Type' => 'text/plain'], "Not Found: {$path}");
+    }
+
+    /**
+     * Only the one-shot HTTP endpoint buffers a command for JSON. The PTY streams instead.
+     * @param list<string> $command
+     * @return array{int, string, string}
+     */
+    private static function httpCommand(array $command, ?string $cwd = null): array
+    {
+        [$exit, $stdout, $stderr, $truncated] = \Pig\Tui\Process::runAsync(
+            $command,
+            timeout: 120.0,
+            cwd: $cwd,
+            maxBuffer: self::MAX_HTTP_BYTES,
+        );
+        if ($truncated) {
+            return [\Pig\Tui\Process::STOPPED, '', 'Command stopped: output exceeds 4 MiB. Use the interactive terminal instead.'];
+        }
+        return [$exit, $stdout, $stderr];
     }
 
     // ---- WebSocket: binding and the relay --------------------------------------------------
@@ -2207,63 +2216,6 @@ final class HttpServer
                 $client->send($line);
             }
         }
-    }
-
-    /**
-     * `/api/file`'s headers. The URL's last segment is `file`, so without `Content-Disposition` a
-     * browser saves a download as `file` (`file.ext` on Windows); the header carries the real name,
-     * `filename*` (RFC 6266 / 5987) for any name and an ASCII `filename` for clients without it.
-     * `inline` keeps images showing in the page.
-     *
-     * The type is what a browser needs to show a file the agent made in its own tab — a PDF in its
-     * viewer, a text file as text, a video playing — and anything else downloads. An HTML page or
-     * an SVG is the agent's (or a web page's) markup on this page's origin, where it could call the
-     * API as the signed-in user, so it opens sandboxed: shown, its scripts kept in a null origin.
-     * `nosniff` stops a browser second-guessing an octet-stream into something it runs.
-     *
-     * `no-cache`, not a day's `max-age`: the agent writes the same `chart.png` again, and the card
-     * must show the new one. The ETag, when given, lets the browser ask cheaply.
-     *
-     * @return array<string, string>
-     */
-    private static function fileHeaders(string $path, ?string $etag = null): array
-    {
-        $name = basename($path);
-        $ascii = preg_replace('/[^\x20-\x7e]|["\\\\]/', '_', $name);
-        $text = 'text/plain; charset=utf-8';
-        $type = match (strtolower(pathinfo($name, PATHINFO_EXTENSION))) {
-            'png' => 'image/png',
-            'jpg', 'jpeg' => 'image/jpeg',
-            'gif' => 'image/gif',
-            'webp' => 'image/webp',
-            'svg' => 'image/svg+xml',
-            'pdf' => 'application/pdf',
-            'html', 'htm' => 'text/html; charset=utf-8',
-            'mp4', 'm4v' => 'video/mp4',
-            'webm' => 'video/webm',
-            'mov' => 'video/quicktime',
-            'mp3' => 'audio/mpeg',
-            'wav' => 'audio/wav',
-            'm4a' => 'audio/mp4',
-            'ogg', 'opus' => 'audio/ogg',
-            'flac' => 'audio/flac',
-            'txt', 'md', 'log', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'csv', 'tsv', 'xml', 'diff', 'patch' => $text,
-            default => 'application/octet-stream',
-        };
-        $headers = [
-            'Content-Type' => $type,
-            'Content-Disposition' => "inline; filename=\"{$ascii}\"; filename*=UTF-8''" . rawurlencode($name),
-            'Cache-Control' => 'no-cache',
-            'X-Content-Type-Options' => 'nosniff',
-        ];
-        if (str_starts_with($type, 'text/html') || $type === 'image/svg+xml') {
-            $headers['Content-Security-Policy'] = 'sandbox';
-        }
-        if ($etag !== null) {
-            $headers['ETag'] = $etag;
-        }
-
-        return $headers;
     }
 
     /**
@@ -3120,6 +3072,49 @@ final class HttpServer
         }
 
         throw new \RuntimeException('The account this task belongs to has been removed.');
+    }
+
+    /** @param array<string, string> $params */
+    private function sessionList(User $viewer, string $path, array $params, ?Closure $checkpoint): array
+    {
+        if ($path === '/api/sessions') {
+            $sessions = SessionManager::listFor($params['cwd'] ?? $this->cwd, $checkpoint);
+            return array_map(static fn ($s) => [
+                'id' => $s->id,
+                'path' => $s->path,
+                'filename' => basename($s->path),
+                'opening' => $s->opening,
+                'timestamp' => $s->timestamp,
+            ], $sessions);
+        }
+
+        $limit = max(1, (int) ($params['limit'] ?? 30));
+        $offset = max(0, (int) ($params['offset'] ?? 0));
+        $query = trim((string) ($params['q'] ?? ''));
+        if ($query === '') {
+            [$sessions, $total] = SessionManager::listAll($limit, $offset, glance: true, checkpoint: $checkpoint);
+        } else {
+            $sessions = SessionManager::searchAll($query, $limit, $checkpoint);
+            $total = count($sessions);
+        }
+
+        $scheduled = $this->schedules->sessionTasks($viewer);
+        $taskIds = $this->schedules->sessionTaskIds($viewer);
+        $unread = $this->schedules->unread($viewer);
+        $items = array_map(static fn ($s) => [
+            'id' => $s->id,
+            'path' => $s->path,
+            'filename' => basename($s->path),
+            'cwd' => $s->cwd,
+            'opening' => $s->opening,
+            'timestamp' => $s->timestamp,
+            'modified' => $s->modified,
+            'scheduledTask' => $scheduled[basename($s->path)] ?? null,
+            'scheduledTaskId' => $taskIds[basename($s->path)] ?? null,
+            'scheduledUnread' => isset($unread[basename($s->path)]),
+        ], $sessions);
+
+        return ['sessions' => $items, 'total' => $total];
     }
 
     /**

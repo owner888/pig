@@ -79,6 +79,13 @@ final class SqlAccounts implements Accounts
         return true;
     }
 
+    private function write(\Closure $work): mixed
+    {
+        return $this->db instanceof \Pig\CodingAgent\Database\SqliteDatabase && \Fiber::getCurrent() !== null
+            ? $this->db->writeWhenReady($work)
+            : $this->db->transaction($work);
+    }
+
     #[\Override]
     public function any(): bool
     {
@@ -90,7 +97,9 @@ final class SqlAccounts implements Accounts
     {
         self::checkRuntime($runtime);
 
-        return $this->db->transaction(function () use ($name, $password, $admin, $runtime): User {
+        // Never suspend for bcrypt with the connection's write transaction open.
+        $hash = Passwords::hash($password);
+        return $this->write(function () use ($name, $hash, $admin, $runtime): User {
             if ($this->find($name, lock: true) !== null) {
                 throw new InvalidArgumentException("There is already an account named {$name}.");
             }
@@ -98,7 +107,7 @@ final class SqlAccounts implements Accounts
             $id = bin2hex(random_bytes(8));
             $this->db->query(
                 "INSERT INTO {$this->users} (id, name, password_hash, admin, runtime) VALUES (?, ?, ?, ?, ?)",
-                [$id, $name, password_hash($password, PASSWORD_DEFAULT), $admin ? 1 : 0, $runtime],
+                [$id, $name, $hash, $admin ? 1 : 0, $runtime],
             );
 
             return new User($id, $name, $admin, $runtime);
@@ -119,7 +128,7 @@ final class SqlAccounts implements Accounts
             self::checkRuntime($runtime);
         }
 
-        return $this->db->transaction(function () use ($name, $admin, $runtime): bool {
+        return $this->write(function () use ($name, $admin, $runtime): bool {
             $row = $this->find($name, lock: true);
 
             if ($row === null) {
@@ -154,7 +163,7 @@ final class SqlAccounts implements Accounts
     /** Set one of `$name`'s options, the others kept; null takes it away. False when there is no such account. */
     private function setOption(string $name, string $key, mixed $value): bool
     {
-        return $this->db->transaction(function () use ($name, $key, $value): bool {
+        return $this->write(function () use ($name, $key, $value): bool {
             $row = $this->find($name, lock: true);
 
             if ($row === null) {
@@ -201,33 +210,46 @@ final class SqlAccounts implements Accounts
         $row = $this->find($name);
 
         if ($row === null) {
-            password_verify($password, self::NOBODY);
+            Passwords::verify($password, self::NOBODY);
 
             return null;
         }
 
-        if (!password_verify($password, (string) $row['password_hash'])) {
+        $hash = (string) $row['password_hash'];
+        if (!Passwords::verify($password, $hash)) {
             return null;
         }
 
-        if (password_needs_rehash((string) $row['password_hash'], PASSWORD_DEFAULT)) {
-            $this->db->query("UPDATE {$this->users} SET password_hash = ? WHERE id = ?", [password_hash($password, PASSWORD_DEFAULT), $row['id']]);
+        $new = password_needs_rehash($hash, PASSWORD_DEFAULT) ? Passwords::hash($password) : null;
+        $current = $this->find($name);
+        if ($current === null || $current['id'] !== $row['id'] || $current['password_hash'] !== $hash) {
+            return null;
+        }
+        if ($new !== null) {
+            $changed = $this->write(fn (): int => $this->db->query(
+                "UPDATE {$this->users} SET password_hash = ? WHERE id = ? AND password_hash = ? AND deleted_at IS NULL",
+                [$new, $row['id'], $hash],
+            )->rowCount());
+            if ($changed !== 1) {
+                return null;
+            }
         }
 
-        return self::user($row);
+        return self::user($current);
     }
 
     #[\Override]
     public function setPassword(string $name, string $password): bool
     {
-        return $this->db->transaction(function () use ($name, $password): bool {
+        $hash = Passwords::hash($password);
+        return $this->write(function () use ($name, $hash): bool {
             $row = $this->find($name, lock: true);
 
             if ($row === null) {
                 return false;
             }
 
-            $this->db->query("UPDATE {$this->users} SET password_hash = ? WHERE id = ?", [password_hash($password, PASSWORD_DEFAULT), $row['id']]);
+            $this->db->query("UPDATE {$this->users} SET password_hash = ? WHERE id = ?", [$hash, $row['id']]);
             $this->endSessionsOf((string) $row['id']);
 
             return true;
@@ -242,8 +264,17 @@ final class SqlAccounts implements Accounts
     #[\Override]
     public function openSession(User $user, string $key, int $expires, int $now): void
     {
-        $this->db->query("DELETE FROM {$this->sessions} WHERE expires_at <= ?", [$now]);
-        $this->db->query("INSERT INTO {$this->sessions} (token_hash, user_id, expires_at) VALUES (?, ?, ?)", [$key, $user->id, $expires]);
+        // The CLI can reset the password while a browser is waiting for the SQLite writer.
+        // Never create a fresh login behind that reset.
+        $before = $this->find($user->name);
+        $this->write(function () use ($user, $key, $expires, $now, $before): void {
+            $current = $this->find($user->name, lock: true);
+            if ($current === null || $current['id'] !== $user->id || $current !== $before) {
+                throw new \RuntimeException('Account changed during login.');
+            }
+            $this->db->query("DELETE FROM {$this->sessions} WHERE expires_at <= ?", [$now]);
+            $this->db->query("INSERT INTO {$this->sessions} (token_hash, user_id, expires_at) VALUES (?, ?, ?)", [$key, $user->id, $expires]);
+        });
     }
 
     #[\Override]
@@ -261,7 +292,9 @@ final class SqlAccounts implements Accounts
     #[\Override]
     public function closeSession(string $key): void
     {
-        $this->db->query("UPDATE {$this->sessions} SET deleted_at = ? WHERE token_hash = ? AND deleted_at IS NULL", [$this->db->at(), $key]);
+        $this->write(function () use ($key): void {
+            $this->db->query("UPDATE {$this->sessions} SET deleted_at = ? WHERE token_hash = ? AND deleted_at IS NULL", [$this->db->at(), $key]);
+        });
     }
 
     #[\Override]
@@ -276,7 +309,7 @@ final class SqlAccounts implements Accounts
     #[\Override]
     public function remove(string $name): bool
     {
-        return $this->db->transaction(function () use ($name): bool {
+        return $this->write(function () use ($name): bool {
             $row = $this->find($name, lock: true);
 
             if ($row === null) {

@@ -43,6 +43,15 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.93] - 2026-12-18
+
+### Changed
+
+- Stream Web downloads from the host, Docker or SSH at the browser's pace instead of buffering entire files. Host files support HEAD and single byte ranges for seeking and resuming.
+- Let Web searches through JSONL history, uploads and large socket writes share the loop with terminals and chats. Limit buffered HTTP requests and one-shot command output to 4 MiB and report oversized SSH directory listings instead of buffering them without a limit.
+- Run Web password checks and directory scans outside the event loop so other tabs remain responsive. Log slow callbacks without request data; `PIG_STALL_LOG=1` lowers the Web warning threshold from 100 to 20 ms.
+- Avoid repeatedly copying long JSONL lines when looking up session names or rebuilding the entire conversation just to rename it. Skip tool payloads during search and fetch SQL session modification times in one query. SQLite account writes now yield while waiting for the write lock.
+
 ## [2.0.92] - 2026-12-18
 
 ### Changed

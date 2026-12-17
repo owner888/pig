@@ -36,6 +36,21 @@ final class DirectoryListingTest extends TestCase
         return DirectoryListing::list($path, "{$this->root}/Projects", "{$this->root}/home/me", $hidden);
     }
 
+    public function testTheWebWalkYieldsAndReturnsTheSameListing(): void
+    {
+        $expected = $this->list($this->root, true);
+        \Pig\Async\Loop::reset();
+        \Pig\Async\Async::run(function () use ($expected): void {
+            $ran = false;
+            \Pig\Async\Loop::get()->defer(static function () use (&$ran): void {
+                $ran = true;
+            });
+            self::assertSame($expected, $this->list($this->root, true));
+            self::assertTrue($ran);
+            self::assertFalse($this->list('missing')['ok']);
+        });
+    }
+
     public function testAFolderIsItsSubfoldersInNameOrderWithoutFilesOrHiddenOnes(): void
     {
         $this->assertSame([

@@ -246,7 +246,7 @@ kept, as none was for `~/.pig` → `~/.pig/agent`.
   `PIG_SHARE_VIEWER_URL`, `PIG_CLIPBOARD_OSC52=1` (a copy also goes to the terminal as OSC 52, for
   a remote client without SSH markers). `--offline` sets `PIG_OFFLINE=1` and `PIG_SKIP_VERSION_CHECK=1` for the run.
 - **New, pig's own**: `PIG_SHARE_SERVER`, where `/share` keeps a session (default
-  `https://pigagent.dev`; see "Sharing on pigagent.dev"). `PIG_STALL_LOG=1` logs every moment the event loop is held for 0.3s or more
+  `https://pigagent.dev`; see "Sharing on pigagent.dev"). `PIG_STALL_LOG=1` logs every moment the TUI loop is held for 0.3s or more
   (`Loop::watchStalls()`) to `~/.pig/agent/logs` — how long, which callback, where the coroutine it
   resumed had suspended (each coroutine's own suspension, kept per fiber: the last suspension of any
   coroutine named whatever else was waiting) and where it suspended next, which brackets the slow
@@ -254,6 +254,8 @@ kept, as none was for `~/.pig` → `~/.pig/agent`.
   a stall the bracketed code does not explain comes down to. A coroutine held before its first
   suspension has no `resumedFrom` and is named after the closure it runs (`Async.php:94 →
   ModelRefresh.php:120`), since `Async::spawn()`'s starter is the same callback for all of them.
+  Web shares one loop across all terminals and tabs. Its warning threshold is 100 ms by default,
+  20 ms with `PIG_STALL_LOG=1`; at 500 ms it reports an error.
   Watching stops when the interactive mode stops: quitting has no screen to keep responsive.
 - **Set, not read**: `PIG_CODING_AGENT=true` and `AI_AGENT=pig` for every child, and the
   `PIG_SESSION_*` / `PIG_PROVIDER` / `PIG_MODEL` / `PIG_REASONING_LEVEL` a shell command is given

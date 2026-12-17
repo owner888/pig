@@ -96,6 +96,11 @@ class TcpConnection
     /** Whether HTTP responses on this connection may be gzip-compressed (`Accept-Encoding: gzip`). */
     public bool $httpGzip = false;
 
+    /** The Web shell accepts one upload slice per request. Other HTTP users set their own limit. */
+    public int $maxRequestBody = PHP_INT_MAX - 65536;
+    private bool $responding = false;
+    private ?Closure $cancelResponse = null;
+
     /** @var class-string<ProtocolInterface> */
     protected string $protocol = Http::class;
 
@@ -126,6 +131,7 @@ class TcpConnection
     public function setProtocol(string $protocol): void
     {
         $this->protocol = $protocol;
+        $this->responding = false;
     }
 
     /**
@@ -182,8 +188,16 @@ class TcpConnection
         $this->lastReadAt = microtime(true);
         $this->readBuffer .= $data;
 
-        // Framing state machine loop decoupled by ProtocolInterface::input()
-        while ($this->readBuffer !== '' && !$this->isClosed) {
+        if ($this->responding && strlen($this->readBuffer) > $this->maxRequestBody + 65536) {
+            $this->close('too much pipelined input');
+            return;
+        }
+        $this->dispatchBuffered();
+    }
+
+    private function dispatchBuffered(): void
+    {
+        while ($this->readBuffer !== '' && !$this->isClosed && !$this->responding) {
             $packageLen = ($this->protocol)::input($this->readBuffer, $this);
 
             if ($packageLen === 0) {
@@ -284,7 +298,7 @@ class TcpConnection
      */
     private function flush(bool $closeReply = false): void
     {
-        while ($this->sendBuffer !== '' && !$this->isClosed) {
+        if ($this->sendBuffer !== '' && !$this->isClosed) {
             $problem = null;
             set_error_handler(static function (int $no, string $message) use (&$problem): bool {
                 $problem = $message;
@@ -336,6 +350,12 @@ class TcpConnection
                 $this->sendBuffer = substr($this->sendBuffer, $this->sendOffset);
                 $this->sendOffset = 0;
             }
+
+            // A fast peer can take many megabytes. Give the other sockets a turn too.
+            if ($this->sendBuffer !== '') {
+                $this->armWritable();
+                return;
+            }
         }
 
         $this->disarmWritable();
@@ -383,6 +403,34 @@ class TcpConnection
         }
     }
 
+    /** Do not dispatch the next pipelined request into the middle of an asynchronous reply. */
+    public function beginResponse(?Closure $cancel = null): void
+    {
+        $this->responding = true;
+        $this->cancelResponse = $cancel;
+    }
+
+    public function finishResponse(): void
+    {
+        $this->cancelResponse = null;
+        if (!$this->responding || $this->isClosed) {
+            return;
+        }
+        if ($this->hasBacklog()) {
+            $this->onDrain($this->finishResponse(...));
+            return;
+        }
+        $this->onDrain(null);
+        if ($this->readBuffer === '') {
+            $this->responding = false;
+            return;
+        }
+        Loop::get()->defer(function (): void {
+            $this->responding = false;
+            $this->dispatchBuffered();
+        });
+    }
+
     /**
      * Convenient HTTP response helper.
      *
@@ -397,6 +445,7 @@ class TcpConnection
         ], $this);
 
         $this->sendRaw($response);
+        $this->finishResponse();
     }
 
     private function armWritable(): void
@@ -433,9 +482,20 @@ class TcpConnection
      */
     public function silentFor(): float
     {
-        $lastActive = $this->sendBuffer !== '' ? max($this->lastReadAt, $this->lastDrainAt) : $this->lastReadAt;
+        $lastActive = $this->responding || $this->sendBuffer !== ''
+            ? max($this->lastReadAt, $this->lastDrainAt)
+            : $this->lastReadAt;
 
         return microtime(true) - $lastActive;
+    }
+
+    /** A panel action or command waiting on its child has its own, sometimes longer deadline. */
+    public function idleHttpFor(): float
+    {
+        if ($this->protocol !== Http::class || ($this->responding && $this->cancelResponse === null && !$this->hasBacklog())) {
+            return 0.0;
+        }
+        return $this->silentFor();
     }
 
     public function isClosed(): bool
@@ -459,6 +519,12 @@ class TcpConnection
 
         $this->isClosed = true;
         $this->disarmWritable();
+        $this->drainListener = null;
+        $this->sendBuffer = $this->readBuffer = '';
+        if ($this->cancelResponse !== null) {
+            ($this->cancelResponse)();
+            $this->cancelResponse = null;
+        }
 
         if ($this->retryTimer !== null) {
             Loop::get()->cancel($this->retryTimer);

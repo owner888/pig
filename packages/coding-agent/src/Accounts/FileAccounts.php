@@ -47,11 +47,12 @@ final class FileAccounts implements Accounts
     #[\Override]
     public function add(string $name, string $password, bool $admin, string $runtime = User::HOST): User
     {
+        $hash = Passwords::hash($password);
         if ($this->any()) {
             throw new InvalidArgumentException('With sessions kept in files there is one account, and it is there already.');
         }
 
-        $this->write(['name' => $name, 'password' => password_hash($password, PASSWORD_DEFAULT), 'sessions' => []]);
+        $this->write(['name' => $name, 'password' => $hash, 'sessions' => []]);
 
         return $this->user();
     }
@@ -62,18 +63,23 @@ final class FileAccounts implements Accounts
         $hash = $this->read()['password'] ?? null;
         $user = $this->user();
 
-        return is_string($hash) && $name === $user->name && password_verify($password, $hash) ? $user : null;
+        if (!is_string($hash) || !Passwords::verify($password, $hash) || $name !== $user->name) {
+            return null;
+        }
+        // A password change while verification was running must invalidate this attempt too.
+        return ($this->read()['password'] ?? null) === $hash ? $user : null;
     }
 
     /** Change the account's password; every login session ends. False for another name. */
     #[\Override]
     public function setPassword(string $name, string $password): bool
     {
+        $hash = Passwords::hash($password);
         if (!$this->any() || $name !== $this->user()->name) {
             return false;
         }
 
-        $this->write(['name' => $name, 'password' => password_hash($password, PASSWORD_DEFAULT), 'sessions' => []]);
+        $this->write(['name' => $name, 'password' => $hash, 'sessions' => []]);
 
         return true;
     }

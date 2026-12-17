@@ -289,14 +289,21 @@ final class Process
      * @return array{code:int,stdout:string,stderr:string,killed:bool,truncated:bool,failedToStart:bool}
      * @internal used by the extension exec result and the legacy host capture tuple
      */
-    public static function captureResult(array $command, float $timeout, ?string $cwd, ?AbortSignal $signal, ?int $maxBuffer): array
+    public static function captureResult(
+        array $command,
+        float $timeout,
+        ?string $cwd,
+        ?AbortSignal $signal,
+        ?int $maxBuffer,
+        #[\SensitiveParameter] ?string $input = null,
+    ): array
     {
         if ($command === []) {
             throw new TuiError('Process::captureResult() needs a command');
         }
         self::checkMaxBuffer($maxBuffer);
         if (Fiber::getCurrent() === null) {
-            return Async::run(static fn (): array => self::captureResult($command, $timeout, $cwd, $signal, $maxBuffer));
+            return Async::run(static fn (): array => self::captureResult($command, $timeout, $cwd, $signal, $maxBuffer, $input));
         }
         $collected = ['', ''];
         $truncated = false;
@@ -320,6 +327,7 @@ final class Process
 
                 return true;
             },
+            $input,
         );
 
         if ($truncated) {

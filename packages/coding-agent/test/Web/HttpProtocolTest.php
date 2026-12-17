@@ -35,6 +35,21 @@ final class HttpProtocolTest extends TestCase
         fclose($clientSock);
     }
 
+    public function testBodyLimitAppliesBeforeWaitingForTheBody(): void
+    {
+        [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $conn = new TcpConnection($server, static fn () => null, static fn () => null);
+        $conn->maxRequestBody = 4;
+        $post = "POST /api/upload HTTP/1.1\r\n";
+        self::assertSame(0, Http::input($post . "Content-Length: 4\r\n\r\n", $conn));
+        self::assertFalse(Http::input($post . "Content-Length: 1\r\nContent-Length: 5\r\n\r\n", $conn));
+        self::assertFalse(Http::input($post . "Transfer-Encoding: chunked\r\n\r\n", $conn));
+        self::assertFalse(Http::input($post . "Content-Length: 5\r\n\r\n", $conn));
+        $conn->close();
+        self::assertStringStartsWith('HTTP/1.1 413 ', stream_get_contents($client));
+        fclose($client);
+    }
+
     public function testDecodeParsesMethodPathHeadersAndBody(): void
     {
         [$clientSock, $serverSock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);

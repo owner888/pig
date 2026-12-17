@@ -82,7 +82,29 @@ final class WebMode
             $this->openBrowserAt($url);
         }
 
-        Loop::get()->run();
+        // The loop reports source locations, never request data, arguments or credentials.
+        $loop = Loop::get();
+        $loop->watchStalls(static function (float $seconds, string $callback, ?string $from, ?string $to, array $runtime): void {
+            $message = sprintf('[web] Event loop held for %dms', (int) round($seconds * 1000));
+            $context = [
+                'callback' => $callback,
+                'resumedFrom' => $from,
+                'suspendedAt' => $to,
+                'gcMs' => (int) round($runtime['gcSeconds'] * 1000),
+                'memoryMiB' => intdiv($runtime['memory'], 1048576),
+            ];
+            if ($seconds >= 0.5) {
+                \Pig\CodingAgent\Logger::error($message, $context);
+            } else {
+                \Pig\CodingAgent\Logger::warning($message, $context);
+            }
+        }, getenv('PIG_STALL_LOG') === '1' ? 0.02 : 0.1);
+
+        try {
+            $loop->run();
+        } finally {
+            $loop->watchStalls(null);
+        }
 
         return 0;
     }

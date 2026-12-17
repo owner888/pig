@@ -301,6 +301,25 @@ final class NodeManagerTest extends TestCase
         $this->assertContains('ls -la', $cmd);
     }
 
+    public function testAListingTooLargeForTheWorkbenchIsNotShownAsAPartialDirectory(): void
+    {
+        $path = getenv('PATH');
+        $ssh = $this->tempDir . '/ssh';
+        file_put_contents($ssh, "#!/bin/sh\nexec head -c 524289 /dev/zero\n");
+        chmod($ssh, 0700);
+        putenv('PATH=' . $this->tempDir . ':' . $path);
+        try {
+            $mgr = new NodeManager($this->tempDir);
+            $node = new NodeProfile('test', 'Test', host: 'example.test', fingerprint: self::FP, hostKey: self::KEY);
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('SSH directory listing exceeds 512 KiB');
+            Async::run(static fn () => $mgr->listRemoteDir($node, '/test'));
+        } finally {
+            putenv('PATH=' . $path);
+            unlink($ssh);
+        }
+    }
+
     public function testRemoteSaveReportsTheActualSshResult(): void
     {
         $mgr = new NodeManager($this->tempDir);

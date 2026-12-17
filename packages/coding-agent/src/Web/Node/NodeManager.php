@@ -308,7 +308,11 @@ final class NodeManager
         $safePath = escapeshellarg($path);
         $sshCmd = $this->buildSshCommand($node, sprintf('LC_ALL=C ls -lan -- %s', $safePath));
 
-        [$exitCode, $stdout] = Process::runAsync($sshCmd, timeout: 15.0);
+        // Do not expand an unbounded ls into an array of rows and then a WebSocket frame.
+        [$exitCode, $stdout, , $truncated] = Process::runAsync($sshCmd, timeout: 15.0, maxBuffer: self::MAX_FILE_SIZE);
+        if ($truncated) {
+            throw new RuntimeException('SSH directory listing exceeds 512 KiB');
+        }
 
         if ($exitCode !== 0) {
             throw new RuntimeException("SSH command failed with exit code {$exitCode}");

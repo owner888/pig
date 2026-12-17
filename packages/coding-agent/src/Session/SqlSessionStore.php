@@ -396,6 +396,21 @@ final class SqlSessionStore implements SessionStore
         return [array_map('strval', $this->query("SELECT location FROM {$this->sessions} WHERE cwd = ? AND deleted_at IS NULL{$mine}", [$cwd, ...$owner])->fetchAll(PDO::FETCH_COLUMN)), false];
     }
 
+    /**
+     * One query for the sidebar, not a round trip per session before it can show the first page.
+     * @return array<string, int>
+     */
+    public function modificationTimes(): array
+    {
+        [$mine, $owner] = $this->mine();
+        $times = [];
+        $rows = $this->query("SELECT location, updated_at FROM {$this->sessions} WHERE deleted_at IS NULL{$mine}", $owner);
+        while ($row = $rows->fetch()) {
+            $times[$row['location']] = $this->db->timestamp($row['updated_at']);
+        }
+        return $times;
+    }
+
     #[\Override]
     public function every(): array
     {

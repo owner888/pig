@@ -195,27 +195,31 @@ final class JsonlSessionStore implements SessionStore
         try {
             $block = 1 << 16;
             $end = (int) fstat($handle)['size'];
-            // The start of the line the last block began inside, kept until its beginning is read.
-            $partial = '';
-
+            // Remember the end of a split line instead of prepending each block to its
+            // growing tail (quadratic for a multi-megabyte screenshot). Read it just once.
+            $lineEnd = $end;
             while ($end > 0) {
                 $start = max(0, $end - $block);
                 fseek($handle, $start);
-                $chunk = (string) fread($handle, $end - $start) . $partial;
-                $end = $start;
+                $chunk = (string) fread($handle, $end - $start);
                 $lines = explode("\n", $chunk);
-                // The first piece may be the tail of a line that starts in an earlier block.
-                $partial = $start > 0 ? (string) array_shift($lines) : '';
-
-                foreach (array_reverse($lines) as $line) {
+                $offset = $start + strlen($chunk);
+                for ($i = count($lines) - 1; $i >= 0; --$i) {
+                    $line = $lines[$i];
+                    $offset -= strlen($line);
+                    if ($i === 0 && $start !== 0) {
+                        break; // The beginning of this line belongs to an earlier block.
+                    }
+                    if ($lineEnd > $end) {
+                        fseek($handle, $offset);
+                        $line = (string) fread($handle, $lineEnd - $offset);
+                    }
                     if ($line !== '') {
                         yield $line;
                     }
+                    $lineEnd = --$offset;
                 }
-            }
-
-            if ($partial !== '') {
-                yield $partial;
+                $end = $start;
             }
         } finally {
             fclose($handle);

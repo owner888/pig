@@ -41,6 +41,19 @@ final class WebLoginTest extends TestCase
         return $token === null ? [] : ['cookie' => 'theme=dark; ' . WebLogin::COOKIE . "={$token}"];
     }
 
+    public function testAnOldPasswordCannotLogInAcrossAChangeDuringVerification(): void
+    {
+        $login = $this->login();
+        $login->setPassword('first password');
+        \Pig\Async\Loop::reset();
+        \Pig\Async\Async::run(static function () use ($login): void {
+            // The verifier has already read the old hash when the CLI changes it.
+            \Pig\Async\Loop::get()->defer(static fn () => $login->setPassword('second password'));
+            self::assertSame(['wrong_login', null], $login->logIn('admin', 'first password', '127.0.0.1'));
+        });
+        self::assertNull($login->logIn('admin', 'second password', '127.0.0.1')[0]);
+    }
+
     public function testTheFirstAccountIsMadeInThePageWhileThereIsNone(): void
     {
         $login = $this->login();

@@ -1734,6 +1734,45 @@ final class SessionManager
         $this->append(new SessionInfoEntry($clean));
     }
 
+    /**
+     * A sidebar rename needs the entry ids and the last parent, not every tool result,
+     * decoded image and branch. Leave migrations and synthetic ids to open().
+     */
+    public static function renameSaved(string $path, string $name): void
+    {
+        $header = self::storedHeader($path);
+        if (($header['type'] ?? null) !== 'session' || ($header['version'] ?? null) !== self::VERSION) {
+            self::open($path)->setSessionName($name);
+            return;
+        }
+
+        $store = self::sessionStore();
+        $lines = $store->lines($path) ?? throw new AgentError("Could not read the session at {$path}");
+        $ids = [];
+        $leaf = null;
+        $first = true;
+        foreach ($lines as $line) {
+            if ($first) {
+                $first = false;
+                continue;
+            }
+            if (preg_match('/^\{"type":"[a-z_]+","id":"([a-zA-Z0-9-]+)",/', substr($line, 0, 128), $match) !== 1) {
+                self::open($path)->setSessionName($name);
+                return;
+            }
+            $leaf = $match[1];
+            $ids[$leaf] = true;
+        }
+
+        // Do not parent the new entry to a partially written final line.
+        if ($leaf !== null && (json_decode($line, true)['id'] ?? null) !== $leaf) {
+            self::open($path)->setSessionName($name);
+            return;
+        }
+        $info = new SessionInfoEntry(self::cleanSessionName($name) ?? '');
+        $store->append($path, self::line(SessionEntries::encode($info, self::newId($ids), $leaf)));
+    }
+
     /** Record that the model changed here, so resuming this conversation comes back to it. */
     public function appendModelChange(string $provider, string $modelId): void
     {
@@ -1951,6 +1990,12 @@ final class SessionManager
             }
         }
 
+        return self::sortByTime($times);
+    }
+
+    /** @param array<string, int> $times @return list<string> */
+    private static function sortByTime(array $times): array
+    {
         $paths = array_map('strval', array_keys($times));
 
         usort(
@@ -1967,7 +2012,7 @@ final class SessionManager
      *
      * @return list<SessionInfo>
      */
-    public static function listFor(string $cwd): array
+    public static function listFor(string $cwd, ?\Closure $checkpoint = null): array
     {
         // pi's directory as well as pig's. The file format is the same now, so a
         // conversation started in one opens in the other — and somebody who has been using
@@ -1993,7 +2038,7 @@ final class SessionManager
         $sessions = [];
 
         foreach (array_slice($paths, 0, self::LISTED) as $path) {
-            $info = self::describe($path);
+            $info = self::describe($path, $checkpoint);
 
             if ($info !== null) {
                 $sessions[] = $info;
@@ -2015,13 +2060,13 @@ final class SessionManager
      *
      * @return array{0: list<SessionInfo>, 1: int} the rows, and how many files there are altogether
      */
-    public static function listAll(int $limit, int $offset = 0, bool $glance = false): array
+    public static function listAll(int $limit, int $offset = 0, bool $glance = false, ?\Closure $checkpoint = null): array
     {
         $paths = self::everyFile();
         $sessions = [];
 
         foreach (array_slice($paths, $offset, $limit) as $path) {
-            $info = $glance ? self::glance($path) : self::describe($path);
+            $info = $glance ? self::glance($path, $checkpoint) : self::describe($path, $checkpoint);
 
             if ($info !== null) {
                 $sessions[] = $info;
@@ -2040,19 +2085,22 @@ final class SessionManager
      *
      * @return list<SessionInfo>
      */
-    public static function searchAll(string $query, int $limit): array
+    public static function searchAll(string $query, int $limit, ?\Closure $checkpoint = null): array
     {
         $sessions = [];
 
         foreach (self::everyFile() as $path) {
-            $info = self::describe($path);
+            $info = self::describe($path, $checkpoint);
 
             if ($info !== null) {
                 $sessions[] = $info;
             }
         }
 
-        $matched = Fuzzy::filter($sessions, $query, static fn (SessionInfo $s): string => $s->opening . ' ' . $s->text);
+        $matched = Fuzzy::filter($sessions, $query, static function (SessionInfo $s) use ($checkpoint): string {
+            $checkpoint?->__invoke();
+            return $s->opening . ' ' . $s->text;
+        });
 
         return array_slice($matched, 0, $limit);
     }
@@ -2065,7 +2113,10 @@ final class SessionManager
      */
     private static function everyFile(): array
     {
-        return self::newestFirst(self::sessionStore()->every());
+        $store = self::sessionStore();
+        return $store instanceof SqlSessionStore
+            ? self::sortByTime($store->modificationTimes())
+            : self::newestFirst($store->every());
     }
 
     /**
@@ -2199,7 +2250,7 @@ final class SessionManager
      * The first thing the person said is the label, because that is how anyone
      * remembers a conversation — not by its id or the time it started.
      */
-    private static function describe(string $path): ?SessionInfo
+    private static function describe(string $path, ?\Closure $checkpoint = null): ?SessionInfo
     {
         $store = self::sessionStore();
         $lines = $store->lines($path);
@@ -2216,6 +2267,7 @@ final class SessionManager
         $totalSaidLength = 0;
 
         foreach ($lines as $line) {
+            $checkpoint?->__invoke();
             if ($header === null) {
                 $header = json_decode(trim($line), true);
 
@@ -2228,6 +2280,17 @@ final class SessionManager
 
             $line = trim($line);
             if ($line === '') {
+                continue;
+            }
+
+            // A tool result never supplies a title or searchable text. Recognize the
+            // writer's envelope only, not a role mentioned in a prompt or nested in details.
+            // Decoding one screenshot here can hold the loop for an entire frame.
+            if (
+                str_ends_with($line, '}}')
+                && preg_match('/^\{"type":"message",[^{}]*"message":\{"role":"toolResult",/', substr($line, 0, 256)) === 1
+            ) {
+                ++$messages;
                 continue;
             }
 
@@ -2302,7 +2365,7 @@ final class SessionManager
      * bytes, for the last `session_info` entry, and only that line is decoded. `messages` is 0 and
      * `text` empty: nothing that glances needs them.
      */
-    public static function glance(string $path): ?SessionInfo
+    public static function glance(string $path, ?\Closure $checkpoint = null): ?SessionInfo
     {
         $store = self::sessionStore();
         $lines = $store->lines($path);
@@ -2315,6 +2378,7 @@ final class SessionManager
         $opening = '';
 
         foreach ($lines as $line) {
+            $checkpoint?->__invoke();
             if ($header === null) {
                 $header = json_decode(trim($line), true);
 
@@ -2345,7 +2409,7 @@ final class SessionManager
             return null;
         }
 
-        $name = self::lastSessionName($path);
+        $name = self::lastSessionName($path, $checkpoint);
 
         return new SessionInfo(
             $path,
@@ -2366,9 +2430,10 @@ final class SessionManager
      * (`SessionStore::linesFromEnd()`) — the last one is the name in force, and a name given with
      * `/name` is usually near the end.
      */
-    private static function lastSessionName(string $path): ?string
+    private static function lastSessionName(string $path, ?\Closure $checkpoint = null): ?string
     {
         foreach (self::sessionStore()->linesFromEnd($path) as $line) {
+            $checkpoint?->__invoke();
             if (!str_starts_with($line, '{"type":"session_info"')) {
                 continue;
             }

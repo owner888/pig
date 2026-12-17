@@ -1024,6 +1024,38 @@ final class WebModeTest extends TestCase
         return strtok($resp, "\r\n") ?: '';
     }
 
+    public function testConcurrentFirstVisitsKeepOneAdminAndLetTheLoopRun(): void
+    {
+        $port = 28246;
+        $login = WebLogin::at($this->home);
+        $server = $this->server($port, login: $login);
+        Async::run(function () use ($server, $port, $login): void {
+            $server->start();
+            $ticks = 0;
+            $timer = Loop::get()->repeat(0.002, static function () use (&$ticks): void {
+                ++$ticks;
+            });
+            $setup = static function (string $name) use ($port): int {
+                $response = (new HttpClient())->send(new Request(
+                    'POST',
+                    "http://127.0.0.1:{$port}/api/login/setup",
+                    body: json_encode(['name' => $name, 'password' => 'long enough'], JSON_THROW_ON_ERROR),
+                ));
+                $response->body->all();
+                return $response->status;
+            };
+            $first = Async::spawn(static fn () => $setup('ada'));
+            $second = Async::spawn(static fn () => $setup('bob'));
+            $statuses = [$first->await(), $second->await()];
+            sort($statuses);
+            Loop::get()->cancel($timer);
+            $server->stop();
+            self::assertSame([200, 401], $statuses);
+            self::assertCount(1, $login->accounts()->users());
+            self::assertGreaterThan(2, $ticks);
+        });
+    }
+
     public function testNothingButTheLoginPageWithoutLoggingIn(): void
     {
         // `WebLogin` behind `LoginMiddleware` and `SameOriginMiddleware`, through the server: the
@@ -1367,6 +1399,11 @@ final class WebModeTest extends TestCase
                 $up = json_decode($http->send(new Request('POST', "{$url}/api/upload?name=note.txt", [...$bobs, 'Content-Type' => 'application/octet-stream'], 'hello'))->body->all(), true);
                 $this->assertStringStartsWith($workspace . '/.pig-uploads/', (string) ($up['path'] ?? ''));
                 $this->assertSame('hello', file_get_contents((string) $up['path']));
+
+                $download = $http->send(new Request('GET', "{$url}/api/file?path=" . rawurlencode($up['path']), $bobs));
+                self::assertSame('chunked', $download->header('transfer-encoding'));
+                self::assertSame('hello', $download->body->all());
+                self::assertNull($download->header('accept-ranges'));
 
                 // A command from the page's terminal runs in the container.
                 $ran = json_decode($post('/api/terminal/exec', (string) json_encode(['command' => 'echo hi', 'cwd' => $workspace]), $bobs)->body->all(), true);
@@ -2358,6 +2395,98 @@ final class WebModeTest extends TestCase
         } finally {
             unlink($file);
         }
+    }
+
+    public function testAnOversizedHttpCommandResultStopsInsteadOfFillingMemory(): void
+    {
+        $port = 28245;
+        $server = $this->server($port);
+        Async::run(function () use ($server, $port): void {
+            $server->start();
+            $response = (new HttpClient())->send(new Request(
+                'POST',
+                "http://127.0.0.1:{$port}/api/terminal/exec",
+                body: '{"command":"head -c 4194305 /dev/zero"}',
+            ));
+            $result = json_decode($response->body->all(), true, flags: JSON_THROW_ON_ERROR);
+            $server->stop();
+            self::assertTrue($result['stopped']);
+            self::assertSame('', $result['stdout']);
+            self::assertStringContainsString('4 MiB', $result['stderr']);
+        });
+    }
+
+    public function testLargeSessionSearchGivesTimersATurnDuringTheScan(): void
+    {
+        $dir = $this->home . '/sessions/--repo--';
+        mkdir($dir, 0700, true);
+        file_put_contents($dir . '/one.jsonl', '{"type":"session","id":"one","cwd":"/repo"}' . "\n"
+            . str_repeat('{"type":"message","message":{"role":"toolResult","content":"ignored"}}' . "\n", 60000)
+            . '{"type":"message","message":{"role":"user","content":[{"type":"text","text":"look for this needle"}]}}' . "\n");
+        $port = 28244;
+        $server = $this->server($port);
+        Async::run(function () use ($server, $port): void {
+            $server->start();
+            $ticks = 0;
+            $timer = Loop::get()->repeat(0.001, static function () use (&$ticks): void {
+                $ticks++;
+            });
+            $url = "http://127.0.0.1:{$port}/api/sessions/all?q=needle";
+            $result = (new HttpClient())->send(new Request('GET', $url))->body->all();
+            Loop::get()->cancel($timer);
+            $server->stop();
+            $items = json_decode($result, true, flags: JSON_THROW_ON_ERROR);
+            self::assertContains('one', array_column($items['sessions'], 'id'));
+            self::assertGreaterThan(2, $ticks);
+        });
+    }
+
+    public function testFileRangesUseTheUncompressedBytesAndKeepPreviewHeaders(): void
+    {
+        $port = 28243;
+        $server = $this->server($port);
+        $file = "{$this->cwd}/page.html";
+        $bytes = str_repeat('0123456789', 1000);
+        file_put_contents($file, $bytes);
+        Async::run(function () use ($server, $port, $file, $bytes): void {
+            $server->start();
+            $url = "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode($file);
+            $http = new HttpClient();
+            $get = static fn (string $range, array $headers = []) => $http->send(new Request('GET', $url, [
+                'Range' => $range, 'Accept-Encoding' => 'gzip', ...$headers,
+            ]));
+            try {
+                $head = $http->send(new Request('HEAD', $url));
+                self::assertSame('bytes', $head->header('accept-ranges'));
+                self::assertSame('10000', $head->header('content-length'));
+                self::assertSame('', $head->body->all());
+                $etag = $head->header('etag');
+                foreach (['2-2000' => [2, 2000], '9987-' => [9987, 9999], '-3' => [9997, 9999], '9999-12000' => [9999, 9999]] as $range => [$from, $to]) {
+                    $res = $get("bytes={$range}");
+                    self::assertSame(206, $res->status);
+                    self::assertSame("bytes {$from}-{$to}/10000", $res->header('content-range'));
+                    self::assertSame('sandbox', $res->header('content-security-policy'));
+                    self::assertSame($etag, $res->header('etag'));
+                    self::assertNull($res->header('content-encoding'));
+                    self::assertSame(substr($bytes, $from, $to - $from + 1), $res->body->all());
+                }
+                foreach (['10000-', '-0', '9-5'] as $bad) {
+                    $res = $get("bytes={$bad}");
+                    self::assertSame(416, $res->status);
+                    self::assertSame('bytes */10000', $res->header('content-range'));
+                    self::assertSame('', $res->body->all());
+                }
+                self::assertSame(304, $get('bytes=2-', ['If-None-Match' => $etag])->status);
+                // A weak validator cannot prove that a partial download still matches.
+                self::assertSame($bytes, $get('bytes=2-', ['If-Range' => $etag])->body->all());
+                self::assertSame($bytes, $get('bytes=1-2,5-6')->body->all());
+                file_put_contents($file, '');
+                self::assertSame(416, $get('bytes=0-')->status);
+                self::assertSame('', $http->send(new Request('GET', $url))->body->all());
+            } finally {
+                $server->stop();
+            }
+        });
     }
 
     public function testUploadedFilesAreStagedUnderTheirSafeFilenameAndSupportChunkedAppend(): void

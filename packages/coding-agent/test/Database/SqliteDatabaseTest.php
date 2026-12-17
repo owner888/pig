@@ -43,6 +43,32 @@ final class SqliteDatabaseTest extends DatabaseConformance
         return $this->db ??= Databases::open('sqlite:' . $this->file);
     }
 
+    public function testAnAccountWriterYieldsBeforeBeginAndRestoresTheBusyHandler(): void
+    {
+        $db = $this->db();
+        $accounts = new \Pig\CodingAgent\Accounts\SqlAccounts($db);
+        $other = new PDO('sqlite:' . $this->file);
+        $other->exec('BEGIN IMMEDIATE');
+        $db->query('PRAGMA busy_timeout = 1000');
+        \Pig\Async\Loop::reset();
+        $released = false;
+        try {
+            \Pig\Async\Async::run(function () use ($accounts, $db, $other, &$released): void {
+                \Pig\Async\Loop::get()->delay(0.02, static function () use ($db, $other, &$released): void {
+                    self::assertSame(1000, (int) $db->query('PRAGMA busy_timeout')->fetchColumn());
+                    self::assertFalse($db->query('SELECT 1 FROM pig_users')->fetchColumn());
+                    $other->exec('ROLLBACK');
+                    $released = true;
+                });
+                $accounts->closeSession('nobody');
+                self::assertTrue($released, 'only the event loop can release the lock');
+            });
+            self::assertSame(1000, (int) $db->query('PRAGMA busy_timeout')->fetchColumn());
+        } finally {
+            \Pig\Async\Loop::reset();
+        }
+    }
+
     public function testAFileDatabaseIsInWalMode(): void
     {
         $this->assertSame('wal', $this->db()->query('PRAGMA journal_mode')->fetchColumn());

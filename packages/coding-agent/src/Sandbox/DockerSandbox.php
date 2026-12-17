@@ -89,6 +89,11 @@ final readonly class DockerSandbox implements Runtime
 
         $path = trim($path);
         $listing = \Pig\CodingAgent\Web\DirectoryListing::list($path !== '' && $this->contains($user, $path) ? $path : $workspace, $workspace, $workspace, $hidden);
+        // The directory walk can yield. A link may have changed between the permission
+        // check here and the worker resolving it; never return a listing outside the roots.
+        if ($listing['ok'] && !$this->contains($user, $listing['path'])) {
+            return ['ok' => false, 'error' => 'The directory is outside this account’s folders.'];
+        }
         if (is_string($listing['parent'] ?? null) && !$this->contains($user, $listing['parent'])) {
             $listing['parent'] = null;
         }

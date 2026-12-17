@@ -34,6 +34,35 @@ final class SqliteDatabase extends PdoDatabase
         $pdo->exec('PRAGMA foreign_keys = ON');
     }
 
+    /**
+     * For writers that can suspend *before* a transaction. Never use this in a scoped
+     * SessionManager store, a migration, or for a snapshot the scheduler already holds.
+     * Restore the shared connection's busy handler before another fiber can use it.
+     */
+    public function writeWhenReady(\Closure $work): mixed
+    {
+        $wait = (int) $this->query('PRAGMA busy_timeout')->fetchColumn();
+        $until = hrtime(true) + $wait * 1_000_000;
+        while (true) {
+            $entered = false;
+            $this->query('PRAGMA busy_timeout = 0');
+            try {
+                return $this->transaction(static function () use ($work, &$entered): mixed {
+                    $entered = true;
+                    return $work();
+                });
+            } catch (\PDOException $e) {
+                // Only retry SQLITE_BUSY on BEGIN IMMEDIATE. No replay after work began.
+                if ($entered || ($e->errorInfo[1] ?? null) !== 5 || hrtime(true) >= $until) {
+                    throw $e;
+                }
+            } finally {
+                $this->query("PRAGMA busy_timeout = {$wait}");
+            }
+            \Pig\Async\Async::delay(0.01);
+        }
+    }
+
     #[\Override]
     protected function begin(PDO $pdo): void
     {

@@ -24,6 +24,28 @@ final class DirectoryListing
      */
     public static function list(string $path, string $base, string $home, bool $hidden = false): array
     {
+        // scandir, stat and even realpath can wait on a mounted drive. Do the whole walk
+        // off the loop, returning just the picker's bounded result. No shell interpolation.
+        if (\Fiber::getCurrent() !== null) {
+            $code = <<<'PHP'
+                require $argv[1];
+                $args = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+                echo json_encode(\Pig\CodingAgent\Web\DirectoryListing::list(...$args), JSON_THROW_ON_ERROR);
+                PHP;
+            $result = \Pig\Tui\Process::captureResult(
+                [PHP_BINARY, '-r', $code, '--', __FILE__],
+                15.0,
+                null,
+                null,
+                1024 * 1024,
+                json_encode([$path, $base, $home, $hidden], JSON_THROW_ON_ERROR),
+            );
+            if ($result['code'] !== 0 || $result['killed']) {
+                return ['ok' => false, 'error' => "Cannot read {$path}"];
+            }
+            return json_decode($result['stdout'], true, flags: JSON_THROW_ON_ERROR);
+        }
+
         $real = realpath(self::wanted($path, $base, $home));
         if ($real === false || !is_dir($real)) {
             return ['ok' => false, 'error' => "Not a directory: {$path}"];

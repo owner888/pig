@@ -1232,6 +1232,26 @@ final class SessionManagerTest extends TestCase
         $this->assertNull(SessionManager::open($session->path)->labelOf($point));
     }
 
+    public function testSidebarRenameExtendsTheSavedLeafAndDoesNotAttachToATornLine(): void
+    {
+        $session = SessionManager::create($this->cwd());
+        $this->converse($session, 'Hello world');
+        $session->appendCustomEntry('fixture', ['payload' => str_repeat('x', 200_000)]);
+        $leaf = $session->leaf();
+        SessionManager::renameSaved($session->path, '  First  ');
+        $reopened = SessionManager::open($session->path);
+        self::assertSame('First', $reopened->sessionName());
+        self::assertEquals($session->messages(), $reopened->messages());
+        $lines = file($session->path, FILE_IGNORE_NEW_LINES);
+        self::assertSame($leaf, json_decode(end($lines), true)['parentId']);
+
+        file_put_contents($session->path, '{"type":"message","id":"broken","message":' . "\n", FILE_APPEND);
+        SessionManager::renameSaved($session->path, 'Second');
+        $lines = file($session->path, FILE_IGNORE_NEW_LINES);
+        self::assertSame($reopened->leaf(), json_decode(end($lines), true)['parentId']);
+        self::assertSame('Second', SessionManager::open($session->path)->sessionName());
+    }
+
     public function testSettingSessionNamePersistsAndReopens(): void
     {
         $session = SessionManager::create($this->cwd());

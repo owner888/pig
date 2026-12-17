@@ -25,14 +25,33 @@ final class Http implements ProtocolInterface
             return 0; // Incomplete header, wait for more data
         }
 
-        $rawHead = substr($buffer, 0, $headEnd);
-        $contentLength = 0;
-
-        if (preg_match('/content-length:\s*(\d+)/i', $rawHead, $m) === 1) {
-            $contentLength = (int) $m[1];
+        if ($headEnd > self::MAX_HEADER_SIZE) {
+            return false;
         }
 
-        $totalLength = $headEnd + 4 + $contentLength;
+        // Framing precedes login. Do not collect an unbounded body, or let two different
+        // lengths (including chunked, which this parser cannot decode) disagree.
+        $contentLength = null;
+        foreach (explode("\r\n", substr($buffer, 0, $headEnd)) as $line) {
+            [$name, $value] = array_pad(explode(':', $line, 2), 2, '');
+            $name = strtolower(trim($name));
+            if ($name === 'transfer-encoding') {
+                return false;
+            }
+            if ($name === 'content-length') {
+                $value = trim($value);
+                if ($contentLength !== null || !preg_match('/^\d+$/D', $value)) {
+                    return false;
+                }
+                $contentLength = (int) $value;
+                if ($contentLength > $connection->maxRequestBody) {
+                    $connection->sendResponse(413, ['Connection' => 'close'], '');
+                    return false;
+                }
+            }
+        }
+
+        $totalLength = $headEnd + 4 + ($contentLength ?? 0);
 
         if (strlen($buffer) < $totalLength) {
             return 0; // Incomplete body, wait for more data
@@ -131,12 +150,22 @@ final class Http implements ProtocolInterface
         }
 
         $headers['Content-Length'] = (string) strlen($body);
+
+        return self::head($status, $headers) . $body;
+    }
+
+    /** @param array<string, string> $headers Includes the framing for a streamed response. */
+    public static function head(int $status, array $headers): string
+    {
         $headers['Connection'] ??= 'keep-alive';
 
         $statusText = match ($status) {
             200 => 'OK',
             101 => 'Switching Protocols',
             204 => 'No Content',
+            206 => 'Partial Content',
+            413 => 'Content Too Large',
+            416 => 'Range Not Satisfiable',
             304 => 'Not Modified',
             400 => 'Bad Request',
             404 => 'Not Found',
@@ -150,6 +179,6 @@ final class Http implements ProtocolInterface
         }
         $head .= "\r\n";
 
-        return $head . $body;
+        return $head;
     }
 }
