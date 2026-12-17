@@ -845,3 +845,15 @@ its own `/api/login/state` request. Keep the form hidden (including overriding `
 `display: flex`) and unfocused until that request confirms the browser is signed out. Do not
 weaken the cookie. Test `WebModeTest::testNothingButTheLoginPageWithoutLoggingIn`; also navigate
 from `localhost` to `127.0.0.1` in a signed-in browser with the state response delayed.
+
+## Chat jumped during a swipe with zero writes to scrollTop
+
+On iPadOS 27.2, switching from a long thought to text mid-swipe moved the conversation
+560px in one step. The browser clamped the scroll position when the thought folded. A short
+tool result replacing a long progress update did the same. Measure the actual scroll events
+through the transition and after release, not just writes or the final scroll position.
+
+`finishThinking()` leaves the thought open while touching or reading history. Before a tool
+can shrink, `fitCollapsePad()` reserves space, keeping only what the reader needs afterwards.
+That space is not the real bottom. Use a flex spacer, not padding: reserving a tall card with
+padding grew a 380px viewport to 510px. Test: `fixtures/web-chat-scroll.html`.

@@ -58,6 +58,23 @@ function drawProgress(element, progress, text) {
   el.hidden = false;
 }
 
+// Reserve space *before* a card can shrink, or the browser clamps scrollTop.
+// With no pending loss, trim the space as the reader scrolls up or new output arrives.
+export function fitCollapsePad(scroller, loss = 0) {
+  const pad = Number(scroller.dataset.collapsePad || 0);
+  if (!pad && !loss) return;
+  const gap = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  const needed = Math.max(0, Math.ceil(pad + loss - gap));
+  if (loss ? needed <= pad : needed >= pad) return;
+  if (needed) {
+    scroller.dataset.collapsePad = String(needed);
+    scroller.style.setProperty("--collapse-pad", `${needed}px`);
+  } else {
+    delete scroller.dataset.collapsePad;
+    scroller.style.removeProperty("--collapse-pad");
+  }
+}
+
 export class ToolExecutionComponent {
   /** For a body drawn outside this class (`app.js`), so it gets the same button. */
   static bodyCopyButton() {
@@ -183,11 +200,6 @@ export class ToolExecutionComponent {
 
     body.getAnimations?.().forEach((a) => a.cancel());
 
-    const currentPad = scroller ? (parseFloat(scroller.dataset.collapsePad || "0") || 0) : 0;
-    const basePad = scroller
-      ? Math.max(0, (parseFloat(window.getComputedStyle?.(scroller)?.paddingBottom || "16") || 16) - currentPad)
-      : 16;
-
     // Web Animations API (SwiftUI spring curve `cubic-bezier(0.32, 0.72, 0, 1)`):
     // Before collapsing, pre-reserve any bottom headroom the scroller will need at height 0 so
     // `scrollTop` is never clamped on any animation frame and the clicked header stays pinned.
@@ -195,12 +207,7 @@ export class ToolExecutionComponent {
       if (!isExp) {
         const startHeight = body.offsetHeight;
         if (scroller && startHeight > 0) {
-          const maxWithoutPadAfter = (scroller.scrollHeight - currentPad - startHeight) - scroller.clientHeight;
-          const neededPad = Math.max(0, Math.ceil(scroller.scrollTop - maxWithoutPadAfter));
-          if (neededPad > currentPad) {
-            scroller.dataset.collapsePad = String(neededPad);
-            scroller.style.paddingBottom = `${basePad + neededPad}px`;
-          }
+          fitCollapsePad(scroller, startHeight);
           scroller.dataset.userToggling = "1";
         }
         chevron.classList.remove("expanded");
@@ -234,18 +241,7 @@ export class ToolExecutionComponent {
       const finish = () => {
         body.style.overflow = "";
         if (scroller) {
-          if (scroller.dataset.collapsePad) {
-            const p = parseFloat(scroller.dataset.collapsePad || "0") || 0;
-            const maxWithout = (scroller.scrollHeight - p) - scroller.clientHeight;
-            const stillNeeded = Math.max(0, Math.ceil(scroller.scrollTop - maxWithout));
-            if (stillNeeded <= 0) {
-              delete scroller.dataset.collapsePad;
-              scroller.style.paddingBottom = "";
-            } else if (stillNeeded < p) {
-              scroller.dataset.collapsePad = String(stillNeeded);
-              scroller.style.paddingBottom = `${basePad + stillNeeded}px`;
-            }
-          }
+          fitCollapsePad(scroller);
           scroller.lastScrollHeight = scroller.scrollHeight;
           delete scroller.dataset.userToggling;
         }

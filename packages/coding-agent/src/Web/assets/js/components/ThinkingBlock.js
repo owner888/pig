@@ -81,7 +81,7 @@ export class ThinkingBlock {
     this.updateMeta();
   }
 
-  finish() {
+  finish({ collapse = true } = {}) {
     if (this.isFinished) return;
     this.isFinished = true;
     this.endTime = Date.now();
@@ -103,7 +103,7 @@ export class ThinkingBlock {
 
     // Auto-collapse when finished so the assistant text is front and center
     // User can click anytime to re-expand and read the full thought chain
-    if (this.text.length > 50) {
+    if (collapse && this.text.length > 50) {
       this.element.open = false;
     }
   }

@@ -1162,7 +1162,14 @@
       padding: 10px 20px 24px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      --chat-gap: var(--space-3);
+      gap: var(--chat-gap);
+    }
+    /* Padding taller than the viewport enlarges the scroller itself on a short screen. */
+    .chat-scroll[data-collapse-pad]::after {
+      content: "";
+      flex: 0 0 var(--collapse-pad);
+      margin-top: calc(-1 * var(--chat-gap));
     }
     .chat-scroll[hidden] { display: flex; visibility: hidden; pointer-events: none; }
     /* No `content-visibility: auto` on the blocks: it was tried (0.6.40) and drew each one only as
@@ -3007,7 +3014,7 @@
 
       .chat-scroll {
         padding: 8px 12px 16px;
-        gap: 10px;
+        --chat-gap: 10px;
       }
       .msg-block {
         padding: 10px 12px;

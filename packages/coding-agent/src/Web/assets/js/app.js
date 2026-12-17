@@ -11,7 +11,7 @@ import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode, copyQuote 
 import { fileKindOf, fileTileHtml } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
-import { ToolExecutionComponent } from "./components/ToolExecutionComponent.js";
+import { ToolExecutionComponent, fitCollapsePad } from "./components/ToolExecutionComponent.js";
 import { WebToolExecutionRenderer } from "./components/WebToolExecutionRenderer.js";
 import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
@@ -153,22 +153,9 @@ import { Workspace } from "./components/Workspace.js";
         this.lastScrollTop = 0;
         this.scroller.addEventListener("scroll", () => {
           const top = this.scroller.scrollTop;
-          // Trim any bottom headroom added when a card near the end was collapsed, as the reader scrolls up.
-          const pad = parseFloat(this.scroller.dataset.collapsePad || "0") || 0;
-          if (pad > 0) {
-            const baseHeight = this.scroller.scrollHeight - pad;
-            const needed = Math.max(0, Math.ceil(top - (baseHeight - this.scroller.clientHeight)));
-            if (needed <= 0) {
-              delete this.scroller.dataset.collapsePad;
-              this.scroller.style.paddingBottom = "";
-            } else if (needed < pad) {
-              const basePad = (parseFloat(window.getComputedStyle(this.scroller).paddingBottom) || 16) - pad;
-              this.scroller.dataset.collapsePad = String(needed);
-              this.scroller.style.paddingBottom = `${basePad + needed}px`;
-            }
-          }
+          if (!this.scroller.dataset.userToggling) fitCollapsePad(this.scroller);
           const d = this.scroller.scrollHeight - top - this.scroller.clientHeight;
-          if (d <= 1) this.userScrolledUp = false;
+          if (d <= 1 && !this.scroller.dataset.collapsePad) this.userScrolledUp = false;
           else if (top < this.lastScrollTop) this.userScrolledUp = true;
           this.lastScrollTop = top;
           if (this === active) scrollBottomBtn.style.display = this.userScrolledUp ? "flex" : "none";
@@ -183,6 +170,7 @@ import { Workspace } from "./components/Workspace.js";
         // down to `scrollHeight` would yank the clicked header from the top of the screen to the middle.
         this.scroller.lastScrollHeight = 0;
         this.blockResized = new ResizeObserver(() => {
+          if (!this.scroller.dataset.userToggling) fitCollapsePad(this.scroller);
           const h = this.scroller.scrollHeight;
           if (this.scroller.dataset?.userToggling) {
             this.scroller.lastScrollHeight = h;
@@ -201,6 +189,11 @@ import { Workspace } from "./components/Workspace.js";
         });
         this.scrollerObserver.observe(this.scroller, { childList: true });
         chatArea.appendChild(this.scroller);
+      }
+
+      // A wheel or touch move can change scrollTop before the scroll event runs.
+      get readingHistory() {
+        return this.userScrolledUp || this.scroller.scrollTop < this.lastScrollTop;
       }
 
       // The welcome shown until the first message. While it is there the conversation has not
@@ -944,22 +937,21 @@ import { Workspace } from "./components/Workspace.js";
     scrollBottomBtn.addEventListener("click", () => {
       userScrolledUp = false;
       scrollBottomBtn.style.display = "none";
-      chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: "smooth" });
+      if (chatScroll.dataset.collapsePad) scrollToBottomIfNeeded();
+      else chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: "smooth" });
     });
 
     function scrollToBottomIfNeeded(tab = T()) {
-      if (!tab || tab.userScrolledUp || tab.renderTarget) return;
+      if (!tab || tab.renderTarget || tab.readingHistory) return;
       const scroller = tab.scroller;
-      // A wheel or touch move may already have changed scrollTop when a message
-      // arrives, before the scroll event updates userScrolledUp.
-      if (scroller.dataset.userToggling || scroller.scrollTop < tab.lastScrollTop) return;
+      if (scroller.dataset.userToggling) return;
       if (tab.touching) {
         tab.followOnRelease = true;
         return;
       }
       if (scroller.dataset.collapsePad) {
         delete scroller.dataset.collapsePad;
-        scroller.style.paddingBottom = "";
+        scroller.style.removeProperty("--collapse-pad");
       }
       scroller.scrollTop = scroller.scrollHeight;
       tab.lastScrollTop = scroller.scrollTop;
@@ -1694,6 +1686,13 @@ import { Workspace } from "./components/Workspace.js";
       return currentAssistantBlock;
     }
 
+    // Folding a tall thought can move the viewport by a whole screen without
+    // writing scrollTop: the browser clamps it when the bottom disappears.
+    function finishThinking(tab) {
+      const box = tab.currentThinkingBox;
+      if (box && !box.isFinished) box.finish({ collapse: !tab.touching && !tab.readingHistory });
+    }
+
     /** The answer streaming so far, into its block. */
     function drawStreamingText() {
       const box = ensureAssistantBlock();
@@ -1755,9 +1754,7 @@ import { Workspace } from "./components/Workspace.js";
       }
 
       if (evt.type === "message_start") {
-        if (currentThinkingBox?.finish) {
-          currentThinkingBox.finish();
-        }
+        finishThinking(tab);
         if (tab) tab.lastFailedAssistantBlock = null;
         currentAssistantBlock = null;
         currentAssistantText = "";
@@ -1791,9 +1788,7 @@ import { Workspace } from "./components/Workspace.js";
         if (tab?.state) tab.state.isStoppedMidRun = false;
         tab?.scroller.querySelector(".msg-stopped")?.remove();
       } else if (evt.type === "agent_end" || evt.type === "turn_end") {
-        if (currentThinkingBox?.finish) {
-          currentThinkingBox.finish();
-        }
+        finishThinking(tab);
         currentAssistantBlock = null;
         currentAssistantText = "";
         currentThinkingText = "";
@@ -1834,25 +1829,30 @@ import { Workspace } from "./components/Workspace.js";
             currentThinkingBox.appendDelta(d.delta || "");
           }
         } else if (d.type === "text_delta") {
-          if (currentThinkingBox?.finish) {
-            currentThinkingBox.finish();
-          }
+          finishThinking(tab);
           currentAssistantText += d.delta || "";
           drawStreamingText();
         }
       } else if (evt.type === "tool_execution_start") {
         if (!evt.parentToolCallId) {
-          if (currentThinkingBox?.finish) currentThinkingBox.finish();
+          finishThinking(tab);
           currentAssistantBlock = null;
           currentAssistantText = "";
         }
         toolExecutionRenderer.start(tab, evt);
         if (!evt.parentToolCallId) scrollToBottomIfNeeded();
-      } else if (evt.type === "tool_execution_update") {
-        toolExecutionRenderer.update(tab, evt);
-      } else if (evt.type === "tool_execution_end") {
-        toolExecutionRenderer.finish(tab, evt);
-        if (!evt.parentToolCallId) {
+      } else if (evt.type === "tool_execution_update" || evt.type === "tool_execution_end") {
+        const card = !evt.parentToolCallId && tab.toolCards.get(evt.toolCallId);
+        const hold = card && (tab.touching || tab.readingHistory) && !tab.scroller.dataset.userToggling;
+        if (hold) fitCollapsePad(tab.scroller, card.element.offsetHeight);
+        const ended = evt.type === "tool_execution_end";
+        if (ended) toolExecutionRenderer.finish(tab, evt);
+        else toolExecutionRenderer.update(tab, evt);
+        if (hold) {
+          fitCollapsePad(tab.scroller);
+          if (tab.touching && tab.scroller.dataset.collapsePad) tab.followOnRelease = true;
+        }
+        if (ended && !evt.parentToolCallId) {
           currentAssistantBlock = null;
           currentAssistantText = "";
         }

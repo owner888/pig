@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.91] - 2026-12-17
+
+### Changed
+
+- Refresh prices and token limits for 11 Hugging Face and OpenRouter entries to match models.dev.
+
+### Fixed
+
+- Keep the Web conversation steady when a long thought ends or tool output shrinks during a swipe. A thought you are reading stays open instead of folding under your finger.
+
 ## [2.0.90] - 2026-12-17
 
 ### Changed

@@ -96,6 +96,91 @@ try {
   await paint();
   check(scroller.scrollTop === aboveTool && down.offsetWidth, 'switching back preserves the reading position');
   tab.onRpcEvent({ type: 'turn_end' });
+
+  // Even with no scrollTop write, shrinking the page can clamp the reading position.
+  const startThinking = async () => {
+    scroller.scrollTop = scroller.scrollHeight;
+    await paint();
+    tab.onRpcEvent({ type: 'turn_start' });
+    tab.onRpcEvent({ type: 'message_start', message: { role: 'assistant' } });
+    tab.onRpcEvent({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: 'step\n'.repeat(45) } });
+    await paint();
+    check(atBottom(), 'follow the new thinking block');
+    return tab.currentThinkingBox.element;
+  };
+  const thought = await startThinking();
+  touch('touchstart', thought);
+  const heldThought = scroller.scrollTop;
+  text('Answer');
+  await paint();
+  check(thought.open && scroller.scrollTop === heldThought, 'do not collapse a thought under a finger');
+  scroller.scrollTop -= 60;
+  touch('touchend', thought);
+  await paint();
+  text(' continued');
+  await paint();
+  check(thought.open && scroller.scrollTop === heldThought - 60, 'do not defer the jump until release');
+  tab.onRpcEvent({ type: 'turn_end' });
+
+  const thinking = await startThinking();
+  scroller.scrollTop -= 50;
+  const onTool = scroller.scrollTop;
+  tab.onRpcEvent({ type: 'tool_execution_start', toolCallId: 'command', toolName: 'bash', args: { command: 'test' } });
+  await paint();
+  check(thinking.open && scroller.scrollTop === onTool && tab.userScrolledUp, 'tool start before scroll event must not collapse a thought');
+
+  // The card can lose more than a full viewport on a short screen.
+  frame.style.height = '510px';
+  await paint();
+  const height = scroller.clientHeight;
+  const result = text => ({ content: [{ type: 'text', text }] });
+  const progress = text => tab.onRpcEvent({ type: 'tool_execution_update', toolCallId: 'command', partialResult: result(text) });
+  const long = 'in progress\n'.repeat(60);
+  progress(long);
+  await paint();
+  scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 60;
+  await paint();
+  const onCommand = scroller.scrollTop;
+  progress('nearly done');
+  await paint();
+  check(height === scroller.clientHeight, 'temporary space must not enlarge the viewport');
+  check(scroller.scrollTop === onCommand && tab.userScrolledUp, 'a shorter progress update must not move the page');
+  progress(long);
+  await paint();
+  check(!scroller.dataset.collapsePad && scroller.scrollTop === onCommand, 'growing output replaces temporary space');
+  tab.onRpcEvent({ type: 'tool_execution_end', toolCallId: 'command', result: result('done') });
+  await paint();
+  check(scroller.scrollTop === onCommand && tab.userScrolledUp, 'a short tool result must not move the page');
+  scroller.scrollTop -= 20;
+  await paint();
+  check(tab.userScrolledUp, 'scrolling up into reserved space is not reaching the bottom');
+  down.click();
+  await paint();
+  check(!scroller.dataset.collapsePad && !tab.userScrolledUp, 'resume without leaving blank space');
+  tab.onRpcEvent({ type: 'turn_end' });
+
+  // A manual collapse/expand uses the same space as a shrinking live card.
+  tab.onRpcEvent({ type: 'tool_execution_start', toolCallId: 'manual', toolName: 'bash', args: { command: 'test' } });
+  tab.onRpcEvent({ type: 'tool_execution_end', toolCallId: 'manual', result: result(long) });
+  await paint();
+  const header = scroller.querySelector('#tool-manual .tool-header');
+  scroller.scrollTop += header.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 12;
+  await paint();
+  const manual = scroller.scrollTop;
+  const toggle = async () => {
+    header.click();
+    for (let i = 0; i < 40 && scroller.dataset.userToggling; i++) await paint();
+    await paint();
+  };
+  await toggle();
+  check(scroller.scrollTop === manual && scroller.dataset.collapsePad && scroller.clientHeight === height, 'collapse keeps the header in place');
+  await toggle();
+  check(scroller.scrollTop === manual && !scroller.dataset.collapsePad, 'reopening the card releases the space');
+  const followed = await startThinking();
+  text('Short answer');
+  await paint();
+  check(!followed.open && atBottom(), 'long thoughts still fold when following');
+  tab.onRpcEvent({ type: 'turn_end' });
   output.textContent = 'PASS';
 } catch (error) {
   output.textContent = String(error);
