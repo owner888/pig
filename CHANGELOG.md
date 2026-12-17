@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.89] - 2026-12-17
+
+### Changed
+
+- Refresh the model catalogue from models.dev, including MiniMax M4 on Fireworks, Muse Image 2 on OpenRouter and updated prices and token limits.
+
+### Fixed
+
+- Keep the Web toolbar and first sidebar row sharp under the status bar when opening pig from the iPad Home Screen.
+
 ## [2.0.88] - 2026-12-16
 
 ### Added

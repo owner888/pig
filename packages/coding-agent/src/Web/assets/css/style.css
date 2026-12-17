@@ -124,6 +124,15 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    /* In an iOS Home Screen app, WebKit fades the first row under the status bar
+       unless it sees a fixed, full-width background. Keep viewport.js in charge
+       of height and top when the keyboard moves the visual viewport. */
+    @media (display-mode: standalone) {
+      @supports (-webkit-touch-callout: none) {
+        body:not(.login-body) { position: fixed; inset-inline: 0; }
+      }
+    }
+
     /* Sidebar for folder/session drawer */
     #sidebar {
       width: 300px;

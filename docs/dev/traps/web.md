@@ -798,3 +798,15 @@ Parsing HTML inside a textarea drops a leading newline; its value also normalize
 Assign `.value` directly, compare against that normalized initial value, restore the original
 line endings on save, and keep the revision over the unmodified bytes. Attach `beforeunload`
 only while dirty and remove it on save or explicit discard. Test: `fixtures/web-terminal.html`.
+
+## The iPad Home Screen app blurred the first row
+
+The status bar faded both the sidebar's first button and the toolbar, even at rest. This is
+WebKit's scroll-edge effect, not the mobile drawer backdrop. The header alone is narrower
+than the viewport when the sidebar is open. In `style.css`, fix the opaque workspace body
+across the viewport in standalone iOS WebKit. Keep `--app-offset` and `--app-height` from
+`viewport.js`; adding top padding would move the controls without removing the fade.
+
+Check with Safari → Add to Home Screen → Open as Web App, not just responsive mode. Cold
+launch in landscape with the sidebar open, then focus the prompt and rotate with the keyboard
+up. Reproduced and checked on an iPad mini simulator running iPadOS 27.2.
