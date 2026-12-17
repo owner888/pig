@@ -2354,13 +2354,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.28,
-            "output": 0.42,
-            "cacheRead": 0.028,
+            "input": 0.26,
+            "output": 0.38,
+            "cacheRead": 0.13,
             "cacheWrite": 0.0
         },
-        "contextWindow": 131072,
-        "maxTokens": 65536,
+        "contextWindow": 163840,
+        "maxTokens": 147456,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -6777,7 +6777,7 @@
         "cost": {
             "input": 0.207,
             "output": 8.1,
-            "cacheRead": 0.178,
+            "cacheRead": 0.155,
             "cacheWrite": 0.0
         },
         "contextWindow": 770000,
@@ -12568,9 +12568,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.074,
-            "output": 0.108,
-            "cacheRead": 0.066,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.0765,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -12808,9 +12808,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.117,
-            "output": 0.878,
-            "cacheRead": 0.105,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13143,13 +13143,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.035,
-            "output": 1.5,
-            "cacheRead": 0.0175,
+            "input": 0.45,
+            "output": 3.0,
+            "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
-        "contextWindow": 262144,
-        "maxTokens": 131072,
+        "contextWindow": 1000000,
+        "maxTokens": 900000,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16648,7 +16648,7 @@
         "cost": {
             "input": 0.207,
             "output": 8.1,
-            "cacheRead": 0.178,
+            "cacheRead": 0.155,
             "cacheWrite": 0.0
         },
         "contextWindow": 770000,
