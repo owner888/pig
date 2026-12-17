@@ -2570,8 +2570,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.888188,
-            "output": 1.5082,
+            "input": 0.84347,
+            "output": 1.5381,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
@@ -2690,9 +2690,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.045,
-            "output": 0.25,
-            "cacheRead": 0.0025,
+            "input": 0.1,
+            "output": 0.4,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -4560,9 +4560,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.27,
-            "cacheRead": 0.045,
+            "input": 0.0765,
+            "output": 0.2295,
+            "cacheRead": 0.03825,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -5855,9 +5855,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.015,
+            "input": 0.075,
+            "output": 0.3,
+            "cacheRead": 0.0075,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6145,6 +6145,98 @@
         },
         "contextWindow": 262144,
         "maxTokens": 209715,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "mistralai/mistral-5-flash",
+        "name": "Mistral: Mistral 5 Flash",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.105,
+            "output": 0.3,
+            "cacheRead": 0.0125,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "mistralai/mistral-5-nano",
+        "name": "Mistral: Mistral 5 Nano",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0525,
+            "output": 0.15,
+            "cacheRead": 0.00625,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -13143,13 +13235,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.45,
-            "output": 3.0,
-            "cacheRead": 0.1,
+            "input": 0.04,
+            "output": 1.35,
+            "cacheRead": 0.018,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1000000,
-        "maxTokens": 900000,
+        "contextWindow": 262144,
+        "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -13631,9 +13723,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 1.875,
-            "cacheRead": 0.0375,
+            "input": 0.2,
+            "output": 2.5,
+            "cacheRead": 0.05,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -18531,7 +18623,7 @@
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0,
-            "imageOutput": 1.796407
+            "imageOutput": 2.694611
         },
         "inputLimits": {
             "images": {
