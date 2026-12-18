@@ -2606,9 +2606,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2832,8 +2832,8 @@
         ],
         "cost": {
             "input": 0.034,
-            "output": 0.46,
-            "cacheRead": 0.009,
+            "output": 0.55,
+            "cacheRead": 0.0135,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -12615,9 +12615,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.072,
+            "output": 0.107,
+            "cacheRead": 0.065,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -12781,13 +12781,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.32,
+            "input": 0.45,
             "output": 3.2,
-            "cacheRead": 0.0,
+            "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 81920,
+        "maxTokens": 32768,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12855,9 +12855,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.117,
-            "output": 0.878,
-            "cacheRead": 0.105,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -16255,8 +16255,8 @@
         ],
         "cost": {
             "input": 0.034,
-            "output": 0.46,
-            "cacheRead": 0.009,
+            "output": 0.55,
+            "cacheRead": 0.0135,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16345,9 +16345,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
