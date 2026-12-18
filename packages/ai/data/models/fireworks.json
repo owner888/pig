@@ -1332,6 +1332,54 @@
     },
     {
         "type": "chat",
+        "id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex-spot",
+        "name": "DeepSeek V4.1 Flash 1214 Flex Spot",
+        "api": "anthropic-messages",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.0375,
+            "output": 0.3,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 384000,
+        "compat": {
+            "forceAdaptiveThinking": true,
+            "supportsEagerToolInputStreaming": false,
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true,
+            "supportsCacheControlOnTools": false,
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "accounts/fireworks/routers/deepseek-v4p1-flash-1214-spot",
         "name": "DeepSeek V4.1 Flash 1214 Spot",
         "api": "anthropic-messages",

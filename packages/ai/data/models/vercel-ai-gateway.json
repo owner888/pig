@@ -2699,9 +2699,43 @@
             "image"
         ],
         "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.007,
+            "input": 0.25,
+            "output": 1.0,
+            "cacheRead": 0.005,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 262144,
+        "compat": {
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "deepseek/deepseek-v4.1-flash-1214-fast",
+        "name": "DeepSeek V4.1 Flash 1214 Fast",
+        "api": "anthropic-messages",
+        "provider": "vercel-ai-gateway",
+        "baseUrl": "https://ai-gateway.vercel.sh",
+        "reasoning": true,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.5,
+            "output": 2.0,
+            "cacheRead": 0.01,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -10848,24 +10882,6 @@
         "type": "classifier",
         "id": "modaic/mo",
         "name": "Mo",
-        "api": "typesafe-system-one",
-        "provider": "vercel-ai-gateway",
-        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.04,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144
-    },
-    {
-        "type": "classifier",
-        "id": "nace-ai/drex-max-v1.2",
-        "name": "Drex Max v1.2",
         "api": "typesafe-system-one",
         "provider": "vercel-ai-gateway",
         "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
