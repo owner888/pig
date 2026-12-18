@@ -228,11 +228,10 @@ final class Websocket implements ProtocolInterface
      */
     public static function encode(mixed $data, TcpConnection $connection): string
     {
-        $payload = (string) (is_string($data) ? $data : json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+        $payload = self::payload($data);
 
         if ($connection->websocketDeflate && strlen($payload) >= 256) {
-            $context = deflate_init(ZLIB_ENCODING_RAW, ['level' => 6]);
-            $deflated = $context !== false ? deflate_add($context, $payload, ZLIB_SYNC_FLUSH) : false;
+            $deflated = Deflate::encode($payload, $connection, gzip: false);
             if (is_string($deflated)) {
                 if (str_ends_with($deflated, "\x00\x00\xff\xff")) {
                     $deflated = substr($deflated, 0, -4);
@@ -243,6 +242,11 @@ final class Websocket implements ProtocolInterface
         }
 
         return self::createFrame($payload, self::OPCODE_TEXT);
+    }
+
+    public static function payload(mixed $data): string
+    {
+        return is_string($data) ? $data : json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 
     /**

@@ -789,7 +789,7 @@ Loading a huge `.jsonl` session (16MB, 14MB — long context, compaction summari
 **Countermeasure**:
 1. `SessionManager::describe()` parses line by line (`fopen` + `fgets`), decoding and releasing each line as it goes — constant memory, a few KB even for a 100MB file.
 2. When `describe()` collects the search text `$said`, a `$totalSaidLength < 65536` cap stops tens of thousands of long messages from accumulating.
-3. `HttpServer::listAllWorkspaces()` reads the first line's `cwd` with one `fgets($fh)` instead of `file()` on the whole file.
+3. `SessionHistory::listAllWorkspaces()` uses the store, which reads the first line's `cwd` with one `fgets($fh)` instead of `file()` on the whole file.
 4. `bin/pig` and `bin/pig-ai` set `ini_set('memory_limit', '512M');` as a second line of defense.
 
 ## `SessionManager::open()` must stream a huge session to avoid the 128MB OOM

@@ -51,6 +51,24 @@ final class DirectoryListingTest extends TestCase
         });
     }
 
+    public function testPathCompletionYieldsAndPreservesTheRelativePrefix(): void
+    {
+        \Pig\Async\Loop::reset();
+        \Pig\Async\Async::run(function (): void {
+            $ran = false;
+            \Pig\Async\Loop::get()->defer(static function () use (&$ran): void {
+                $ran = true;
+            });
+            $commands = DirectoryListing::complete('gi', $this->root, '/');
+            self::assertSame(['git'], $commands['completions']);
+            self::assertFalse($ran);
+            $files = DirectoryListing::complete('cat Projects/p', $this->root, '/');
+            self::assertTrue($ran);
+            self::assertSame(['Projects/pi/', 'Projects/pig/'], $files['completions']);
+            self::assertSame('Projects/pi', $files['commonPrefix']);
+        });
+    }
+
     public function testAFolderIsItsSubfoldersInNameOrderWithoutFilesOrHiddenOnes(): void
     {
         $this->assertSame([

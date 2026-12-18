@@ -150,51 +150,67 @@ final class Fuzzy
             return [true, 0.0];
         }
 
+        // Only split the short query. A search across conversations used to split
+        // megabytes into individual strings and try an array_slice at every position.
         $wanted = mb_str_split($needle, 1, 'UTF-8');
-        $characters = mb_str_split($haystack, 1, 'UTF-8');
-        $length = count($wanted);
-
-        if ($length > count($characters)) {
-            return [false, 0.0];
-        }
-
         $positions = [];
-        $last = -1;
-
+        $byte = 0;
+        $index = 0;
         foreach ($wanted as $character) {
-            $at = self::indexOf($characters, $character, $last + 1);
-
-            if ($at === null) {
+            $at = strpos($haystack, $character, $byte);
+            if ($at === false) {
                 return [false, 0.0];
             }
-
-            $positions[] = $at;
-            $last = $at;
+            $index += mb_strlen(substr($haystack, $byte, $at - $byte), 'UTF-8');
+            $positions[] = [$index++, self::before($haystack, $at)];
+            $byte = $at + strlen($character);
         }
+        $score = self::scorePositions($positions);
 
-        $score = self::scorePositions($characters, $positions);
-
-        for ($start = self::occurrence($characters, $wanted, 0); $start !== null; $start = self::occurrence($characters, $wanted, $start + 1)) {
-            $score = min($score, self::scorePositions($characters, range($start, $start + $length - 1)));
+        // strpos starts on UTF-8 character boundaries for a complete UTF-8 needle.
+        // Count each intervening character once, including for overlapping matches.
+        $byte = 0;
+        $index = 0;
+        while (($at = strpos($haystack, $needle, $byte)) !== false) {
+            $index += mb_strlen(substr($haystack, $byte, $at - $byte), 'UTF-8');
+            $positions = [[$index, self::before($haystack, $at)]];
+            for ($i = 1, $n = count($wanted); $i < $n; $i++) {
+                $positions[] = [$index + $i, $wanted[$i - 1]];
+            }
+            $score = min($score, self::scorePositions($positions));
+            $byte = $at + strlen($wanted[0]);
+            ++$index;
         }
 
         return [true, $needle === $haystack ? $score - self::EXACT_BONUS : $score];
+    }
+
+    /** The complete character before a match, including multibyte word separators. */
+    private static function before(string $text, int $at): string
+    {
+        if ($at === 0) {
+            return '';
+        }
+        $start = $at - 1;
+        while ($start > 0 && (ord($text[$start]) & 0xc0) === 0x80) {
+            --$start;
+        }
+        return substr($text, $start, $at - $start);
     }
 
     /**
      * Upstream's `scorePositions()`: consecutive characters and word starts earn, gaps and
      * lateness cost.
      *
-     * @param list<string> $characters
-     * @param list<int> $positions
+     * @param list<array{int, string}> $positions Character index and previous character.
      */
-    private static function scorePositions(array $characters, array $positions): float
+    private static function scorePositions(array $positions): float
     {
         $score = 0.0;
         $last = -1;
         $consecutive = 0;
 
-        foreach ($positions as $at) {
+        foreach ($positions as [$at, $before]) {
             if ($last === $at - 1) {
                 $consecutive++;
                 $score -= $consecutive * self::CONSECUTIVE_BONUS;
@@ -208,8 +224,8 @@ final class Fuzzy
 
             if (
                 $at === 0
-                || str_contains(self::WORD_SEPARATORS, $characters[$at - 1])
-                || ($characters[$at - 1] > "\x7f" && preg_match('/^[' . self::SPACE . ']$/u', $characters[$at - 1]) === 1)
+                || str_contains(self::WORD_SEPARATORS, $before)
+                || ($before > "\x7f" && preg_match('/^[' . self::SPACE . ']$/u', $before) === 1)
             ) {
                 $score -= self::WORD_BOUNDARY_BONUS;
             }
@@ -222,41 +238,5 @@ final class Fuzzy
         }
 
         return $score;
-    }
-
-    /**
-     * Where $wanted next appears whole, at or after $from.
-     *
-     * @param list<string> $characters
-     * @param list<string> $wanted
-     */
-    private static function occurrence(array $characters, array $wanted, int $from): ?int
-    {
-        $length = count($wanted);
-        $last = count($characters) - $length;
-
-        for ($start = $from; $start <= $last; $start++) {
-            if (array_slice($characters, $start, $length) === $wanted) {
-                return $start;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Where $character first appears at or after $from.
-     *
-     * @param list<string> $characters
-     */
-    private static function indexOf(array $characters, string $character, int $from): ?int
-    {
-        for ($at = $from, $end = count($characters); $at < $end; $at++) {
-            if ($characters[$at] === $character) {
-                return $at;
-            }
-        }
-
-        return null;
     }
 }

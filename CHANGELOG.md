@@ -43,6 +43,18 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.94] - 2026-12-18
+
+### Changed
+
+- Refresh the built-in model catalogue to include Mistral 5 Flash and Nano and reflect current provider pricing and context limits.
+
+- Run Web history scans and saved-session edits outside the server loop, so a large JSON record or a database lock no longer holds up every terminal. Check the account again under the SQL write lock.
+- Move host path completion off the loop and reject SSH folder picker listings over 512 KiB instead of buffering an unbounded response.
+- Compress large HTTP and WebSocket messages in slices, preserving frame order and backpressure. Scan only new bytes of an RPC reply for line breaks, so reading long conversations no longer takes quadratic time.
+- Batch streaming Markdown by animation frame, append thinking text without rebuilding earlier lines, and draw a smaller first page of history so bursts of updates do not freeze the browser.
+- Cancel outdated Web searches and reuse unchanged JSONL descriptions in a short-lived search process. Find fuzzy matches without splitting the entire conversation into individual characters, preserving Unicode positions and ranking.
+
 ## [2.0.93] - 2026-12-18
 
 ### Changed

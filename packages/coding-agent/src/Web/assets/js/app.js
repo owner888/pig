@@ -101,6 +101,8 @@ import { Workspace } from "./components/Workspace.js";
         this.echoes = 0;
         this.currentAssistantBlock = null;
         this.currentAssistantText = "";
+        this.textFrame = null;
+        this.textDirty = false;
         this.currentThinkingText = "";
         this.currentThinkingBox = null;
         this.userScrolledUp = false;
@@ -229,8 +231,34 @@ import { Workspace } from "./components/Workspace.js";
         });
       }
 
+      // A burst of deltas may arrive between two paints. Keep the text immediately,
+      // but parse Markdown only once for the visible tab. On a message boundary flush
+      // synchronously, before a tool, translation or new answer takes over the block.
+      queueText() {
+        this.textDirty = true;
+        if (this === active && this.textFrame === null) {
+          this.textFrame = requestAnimationFrame(() => {
+            this.textFrame = null;
+            if (this === active) this.flushText();
+          });
+        }
+      }
+
+      flushText() {
+        if (!this.textDirty) return;
+        this.cancelText();
+        this.render(drawStreamingText);
+      }
+
+      cancelText() {
+        if (this.textFrame !== null) cancelAnimationFrame(this.textFrame);
+        this.textFrame = null;
+        this.textDirty = false;
+      }
+
       close() {
         this.closed = true;
+        this.cancelText();
         this.olderMessages = null;
         this.currentThinkingBox?.finish();
         this.currentThinkingBox = null;
@@ -351,6 +379,7 @@ import { Workspace } from "./components/Workspace.js";
       markStale() {
         if (this.stale) return;
         this.stale = true;
+        this.cancelText();
         this.needsMessages = true;
         // The answer that was streaming is drawn afresh from its text, not continued in its block.
         this.currentThinkingBox?.finish();
@@ -393,12 +422,10 @@ import { Workspace } from "./components/Workspace.js";
         // A child someone else started — another browser, a scheduled run — draws in whatever
         // theme it was given; this page's is the one it should draw in now.
         this.tellTheme(currentTheme);
-        // Models first: a conversation on an external Agent lists that Agent's own models in the
-        // same dropdowns, and `refreshState()` then selects the one it is on.
-        await loadModels();
-        // State first, so a conversation started in this tab has its `sessionFile` (and the pool
-        // has remembered it from `get_state`) before `loadMessages()` asks for images by `refs`.
-        await this.refreshState();
+        // A model list belongs to the active picker, not every tab rebinding after a sleep.
+        // Let the child's state request start while the server reads its catalogue.
+        await Promise.all([this.refreshState(), this === active ? loadModels() : null]);
+        if (!this.bound || this.closed) return;
         // A fresh child, or a reconnect to one: load what it has. A tab in the background loads
         // its conversation when it is opened (`openTab()`): after a reconnect every tab binds at
         // once, and every history at once is the biggest thing a page asks the server to send it.
@@ -543,6 +570,7 @@ import { Workspace } from "./components/Workspace.js";
             const d = await this.rpc({ type: "get_messages", limit: FIRST_LOAD, ...imageRefs(this) });
             if (this === active) pigReachable();
             if (this.remoteToken !== token) return;
+            this.cancelText();
             this.render(() => renderMessages(withImageUrls(this, d.messages || [])));
             // The answer still streaming is not among them (`get_messages` holds ended messages), but
             // its text so far is known: drawn whole, and the rest of it follows into the same block.
@@ -1713,11 +1741,12 @@ import { Workspace } from "./components/Workspace.js";
     // tab's hidden scroller. `refreshState()` with no argument is the rendering tab's.
     function onEvent(evt) {
       const tab = T();
+      if (evt.type !== "message_update" && tab?.textDirty) tab.flushText();
       if (tab?.emptyState) {
         tab.emptyState.remove();
         tab.emptyState = null;
       }
-      chatScroll.querySelector(".empty-state-hero")?.remove();
+      if (evt.type !== "message_update") chatScroll.querySelector(".empty-state-hero")?.remove();
 
       if (evt.type === "queue_update") {
         const was = [...tab.queue.steering, ...tab.queue.followUp];
@@ -1822,7 +1851,7 @@ import { Workspace } from "./components/Workspace.js";
           currentThinkingText += d.delta || "";
           const box = ensureAssistantBlock();
           if (!currentThinkingBox) {
-            currentThinkingBox = new ThinkingBlock("", { hidden: active?.state?.hideThinkingBlock === true });
+            currentThinkingBox = new ThinkingBlock("", { hidden: tab?.state?.hideThinkingBlock === true });
             box.insertBefore(currentThinkingBox.element, box.firstChild);
           }
           if (currentThinkingBox.appendDelta) {
@@ -1831,7 +1860,7 @@ import { Workspace } from "./components/Workspace.js";
         } else if (d.type === "text_delta") {
           finishThinking(tab);
           currentAssistantText += d.delta || "";
-          drawStreamingText();
+          tab.queueText();
         }
       } else if (evt.type === "tool_execution_start") {
         if (!evt.parentToolCallId) {
@@ -3411,6 +3440,8 @@ import { Workspace } from "./components/Workspace.js";
       }
       active = tab;
       tab.scroller.hidden = false;
+      if (tab.textDirty) tab.flushText();
+      if (tab.olderMessages && !tab.needsMessages) backfill(tab, 0);
       if (!tab.bound) tab.subscribe();
       else {
         if (tab.needsMessages) tab.loadMessages();
@@ -4122,21 +4153,33 @@ import { Workspace } from "./components/Workspace.js";
       return item;
     }
 
-    /** The recent conversations under the New / Search / Scheduled entries. Nothing is fetched while closed. */
-    async function refreshSidebar() {
-      if (sidebar.classList.contains("collapsed")) return;
-      const mine = ++sidebarSeq;
+    // agent_end, a new session name and a schedule update can all arrive together.
+    // Start at most one scan per frame, and retire an obsolete scan before replacing it.
+    let sidebarFrame = null;
+    let sidebarRequest = null;
+    function refreshSidebar() {
+      if (sidebarFrame !== null) return;
+      sidebarFrame = requestAnimationFrame(() => {
+        sidebarFrame = null;
+        loadSidebar();
+      });
+    }
 
+    async function loadSidebar() {
+      const mine = ++sidebarSeq;
+      sidebarRequest?.abort();
+      if (sidebar.classList.contains("collapsed")) return;
+      sidebarRequest = new AbortController();
       let data;
       try {
-        const res = await apiFetch(`/api/sessions/all?limit=${SIDEBAR_RECENTS}`);
+        const res = await apiFetch(`/api/sessions/all?limit=${SIDEBAR_RECENTS}`, { signal: sidebarRequest.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         data = await res.json();
       } catch (err) {
         if (mine === sidebarSeq) sidebarList.replaceChildren(emptyNote(t("failed_sessions"), true));
         return;
       }
-      // Two refreshes in flight (agent_end and session_info_changed arrive together): the later one draws.
-      if (mine !== sidebarSeq) return;
+      if (mine !== sidebarSeq || sidebar.classList.contains("collapsed")) return;
 
       closeSessionDropdown();
       sidebarList.replaceChildren();
@@ -4169,7 +4212,16 @@ import { Workspace } from "./components/Workspace.js";
      * a query lists the best matches — over the name and everything said, as `--resume` searches.
      */
     function openSessionSearch() {
+      let seq = 0;
+      let timer = null;
+      let search = null;
+      const cancel = () => {
+        ++seq;
+        clearTimeout(timer);
+        search?.abort();
+      };
       openModal({
+        onCancel: cancel,
         title: t("all_sessions"),
         hideFooter: true,
         width: "640px",
@@ -4180,12 +4232,12 @@ import { Workspace } from "./components/Workspace.js";
         onOpen: (modalEl, close) => {
           const input = modalEl.querySelector("#session-search-input");
           const results = modalEl.querySelector("#session-search-results");
-          let seq = 0;
-          let timer = null;
           let offset = 0;
           let group = null;
 
           const load = async (append) => {
+            search?.abort();
+            search = new AbortController();
             const q = input.value.trim();
             const mine = ++seq;
             if (!append) {
@@ -4198,7 +4250,9 @@ import { Workspace } from "./components/Workspace.js";
 
             let data;
             try {
-              data = await (await apiFetch(url)).json();
+              const res = await apiFetch(url, { signal: search.signal });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              data = await res.json();
             } catch (err) {
               if (mine === seq) results.replaceChildren(emptyNote(t("failed_sessions"), true));
               return;
@@ -4221,7 +4275,7 @@ import { Workspace } from "./components/Workspace.js";
                   results.appendChild(groupTitle(label));
                 }
               }
-              results.appendChild(sessionRow(s, close));
+              results.appendChild(sessionRow(s, () => { cancel(); close(); }));
             }
 
             offset += data.sessions.length;
@@ -4235,7 +4289,8 @@ import { Workspace } from "./components/Workspace.js";
           };
 
           input.addEventListener("input", () => {
-            clearTimeout(timer);
+            cancel();
+            results.querySelector(".sidebar-view-all")?.remove();
             timer = setTimeout(() => load(false), 250);
           });
           autoFocus(input);
@@ -4443,7 +4498,7 @@ import { Workspace } from "./components/Workspace.js";
           if (Array.isArray(m.content)) {
             for (const c of m.content) {
               if (c.type === "thinking" && (c.thinking || c.text)) {
-                const tb = new ThinkingBlock(c.thinking || c.text, { hidden: active?.state?.hideThinkingBlock === true });
+                const tb = new ThinkingBlock(c.thinking || c.text, { hidden: tab?.state?.hideThinkingBlock === true });
                 tb.finish();
                 chatScroll.appendChild(tb.element);
               } else if (c.type === "tool_call" || c.type === "toolCall") {
@@ -4500,13 +4555,12 @@ import { Workspace } from "./components/Workspace.js";
      * Walking back to the prompt drew the whole run at once, thousands of cards, before anything
      * showed; `RpcMode::messagesPage()` cuts its pages the same way.
      */
-    const FIRST_DRAW = 60;
-    const PREFILL = 120;
-    // Asked of the child at a time: the first draw first so a slow tunnel answers in kilobytes,
-    // then `FETCH_MORE` as the reader scrolls up (`fetchOlder()`).
-    const FIRST_LOAD = FIRST_DRAW;
+    const FIRST_DRAW = 24;
+    const PREFILL = 36;
+    // Keep the same initial page for prompt recall. Only its tail needs layout before paint.
+    const FIRST_LOAD = 60;
     const FETCH_MORE = 180;
-    const BACKFILL = 60;
+    const BACKFILL = 24;
     const NEAR_TOP = 2;
 
     /** Where to cut `msgs` so that about `count` messages are after it: at a user message. */
@@ -4554,7 +4608,9 @@ import { Workspace } from "./components/Workspace.js";
         }
 
         const cut = tab ? cutBefore(msgs, msgs.length, FIRST_DRAW) : 0;
-        drawMessages(cut > 0 ? msgs.slice(cut) : msgs);
+        const page = cut > 0 ? msgs.slice(cut) : msgs;
+        if (tab) tab.renderTarget = chatScroll; // Suppress per-message scrollHeight reads until the page is complete.
+        try { drawMessages(page); } finally { if (tab) tab.renderTarget = null; }
         chatScroll.scrollTop = chatScroll.scrollHeight;
         if (tab) tab.lastScrollTop = chatScroll.scrollTop;
         if (cut > 0) {
@@ -4578,13 +4634,13 @@ import { Workspace } from "./components/Workspace.js";
      */
     function backfill(tab, budget) {
       const older = tab.olderMessages;
-      if (!older || tab.backfilling) return;
+      if (!older || tab.closed || tab.backfilling || tab !== active) return;
       tab.backfilling = true;
       const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 16));
       idle(() => {
         tab.backfilling = false;
         // Drawn afresh since (a reload, a reconnect): this part belongs to what was there before.
-        if (tab.olderMessages !== older || tab.closed) return;
+        if (tab.olderMessages !== older || tab.closed || tab !== active) return;
         const start = cutBefore(older.msgs, older.end, BACKFILL);
         const scroller = tab.scroller;
         const fromBottom = scroller.scrollHeight - scroller.scrollTop;
@@ -4600,7 +4656,7 @@ import { Workspace } from "./components/Workspace.js";
         older.end = start;
         if (start === 0) {
           tab.olderMessages = null;
-          if (tab.remoteStart > 0 && nearTop(tab)) fetchOlder(tab);
+          if (tab === active && tab.remoteStart > 0 && nearTop(tab)) fetchOlder(tab);
           return;
         }
         if (left > 0 || nearTop(tab)) backfill(tab, left);
@@ -4638,7 +4694,7 @@ import { Workspace } from "./components/Workspace.js";
      * leaves the answer unused.
      */
     async function fetchOlder(tab) {
-      if (tab.fetchingOlder || !(tab.remoteStart > 0) || tab.olderMessages) return;
+      if (tab.closed || tab !== active || tab.fetchingOlder || !(tab.remoteStart > 0) || tab.olderMessages) return;
       tab.fetchingOlder = true;
       const token = tab.remoteToken;
       try {

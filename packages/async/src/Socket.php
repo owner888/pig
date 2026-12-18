@@ -16,6 +16,18 @@ use Throwable;
  */
 final class Socket
 {
+    /** Take ownership of a selectable local stream, such as a child process pipe.
+     * @param resource $stream
+     */
+    public static function fromStream(mixed $stream): self
+    {
+        if (!stream_set_blocking($stream, false)) {
+            throw new SocketError('Could not make stream non-blocking');
+        }
+
+        return new self($stream);
+    }
+
     /**
      * The file of certificate authorities every TLS connection is checked against, when the person
      * has added some of their own (`useExtraCaFile()`); null is PHP's own. Process-wide for

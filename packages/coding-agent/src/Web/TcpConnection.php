@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Web;
 
 use Closure;
+use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Logger;
+use Pig\CodingAgent\Web\Protocols\Deflate;
 use Pig\CodingAgent\Web\Protocols\Http;
+use Pig\CodingAgent\Web\Protocols\Websocket;
 use Pig\CodingAgent\Web\Protocols\ProtocolInterface;
 use Throwable;
 
@@ -92,6 +95,10 @@ class TcpConnection
 
     /** Whether the WebSocket handshake negotiated `permessage-deflate` (RFC 7692). */
     public bool $websocketDeflate = false;
+
+    /** @var \SplQueue<string>|null Data messages waiting behind a large permessage-deflate frame. */
+    private ?\SplQueue $encoding = null;
+    private int $waitingBytes = 0;
 
     /** Whether HTTP responses on this connection may be gzip-compressed (`Accept-Encoding: gzip`). */
     public bool $httpGzip = false;
@@ -242,8 +249,55 @@ class TcpConnection
      */
     public function send(mixed $data): void
     {
-        $wire = ($this->protocol)::encode($data, $this);
-        $this->sendRaw($wire);
+        if ($this->isClosed) {
+            return;
+        }
+        if ($this->protocol === Websocket::class && $this->websocketDeflate) {
+            $data = Websocket::payload($data);
+            if ($this->encoding !== null) {
+                $this->waitingBytes += strlen($data) + 1;
+                if ($this->waitingBytes + strlen($this->sendBuffer) - $this->sendOffset > self::HARD_SEND_BUFFER) {
+                    $this->close('WebSocket encoding queue full');
+                    return;
+                }
+                $this->encoding->enqueue($data);
+                return;
+            }
+            if (strlen($data) > Deflate::CHUNK) {
+                $this->encoding = new \SplQueue();
+                Async::spawn(fn () => $this->encodeMessages($data));
+                return;
+            }
+        }
+        $this->sendRaw(($this->protocol)::encode($data, $this));
+    }
+
+    /** Data frames stay in order. Control frames (ping/pong) still go straight to sendRaw. */
+    private function encodeMessages(string $data): void
+    {
+        try {
+            while (!$this->isClosed) {
+                $wire = Websocket::encode($data, $this);
+                if ($this->isClosed) {
+                    return;
+                }
+                if ($this->encoding->isEmpty()) {
+                    // sendRaw may call the drain listener synchronously.
+                    $this->encoding = null;
+                    $this->sendRaw($wire);
+                    return;
+                }
+                $this->sendRaw($wire);
+                if ($this->isClosed) {
+                    return;
+                }
+                $data = $this->encoding->dequeue();
+                $this->waitingBytes -= strlen($data) + 1;
+                Async::delay(0);
+            }
+        } catch (Throwable $e) {
+            $this->close('WebSocket compression failed: ' . $e::class);
+        }
     }
 
     /**
@@ -360,13 +414,13 @@ class TcpConnection
 
         $this->disarmWritable();
 
-        if ($this->sendBuffer === '' && $this->closeWhenDrained) {
+        if (!$this->hasBacklog() && $this->closeWhenDrained) {
             $this->close();
 
             return;
         }
 
-        if ($this->sendBuffer === '' && $this->drainListener !== null) {
+        if (!$this->hasBacklog() && $this->drainListener !== null) {
             ($this->drainListener)($this);
         }
     }
@@ -374,7 +428,7 @@ class TcpConnection
     /** Whether something is still waiting to be written: the peer is behind. */
     public function hasBacklog(): bool
     {
-        return $this->sendBuffer !== '';
+        return $this->sendBuffer !== '' || $this->encoding !== null;
     }
 
     /** Run `$listener` each time the queue empties; null stops it. */
@@ -398,7 +452,7 @@ class TcpConnection
 
         $this->closeWhenDrained = true;
 
-        if ($this->sendBuffer === '') {
+        if (!$this->hasBacklog()) {
             $this->close();
         }
     }
@@ -438,6 +492,13 @@ class TcpConnection
      */
     public function sendResponse(int $status, array $headers, string $body): void
     {
+        if ($this->isClosed) {
+            return;
+        }
+        if ($this->httpGzip && strlen($body) > Deflate::CHUNK && !isset($headers['Content-Encoding']) && \Fiber::getCurrent() === null) {
+            Async::spawn(fn () => $this->sendResponse($status, $headers, $body));
+            return;
+        }
         $response = Http::encode([
             'status' => $status,
             'headers' => $headers,
@@ -520,6 +581,7 @@ class TcpConnection
         $this->isClosed = true;
         $this->disarmWritable();
         $this->drainListener = null;
+        $this->encoding = null;
         $this->sendBuffer = $this->readBuffer = '';
         if ($this->cancelResponse !== null) {
             ($this->cancelResponse)();

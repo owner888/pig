@@ -2416,6 +2416,43 @@ final class WebModeTest extends TestCase
         });
     }
 
+    public function testAHistoryWriterWaitingForSqliteDoesNotHoldTheLoopOrAnotherAccountView(): void
+    {
+        if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('needs pdo_sqlite');
+        }
+        $dsn = 'sqlite:' . $this->cwd . '/hold.db';
+        $store = \Pig\CodingAgent\Session\SqlSessionStore::open($dsn, prefix: 'custom_');
+        $path = $store->locationFor($this->cwd, 'existing');
+        $store->append($path, '{"type":"session","id":"existing","version":3,"cwd":"/repo"}' . "\n");
+        $db = new \PDO($dsn);
+        \Pig\CodingAgent\Session\SessionManager::useSessionStore($store);
+        try {
+            $server = $this->server(28249);
+            Async::run(function () use ($db, $server, $path, $store): void {
+                $server->start();
+                $db->exec('BEGIN IMMEDIATE');
+                $observed = null;
+                Loop::get()->delay(0.2, static function () use ($db, &$observed): void {
+                    $observed = \Pig\CodingAgent\Session\SessionManager::sessionStore();
+                    $db->exec('COMMIT');
+                });
+                $answer = (new HttpClient())->send(new Request(
+                    'POST',
+                    'http://127.0.0.1:28249/api/sessions/rename',
+                    [],
+                    json_encode(['path' => $path, 'name' => 'after lock']),
+                ));
+                $server->stop();
+                self::assertSame(200, $answer->status);
+                self::assertSame($store, $observed);
+                self::assertSame('after lock', \Pig\CodingAgent\Session\SessionManager::glance($path)->opening);
+            });
+        } finally {
+            \Pig\CodingAgent\Session\SessionManager::useSessionStore(null);
+        }
+    }
+
     public function testLargeSessionSearchGivesTimersATurnDuringTheScan(): void
     {
         $dir = $this->home . '/sessions/--repo--';
@@ -2432,12 +2469,22 @@ final class WebModeTest extends TestCase
                 $ticks++;
             });
             $url = "http://127.0.0.1:{$port}/api/sessions/all?q=needle";
-            $result = (new HttpClient())->send(new Request('GET', $url))->body->all();
+            $http = new HttpClient();
+            $result = $http->send(new Request('GET', $url))->body->all();
             Loop::get()->cancel($timer);
-            $server->stop();
             $items = json_decode($result, true, flags: JSON_THROW_ON_ERROR);
             self::assertContains('one', array_column($items['sessions'], 'id'));
+            self::assertArrayNotHasKey('text', $items['sessions'][0]);
             self::assertGreaterThan(2, $ticks);
+
+            $file = $this->home . '/sessions/--repo--/one.jsonl';
+            file_put_contents($file, '{"type":"session_info","name":"newtitle"}' . "\n", FILE_APPEND);
+            $after = $http->send(new Request('GET', str_replace('needle', 'newtitle', $url)));
+            self::assertSame('newtitle', json_decode($after->body->all(), true)['sessions'][0]['opening']);
+            unlink($file);
+            $after = $http->send(new Request('GET', $url));
+            self::assertSame([], json_decode($after->body->all(), true)['sessions']);
+            $server->stop();
         });
     }
 

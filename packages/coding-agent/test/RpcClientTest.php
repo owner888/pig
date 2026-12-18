@@ -1049,6 +1049,34 @@ final class RpcClientTest extends TestCase
         unlink($agent);
     }
 
+    public function testALongReplyAndItsNeighboursAreEachDispatchedOnce(): void
+    {
+        $agent = $this->root . '/long-lines.php';
+        file_put_contents($agent, <<<'PHP'
+            <?php
+            $request = json_decode(fgets(STDIN), true);
+            echo "{\"type\":\"before\"}\n{\"type\":\"history\",\"text\":\"", str_repeat('x', 2_000_000);
+            echo "\u{2028}end\"}\r\n{\"type\":\"after\"}\n";
+            echo json_encode(['type' => 'response', 'id' => $request['id'], 'success' => true, 'data' => []]), "\n";
+            fgets(STDIN);
+            PHP);
+        $client = new RpcClient(cwd: $this->cwd, binary: $agent, timeout: 5.0);
+        $events = [];
+        $client->onEvent(static function (array $event) use (&$events): void {
+            $events[] = $event;
+        });
+        Async::run(static function () use ($client): void {
+            $client->start();
+            try {
+                $client->getState();
+            } finally {
+                $client->stop();
+            }
+        });
+        self::assertSame(['before', 'history', 'after'], array_column($events, 'type'));
+        self::assertSame(str_repeat('x', 2_000_000) . "\u{2028}end", $events[1]['text']);
+    }
+
     public function testARelayOutsideAFiberIsQueuedWhenTheChildIsNotReading(): void
     {
         // `pig web` relays a page's command from its socket handler, which is not a fiber. With a

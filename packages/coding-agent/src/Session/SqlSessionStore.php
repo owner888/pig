@@ -67,12 +67,17 @@ final class SqlSessionStore implements SessionStore
     /** Whether the reader also finds the sessions nobody owns. */
     private bool $unowned = false;
 
-    public function __construct(private readonly Database $db)
+    /** Only stores opened from a persistent DSN can be reopened in a Web history reader. */
+    private ?\SensitiveParameterValue $connection = null;
+
+    public function __construct(private readonly Database $db, bool $migrate = true)
     {
         $this->sessions = $db->table('sessions');
         $this->lines = $db->table('session_lines');
         $this->sidecars = $db->table('session_sidecars');
-        $this->migrate();
+        if ($migrate) {
+            $this->migrate();
+        }
     }
 
     /**
@@ -83,7 +88,17 @@ final class SqlSessionStore implements SessionStore
      */
     public static function open(string $dsn, ?string $user = null, ?string $password = null, string $prefix = 'pig_'): self
     {
-        return new self(Databases::open($dsn, $user, $password, $prefix));
+        $store = new self(Databases::open($dsn, $user, $password, $prefix));
+        if (!in_array($dsn, ['sqlite:', 'sqlite::memory:'], true)) {
+            $store->connection = new \SensitiveParameterValue([$dsn, $user, $password, $prefix]);
+        }
+        return $store;
+    }
+
+    /** Pass only over a private pipe. Never reread settings: they might now name another database. */
+    public function workerConnection(): ?\SensitiveParameterValue
+    {
+        return $this->connection;
     }
 
     /** This store, starting sessions as `$owner`'s (an account id). */
@@ -234,10 +249,17 @@ final class SqlSessionStore implements SessionStore
     /** @return array{line_count: int, bytes: int}|null the session's row, locked for the transaction */
     private function locked(string $location): ?array
     {
+        [$mine, $owner] = $this->mine();
         $row = $this->query(
-            "SELECT line_count, bytes FROM {$this->sessions} WHERE location = ? AND deleted_at IS NULL" . $this->db->forUpdate(),
-            [$location],
+            "SELECT line_count, bytes FROM {$this->sessions} WHERE location = ? AND deleted_at IS NULL{$mine}" . $this->db->forUpdate(),
+            [$location, ...$owner],
         )->fetch();
+
+        // A scoped Web mutation can only extend an existing, still-visible conversation.
+        // A concurrent delete must not turn rename into creation of a headerless session.
+        if ($this->reader !== null && !is_array($row)) {
+            throw new AgentError('Session no longer available.');
+        }
 
         return is_array($row) ? ['line_count' => (int) $row['line_count'], 'bytes' => (int) $row['bytes']] : null;
     }
@@ -525,6 +547,9 @@ final class SqlSessionStore implements SessionStore
     {
         try {
             $this->db->transaction(function () use ($location): void {
+                if ($this->reader !== null) {
+                    $this->locked($location);
+                }
                 $at = $this->db->at();
 
                 foreach ([$this->sidecars, $this->lines, $this->sessions] as $table) {

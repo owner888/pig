@@ -204,6 +204,15 @@ final class SshOperationsTest extends TestCase
         $this->assertCount(1, $this->asked());
     }
 
+    public function testAnOversizedSshPickerListingIsNotParsedAsComplete(): void
+    {
+        file_put_contents($this->ssh, "#!/bin/bash\nprintf '%0600000d' 0\n");
+        $sandbox = new SshSandbox("{$this->dir}/home", $this->ssh);
+        $bob = self::bob(['host' => 'box', 'user' => 'bob', 'workspace' => '/w']);
+        $listing = Async::run(static fn (): array => $sandbox->dirs($bob, '', false));
+        self::assertSame(['ok' => false, 'error' => 'SSH directory listing exceeds 512 KiB'], $listing);
+    }
+
     public function testTheSandboxChecksAConnectionMakesTheWorkspaceAndListsThere(): void
     {
         $sandbox = new SshSandbox("{$this->dir}/home", $this->ssh);

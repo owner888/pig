@@ -180,3 +180,11 @@ Whatever a command needs is read before the spawn. The rule generalises: anythin
 answers separately from the command that spawned it, so everything that can fail as *the host's
 mistake* has to fail on the near side of the spawn, and only the work itself belongs on the far
 side.
+
+## Long history replies repeatedly scanned the same bytes
+
+Looking for LF from the beginning of the accumulated reply cost 592 ms for a 32 MiB line
+in 16 KiB chunks. `RpcClient::readOut()` follows upstream's `attachJsonlLineReader`:
+look only in the bytes just read, append the unterminated tail, and dispatch each complete
+line in order. Unicode separators are data, not framing.
+Test: `RpcClientTest::testALongReplyAndItsNeighboursAreEachDispatchedOnce`.

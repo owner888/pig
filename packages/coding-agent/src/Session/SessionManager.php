@@ -2085,12 +2085,18 @@ final class SessionManager
      *
      * @return list<SessionInfo>
      */
-    public static function searchAll(string $query, int $limit, ?\Closure $checkpoint = null): array
-    {
+    public static function searchAll(
+        string $query,
+        int $limit,
+        ?\Closure $checkpoint = null,
+        ?JsonlSearchIndex $index = null,
+    ): array {
         $sessions = [];
+        $paths = self::everyFile();
+        $index?->retain($paths);
 
-        foreach (self::everyFile() as $path) {
-            $info = self::describe($path, $checkpoint);
+        foreach ($paths as $path) {
+            $info = $index === null ? self::describe($path, $checkpoint) : $index->describe($path);
 
             if ($info !== null) {
                 $sessions[] = $info;

@@ -126,6 +126,42 @@ final class WebMessageBlocksTest extends TestCase
         $this->assertSame($end, $live);
     }
 
+    public function testStreamingTextPaintsOncePerFrameAndCannotLandInAnotherTab(): void
+    {
+        $result = $this->runAppJs(<<<'JS'
+            const frames = new Map(), drawn = [];
+            let sequence = 0, renderingTab = null, active = null;
+            const requestAnimationFrame = f => { frames.set(++sequence, f); return sequence; };
+            const cancelAnimationFrame = id => frames.delete(id);
+            const paint = () => { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(f => f()); };
+            const drawStreamingText = () => drawn.push(renderingTab.currentAssistantText);
+            const Tab = eval('(' + src.match(/class Tab \{[\s\S]*?\n    \}/)[0] + ')');
+            const tab = active = Object.assign(Object.create(Tab.prototype), { textFrame: null, currentAssistantText: '' });
+            const delta = s => { tab.currentAssistantText += s; tab.queueText(); };
+            delta('a'); delta('b'); delta('c');
+            const count = frames.size;
+            paint();
+            delta('d');
+            active = {};
+            paint();
+            const hidden = [...drawn];
+            active = tab;
+            tab.flushText();
+            delta('e');
+            tab.flushText(); // message_end before the next paint
+            paint();
+            delta('discard');
+            tab.cancelText(); // reload, markStale or close
+            paint();
+            console.log(JSON.stringify({ count, hidden, drawn, pending: frames.size }));
+            JS);
+
+        self::assertSame(1, $result['count']);
+        self::assertSame(['abc'], $result['hidden']);
+        self::assertSame(['abc', 'abcd', 'abcde'], $result['drawn']);
+        self::assertSame(0, $result['pending']);
+    }
+
     public function testADrawnPartIsCutBetweenCallsWhenThePromptIsFarBack(): void
     {
         // `cutBefore()` in app.js, run as it is: a user message within reach is still where the

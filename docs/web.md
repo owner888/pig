@@ -76,6 +76,8 @@ Running `/web` in your terminal automatically launches your default web browser 
 
 **Diagnosing pauses:** `pig web` logs event-loop callbacks taking at least 100 ms, or 500 ms as errors. Start with `PIG_STALL_LOG=1 pig web` to lower the warning threshold to 20 ms; unset it to restore the default. These entries contain source locations, elapsed time, garbage collection time and memory use, not callback arguments or request bodies.
 
+**History and directory requests:** A server accepts up to eight concurrent history, folder picker and terminal completion requests across its tabs. If they are all busy, retry after a second (HTTP 429). History workers have 60 seconds and a 32 MiB response limit; narrow the search or request a smaller page for a very large list. Host directory scans have 15 seconds and a 4 MiB response limit. The SSH folder picker rejects listings over 512 KiB. None of these limits applies to a file download.
+
 ---
 
 ## Interface Layout & Usage
@@ -106,8 +108,8 @@ Running `/web` in your terminal automatically launches your default web browser 
 **Typography:** Text uses root-relative sizes. With the usual 16px browser root, conversation and input text is 16px in both orientations, and code, tool output and Workspace are 14px. Narrow viewports rearrange the layout without shrinking the conversation text. Supported browser font preferences scale the text; this is not a native iOS Dynamic Type setting.
 
 ### 2. Session History & Resume
-- The chevron in the conversation header's upper-left corner toggles the left sidebar. The sidebar lists all past sessions for the workspace (loaded from `~/.pig/agent/sessions/` and `~/.pi/agent/sessions/`).
-- Clicking any session streams and reconstructs the message tree and token usage in milliseconds.
+- The chevron in the conversation header's upper-left corner toggles the left sidebar. It lists recent conversations across projects that the current account can see. Select one to resume in its working directory. The newest messages appear first; scroll up for older ones.
+- Search checks conversation names and what you and the assistant said. Changing the query or closing Search cancels the previous request. For local JSONL files, one search process keeps descriptions of unchanged files in memory for up to 60 seconds after the last search. It does not write a separate index to disk. Database searches use the account's own view and do not use this cache.
 
 ### 3. Folder Selection & Model Configuration
 - **Start in Any Directory**: On an unstarted conversation tab, a folder chip appears above the prompt input (e.g. `📁 /path/to/project`). Clicking it opens a picker with previously used folders, an auto-completing path input, and an interactive folder browser. The session launches in that directory.

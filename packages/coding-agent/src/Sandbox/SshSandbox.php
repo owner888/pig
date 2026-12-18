@@ -119,7 +119,14 @@ final readonly class SshSandbox implements Runtime
         try {
             $workspace = $this->workspace($user);
             $wanted = DirectoryListing::wanted($path, $workspace, $workspace);
-            [$exit, $out, $errors] = Process::runAsync($this->shell($user)->exec(['sh', '-c', $script, 'sh', $wanted]), 30.0);
+            [$exit, $out, $errors, $truncated] = Process::runAsync(
+                $this->shell($user)->exec(['sh', '-c', $script, 'sh', $wanted]),
+                30.0,
+                maxBuffer: 512 * 1024,
+            );
+            if ($truncated) {
+                return ['ok' => false, 'error' => 'SSH directory listing exceeds 512 KiB'];
+            }
         } catch (AgentError $e) {
             return ['ok' => false, 'error' => $e->getMessage()];
         }

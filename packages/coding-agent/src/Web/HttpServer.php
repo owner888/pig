@@ -151,6 +151,11 @@ final class HttpServer
     private ?\Pig\Async\Future $accountWork = null;
     private int $accountRequests = 0;
 
+    /** Bound simultaneous scans across tabs. Mutations retain their order even across connections. */
+    private int $scans = 0;
+    private readonly SessionSearch $search;
+    private ?\Pig\Async\Future $historyWrite = null;
+
     private const PAGE_CSP = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'";
 
     /**
@@ -212,6 +217,7 @@ final class HttpServer
         ?WebLogin $login = null,
         ?WebPush $push = null,
     ) {
+        $this->search = new SessionSearch();
         $this->auth = $auth ?? Auth::discover();
         $this->push = $push ?? new WebPush(new PushStore(\Pig\CodingAgent\Config::home() . '/web-push.json'));
         $this->login = $login ?? WebLogin::configured(\Pig\CodingAgent\Config::home());
@@ -377,6 +383,9 @@ final class HttpServer
         }
 
         $this->loadExtensions($this->auth->settings());
+        // Parse the shipped catalogue once before accepting sockets. The model route
+        // still reloads keys, scope and saved provider catalogues on every request.
+        Models::builtinProviders();
 
         $address = "tcp://{$this->host}:{$this->port}";
         $errno = 0;
@@ -510,6 +519,7 @@ final class HttpServer
         foreach ($this->connections as $conn) {
             $conn->close();
         }
+        $this->search->close();
         $this->connections = [];
         $this->wsClients = [];
         $this->clientIds = [];
@@ -936,19 +946,17 @@ final class HttpServer
                     return;
                 }
 
-                $body = file_get_contents($target) ?: '';
-
-                // Text compresses to about a quarter (899KB of assets to 239KB), which is the whole
-                // load on a phone over a VPN. Each file once per version, then from memory.
-                if ($compressible && preg_match('/\bgzip\b/i', $req['headers']['accept-encoding'] ?? '') === 1 && function_exists('gzencode')) {
-                    $cached = $this->gzipped[$target] ?? null;
-                    if ($cached === null || $cached[0] !== $etag) {
-                        $cached = [$etag, gzencode($body, 6) ?: $body];
-                        $this->gzipped[$target] = $cached;
-                    }
-
-                    if ($cached[1] !== $body) {
-                        $body = $cached[1];
+                // A warm compressed response needs only the validator, not another full read.
+                $gzip = $compressible && $conn->httpGzip && function_exists('gzencode');
+                $cached = $this->gzipped[$target] ?? null;
+                if ($gzip && $cached !== null && $cached[0] === $etag) {
+                    $body = $cached[1];
+                    $headers['Content-Encoding'] = 'gzip';
+                } else {
+                    $body = file_get_contents($target) ?: '';
+                    if ($gzip && ($compressed = gzencode($body, 1)) !== false) {
+                        $this->gzipped[$target] = [$etag, $compressed];
+                        $body = $compressed;
                         $headers['Content-Encoding'] = 'gzip';
                     }
                 }
@@ -1107,16 +1115,7 @@ final class HttpServer
             } catch (\Pig\Agent\AgentError) {
                 $roots = [''];
             }
-            $currentCwd = $roots[0];
-            $workspaces = $this->asUser($folderUser, fn (): array => $this->listAllWorkspaces($currentCwd, array_slice($roots, 1), here: !$runtime instanceof SshSandbox));
-
-            $conn->sendResponse(200, [
-                'Content-Type' => 'application/json',
-            ], json_encode([
-                'currentCwd' => $currentCwd,
-                'workspaces' => $workspaces,
-            ]));
-
+            $this->history($conn, $folderUser, $path, [$roots[0], array_slice($roots, 1), !$runtime instanceof SshSandbox]);
             return;
         }
 
@@ -1131,114 +1130,38 @@ final class HttpServer
 
             $base = $this->cwd;
             $home = getenv('HOME') ?: '/';
-            Async::spawn(static function () use ($conn, $runtime, $user, $asked, $hidden, $base, $home, $json): void {
-                try {
-                    $listing = $runtime !== null
-                        ? $runtime->dirs($user, $asked, $hidden)
-                        : DirectoryListing::list($asked, $base, $home, $hidden);
-                    $conn->sendResponse(200, $json, json_encode($listing, JSON_THROW_ON_ERROR));
-                } catch (Throwable $e) {
-                    Logger::warning('[web] directory listing failed: ' . $e::class);
-                    $conn->sendResponse(500, $json, '{"ok":false,"error":"Could not list directory."}');
-                }
+            $this->scan($conn, static function ($signal) use ($conn, $runtime, $user, $asked, $hidden, $base, $home, $json): void {
+                $listing = $runtime !== null
+                    ? $runtime->dirs($user, $asked, $hidden)
+                    : DirectoryListing::list($asked, $base, $home, $hidden, $signal);
+                $conn->sendResponse(200, $json, json_encode($listing, JSON_THROW_ON_ERROR));
             });
             return;
         }
 
-        // JSONL searches read every conversation. A fiber by itself does not make that fair:
-        // yield between lines, including during the backwards scan for a sidebar row's name.
         if ($path === '/api/sessions' || $path === '/api/sessions/all') {
             $viewer = $this->userOf($req);
-            Async::spawn(function () use ($conn, $path, $req, $viewer, $json): void {
-                $until = hrtime(true) + 3_000_000;
-                $checkpoint = static function () use ($conn, &$until): void {
-                    if (hrtime(true) >= $until) {
-                        Async::delay(0);
-                        if ($conn->isClosed()) {
-                            throw new \RuntimeException('Session list cancelled');
-                        }
-                        $until = hrtime(true) + 3_000_000;
-                    }
-                };
-                try {
-                    // Never suspend with an account's process-wide SQL view installed.
-                    $result = SessionManager::sessionStore() instanceof SqlSessionStore
-                        ? $this->asUser($viewer, fn () => $this->sessionList($viewer, $path, $req['query'], null))
-                        : $this->sessionList($viewer, $path, $req['query'], $checkpoint);
-                    $conn->sendResponse(200, $json, json_encode($result, JSON_THROW_ON_ERROR));
-                } catch (Throwable $e) {
-                    if (!$conn->isClosed()) {
-                        Logger::error('[web] session list: ' . $e->getMessage());
-                        $conn->sendResponse(500, $json, '{"error":"Could not list sessions"}');
-                    }
-                }
-            });
+            $tasks = $path === '/api/sessions/all' ? [
+                $this->schedules->sessionTasks($viewer),
+                $this->schedules->sessionTaskIds($viewer),
+                $this->schedules->unread($viewer),
+            ] : [];
+            $this->history($conn, $viewer, $path, [$req['query'] + ['cwd' => $this->cwd], $tasks]);
             return;
         }
 
-        // 9b. Delete a session file
-        if ($path === '/api/sessions/delete') {
-            $headers = [
-                'Content-Type' => 'application/json',
-            ];
-
+        if ($path === '/api/sessions/delete' || $path === '/api/sessions/rename') {
             if ($req['method'] !== 'POST') {
-                $conn->sendResponse(405, $headers, json_encode(['success' => false, 'error' => 'POST only']));
+                $conn->sendResponse(405, $json, '{"success":false,"error":"POST only"}');
                 return;
             }
 
-            $data = json_decode($req['body'] ?? '{}', true) ?: [];
-            $rawPath = is_string($data['path'] ?? null) ? $data['path'] : '';
-            $targetCwd = is_string($data['cwd'] ?? null) ? $data['cwd'] : null;
-            $safePath = $this->asUser($this->userOf($req), fn (): ?string => $this->resolveSafeSessionPath($rawPath, $targetCwd));
-
-            if ($safePath === null) {
-                $conn->sendResponse(400, $headers, json_encode(['success' => false, 'error' => 'Invalid session file']));
-                return;
-            }
-
-            $err = \Pig\CodingAgent\Cli\SessionList::deleteSessionFile($safePath);
-
-            if ($err !== null) {
-                $conn->sendResponse(500, $headers, json_encode(['success' => false, 'error' => $err]));
-                return;
-            }
-
-            $this->pool->closeBySessionFile($safePath);
-            $conn->sendResponse(200, $headers, json_encode(['success' => true]));
-            return;
-        }
-
-        // 9c. Rename a session (append SessionInfoEntry)
-        if ($path === '/api/sessions/rename') {
-            $headers = [
-                'Content-Type' => 'application/json',
-            ];
-
-            if ($req['method'] !== 'POST') {
-                $conn->sendResponse(405, $headers, json_encode(['success' => false, 'error' => 'POST only']));
-                return;
-            }
-
-            $data = json_decode($req['body'] ?? '{}', true) ?: [];
-            $rawPath = is_string($data['path'] ?? null) ? $data['path'] : '';
-            $newName = trim((string) ($data['name'] ?? ''));
-            $targetCwd = is_string($data['cwd'] ?? null) ? $data['cwd'] : null;
-            $safePath = $this->asUser($this->userOf($req), fn (): ?string => $this->resolveSafeSessionPath($rawPath, $targetCwd));
-
-            if ($safePath === null) {
-                $conn->sendResponse(400, $headers, json_encode(['success' => false, 'error' => 'Invalid session file']));
-                return;
-            }
-
-            try {
-                SessionManager::renameSaved($safePath, $newName);
-            } catch (Throwable $e) {
-                $conn->sendResponse(500, $headers, json_encode(['success' => false, 'error' => $e->getMessage()]));
-                return;
-            }
-
-            $conn->sendResponse(200, $headers, json_encode(['success' => true, 'name' => $newName]));
+            $data = json_decode($req['body'], true);
+            $this->writeHistory($conn, $req['headers'], $path, [
+                is_string($data['path'] ?? null) ? $data['path'] : '',
+                is_string($data['cwd'] ?? null) ? $data['cwd'] : null,
+                trim((string) ($data['name'] ?? '')),
+            ]);
             return;
         }
 
@@ -1409,15 +1332,10 @@ final class HttpServer
 
             $line = (string) ($req['query']['line'] ?? '');
             $targetCwd = (string) ($req['query']['cwd'] ?? $this->cwd);
-            $safeCwd = realpath($targetCwd) ?: $this->cwd;
-
-            $completions = $this->getTerminalCompletions($line, $safeCwd);
-
-            $conn->sendResponse(200, $headers, (string) json_encode([
-                'success' => true,
-                ...$completions,
-            ]));
-
+            $this->scan($conn, function ($signal) use ($conn, $line, $targetCwd, $headers): void {
+                $completions = DirectoryListing::complete($line, $targetCwd, $this->cwd, $signal);
+                $conn->sendResponse(200, $headers, json_encode(['success' => true, ...$completions], JSON_THROW_ON_ERROR));
+            });
             return;
         }
 
@@ -1434,8 +1352,6 @@ final class HttpServer
             $data = json_decode($req['body'], true);
             $command = is_array($data) ? trim((string) ($data['command'] ?? '')) : '';
             $targetCwd = is_array($data) ? (string) ($data['cwd'] ?? '') : '';
-            $safeCwd = realpath($targetCwd) ?: $this->cwd;
-
             if ($command === '') {
                 $conn->sendResponse(400, $headers, (string) json_encode(['success' => false, 'error' => 'Command is required']));
                 return;
@@ -1468,6 +1384,8 @@ final class HttpServer
 
                 return;
             }
+
+            $safeCwd = realpath($targetCwd) ?: $this->cwd;
 
             // Built-in cd command handling to update working directory across calls
             if (preg_match('/^cd(?:\s+(.*))?$/', $command, $m)) {
@@ -2534,61 +2452,6 @@ final class HttpServer
     }
 
     /**
-     * The projects with conversations, the one new ones start in (`$currentCwd`) first, then by how
-     * many; and the folders `$given` a Docker account, with none yet. Those two are looked for
-     * on this machine unless `$here` is false (an SSH account's).
-     *
-     * @param list<string> $given
-     * @return list<array{path: string, name: string, sessionCount: int, isCurrent: bool}>
-     */
-    private function listAllWorkspaces(string $currentCwd, array $given = [], bool $here = true): array
-    {
-        $workspaces = [];
-
-        foreach (SessionManager::sessionStore()->projects() as ['cwd' => $cwd, 'sessions' => $count]) {
-            if (!isset($workspaces[$cwd])) {
-                $workspaces[$cwd] = [
-                    'path' => $cwd,
-                    'name' => basename($cwd) ?: $cwd,
-                    'sessionCount' => $count,
-                    'isCurrent' => $cwd === $currentCwd,
-                ];
-            } else {
-                $workspaces[$cwd]['sessionCount'] += $count;
-            }
-        }
-
-        if ($currentCwd !== '' && !isset($workspaces[$currentCwd]) && (!$here || is_dir($currentCwd))) {
-            $workspaces[$currentCwd] = [
-                'path' => $currentCwd,
-                'name' => basename($currentCwd) ?: $currentCwd,
-                'sessionCount' => 0,
-                'isCurrent' => true,
-            ];
-        }
-
-        foreach ($given as $folder) {
-            if (!isset($workspaces[$folder]) && (!$here || is_dir($folder))) {
-                $workspaces[$folder] = ['path' => $folder, 'name' => basename($folder) ?: $folder, 'sessionCount' => 0, 'isCurrent' => false];
-            }
-        }
-
-        $list = array_values($workspaces);
-        usort($list, static function ($a, $b) {
-            if ($a['isCurrent']) {
-                return -1;
-            }
-            if ($b['isCurrent']) {
-                return 1;
-            }
-
-            return $b['sessionCount'] <=> $a['sessionCount'];
-        });
-
-        return $list;
-    }
-
-    /**
      * The accounts, for the page that manages them — an admin's only (`Middlewares\AdminMiddleware`
      * has seen to that): the list (`GET /api/accounts`), and adding, removing, changing, setting a
      * password, giving a Docker account folders of this machine and saying where an SSH account
@@ -3074,47 +2937,76 @@ final class HttpServer
         throw new \RuntimeException('The account this task belongs to has been removed.');
     }
 
-    /** @param array<string, string> $params */
-    private function sessionList(User $viewer, string $path, array $params, ?Closure $checkpoint): array
+    /** @param Closure(?\Pig\Async\AbortSignal): void $work */
+    private function scan(Connection $conn, Closure $work, bool $write = false): void
     {
-        if ($path === '/api/sessions') {
-            $sessions = SessionManager::listFor($params['cwd'] ?? $this->cwd, $checkpoint);
-            return array_map(static fn ($s) => [
-                'id' => $s->id,
-                'path' => $s->path,
-                'filename' => basename($s->path),
-                'opening' => $s->opening,
-                'timestamp' => $s->timestamp,
-            ], $sessions);
+        $json = ['Content-Type' => 'application/json'];
+        if ($this->scans >= 8) {
+            $conn->sendResponse(429, $json + ['Retry-After' => '1'], '{"ok":false,"success":false,"error":"Server busy."}');
+            return;
         }
 
-        $limit = max(1, (int) ($params['limit'] ?? 30));
-        $offset = max(0, (int) ($params['offset'] ?? 0));
-        $query = trim((string) ($params['q'] ?? ''));
-        if ($query === '') {
-            [$sessions, $total] = SessionManager::listAll($limit, $offset, glance: true, checkpoint: $checkpoint);
-        } else {
-            $sessions = SessionManager::searchAll($query, $limit, $checkpoint);
-            $total = count($sessions);
+        // Don't interrupt a mutation when its browser closes. Only writers queue behind
+        // writers: a locked SQLite database can still serve readers in WAL mode.
+        $abort = $write ? null : new \Pig\Async\AbortController();
+        if ($abort !== null) {
+            $conn->beginResponse($abort->abort(...));
         }
+        ++$this->scans;
+        $previous = $write ? $this->historyWrite : null;
+        $job = Async::spawn(function () use ($previous, $conn, $work, $abort, $json): void {
+            try {
+                $previous?->await();
+                if (!$conn->isClosed()) {
+                    $work($abort?->signal);
+                }
+            } catch (Throwable $e) {
+                if (!$conn->isClosed()) {
+                    Logger::error('[web] background request failed: ' . $e::class);
+                    $conn->sendResponse(500, $json, '{"ok":false,"success":false,"error":"Background request failed."}');
+                }
+            } finally {
+                if (--$this->scans === 0) {
+                    $this->historyWrite = null;
+                }
+            }
+        });
+        if ($write) {
+            $this->historyWrite = $job;
+        }
+    }
 
-        $scheduled = $this->schedules->sessionTasks($viewer);
-        $taskIds = $this->schedules->sessionTaskIds($viewer);
-        $unread = $this->schedules->unread($viewer);
-        $items = array_map(static fn ($s) => [
-            'id' => $s->id,
-            'path' => $s->path,
-            'filename' => basename($s->path),
-            'cwd' => $s->cwd,
-            'opening' => $s->opening,
-            'timestamp' => $s->timestamp,
-            'modified' => $s->modified,
-            'scheduledTask' => $scheduled[basename($s->path)] ?? null,
-            'scheduledTaskId' => $taskIds[basename($s->path)] ?? null,
-            'scheduledUnread' => isset($unread[basename($s->path)]),
-        ], $sessions);
+    private function history(Connection $conn, User $viewer, string $path, array $params): void
+    {
+        $this->scan($conn, function ($signal) use ($conn, $viewer, $path, $params): void {
+            $body = SessionHistory::request($path, $params, $viewer, $signal, $this->search);
+            $conn->sendResponse(200, ['Content-Type' => 'application/json'], $body);
+        });
+    }
 
-        return ['sessions' => $items, 'total' => $total];
+    private function writeHistory(Connection $conn, array $headers, string $path, array $params): void
+    {
+        $this->scan($conn, function () use ($conn, $headers, $path, $params): void {
+            // A password reset or logout can revoke the cookie while a preceding write waits.
+            $json = ['Content-Type' => 'application/json'];
+            $viewer = $this->login->user($headers);
+            if ($viewer === null) {
+                $conn->sendResponse(401, $json, '{"success":false,"error":"Not logged in."}');
+                return;
+            }
+            $body = SessionHistory::request($path, $params, $viewer, null);
+            $result = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+            if ($result === null) {
+                $conn->sendResponse(400, $json, '{"success":false,"error":"Invalid session file"}');
+            } elseif (isset($result['error'])) {
+                $conn->sendResponse(500, $json, json_encode(['success' => false, 'error' => $result['error']], JSON_THROW_ON_ERROR));
+            } elseif ($path === '/api/sessions/delete') {
+                $this->pool->closeBySessionFile($result['path']);
+                $conn->sendResponse(200, $json, '{"success":true}');
+            } else {
+                $conn->sendResponse(200, $json, json_encode(['success' => true, 'name' => $params[2]], JSON_THROW_ON_ERROR));
+            }
+        }, write: true);
     }
 
     /**
@@ -3152,134 +3044,6 @@ final class HttpServer
 
             return $store->canonical($sessionFile) !== null || SessionManager::find($cwd, $sessionFile) !== null;
         });
-    }
-
-    /**
-     * Resolve and validate that a session file path is safe and points inside a legitimate session root.
-     */
-    private function resolveSafeSessionPath(string $rawPath, ?string $cwd = null): ?string
-    {
-        $rawPath = trim($rawPath);
-        if ($rawPath === '') {
-            return null;
-        }
-
-        // Only a session of the store, as the store names it — for pi's files a `.jsonl` under a
-        // sessions directory, links resolved — whether the page sent its location or its id.
-        $store = SessionManager::sessionStore();
-        $safe = $store->canonical($rawPath);
-
-        if ($safe === null && $cwd !== null && !$store->exists($rawPath)) {
-            $found = SessionManager::find($cwd, $rawPath);
-            $safe = $found !== null ? $store->canonical($found) : null;
-        }
-
-        return $safe;
-    }
-
-    /**
-     * Compute terminal tab completions for command names and filesystem paths.
-     *
-     * @return array{prefix: string, completions: list<string>, commonPrefix: string}
-     */
-    private function getTerminalCompletions(string $line, string $cwd): array
-    {
-        $line = ltrim($line);
-        if ($line === '') {
-            return ['prefix' => '', 'completions' => [], 'commonPrefix' => ''];
-        }
-
-        $hasTrailingSpace = str_ends_with($line, ' ');
-        $parts = preg_split('/\s+/', trim($line));
-        if ($parts === false || $parts === []) {
-            return ['prefix' => '', 'completions' => [], 'commonPrefix' => ''];
-        }
-
-        $tokenIndex = $hasTrailingSpace ? count($parts) : count($parts) - 1;
-        $currentToken = $hasTrailingSpace ? '' : end($parts);
-
-        $completions = [];
-
-        // 1. Command completion at position 0
-        if ($tokenIndex === 0) {
-            $commonCommands = [
-                'git', 'composer', 'php', 'cat', 'ls', 'cd', 'pwd', 'clear', 'rm', 'cp', 'mv',
-                'mkdir', 'rmdir', 'touch', 'chmod', 'chown', 'grep', 'find', 'curl', 'wget',
-                'docker', 'npm', 'node', 'yarn', 'pnpm', 'python', 'pip', 'make', 'ssh', 'tar',
-                'zip', 'unzip', 'pig', 'kill', 'ps', 'top', 'df', 'du', 'head', 'tail', 'less',
-                'more', 'echo', 'which', 'env', 'export', 'source'
-            ];
-            foreach ($commonCommands as $cmd) {
-                if ($currentToken === '' || str_starts_with($cmd, $currentToken)) {
-                    $completions[] = $cmd;
-                }
-            }
-        }
-
-        // 2. File / Path completion (at position > 0 or if token starts with ./, /, or ~)
-        if ($tokenIndex > 0 || str_starts_with($currentToken, './') || str_starts_with($currentToken, '/') || str_starts_with($currentToken, '~')) {
-            $rawPath = $currentToken;
-            $isHome = str_starts_with($rawPath, '~');
-            if ($isHome) {
-                $home = getenv('HOME') ?: '/';
-                $expanded = $home . substr($rawPath, 1);
-            } else {
-                $expanded = $rawPath;
-            }
-
-            if (str_contains($expanded, '/')) {
-                $lastSlash = (int) strrpos($expanded, '/');
-                $dirPart = substr($expanded, 0, $lastSlash + 1);
-                $filePrefix = substr($expanded, $lastSlash + 1);
-                $searchDir = str_starts_with($dirPart, '/') ? $dirPart : ($cwd . '/' . $dirPart);
-                $rawPrefix = substr($rawPath, 0, (int) strrpos($rawPath, '/') + 1);
-            } else {
-                $searchDir = $cwd;
-                $filePrefix = $rawPath;
-                $rawPrefix = '';
-            }
-
-            $realSearchDir = realpath($searchDir);
-            if ($realSearchDir !== false && is_dir($realSearchDir) && is_readable($realSearchDir)) {
-                $entries = scandir($realSearchDir) ?: [];
-                foreach ($entries as $entry) {
-                    if ($entry === '.' || $entry === '..') {
-                        continue;
-                    }
-                    if (!str_starts_with($filePrefix, '.') && str_starts_with($entry, '.')) {
-                        continue;
-                    }
-
-                    if ($filePrefix === '' || str_starts_with(strtolower($entry), strtolower($filePrefix))) {
-                        $isDir = is_dir($realSearchDir . '/' . $entry);
-                        $completions[] = $rawPrefix . $entry . ($isDir ? '/' : '');
-                    }
-                }
-            }
-        }
-
-        sort($completions);
-        $completions = array_values(array_unique($completions));
-
-        $commonPrefix = '';
-        if (count($completions) === 1) {
-            $commonPrefix = $completions[0];
-        } elseif (count($completions) > 1) {
-            $first = $completions[0];
-            $last = end($completions);
-            $len = min(strlen($first), strlen($last));
-            $i = 0;
-            while ($i < $len && $first[$i] === $last[$i]) {
-                $i++;
-            }
-            $commonPrefix = substr($first, 0, $i);
-        }
-
-        return [
-            'prefix' => $currentToken,
-            'completions' => $completions,
-            'commonPrefix' => $commonPrefix,
-        ];
     }
 
     /**

@@ -880,8 +880,8 @@ A regular file reported ready can still block in the filesystem; a chunk bounds 
 not time. Tests: `FileDownloadTest`, `WebModeTest`.
 
 An upload can also wait synchronously: `Process::runAsync()` outside a fiber falls back
-to `run()`. Put both sandbox startup and `feedAsync()` in the fiber. Conversely, a JSONL
-search in a fiber still needs to yield during the scan. Never yield inside the process-wide
+to `run()`. Put both sandbox startup and `feedAsync()` in the fiber. `SessionHistory` moves the scan off
+the loop, including the time inside a single line. Never yield inside the process-wide
 `withSessionStore()` scope that restricts a database account to its own sessions.
 
 ## A sidebar row spent 156 ms looking for a name behind a screenshot
@@ -903,3 +903,41 @@ Never hold a shared transaction across a suspension. SQLite account writes retry
 busy `BEGIN IMMEDIATE`, restoring the busy timeout before yielding. Do not apply this to
 scheduler snapshots or scoped session stores. Tests: `WebLoginTest`, `SqliteDatabaseTest`,
 `WebModeTest::testConcurrentFirstVisitsKeepOneAdminAndLetTheLoopRun`.
+
+## A timer could not release the lock a Web rename was waiting for
+
+A 350 ms SQLite lock took over five seconds and the rename failed: the timer that would
+release it ran on the very loop waiting for the write. A checkpoint between JSONL lines
+also cannot interrupt a single 24 MiB user image. Run history work in a child, passing the
+original store configuration over stdin, not through arguments or a reread of settings.
+Install the same account view there and recheck the owner when the row is locked. Keep
+in-memory stores and installed deletion handlers in their own process. Cancel reads on
+disconnect, not mutations. Test: `WebModeTest::testAHistoryWriterWaitingForSqliteDoesNotHoldTheLoopOrAnotherAccountView`.
+
+## Streaming the socket did not stream the compressor
+
+A 4 MB response could occupy the loop for 80 ms in zlib before the first write. `Deflate`
+uses one dictionary, no intermediate flush, and the protocol's own final flush. While a
+WebSocket frame is being compressed, queue data messages behind it, count that queue as
+backlog and let ping/pong through. Otherwise `onDrain` can resume a PTY in the middle of a
+history message or its next event can overtake history. Tests: `TcpConnectionTest`.
+
+## Deltas outpaced the browser's paints
+
+A burst of 180 text deltas parsed the growing answer 180 times in one 146 ms task.
+`Tab.queueText()` records the text immediately. Draw once per frame in that tab's
+`render()` scope, flush before an event can replace the block, and cancel on redraw,
+stale or close. Thinking is plain pre-wrapped text: `innerText` rebuilt two DOM nodes
+per line on every delta. Append to one text node instead. Tests: `WebMessageBlocksTest`,
+`fixtures/web-chat-scroll.html`.
+
+## A new search read 748 MiB to match 3.6 MB of text
+
+One JSONL search child can serve the next keystroke without crossing the pipe with
+transcripts. Re-list files in order on every request. In `JsonlSearchIndex`, compare
+device, inode, size, mtime and ctime before and after reading; never cache a file in
+the current second because PHP stat cannot identify a same-length rewrite in that
+second. Drop absent files. Cache at most 2,048 descriptions and 8 MiB of string data.
+Never use this reader for SQL. Stop after 60 seconds idle, on server shutdown or
+on cancellation: a half-read answer cannot be reused. Tests: `SessionSearchTest`,
+`SessionManagerTest::testSearchIndexReusesOnlyUnchangedReadableFiles`.

@@ -263,6 +263,14 @@ final class FuzzyTest extends TestCase
 
     // ---- what PHP has to be told and JavaScript does not --------------------------------
 
+    public function testRepeatedOccurrencesStillScoreByCharactersAndRespectUnicodeWordBoundaries(): void
+    {
+        // The first contiguous hit is mid-word; the later one follows a Unicode space.
+        self::assertSame(Fuzzy::match('火🔥', "abxx\u{3000}火🔥"), Fuzzy::match('火🔥', "ab火🔥\u{3000}火🔥"));
+        self::assertSame(Fuzzy::match('aaa', 'zzz aaa'), Fuzzy::match('aaa', 'zaa aaa'));
+        self::assertSame(Fuzzy::match('abc', 'xabc abc'), Fuzzy::match('abc', '🔥abc abc'));
+    }
+
     public function testAMultibyteLabelIsMatchedByCharacterAndNotByByte(): void
     {
         // `strpos()` looking for one byte of a three-byte character finds the middle of the

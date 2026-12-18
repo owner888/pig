@@ -780,6 +780,31 @@ final class SessionManagerTest extends TestCase
         $this->assertEqualsCanonicalizing(['the name now', 'what is this'], array_map(static fn (SessionInfo $info): string => $info->opening, $rows));
     }
 
+    public function testSearchIndexReusesOnlyUnchangedReadableFiles(): void
+    {
+        $dir = SessionManager::directory('/project/scan');
+        $session = SessionManager::create('/project/scan', "{$dir}/a.jsonl");
+        $this->converse($session, 'find a needle');
+        $index = new \Pig\CodingAgent\Session\JsonlSearchIndex();
+        // Only a completed clock tick is reusable: stat timestamps have second precision.
+        $tick = time();
+        while (time() === $tick) {
+            usleep(10000);
+        }
+        $first = $index->describe($session->path);
+        self::assertNotNull($first);
+        self::assertSame($first, $index->describe($session->path));
+        $session->setSessionName('renamed');
+        self::assertSame('renamed', $index->describe($session->path)->opening);
+        $data = file_get_contents($session->path);
+        file_put_contents($session->path, str_replace('renamed', 'updated', $data));
+        self::assertSame('updated', $index->describe($session->path)->opening);
+        rename($session->path, "{$dir}/b.jsonl");
+        self::assertSame(["{$dir}/b.jsonl"], array_column(SessionManager::searchAll('updated', 10, index: $index), 'path'));
+        unlink("{$dir}/b.jsonl");
+        self::assertSame([], SessionManager::searchAll('updated', 10, index: $index));
+    }
+
     public function testSearchAllFindsAPhraseFromTheMiddleAndAGivenName(): void
     {
         $first = SessionManager::create('/project/a', SessionManager::directory('/project/a') . '/2026-01-01T00-00-00-000Z_a.jsonl');

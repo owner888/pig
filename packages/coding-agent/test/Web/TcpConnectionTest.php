@@ -5,12 +5,63 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Test\Web;
 
 use PHPUnit\Framework\TestCase;
+use Pig\Async\Loop;
+use Pig\CodingAgent\Web\Protocols\Websocket;
 use Pig\CodingAgent\Web\TcpConnection;
 use Pig\Test\CapturesLog;
 
 final class TcpConnectionTest extends TestCase
 {
     use CapturesLog;
+
+    public function testDeflateYieldsWithoutLettingTheNextFrameOvertakeOrDrainingEarly(): void
+    {
+        Loop::reset();
+        [$peer, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $conn = new TcpConnection($server, static fn () => null, static fn () => null, Websocket::class);
+        $conn->websocketDeflate = true;
+        $drained = 0;
+        $conn->onDrain(static function () use (&$drained): void {
+            ++$drained;
+        });
+        $history = str_repeat('long history', 100_000);
+        $conn->send($history);
+        $conn->send('after');
+        self::assertTrue($conn->hasBacklog());
+        Loop::get()->turn();
+        self::assertSame(0, $drained);
+        Loop::get()->run();
+        self::assertFalse($conn->hasBacklog());
+        self::assertSame(1, $drained);
+        $conn->close();
+        $wire = stream_get_contents($peer);
+        fclose($peer);
+        $size = Websocket::input($wire, $conn);
+        self::assertSame(0xc1, ord($wire[0]));
+        self::assertSame($history, Websocket::decode(substr($wire, 0, $size), $conn));
+        self::assertSame(Websocket::createFrame('after', Websocket::OPCODE_TEXT), substr($wire, $size));
+    }
+
+    public function testAnHttpGzipResponseLetsTimersRunAndIsOneCompleteMember(): void
+    {
+        Loop::reset();
+        [$peer, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $conn = new TcpConnection($server, static fn () => null, static fn () => null);
+        $conn->httpGzip = true;
+        $conn->beginResponse();
+        $text = str_repeat('a', 1024 * 1024);
+        $conn->sendResponse(200, ['Content-Type' => 'text/plain'], $text);
+        stream_set_blocking($peer, false);
+        Loop::get()->turn();
+        self::assertSame('', stream_get_contents($peer));
+        Loop::get()->run();
+        [$headers, $body] = explode("\r\n\r\n", stream_get_contents($peer), 2);
+        self::assertStringContainsString('Content-Encoding: gzip', $headers);
+        self::assertStringContainsString('Content-Length: ' . strlen($body), $headers);
+        self::assertSame($text, gzdecode($body));
+        $conn->close();
+        fclose($peer);
+    }
 
     public function testAPeerThatStopsReadingIsClosedInsteadOfBufferedWithoutEnd(): void
     {

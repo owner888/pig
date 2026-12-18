@@ -99,6 +99,29 @@ trait SqlSessionStoreChecks
         $this->assertSame('bob-id', $store->ownerOf($bob));
     }
 
+    public function testAStaleScopedWriterCannotRecreateADeletedSessionOrChangeItsNewOwnersCopy(): void
+    {
+        $store = new SqlSessionStore($this->database('race_'));
+        $path = $store->locationFor('/p', 'race');
+        $store->withOwner('ada')->append($path, '{"type":"session","cwd":"/p"}');
+        $view = $store->visibleTo('ada');
+        self::assertSame($path, $view->canonical($path));
+        $store->remove($path);
+        try {
+            $view->append($path, '{"type":"session_info","name":"late"}');
+            self::fail('rename recreated the deleted session');
+        } catch (\Pig\Agent\AgentError $error) {
+            self::assertFalse($store->exists($path));
+        }
+        $store->withOwner('bob')->append($path, '{"type":"session","cwd":"/p"}');
+        try {
+            $view->remove($path);
+            self::fail('stale delete removed a different session');
+        } catch (\Pig\Agent\AgentError $error) {
+            self::assertTrue($store->visibleTo('bob')->exists($path));
+        }
+    }
+
     public function testTablesFrom199AreMovedOverWithWhenEachSessionWasWritten(): void
     {
         $db = $this->database('old_');

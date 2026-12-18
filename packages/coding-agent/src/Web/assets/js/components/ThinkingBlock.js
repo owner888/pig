@@ -1,6 +1,5 @@
 import { escapeHtml } from "../utils.js";
 import { t } from "../i18n.js";
-import { renderMarkdown } from "../markdown.js";
 
 /**
  * ThinkingBlock Component
@@ -42,7 +41,7 @@ export class ThinkingBlock {
     this.contentEl = this.element.querySelector(".thinking-content");
 
     if (this.text) {
-      this.contentEl.innerText = this.text;
+      this.contentEl.textContent = this.text;
       this.updateMeta();
     }
 
@@ -75,10 +74,10 @@ export class ThinkingBlock {
   appendDelta(delta) {
     if (!delta) return;
     this.text += delta;
-    if (this.contentEl) {
-      this.contentEl.innerText = this.text;
-    }
-    this.updateMeta();
+    // pre-wrap already handles line breaks. innerText rebuilt a <br> and a text
+    // node for every line on every delta. The timer and finish() update the count.
+    if (this.contentEl.firstChild) this.contentEl.firstChild.appendData(delta);
+    else this.contentEl.textContent = delta;
   }
 
   finish({ collapse = true } = {}) {

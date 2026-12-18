@@ -141,7 +141,7 @@ final class Http implements ProtocolInterface
             || str_starts_with($contentType, 'image/svg+xml');
 
         if ($status === 200 && !$alreadyEncoded && $compressible && strlen($body) >= 512 && $connection->httpGzip && function_exists('gzencode')) {
-            $compressed = gzencode($body, 6);
+            $compressed = Deflate::encode($body, $connection, gzip: true);
             if ($compressed !== false && strlen($compressed) < strlen($body)) {
                 $body = $compressed;
                 $headers['Content-Encoding'] = 'gzip';

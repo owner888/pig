@@ -893,13 +893,17 @@ final class RpcClient
             return;
         }
 
-        $this->buffer .= $chunk;
-
-        while (($break = strpos($this->buffer, "\n")) !== false) {
-            $line = substr($this->buffer, 0, $break);
-            $this->buffer = substr($this->buffer, $break + 1);
+        // Like pi's attachJsonlLineReader: only the new bytes can contain LF. Searching
+        // the whole growing buffer for each pipe read is quadratic on a long history reply.
+        $start = 0;
+        while (($break = strpos($chunk, "\n", $start)) !== false) {
+            $this->buffer .= substr($chunk, $start, $break - $start);
+            $line = $this->buffer;
+            $this->buffer = '';
+            $start = $break + 1;
             $this->dispatch(trim($line));
         }
+        $this->buffer .= substr($chunk, $start);
     }
 
     private function dispatch(string $line): void
