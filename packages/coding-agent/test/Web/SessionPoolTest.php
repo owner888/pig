@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Rpc\RpcClient;
+use Pig\CodingAgent\Rpc\RpcError;
 use Pig\CodingAgent\Web\ManagedSession;
 use Pig\CodingAgent\Web\SessionPool;
 
@@ -333,6 +334,35 @@ final class SessionPoolTest extends TestCase
 
             $pool->shutdown();
         });
+    }
+
+    public function testClosingAChildReleasesItsCachedUiWithoutWaitingForCycleCollection(): void
+    {
+        $pool = $this->pool();
+        Async::run(function () use ($pool): void {
+            $session = $pool->bind(1, '/tmp', 'a.jsonl', 'c1');
+            $session->client->getState();
+            $session->toldUi['setWidget:test'] = ['text' => 'cached widget'];
+            $ref = \WeakReference::create($session);
+            $pool->close($session);
+            self::assertSame(['session_ended'], $this->typesFor($session));
+            $this->events = [];
+            unset($session);
+            self::assertNull($ref->get(), 'the pool and its listeners released the closed session');
+        });
+    }
+
+    public function testFailedStartDoesNotLeaveADeadSessionForTheNextBind(): void
+    {
+        $pool = $this->pool();
+        $missing = sys_get_temp_dir() . '/pig-missing-' . bin2hex(random_bytes(6));
+        try {
+            $pool->bind(1, $missing, 'a.jsonl', 'c1');
+            self::fail('Starting in a missing directory should fail');
+        } catch (RpcError $e) {
+            self::assertStringContainsString('Working directory does not exist', $e->getMessage());
+        }
+        self::assertSame([], $pool->all());
     }
 
     public function testShutdownStopsEveryChild(): void

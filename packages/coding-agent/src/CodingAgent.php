@@ -172,15 +172,15 @@ final class CodingAgent
      * - **`Auth` and the custom models** arrive built, because `--list-models` prints the registry
      *   and exits, and it has to see a model somebody just declared without a session file being
      *   created on the way past.
-     * - **The session picker**, which draws a list on a terminal. `$resume` is a path by the time
-     *   it gets here, or null.
+     * - **The session picker**, which draws a list on a terminal. `$resume` is the chosen path
+     *   or the manager already opened to find its working directory.
      * - **The theme**, which nothing below the UI has an opinion about.
      * - **Printing.** Nothing here writes to a stream; warnings come back in the result and
      *   anything fatal throws, which is what makes the whole thing testable.
      *
      * @param string|null $model    what `--model` said, or null for the settings
      * @param string|null $thinking what `--thinking` said, which beats a `:level` on the model
-     * @param string|null $resume   a session file to open, already chosen
+     * @param SessionManager|string|null $resume   the chosen session or its path
      * @param string|null $apiKey   a key for this run only, never written down
      * @param list<string>|null $tools which tools the model gets — `ToolSet` names, custom tools'
      *        names, or patterns with `*` in them (`ToolSelection`). Null means the default set —
@@ -244,7 +244,7 @@ final class CodingAgent
         ?string $model = null,
         ?string $thinking = null,
         ?string $apiKey = null,
-        ?string $resume = null,
+        SessionManager|string|null $resume = null,
         bool $continue = false,
         bool $save = true,
         bool $readOnly = false,
@@ -851,8 +851,17 @@ final class CodingAgent
      *
      * @throws CodingAgentError
      */
-    private static function store(string $cwd, ?string $resume, bool $continue, ?string $sessionId = null, ?string $cwdOverride = null): SessionManager
+    private static function store(string $cwd, SessionManager|string|null $resume, bool $continue, ?string $sessionId = null, ?string $cwdOverride = null): SessionManager
     {
+        if ($resume instanceof SessionManager) {
+            if ($cwdOverride === null || $cwdOverride === $resume->cwd) {
+                return $resume;
+            }
+
+            // "Continue here" after the stored directory vanished needs a different readonly cwd.
+            $resume = $resume->path;
+        }
+
         if ($resume === null && $continue) {
             $latestPath = SessionManager::latestPathFor($cwd);
 

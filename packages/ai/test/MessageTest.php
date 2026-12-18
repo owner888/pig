@@ -413,6 +413,10 @@ final class MessageTest extends TestCase
         // if no screenshot existed. Two images in a row — or an image right after the placeholder
         // itself, which is what a history that went through here once looks like — are one line.
         $textOnly = new Model('deepseek-chat', 'DeepSeek', Api::OpenAiCompletions, 'deepseek', 'http://127.0.0.1:1', 64_000, 8_192, input: ['text']);
+        $plain = new UserMessage('text only');
+        $result = new ToolResultMessage('t', 'read', [new TextContent('ok')]);
+        $this->assertSame([$plain, $result], TransformMessages::apply([$plain, $result], $textOnly));
+
         $user = '(image omitted: model does not support images)';
         $tool = '(tool image omitted: model does not support images)';
 
@@ -426,7 +430,7 @@ final class MessageTest extends TestCase
                 new ImageContent('CCC', 'image/png'),
             ], 5),
             $this->assistant([new ToolCall('c1', 'read', ['path' => 'a.png'])]),
-            new ToolResultMessage('c1', 'read', [new ImageContent('DDD', 'image/png')], false, null, 7),
+            new ToolResultMessage('c1', 'read', [new ImageContent('DDD', 'image/png')], false, null, 7, new Usage(5), 90),
         ], $textOnly);
 
         $this->assertInstanceOf(UserMessage::class, $out[0]);
@@ -439,6 +443,8 @@ final class MessageTest extends TestCase
         // A tool result says so in its own words, and keeps everything else it had.
         $this->assertInstanceOf(ToolResultMessage::class, $out[2]);
         $this->assertEquals([new TextContent($tool)], $out[2]->content);
+        $this->assertSame(5, $out[2]->usage?->input);
+        $this->assertSame(90, $out[2]->durationMs);
         $this->assertSame(['c1', 'read', false, 7], [$out[2]->toolCallId, $out[2]->toolName, $out[2]->isError, $out[2]->timestamp]);
     }
 

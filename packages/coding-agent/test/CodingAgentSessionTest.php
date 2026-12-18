@@ -588,6 +588,23 @@ final class CodingAgentSessionTest extends TestCase
         $this->assertSame('high', $recorded['thinking']?->level);
     }
 
+    public function testResumeKeepsTheManagerAlreadyOpenedToResolveTheProject(): void
+    {
+        $first = $this->start();
+        self::converse($first, 'hello');
+        $opened = \Pig\CodingAgent\Session\SessionManager::open($first->store->path);
+        $resumed = $this->start(['resume' => $opened]);
+
+        self::assertSame($opened, $resumed->store);
+        self::assertTrue($resumed->resumed);
+        self::assertSame('noted', $resumed->session->lastAssistantText());
+
+        $moved = $this->start(['resume' => $opened, 'cwdOverride' => $this->home]);
+        self::assertSame($this->home, $moved->store->cwd);
+        self::assertSame($opened->path, $moved->store->path);
+        self::assertNotSame($this->home, $opened->cwd);
+    }
+
     public function testAResumedSessionComesBackOnTheLevelItWasHadOn(): void
     {
         $first = $this->start(['model' => 'zzp-alpha:high']);

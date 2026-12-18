@@ -106,6 +106,10 @@ export function enterModalLayer(el) {
   modalStack.push(el);
 }
 
+export function isTopModal(el) {
+  return modalStack[modalStack.length - 1] === el;
+}
+
 export function leaveModalLayer(el) {
   const at = modalStack.indexOf(el);
   if (at !== -1) modalStack.splice(at, 1);
@@ -191,7 +195,7 @@ export function openModal({
   const onKeyDown = (e) => {
     // A modal opened over this one — a confirmation over a panel — takes the keys first, and a key
     // pressed inside another dialog is that dialog's even once it has closed itself.
-    if (modalStack[modalStack.length - 1] !== backdrop) return;
+    if (!isTopModal(backdrop)) return;
     if (e.target instanceof Element && e.target.closest(".modal-backdrop") && !backdrop.contains(e.target)) return;
     if (e.key === "Escape") {
       e.preventDefault();

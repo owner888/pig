@@ -104,27 +104,39 @@ final class TransformMessages
             return $messages;
         }
 
-        return array_map(static function (mixed $message): mixed {
-            if ($message instanceof UserMessage) {
-                return new UserMessage(
-                    self::replaceImagesWithPlaceholder($message->content, self::NON_VISION_USER_IMAGE_PLACEHOLDER),
-                    $message->timestamp,
-                );
+        // A text-only model does not make every message an image. Keep the original
+        // list and immutable blocks until an image actually needs replacing.
+        foreach ($messages as $index => $message) {
+            if (!$message instanceof UserMessage && !$message instanceof ToolResultMessage) {
+                continue;
             }
 
-            if ($message instanceof ToolResultMessage) {
-                return new ToolResultMessage(
-                    $message->toolCallId,
-                    $message->toolName,
-                    self::replaceImagesWithPlaceholder($message->content, self::NON_VISION_TOOL_IMAGE_PLACEHOLDER),
-                    $message->isError,
-                    $message->details,
-                    $message->timestamp,
-                );
-            }
+            foreach ($message->content as $block) {
+                if (!$block instanceof ImageContent) {
+                    continue;
+                }
 
-            return $message;
-        }, $messages);
+                $messages[$index] = $message instanceof UserMessage
+                    ? new UserMessage(
+                        self::replaceImagesWithPlaceholder($message->content, self::NON_VISION_USER_IMAGE_PLACEHOLDER),
+                        $message->timestamp,
+                    )
+                    : new ToolResultMessage(
+                        $message->toolCallId,
+                        $message->toolName,
+                        self::replaceImagesWithPlaceholder($message->content, self::NON_VISION_TOOL_IMAGE_PLACEHOLDER),
+                        $message->isError,
+                        $message->details,
+                        $message->timestamp,
+                        $message->usage,
+                        $message->durationMs,
+                        $message->nestedCalls,
+                    );
+                break;
+            }
+        }
+
+        return $messages;
     }
 
     /**
@@ -187,6 +199,9 @@ final class TransformMessages
                         $message->isError,
                         $message->details,
                         $message->timestamp,
+                        $message->usage,
+                        $message->durationMs,
+                        $message->nestedCalls,
                     )
                     : $message;
 
@@ -378,7 +393,9 @@ final class TransformMessages
             }
 
             // Anything else closes the turn the calls were made in.
-            $flush();
+            if ($pending !== [] || $answered !== []) {
+                $flush();
+            }
 
             if ($message instanceof AssistantMessage
                 && ($message->stopReason === StopReason::Error || $message->stopReason === StopReason::Aborted)) {

@@ -223,7 +223,9 @@ final class VirtualModelsTest extends TestCase
         self::settle();
         $this->assertSame(['count' => 2], $this->routed[2]->state, 'and the state comes back with it');
 
+        $this->assertSame('auto', $reopened->settings()['model']?->modelId);
         VirtualModelRegistry::reset();
+        $this->assertSame('fast', $reopened->settings()['model']?->modelId, 'a registry change is visible even on the same leaf');
         $this->assertSame('fast', SessionManager::open($store->path)->settings()['model']?->modelId, 'a virtual model no longer registered does not hold');
         exec('rm -rf ' . escapeshellarg($dir));
     }

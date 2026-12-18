@@ -2359,14 +2359,16 @@ final class WebModeTest extends TestCase
         assert.equal(network.assetVersion, "aaaaaaaa11111111");
 
         // Reconnect with the same asset version (e.g. a network blip or backend-only restart): no reload.
-        network.restart();
+        network.dropSocket();
+        network.connect();
         const ws2 = sockets.at(-1);
         ws2.onopen();
         ws2.onmessage({ data: JSON.stringify({ type: "session_bound", tabId: "t1", assetVersion: "aaaaaaaa11111111" }) });
         assert.equal(reloads, 0, "same asset version does not reload");
 
         // Reconnect after an update changed assets/: reloads immediately.
-        network.restart();
+        network.dropSocket();
+        network.connect();
         const ws3 = sockets.at(-1);
         ws3.onopen();
         ws3.onmessage({ data: JSON.stringify({ type: "session_bound", tabId: "t1", assetVersion: "bbbbbbbb22222222" }) });
@@ -2375,13 +2377,23 @@ final class WebModeTest extends TestCase
         assert.equal(network.isOpen(), false, 'disable input without waiting for a TCP timeout');
         listeners.online();
         assert.equal(sockets.length, 4);
+        const restored = sockets.at(-1);
+        restored.onopen();
+        let probes = 0;
+        restored.send = s => { if (JSON.parse(s).type === "probe") probes++; };
         listeners.pageshow({ persisted: true });
-        assert.equal(sockets.length, 5, 'a restored page needs a fresh socket');
         listeners.visibilitychange();
-        assert.equal(sockets.length, 5, 'a brief tab switch keeps the socket');
+        listeners.online();
+        assert.equal(probes, 1, 'overlapping wake signals share one probe');
+        restored.onmessage({ data: '{"type":"probe_ack"}' });
         network.lastTick = Date.now() - 60_000;
         listeners.visibilitychange();
-        assert.equal(sockets.length, 6, 'wake before the first clock tick must reconnect');
+        assert.equal(probes, 2, 'wake before the next clock tick also checks the connection');
+        assert.equal(sockets.length, 4, 'a restored page keeps its live socket');
+        restored.onclose();
+        listeners.visibilitychange();
+        listeners.online();
+        assert.equal(sockets.length, 5, 'a closed socket is replaced immediately, just once');
         console.log("reloaded-once");
         process.exit(0);
         JS);

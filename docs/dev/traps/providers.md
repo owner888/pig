@@ -2039,3 +2039,10 @@ resolve by provider ID, and a flow claiming a different provider is refused.
 **Tests**: `ModelRegistryTest::testGetProviderReturnsTheActualBuiltinAndModelOnlyProviderCapabilities`,
 `testProviderReadViewTracksCatalogueReplacementWithoutChangingRegistrationIdentity`,
 `testNativeOAuthOverrideIsOneActualSignInAndRestoresTheNativeFlowWhenRemoved`.
+
+## A text-only model copied every user message even without images
+
+`TransformMessages::downgradeUnsupportedImages()` rebuilt all user and tool content
+on every request. Only copy a message after finding an actual image; still collapse
+adjacent placeholders and carry tool usage, duration and nested calls through the rewrite
+and tool-call ID normalization. Test: `MessageTest::testAModelThatCannotSeeIsToldAnImageWasLeftOutAndARunIsOneLine`.

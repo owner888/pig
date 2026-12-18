@@ -920,10 +920,8 @@ final class AgentSession
         $this->loadout->forgetRestored();
         // "All system messages on the branch, including those before a compaction. Compaction
         // snapshots are derived from these, so replaying them gives the current loadout."
-        $systemMessages = array_values(array_filter(
-            $this->store !== null
-                ? array_map(static fn (SessionEntry $entry): mixed => $entry->message, $this->store->branchEntries())
-                : $this->agent->state->messages,
+        $systemMessages = $this->store?->systemMessages() ?? array_values(array_filter(
+            $this->agent->state->messages,
             static fn (mixed $message): bool => $message instanceof SystemMessage,
         ));
 
@@ -1624,9 +1622,7 @@ final class AgentSession
 
         $messages = $this->messages();
         $usage = Compaction::lastUsage($messages);
-        $compacted = array_filter($messages, static fn ($m): bool => $m instanceof CompactionEntry) !== [];
-
-        if ($usage === null && $compacted) {
+        if ($usage === null && array_filter($messages, static fn ($m): bool => $m instanceof CompactionEntry) !== []) {
             return new ContextUsage(null, $model->contextWindow, null);
         }
 
@@ -2751,15 +2747,7 @@ final class AgentSession
         // Upstream's `_checkCompaction(lastAssistant, false)` before the run: a context already
         // past the threshold (or an aborted turn that filled it) is compacted first, in every
         // mode. The starting message is sent below, so nothing is continued from here.
-        $lastAssistant = null;
-
-        foreach (array_reverse($this->messages()) as $message) {
-            if ($message instanceof AssistantMessage) {
-                $lastAssistant = $message;
-
-                break;
-            }
-        }
+        $lastAssistant = $this->lastAssistant();
 
         if ($lastAssistant !== null) {
             $this->checkCompaction($lastAssistant, skipAbortedCheck: false);
@@ -4138,6 +4126,18 @@ final class AgentSession
 
     // ---- making room -------------------------------------------------------------------
 
+    private function lastAssistant(): ?AssistantMessage
+    {
+        $messages = $this->messages();
+        for ($i = count($messages) - 1; $i >= 0; --$i) {
+            if ($messages[$i] instanceof AssistantMessage) {
+                return $messages[$i];
+            }
+        }
+
+        return null;
+    }
+
     /** What the last completed turn carried, or 0 when nothing has been answered yet. */
     public function contextTokens(): int
     {
@@ -4154,15 +4154,7 @@ final class AgentSession
     public function shouldCompact(): bool
     {
         $model = $this->limitsModel();
-        $last = null;
-
-        foreach (array_reverse($this->messages()) as $message) {
-            if ($message instanceof AssistantMessage) {
-                $last = $message;
-
-                break;
-            }
-        }
+        $last = $this->lastAssistant();
 
         if ($model === null || $last === null) {
             return false;
@@ -5632,8 +5624,6 @@ final class AgentSession
     public function stats(): SessionStats
     {
         $users = $assistants = $results = $calls = 0;
-        $input = $output = $cacheRead = $cacheWrite = 0;
-        $cost = 0.0;
 
         foreach ($this->messages() as $message) {
             if ($message instanceof UserMessage) {
@@ -5661,43 +5651,9 @@ final class AgentSession
             }
         }
 
-        // **The counts are about the conversation and the money is about the session**, which are
-        // two questions and were one sum. Summed over `messages()`, a compaction erased the bill:
-        // it replaces what it summarised with one summary carrying no usage, so the footer and
-        // `/session` both dropped back towards zero at exactly the point a conversation has been
-        // long enough to be expensive. The file is what was paid for — every assistant message in
-        // it came back from a provider that charged, including on a branch later abandoned, and
-        // neither compacting nor walking away is a refund. Upstream's footer sums the file too;
-        // its own `/session` sums the messages, which is two answers to one question in one tool.
-        //
-        // With no file, the extension's explicitly appended usage is kept in memory only.
-        //
-        // A tool result's `usage` is what the tool itself spent on models (a codemode script's
-        // classifier calls) and was paid for the same way; upstream's cost breakdown books it
-        // under "Tools/summaries". A `usage` entry — a cache-warming refresh, pig's or pi's — is
-        // money that bought no message, and upstream's `getSessionStats()` adds it the same way.
-        // So is a summary's.
-        foreach ($this->accountingMessages() as $message) {
-            $usage = match (true) {
-                $message instanceof AssistantMessage => $message->usage,
-                $message instanceof ToolResultMessage => $message->usage,
-                $message instanceof UsageEntry => $message->usage,
-                // Upstream's compaction and branch-summary `usage`: "included in session token and
-                // cost totals".
-                $message instanceof CompactionEntry, $message instanceof BranchSummaryEntry => $message->usage,
-                default => null,
-            };
-
-            if ($usage === null) {
-                continue;
-            }
-
-            $input += $usage->input;
-            $output += $usage->output;
-            $cacheRead += $usage->cacheRead;
-            $cacheWrite += $usage->cacheWrite;
-            $cost += $usage->cost->total;
-        }
+        // Counts describe the visible conversation; the bill includes compacted and
+        // abandoned branches. Without a file, explicit usage lives beside the messages.
+        $bill = $this->store?->bill() ?? SessionStats::bill($this->accountingMessages());
 
         return new SessionStats(
             $users,
@@ -5705,11 +5661,7 @@ final class AgentSession
             $calls,
             $results,
             count($this->messages()),
-            $input,
-            $output,
-            $cacheRead,
-            $cacheWrite,
-            $cost,
+            ...$bill,
         );
     }
 
@@ -5722,7 +5674,9 @@ final class AgentSession
      */
     public function lastAssistantText(): ?string
     {
-        foreach (array_reverse($this->messages()) as $message) {
+        $messages = $this->messages();
+        for ($i = count($messages) - 1; $i >= 0; --$i) {
+            $message = $messages[$i];
             if (!$message instanceof AssistantMessage) {
                 continue;
             }

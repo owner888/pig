@@ -6,6 +6,7 @@ namespace Pig\Async;
 
 use Closure;
 use Fiber;
+use SplObjectStorage;
 use Throwable;
 
 /**
@@ -16,8 +17,8 @@ use Throwable;
  */
 final class Async
 {
-    /** @var list<Future<mixed>>|null Only tracked by a standalone run. */
-    private static ?array $spawned = null;
+    /** @var SplObjectStorage<Future<mixed>, null>|null Pending work and unobserved failures in a standalone run. */
+    private static ?SplObjectStorage $spawned = null;
 
     /**
      * Run $main as the root coroutine and drive the loop until it returns.
@@ -33,7 +34,7 @@ final class Async
             throw new AsyncError('The host scheduler owns this thread; run work inside its Fiber instead of Async::run()');
         }
         $spawnedBefore = self::$spawned;
-        self::$spawned = [];
+        self::$spawned = new SplObjectStorage();
 
         // wake() on the way out: the fiber finishes inside a tick's callback phase, and
         // without it that same tick goes on to poll — blocking on watchers that only the
@@ -72,6 +73,8 @@ final class Async
 
             return $fiber->getReturn();
         } finally {
+            // A child can outlive this run. Do not let it retain its siblings.
+            self::$spawned->removeAll(self::$spawned);
             self::$spawned = $spawnedBefore;
         }
     }
@@ -87,22 +90,28 @@ final class Async
     {
         $deferred = new Deferred();
 
-        $fiber = new Fiber(static function () use ($fn, $deferred): void {
+        // Capture this run's tracker: a nested run may be driving the loop when
+        // the child finishes. Only failures nobody observed need to survive it.
+        $spawned = self::$spawned;
+        if ($spawned !== null) {
+            $spawned[$deferred->future] = null;
+        }
+
+        $fiber = new Fiber(static function () use ($fn, $deferred, $spawned): void {
             try {
                 $deferred->complete($fn());
             } catch (Throwable $error) {
                 $deferred->error($error);
             }
+
+            if ($spawned !== null && $deferred->future->unobservedError() === null) {
+                unset($spawned[$deferred->future]);
+            }
         });
 
         Loop::scheduler()->defer(static fn () => $fiber->start());
 
-        $future = $deferred->future;
-        if (self::$spawned !== null) {
-            self::$spawned[] = $future;
-        }
-
-        return $future;
+        return $deferred->future;
     }
 
     /** Suspend the current coroutine for $seconds. */

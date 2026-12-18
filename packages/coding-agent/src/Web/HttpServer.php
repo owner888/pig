@@ -2037,12 +2037,13 @@ final class HttpServer
                 return;
             }
 
-            if ($command['type'] === 'extension_ui_response' && is_string($command['id'] ?? null)) {
-                unset($managed->pendingUi[$command['id']]);
-            }
-
             try {
                 $managed->client->relay($command);
+                // Only forget a question once the child pipe has accepted the answer.
+                // A failed relay must leave it available for replay on the next bind.
+                if ($command['type'] === 'extension_ui_response' && is_string($command['id'] ?? null)) {
+                    unset($managed->pendingUi[$command['id']]);
+                }
             } catch (Throwable $e) {
                 $conn->send(array_filter([
                     'type' => 'error',

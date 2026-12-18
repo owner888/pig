@@ -207,6 +207,7 @@ final class RpcClient
         }
 
         $this->process = $process;
+        $this->closed = false;
         $this->pipes = $pipes;
 
         foreach ([0, 1, 2] as $fd) {
@@ -980,7 +981,11 @@ final class RpcClient
         if (!$this->closed) {
             $this->closed = true;
 
-            foreach ($this->closeListeners as $listener) {
+            // These are one-shot. Release their captures, including the host that owns
+            // this client, even if one of the callbacks throws.
+            $listeners = $this->closeListeners;
+            $this->closeListeners = [];
+            foreach ($listeners as $listener) {
                 $listener($because);
             }
         }

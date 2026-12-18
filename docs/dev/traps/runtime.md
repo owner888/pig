@@ -880,3 +880,14 @@ a test's problem: any abandoned fiber in a long-running process can be collected
 - `Future::await()` resumes only while that await is still the one its fiber is suspended in (`$waiting`,
   cleared when `Fiber::suspend()` returns or throws).
 - `FutureTest::testAnAwaitInTheFinallyOfADestroyedFiberDoesNotResumeItLater` holds it (fails without the flag).
+
+## A standalone run held every completed result until it returned
+
+`Async::run()` kept all spawned futures to surface unobserved errors. Even after a
+caller dropped each result and forced cycle collection, 128 successful 256 KiB tasks
+retained 32 MiB. This tracker belongs to `Async::run()`, not a plain `Loop::run()`.
+Keep pending work and unobserved failures in spawn order; remove successes and already
+observed failures on completion. Capture the spawning run, not the run driving the
+loop at completion. Clear the tracker when the root returns even if a child outlives it.
+Tests: `FutureTest::testARunReleasesCompletedResultsAndStillAllowsRepeatedAwaits`,
+`testAFailureStillBelongsToTheRunThatSpawnedIt`, `testACoroutineThatFailsUnobservedStillSurfaces`.

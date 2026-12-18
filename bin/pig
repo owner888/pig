@@ -556,6 +556,7 @@ $initStartupTheme = static function () use ($cwd, $options): void {
 $noSession = isset($options['no-session']) || isset($options['incognito']);
 $sessionId = $options['session-id'] ?? null;
 $resumePath = null;
+$openedSession = null;
 // The id a new session gets — only when `--session-id` names none of this project's.
 $newSessionId = null;
 // Upstream's `cwdOverride`: the directory a resumed session carries on in when its own has gone.
@@ -615,11 +616,11 @@ if ($choosesASession) {
     // Upstream's `createSessionManager()`, in its order: `--no-session` is no file whatever else was
     // said; then `--fork`, `--session`, `--resume`, `--continue`, and `--session-id`. Resolved here rather
     // than inside the assembly, because choosing one draws on the terminal and `CodingAgent::session()`
-    // has no screen: it takes a path, or nothing.
+    // has no screen. Hand it the manager opened here, as upstream does, not a path to read twice.
 
-    $forkOrExit = static function (string $source) use ($cwd, $sessionId): string {
+    $forkOrExit = static function (string $source) use ($cwd, $sessionId): SessionManager {
         try {
-            return SessionManager::forkFrom($source, $cwd, $sessionId)->path;
+            return SessionManager::forkFrom($source, $cwd, $sessionId);
         } catch (Throwable $error) {
             fwrite(STDERR, Style::red("Error: {$error->getMessage()}\n"));
 
@@ -653,7 +654,7 @@ if ($choosesASession) {
         }
 
         // Wherever it is — a path, this project's, another's — forked into this one.
-        $resumePath = $forkOrExit($locateOrExit('fork')->path);
+        $openedSession = $forkOrExit($locateOrExit('fork')->path);
     } elseif (isset($options['session'])) {
         $found = $locateOrExit('session');
 
@@ -674,7 +675,7 @@ if ($choosesASession) {
                 exit(0);
             }
 
-            $resumePath = $forkOrExit($found->path);
+            $openedSession = $forkOrExit($found->path);
         }
     } elseif (isset($options['resume'])) {
         // Upstream's `-r` takes no value: it opens the list. A list needs a terminal to be drawn on and
@@ -725,7 +726,9 @@ if ($choosesASession) {
 
             exit(1);
         }
+    }
 
+    if ($openedSession !== null) {
         $cwdIssue = \Pig\CodingAgent\Session\SessionCwd::missingIssue($openedSession, $cwd);
 
         if ($cwdIssue !== null) {
@@ -745,7 +748,7 @@ if ($choosesASession) {
 
             match ($picked === null ? null : $choices[$picked] ?? null) {
                 \Pig\CodingAgent\Session\SessionCwd::CONTINUE => $sessionCwdOverride = $cwd,
-                \Pig\CodingAgent\Session\SessionCwd::FORK => $resumePath = $forkOrExit($resumePath),
+                \Pig\CodingAgent\Session\SessionCwd::FORK => $openedSession = $forkOrExit($openedSession->path),
                 default => exit(0),
             };
         } elseif ($openedSession->cwd !== '') {
@@ -1237,7 +1240,7 @@ $assemble = static function (
     string $cwd,
     Settings $settings,
     bool $projectTrusted,
-    ?string $resume,
+    ?SessionManager $resume,
     bool $continue,
     ?string $cwdOverride,
     ?array $preloadedExtensions,
@@ -1345,7 +1348,7 @@ $createRuntime = static function (string $runtimeCwd, SessionManager $opened, ?C
 
     CustomModels::discover()->install($auth);
 
-    return $assemble($runtimeCwd, $runtimeSettings, $trusted, $opened->path, false, $runtimeCwd, $extensions, $packages, null);
+    return $assemble($runtimeCwd, $runtimeSettings, $trusted, $opened, false, $runtimeCwd, $extensions, $packages, null);
 };
 
 try {
@@ -1353,7 +1356,7 @@ try {
         $cwd,
         $settings,
         $projectTrusted,
-        $resumePath,
+        $openedSession,
         !$noSession && isset($options['continue']),
         $sessionCwdOverride,
         $preloadedExtensions,
@@ -1361,6 +1364,7 @@ try {
         $resolvePackages($projectTrusted),
         $newSessionId,
     );
+    unset($openedSession); // Only the runtime should retain the transcript after a switch.
 } catch (CodingAgentError $error) {
     // Almost always a model name that matches nothing or a missing API key, both worth saying
     // plainly rather than as a stack trace on a screen that was about to become a UI.

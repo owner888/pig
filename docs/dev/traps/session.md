@@ -975,3 +975,22 @@ text. `dequeue()` matched the delivered message's text against the queue, and th
 - `refresh()` compares against `$activatedOnRegistration` (what `isActivatedOnRefresh()` said at the last `apply()`), never against what was registered.
 - What the model is offered is `AgentSession::activeTools()` / `agent->tools()`; `CustomToolSet::names()` is every registered tool, whatever its exposure. A test that builds a `CustomToolSet` by hand seeds the tools registered while loading through the constructor (`adopt()` only hears later changes), as startup does.
 - Tests: `ToolExposureTest::testAToolWhoseExposureBecomesDirectIsActivatedLikeANewOne`, `McpExtensionTest::testChangingTheExposureInTheManagerIsSavedAndReRegistersTheTools`.
+
+## A resume kept two complete transcripts in memory
+
+`bin/pig` opened the session to resolve the working directory, then `CodingAgent::session()`
+opened the same path for the runtime. A 28 MB conversation cost two 60 ms parses. Pass the
+opened manager through, including on a cross-project switch, then drop the startup reference.
+A missing directory's "continue here" still needs an override. A fork uses its own manager.
+Test: `CodingAgentSessionTest::testResumeKeepsTheManagerAlreadyOpenedToResolveTheProject`.
+
+## The branch picker counted every sibling once per row
+
+`SessionManager::branch()` took 1.2 seconds for 10,000 messages. Count parent IDs once over
+**all** entries, including metadata and other branches, then read counts along the chosen path.
+`settings()` can stop at a previous lookup only if it reaches that same leaf. Resolve the
+virtual model against the live registry on every lookup; a reload can unregister it.
+The bill, unlike settings, belongs to the whole file. Extend it only after a successful
+append, not on a failed write, projection or navigation. Previews have their own copy.
+Tests: `SessionManagerTest::testSelectionFollowsTheCurrentPathButBillingIncludesTheAbandonedOne`,
+`VirtualModelsTest`, `AgentSessionTest::testACompactionDoesNotRefundWhatTheSessionSpent`.

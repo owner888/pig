@@ -1154,6 +1154,26 @@ final class RpcClientTest extends TestCase
         $this->assertFalse($client->isRunning());
     }
 
+    public function testOneShotCloseListenersBelongToOneChild(): void
+    {
+        $client = new RpcClient(cwd: $this->cwd, binary: __DIR__ . '/fixtures/fake-rpc-agent.php');
+        $closed = [];
+
+        Async::run(static function () use ($client, &$closed): void {
+            foreach (['first', 'second'] as $name) {
+                $client->onClose(static function () use (&$closed, $name): void {
+                    $closed[] = $name;
+                });
+                $client->start();
+                $client->getState();
+                $client->stop();
+                $client->stop();
+            }
+        });
+
+        self::assertSame(['first', 'second'], $closed);
+    }
+
     public function testEveryEventIsOfferedToEveryListenerUntilItUnsubscribes(): void
     {
         $this->serveOneTurn('two listeners');

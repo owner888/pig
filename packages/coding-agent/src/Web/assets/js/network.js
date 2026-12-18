@@ -25,6 +25,7 @@ const CLOCK_TICK = 5000;
 // The browser answers protocol pings itself. Only an application round trip tells
 // the page that its writes still reach pig, even while output keeps arriving.
 const PROBE_INTERVAL = 15000;
+const WAKE_TIMEOUT = 3000;
 
 /**
  * A gap between two looks at the clock longer than this is a sleep (or a tab the browser stopped
@@ -66,46 +67,78 @@ export class SharedNetwork {
     this.hideStatus = () => {};
     this.onReachable = () => {};
 
-    // A Wi-Fi switch or a restored page can leave the old connection looking OPEN.
+    this.lastTick = Date.now();
+    this.wakeTimer = null;
+    this.wasHidden = document.visibilityState !== "visible";
+    this.waking = false;
     window.addEventListener("offline", () => {
       this.dropSocket();
       this.scheduleReconnect();
     });
-    window.addEventListener("online", () => this.restart());
-    window.addEventListener("pageshow", event => { if (event.persisted) this.restart(); });
+    window.addEventListener("online", () => this.resume());
+    window.addEventListener("pageshow", event => { if (event.persisted) this.resume(); });
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState !== "visible") {
-        this.probing = false;
-        return;
+      if (document.visibilityState === "visible") this.resume();
+      else {
+        this.wasHidden = true;
+        this.cancelWakeTimer();
       }
-      if (this.slept || sleptBetween(this.lastTick, Date.now())) this.restart();
-      else this.reconnectNow();
     });
 
-    // After a sleep the socket may still say OPEN and be dead — the server's half dropped by its
-    // own heartbeat, or a network between them gone — and nothing tells the page until it writes:
-    // the developer opened his laptop on a run that never moved again. A new connection costs
-    // little and its `onBound()` reloads the conversation and asks the child what it is doing, so
-    // a sleep is answered with one. While the page is hidden the browser may run its timers once a
-    // minute, which looks the same; that is left until the page is looked at again.
-    this.slept = false;
-    this.lastTick = Date.now();
     setInterval(() => {
-      const now = Date.now();
-      if (sleptBetween(this.lastTick, now)) this.slept = true;
-      this.lastTick = now;
       if (this.closed || document.visibilityState !== "visible") return;
-      if (this.slept) return this.restart();
+      const now = Date.now();
+      if (this.wasHidden || sleptBetween(this.lastTick, now)) return this.resume();
+      this.lastTick = now;
       if (!this.ws || now < this.probeAt) return;
-      if (!this.isOpen() || this.probing) {
+      if (!this.isOpen() || this.pendingProbes) {
         this.dropSocket();
         this.scheduleReconnect();
         return;
       }
-      this.probing = true;
-      this.probeAt = now + PROBE_INTERVAL;
-      this.send({ type: "probe" });
+      this.probe();
     }, CLOCK_TICK);
+  }
+
+  // A suspended page can have either a perfectly good socket or a dead one still marked OPEN.
+  // Check it in place. A wake can reach us via several events, including the first queued frame.
+  resume() {
+    if (this.closed || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    const slept = sleptBetween(this.lastTick, now);
+    this.wasHidden = false;
+    this.lastTick = now;
+    if (!this.isOpen()) return this.reconnectNow();
+    if (slept) {
+      this.waking = true;
+      this.cancelWakeTimer();
+    }
+    if (this.wakeTimer !== null) return;
+
+    // The regular clock ticks only every five seconds. Give the wake probe its own
+    // deadline and replace a silent socket without waiting for close or retry backoff.
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = null;
+      if (this.closed || document.visibilityState !== "visible") return;
+      if (sleptBetween(this.lastTick, Date.now())) return this.resume();
+      this.dropSocket();
+      this.connect();
+    }, WAKE_TIMEOUT);
+    this.probe();
+  }
+
+  cancelWakeTimer() {
+    if (this.wakeTimer === null) return;
+    clearTimeout(this.wakeTimer);
+    this.wakeTimer = null;
+  }
+
+  probe() {
+    // WebSocket replies are ordered. A pre-sleep ack may still be queued; it does not
+    // acknowledge a second probe written after waking.
+    this.pendingProbes++;
+    this.probeAt = Date.now() + PROBE_INTERVAL;
+    this.send({ type: "probe" });
   }
 
   dropSocket() {
@@ -122,16 +155,6 @@ export class SharedNetwork {
       this.reconnectTimer = null;
     }
     this.reconnectDelay = 1000;
-  }
-
-  /** A new connection whatever the old one says it is: after a sleep, OPEN is not to be believed. */
-  restart() {
-    this.slept = false;
-    this.lastTick = Date.now();
-    if (this.closed) return;
-    this.loginChecked = false;
-    this.dropSocket();
-    this.connect();
   }
 
   init({ getTabs, getActiveTab, showStatus, hideStatus, onReachable }) {
@@ -166,6 +189,7 @@ export class SharedNetwork {
   }
 
   connectionLost() {
+    this.cancelWakeTimer();
     // A connection refused or dropped because the session is gone (logged out elsewhere, a new
     // password) is a trip to the login page, not a reconnect loop.
     //
@@ -173,7 +197,7 @@ export class SharedNetwork {
     // asleep, the tunnel down) every retry failed twice, the socket and this question, and the
     // question has no answer until something can give one. It is asked again when the connection
     // comes back and drops, and when the page is looked at or the network returns
-    // (`reconnectNow()`, `restart()`), which is when somebody is there to be sent to the login.
+    // (`reconnectNow()`), which is when somebody is there to be sent to the login.
     if (!this.loginChecked) {
       this.loginChecked = true;
       fetch("/api/login/state", { cache: "no-store" })
@@ -194,17 +218,13 @@ export class SharedNetwork {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.ws) {
-      try {
-        this.ws.onopen = this.ws.onmessage = this.ws.onclose = this.ws.onerror = null;
-        this.ws.close();
-      } catch (e) {}
-    }
+    if (this.ws) this.dropSocket();
     this.showConnecting();
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${location.host}/ws`);
     this.ws = ws;
-    this.probing = false;
+    this.waking = false;
+    this.pendingProbes = 0;
     this.probeAt = Date.now() + SLEPT_AFTER;
 
     ws.onopen = () => {
@@ -230,14 +250,9 @@ export class SharedNetwork {
     };
 
     ws.onmessage = (e) => {
-      // Read just after a sleep, a message is the first of what piled up while it lasted — a
-      // frozen page measured busy for seconds per look drawing that backlog one event at a time.
-      // Like Telegram's "too long" answer, the backlog is dropped with its connection and the new
-      // one's `onBound()` loads the last page instead. Hidden, the page is not drawing anyway
-      // (`catchup.js`), and the clock check waits until it is seen.
-      if (document.visibilityState === "visible" && sleptBetween(this.lastTick, Date.now())) {
-        this.restart();
-        return;
+      if (document.visibilityState === "visible" && (this.wasHidden || sleptBetween(this.lastTick, Date.now()))) {
+        this.resume();
+        if (this.ws !== ws) return;
       }
       let m;
       try {
@@ -247,7 +262,13 @@ export class SharedNetwork {
       }
 
       if (m.type === "probe_ack") {
-        this.probing = false;
+        if (this.pendingProbes) this.pendingProbes--;
+        if (this.pendingProbes) return;
+        this.cancelWakeTimer();
+        if (this.waking) {
+          this.waking = false;
+          if (document.visibilityState === "visible") this.getActiveTab()?.catchUpNow();
+        }
         return;
       }
 

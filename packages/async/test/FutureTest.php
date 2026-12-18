@@ -158,6 +158,32 @@ final class FutureTest extends TestCase
         $this->assertTrue(is_resource($peer));
     }
 
+    public function testARunReleasesCompletedResultsAndStillAllowsRepeatedAwaits(): void
+    {
+        Async::run(static function (): void {
+            $future = Async::spawn(static fn () => new \stdClass());
+            $ref = \WeakReference::create($future->await());
+            self::assertSame($ref->get(), $future->await());
+            unset($future);
+            Async::delay(0);
+            self::assertNull($ref->get(), 'the root is still running but the result has no readers');
+        });
+    }
+
+    public function testAFailureStillBelongsToTheRunThatSpawnedIt(): void
+    {
+        $innerFinished = false;
+        $error = $this->assertThrows(RuntimeException::class, static function () use (&$innerFinished): void {
+            Async::run(static function () use (&$innerFinished): void {
+                Async::spawn(static fn () => throw new RuntimeException('outer failure'));
+                Async::run(static fn () => Async::delay(0));
+                $innerFinished = true;
+            });
+        });
+        self::assertTrue($innerFinished);
+        self::assertSame('outer failure', $error->getMessage());
+    }
+
     public function testACoroutineThatFailsUnobservedStillSurfaces(): void
     {
         $error = $this->assertThrows(RuntimeException::class, static fn () => Async::run(static function (): void {

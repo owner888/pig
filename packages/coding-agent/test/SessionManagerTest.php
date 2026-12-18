@@ -406,6 +406,43 @@ final class SessionManagerTest extends TestCase
         $this->assertSame('down the wrong road', $session->messages()[2]->content[0]->text);
     }
 
+    public function testSelectionFollowsTheCurrentPathButBillingIncludesTheAbandonedOne(): void
+    {
+        $store = SessionManager::create('/project');
+        $store->appendModelChange('demo', 'first');
+        $store->appendThinkingLevelChange('low');
+        $root = $store->leaf();
+        self::assertSame('first', $store->settings()['model']->modelId);
+        self::assertSame(0, $store->bill()['input']);
+
+        $store->append($this->answer());
+        $answer = $store->leaf();
+        self::assertSame('claude-x', $store->settings()['model']->modelId);
+        self::assertSame('low', $store->settings()['thinking']->level);
+        self::assertSame(0.25, $store->bill()['cost']);
+
+        $store->goTo($root);
+        $store->appendModelChange('demo', 'second');
+        $store->appendThinkingLevelChange('high');
+        $store->appendUsage('refresh', 'demo', 'second', new Usage(3, 0, 4, 1, 8, new Cost(total: 0.125)));
+        self::assertSame('second', $store->settings()['model']->modelId);
+        self::assertSame('high', $store->settings()['thinking']->level);
+        self::assertSame(13, $store->bill()['input']);
+        self::assertSame(0.375, $store->bill()['cost']);
+
+        $store->goTo($answer);
+        self::assertSame('claude-x', $store->settings()['model']->modelId);
+        self::assertSame('low', $store->settings()['thinking']->level);
+        self::assertSame(2, $store->branch()[0]['branches']);
+        self::assertSame($store->bill(), SessionManager::open($store->path)->bill());
+
+        $draft = $store->preview();
+        $draft->append($this->answer());
+        self::assertSame(23, $draft->bill()['input']);
+        self::assertSame(13, $store->bill()['input']);
+        self::assertSame(10, $store->fork($answer)->bill()['input']);
+    }
+
     public function testAForkIsVisibleAsOne(): void
     {
         $session = SessionManager::create('/some/project');
@@ -1369,6 +1406,7 @@ final class SessionManagerTest extends TestCase
 
         $session = SessionManager::create('/some/project', $path);
         $session->append(new UserMessage('a question'));
+        $before = $session->bill();
         set_error_handler(static fn (): bool => true);
 
         try {
@@ -1378,6 +1416,7 @@ final class SessionManagerTest extends TestCase
         }
 
         rmdir($path);
+        $this->assertSame($before, $session->bill());
         $this->assertFalse($session->isPersisted());
 
         // Still not started, so the next write puts the header and the held-back question first.

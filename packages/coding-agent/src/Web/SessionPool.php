@@ -300,11 +300,14 @@ final class SessionPool
     private function spawnSession(string $cwd, ?string $sessionFile, string $key, ?string $theme = null, bool $incognito = false, ?string $owner = null, array $environment = []): ManagedSession
     {
         $client = ($this->spawn)($cwd, $sessionFile, $theme, $incognito, $owner, $environment);
+        // start() registers watchers synchronously. Publish and subscribe only after it
+        // succeeds, or the next bind can find a child that never started.
+        $client->start();
         $managed = new ManagedSession($cwd, $sessionFile, $client, $incognito);
         $managed->keys[$key] = true;
         $this->byKey[$key] = $managed;
 
-        $client->onEvent(function (array $event) use ($managed): void {
+        $unsubscribe = $client->onEvent(function (array $event) use ($managed): void {
             $this->observe($managed, $event);
             ($this->onEvent)($managed, $event);
         });
@@ -313,7 +316,8 @@ final class SessionPool
         // — pi-web's name — so a tab whose agent died shows that rather than a spinner. The
         // pool unregisters first, so a browser's next `start_session` for this key spawns a
         // fresh child: that is the restart, and it is the browser's to ask for.
-        $client->onClose(function (string $because) use ($managed): void {
+        $client->onClose(function (string $because) use ($managed, $unsubscribe): void {
+            $unsubscribe(); // Otherwise the client holds the session and its widgets until GC.
             $unexpected = !$managed->closing;
             if ($unexpected) {
                 $managed->closing = true;
@@ -322,8 +326,6 @@ final class SessionPool
             }
             ($this->onEvent)($managed, ['type' => 'session_ended', 'reason' => $because, 'unexpected' => $unexpected]);
         });
-
-        $client->start();
 
         return $managed;
     }

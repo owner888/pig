@@ -697,8 +697,8 @@ that deliberately cuts a transfer short.
 ## A socket and a shell can each outlive their owner
 
 A network change can leave an OPEN socket that never delivers, and a frozen tab can become
-visible before the first timer tick. Drop stale sockets on network loss and restore, not on a
-brief tab switch. Recheck login hashes against the account store on the server heartbeat.
+visible before the first timer tick. Drop sockets on network loss, but probe on restore rather
+than assuming a disconnect. Recheck login hashes against the account store on the server heartbeat.
 A full reload loses the terminal ids; release disconnected PTYs after a grace period and cancel
 the timer on attach, kill or eviction. Never let an older connection's close detach a newer one.
 
@@ -941,3 +941,37 @@ second. Drop absent files. Cache at most 2,048 descriptions and 8 MiB of string 
 Never use this reader for SQL. Stop after 60 seconds idle, on server shutdown or
 on cancellation: a half-read answer cannot be reused. Tests: `SessionSearchTest`,
 `SessionManagerTest::testSearchIndexReusesOnlyUnchangedReadableFiles`.
+
+## Stopped RPC children held their widgets until cycle collection
+
+Once a minute the pool closed a child, the descriptor count stayed flat and the heap grew
+by 4 KiB plus whatever the child had put in its widgets. Both RPC listeners captured the
+`ManagedSession` that owned their client. `RpcClient::fail()` drops the one-shot close
+listeners and `SessionPool` unsubscribes its event listener on close, including unexpected
+EOF. Publish only a successfully started client: otherwise a failed launch gets reused.
+Tests: `SessionPoolTest::testClosingAChildReleasesItsCachedUiWithoutWaitingForCycleCollection`,
+`testFailedStartDoesNotLeaveADeadSessionForTheNextBind`, `RpcClientTest::testOneShotCloseListenersBelongToOneChild`.
+
+## Tapping outside a tool question counted as an answer
+
+A backdrop tap or a second question cancelled the first one. Closing the modal before
+sending could also lose a reply while the socket was down. A blocking `openHookDialog`
+must keep its own request ID and tab, have no backdrop or × dismissal, and only close on
+an explicit reply, timeout or withdrawal. Native button activation matters: treating every
+Enter as Yes approved even when No had focus. Only the top modal handles Escape.
+Run `test/fixtures/web-hook-dialog.mjs` in a browser page backed by the fake RPC agent;
+also send an `ask:` prompt and check both answers actually resume the waiting child.
+
+## Switching apps replaced a healthy WebSocket
+
+On iPad Safari, pausing the page timer in the background for 35 seconds left the socket
+OPEN, but `network.js` closed it on return and rebound every tab. Neither a clock gap nor
+`pageshow.persisted` proves a disconnect. The visible event, timer or first queued frame can
+arrive first. Give the wake probe its own three-second foreground timeout: the normal clock
+ticks only every five seconds. Cancel it on hide, last ack or connection loss. On expiry detach
+the old socket's handlers and start its replacement without waiting for close. Count outstanding
+probes in wire order: an ack queued before sleep cannot confirm a write after it.
+
+After a long gap, `app.js` uses the same `catchup.js` path as a hidden page until the wake
+ack. Skip chat draws, not RPC replies, tool questions or terminal frames. Reload the latest
+page only for a stale chat. Tests: `WebMessageBlocksTest`, `WebModeTest`.

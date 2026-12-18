@@ -43,6 +43,22 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.95] - 2026-12-18
+
+### Changed
+
+- Refresh prices and output limits for ten built-in Hugging Face and OpenRouter models to match the current catalogue.
+- Resume the already opened session rather than parsing it twice. Count siblings in one pass so opening the branch picker and previewing a long conversation no longer take quadratic time.
+- Reuse the current branch's recorded model and thinking settings and update saved-session token and cost totals on append. Changing branches or compacting still preserves the entire bill.
+- Keep text-only messages intact when preparing requests for models without image support, so a long history does not allocate a new copy of every user message and tool result.
+
+### Fixed
+
+- Release a Web session's cached widgets and RPC listeners as soon as its child closes, instead of waiting for cyclic garbage collection. A failed launch no longer leaves a dead session in the pool.
+- Stop `Async::run()` from retaining every successful task result until the root coroutine exits. Failures nobody observed still surface in spawn order.
+- Keep Web questions open when you tap outside them, another tool asks a question or the connection drops. An explicit reply goes to the tab that asked; Enter on a focused No button no longer approves the action.
+- Check the existing WebSocket when returning to pig Web instead of closing it after a timer pause or page restore. A live connection keeps its conversations, pending replies and terminals attached. If the wake probe goes unanswered for three seconds in the foreground, open a new socket immediately.
+
 ## [2.0.94] - 2026-12-18
 
 ### Changed

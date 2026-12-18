@@ -815,17 +815,21 @@ export function scheduleConfirmCard({ call, req, answer }) {
 
   let done = false;
   const finish = (yes) => {
-    if (done) return;
+    if (done || answer(yes) === false) return;
     done = true;
     window.removeEventListener("keydown", onKey, true);
     el.classList.add("answered");
     el.querySelector(".sc-foot").innerHTML = `<span class="sc-answer">${escapeHtml(t(yes ? "sched_card_done" : "sched_card_declined"))}</span>`;
-    answer(yes);
   };
   const onKey = (e) => {
     if (!el.isConnected) { window.removeEventListener("keydown", onKey, true); return; }
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); finish(true); }
+    if (e.defaultPrevented || e.isComposing || e.repeat) return;
+    if (e.key !== "Escape" && !(e.key === "Enter" && (e.metaKey || e.ctrlKey))) return;
+    // A background tab's card must not answer for a dialog or the visible tab.
+    if (!el.getClientRects().length || [...document.querySelectorAll(".modal-backdrop")].some(m => m.getClientRects().length)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    finish(e.key === "Enter");
   };
   window.addEventListener("keydown", onKey, true);
   el.querySelector(".sc-no").addEventListener("click", () => finish(false));

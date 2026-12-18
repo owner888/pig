@@ -127,7 +127,8 @@ final class Compaction
             }
         }
 
-        foreach (array_reverse($messages) as $message) {
+        for ($i = count($messages) - 1; $i >= 0; --$i) {
+            $message = $messages[$i];
             if (!$message instanceof AssistantMessage) {
                 continue;
             }

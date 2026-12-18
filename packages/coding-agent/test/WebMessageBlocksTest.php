@@ -421,11 +421,10 @@ final class WebMessageBlocksTest extends TestCase
         return json_decode(implode('', $out), true);
     }
 
-    public function testAfterASleepThePageOpensANewConnectionAndBindsItsTabsAgain(): void
+    public function testWakeProbesTheExistingConnectionAndRebindsOnlyIfItStopsAnswering(): void
     {
-        // `network.js` run as it is, with a browser made of stubs: its socket still says OPEN, as
-        // one can after the lid was closed, and the clock jumps a minute between two of the page's
-        // looks at it. The page must not believe the old socket: a new one, every tab bound again.
+        // WebKit may pause the page without closing its socket. A probe still outstanding before
+        // suspension must neither time out during sleep nor count as the new round trip.
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
             $this->markTestSkipped('node is not available to run the browser code');
@@ -440,10 +439,20 @@ final class WebMessageBlocksTest extends TestCase
             const intervals = [];
             const sockets = [];
             const listeners = {};
+            const timers = new Map();
+            const advance = ms => {
+                now += ms;
+                for (const [fn, due] of timers) {
+                    if (now < due) continue;
+                    timers.delete(fn);
+                    fn();
+                }
+            };
             const sandbox = {
                 Date: { now: () => now },
                 setInterval: (fn) => intervals.push(fn),
-                setTimeout: () => 0, clearTimeout: () => {},
+                setTimeout: (fn, ms) => { timers.set(fn, now + ms); return fn; },
+                clearTimeout: fn => timers.delete(fn),
                 sessionStorage: { getItem: () => 'id', setItem: () => {} },
                 fetch: () => Promise.reject(new Error('offline')),
                 location: { protocol: 'http:', host: 'localhost' },
@@ -461,21 +470,67 @@ final class WebMessageBlocksTest extends TestCase
             sockets[0].onopen();
             intervals.forEach((fn) => fn());          // an ordinary five seconds: nothing happens
             const quiet = sockets.length;
-            let sent;
-            sockets[0].send = data => { sent = JSON.parse(data).type; };
-            const tick = () => { now += 5000; intervals.forEach(fn => fn()); };
+            let probes = 0;
+            sockets[0].send = data => { if (JSON.parse(data).type === "probe") probes++; };
+            const tick = () => { advance(5000); intervals.forEach(fn => fn()); };
+            const ack = () => sockets[0].onmessage({ data: '{"type":"probe_ack"}' });
             for (let i = 0; i < 3; i++) tick();
-            if (sent !== "probe") throw Error("no foreground probe");
-            sockets[0].onmessage({ data: '{"type":"probe_ack"}' });
+            if (probes !== 1) throw Error("no foreground probe");
+            tick();
+            if (sockets[0].closed) throw Error("normal heartbeat used wake timeout");
+            ack();
+            for (let i = 0; i < 2; i++) tick();
+            if (probes !== 2) throw Error("no second probe");
+
+            sandbox.document.visibilityState = "hidden";
+            listeners.visibilitychange();
+            now += 60_000;
+            tick();
+            if (probes !== 2 || sockets[0].closed) throw Error("checked while suspended");
+            sandbox.document.visibilityState = "visible";
+            listeners.visibilitychange();
+            advance(2999);
+            if (probes !== 3 || sockets[0].closed || lost) throw Error("did not probe original socket");
+            ack(); // queued before suspension
+            ack(); // wake round trip
+            advance(1);
+            if (timers.size || lost) throw Error("ack did not cancel the wake timeout");
+            now += 60_000; // a clock gap without a visibility event
+            tick();
+            if (probes !== 4 || sockets[0].closed || binds !== 1) throw Error("timer replaced healthy connection");
+            ack();
             for (let i = 0; i < 3; i++) tick();
-            if (sockets.length !== 1) throw Error("healthy socket replaced");
+
+            // Less than the sleep threshold but longer than one heartbeat. The overdue timer
+            // may run before the visible event, with an ack still waiting in the browser queue.
+            sandbox.document.visibilityState = "hidden";
+            listeners.visibilitychange();
+            now += 15_000;
+            sandbox.document.visibilityState = "visible";
+            tick();
+            listeners.visibilitychange();
+            if (probes !== 6 || sockets[0].closed) throw Error("background time spent the probe deadline");
+            ack(); ack();
             for (let i = 0; i < 3; i++) tick();
-            if (network.ws || !sockets[0].closed) throw Error("silent socket kept");
-            network.reconnectNow();
+            now += 60_000;
+            tick();
+            ack(); // only the old reply arrives
+            advance(2000);
+            sandbox.document.visibilityState = "hidden";
+            listeners.visibilitychange();
+            advance(10_000);
+            if (lost || timers.size) throw Error("timeout ran while hidden");
+            sandbox.document.visibilityState = "visible";
+            listeners.visibilitychange();
+            ack(); // previous wake
+            advance(2999);
+            if (lost || sockets.length !== 1) throw Error("replaced too early");
+            advance(1);
+            if (sockets.length !== 2 || network.ws !== sockets[1] || !sockets[0].closed || timers.size)
+                throw Error("did not immediately replace the unresponsive socket at 3 seconds");
+            if (sockets[0].onclose || sockets[0].onmessage || sockets[0].onerror || sockets[0].onopen)
+                throw Error("old socket still owns callbacks");
             sockets[1].onopen();
-            now += 60_000;                             // the lid was closed for a minute
-            intervals.forEach((fn) => fn());
-            sockets[sockets.length - 1].onopen?.();
             console.log(JSON.stringify({ quiet, sockets: sockets.length, oldClosed: sockets[0].closed, binds, lost }));
             JS;
         $out = [];
@@ -485,10 +540,10 @@ final class WebMessageBlocksTest extends TestCase
         $result = json_decode(implode('', $out), true);
 
         $this->assertSame(1, $result['quiet'], 'no new connection without a sleep');
-        $this->assertSame(3, $result['sockets'], 'a new connection after it');
+        $this->assertSame(2, $result['sockets'], 'one replacement for the unanswered probe');
         $this->assertTrue($result['oldClosed']);
-        $this->assertSame(2, $result['lost'], 'what waited on the old one is told it is gone');
-        $this->assertSame(3, $result['binds'], 'the tab bound again, which reloads its conversation and state');
+        $this->assertSame(1, $result['lost']);
+        $this->assertSame(2, $result['binds']);
     }
 
     public function testWithTheServerGoneWhoIsLoggedInIsAskedOnceNotOnEveryRetry(): void
@@ -651,11 +706,10 @@ final class WebMessageBlocksTest extends TestCase
         $this->assertSame('disconnected:error', end($seen), 'and an error when it keeps failing');
     }
 
-    public function testAMessageReadJustAfterASleepDropsTheBacklogForANewConnection(): void
+    public function testTheFirstMessageAfterSleepIsDeliveredAndBacklogDrawingEndsAtTheAck(): void
     {
-        // `network.js` as it is: the page's timers did not run (asleep), the clock moved on, and
-        // the first thing to arrive is a message from the backlog. It is not handed to a tab; the
-        // connection is replaced, and the next message on the new one is.
+        // A queued frame may reach the page before either visibilitychange or the next tick.
+        // Keep RPC, dialog and terminal events, but catch up a stale chat only once.
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
             $this->markTestSkipped('node is not available to run the browser code');
@@ -681,14 +735,23 @@ final class WebMessageBlocksTest extends TestCase
             };
             const network = new Function(...Object.keys(sandbox), src + '\nreturn network;')(...Object.values(sandbox));
             const got = [];
-            const tab = { id: 'tab-1', subscribe: () => {}, onConnectionLost: () => {}, onServerMessage: (m) => got.push(m.n) };
+            let caughtUp = 0;
+            const tab = {
+                id: 'tab-1', subscribe() {}, onConnectionLost() {},
+                catchUpNow() { caughtUp++; this.stale = false; },
+                onServerMessage(m) {
+                    if (network.waking) this.stale = true;
+                    got.push([m.n, network.waking]);
+                },
+            };
             network.init({ getTabs: () => [tab], getActiveTab: () => tab });
             network.connect();
             sockets[0].onmessage({ data: JSON.stringify({ tabId: 'tab-1', n: 1 }) });
             now += 90_000;                            // asleep: no tick of the page's clock
             sockets[0].onmessage({ data: JSON.stringify({ tabId: 'tab-1', n: 2 }) });
-            sockets[1].onmessage({ data: JSON.stringify({ tabId: 'tab-1', n: 3 }) });
-            console.log(JSON.stringify({ got, sockets: sockets.length, oldClosed: sockets[0].closed }));
+            sockets[0].onmessage({ data: '{"type":"probe_ack"}' });
+            sockets[0].onmessage({ data: JSON.stringify({ tabId: 'tab-1', n: 3 }) });
+            console.log(JSON.stringify({ got, sockets: sockets.length, caughtUp }));
             JS;
         $out = [];
         $code = 0;
@@ -696,9 +759,9 @@ final class WebMessageBlocksTest extends TestCase
         $this->assertSame(0, $code, implode("\n", $out));
         $r = json_decode(implode('', $out), true);
 
-        $this->assertSame([1, 3], $r['got'], 'the backlog message is dropped, the new connection\'s is not');
-        $this->assertSame(2, $r['sockets']);
-        $this->assertTrue($r['oldClosed']);
+        $this->assertSame([[1, false], [2, true], [3, false]], $r['got']);
+        $this->assertSame(1, $r['sockets']);
+        $this->assertSame(1, $r['caughtUp']);
     }
 
     public function testADiffInCommandOutputIsColouredAndOtherOutputIsNot(): void
@@ -812,6 +875,7 @@ final class WebMessageBlocksTest extends TestCase
                 appendErrorMessage: () => {},
                 appendNoticeMessage: () => {},
                 onHookUiRequest: () => {},
+                clearHookDialogs: () => {},
                 onEvent: () => {},
                 agentWorkingChanged: () => {},
                 saveTabs: () => {},

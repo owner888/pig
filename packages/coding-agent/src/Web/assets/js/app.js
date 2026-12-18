@@ -3,7 +3,7 @@
  */
 
 import "./viewport.js";
-import { autoFocus, escapeHtml, copyText, cleanSessionTitle, formatSessionFilename, openModal, enterModalLayer, leaveModalLayer, apiFetch } from "./utils.js";
+import { autoFocus, escapeHtml, copyText, cleanSessionTitle, formatSessionFilename, openModal, enterModalLayer, leaveModalLayer, isTopModal, apiFetch } from "./utils.js";
 import { t, __t, currentLocale, setLocale, applyI18n, onLocaleChanged, loadExtensionLocales, openLangModal, customLocales, extensionLocales, translateSettings, translateRequest, needsTranslation } from "./i18n.js";
 import { openThemeModal, initTheme, applyTheme, hasTheme, onThemeApplied, currentTheme } from "./theme.js";
 import { clientId, network } from "./network.js";
@@ -258,6 +258,7 @@ import { Workspace } from "./components/Workspace.js";
 
       close() {
         this.closed = true;
+        clearHookDialogs(this);
         this.cancelText();
         this.olderMessages = null;
         this.currentThinkingBox?.finish();
@@ -316,6 +317,7 @@ import { Workspace } from "./components/Workspace.js";
           return;
         }
         if (m.type === "session_ended") {
+          clearHookDialogs(this);
           this.bound = false;
           this.ended = true;
           this.failPending("the agent exited");
@@ -358,6 +360,7 @@ import { Workspace } from "./components/Workspace.js";
           if (card) card.updateProgress((card.rawOutput || "") + (evt.delta || ""));
           return;
         }
+        if (evt.type === "agent_settled") clearHookDialogs(this);
         if (evt.type === "extension_ui_request") { this.render(() => onHookUiRequest(evt)); return; }
         if (evt.type === "extension_error") {
           this.render(() => appendErrorMessage((evt.extensionPath ? evt.extensionPath + ": " : "") + evt.error));
@@ -366,7 +369,9 @@ import { Workspace } from "./components/Workspace.js";
         // Away (`catchup.js`): a message is kept as far as the next draw needs it, not drawn; the
         // tab loads its last page when it is seen. Everything else — running state, the queue, an
         // extension's notification — goes on as ever.
-        if (DRAWS_MESSAGES.has(evt.type) && (this.stale || away(pageHiddenAt, Date.now()))) {
+        // A wake probe's ack comes after the queued frames. Skip drawing that backlog, not
+        // the socket carrying it: pending RPCs, questions and terminals are still live.
+        if (DRAWS_MESSAGES.has(evt.type) && (this.stale || network.waking || away(pageHiddenAt, Date.now()))) {
           this.markStale();
           catchUp(this, evt);
           return;
@@ -634,7 +639,7 @@ import { Workspace } from "./components/Workspace.js";
         return;
       }
       pageHiddenAt = null;
-      active?.catchUpNow();
+      if (!network.waking) active?.catchUpNow();
     });
 
     // The old page-wide names, resolved against the tab being rendered into (an event) or the
@@ -2596,18 +2601,20 @@ import { Workspace } from "./components/Workspace.js";
 
     // ---- a hook asks ----------------------------------------------------------------------
     //
-    // `extension_ui_request` is the RPC protocol's line, sent to every browser; the first to answer
-    // wins and the rest see the dialog go. A tool call is parked on the other end until the
-    // answer arrives, so every dialog here can be escaped — escape is "no" for a confirm and
-    // "nothing chosen" for the rest, which is the only safe reading of a question nobody answered.
-    let hookDialog = null;
+    // A tool is waiting for a reply. Neither a backdrop tap nor another question is an
+    // answer. Keep each dialog until it is answered, expires or its owner goes away.
+    const hookDialogs = new Map();
 
     // The answer goes to whoever asked: by default the child of the tab the dialog was opened for —
     // `openHookDialog` records it, because the person may have switched tabs since — and for an
     // extension panel's action, the server, which hands it to the action (`panels.js`).
     function replyTo(tab) {
       // Not `tab.rpc()`: that puts an id of its own on the command, and the answer's id is the question's.
-      return (reply) => network.send({ type: "rpc_command", tabId: tab?.id, command: { type: "extension_ui_response", ...reply } });
+      return (reply) => {
+        if (!tab?.bound || !network.isOpen()) return false;
+        network.send({ type: "rpc_command", tabId: tab.id, command: { type: "extension_ui_response", ...reply } });
+        return true;
+      };
     }
 
     /**
@@ -2629,31 +2636,35 @@ import { Workspace } from "./components/Workspace.js";
       return true;
     }
 
-    /** Answer the dialog that is open as a cancel, and close it. */
-    function cancelHookDialog() {
-      if (!hookDialog) return;
-      const { id, send } = hookDialog;
-      closeHookDialog();
-      send({ id, cancelled: true });
-    }
-
-    function closeHookDialog() {
-      if (hookDialog) { clearInterval(hookDialog.countdown); leaveModalLayer(hookDialog.el); hookDialog.el.remove(); hookDialog = null; }
+    function clearHookDialogs(tab) {
+      for (const dialog of hookDialogs.values()) {
+        if (dialog.tab === tab) dialog.close();
+      }
+      tab?.scroller.querySelectorAll(".sc-card[data-req]:not(.answered)").forEach(card => card.withdraw());
     }
 
     function openHookDialog(req, reply = null) {
       // The same question arriving again is not a second question.
-      if (hookDialog && hookDialog.id === req.id) return;
+      if (hookDialogs.has(req.id)) return;
       // A `schedule` call asking to go ahead is a card in the conversation, as the Claude app draws it.
       if (req.method === "confirm" && !reply && drawScheduleCard(req)) return;
-      // One at a time, as TerminalUi has it: a second question would take the keys from the first.
-      cancelHookDialog();
 
       const el = document.createElement("div");
       el.className = "modal-backdrop hook-dialog";
-      const send = reply ?? replyTo(T() || active);
-      const answered = (answer) => { closeHookDialog(); send({ id: req.id, ...answer }); };
-      el.addEventListener("click", (e) => { if (e.target === el) answered({ cancelled: true }); });
+      const tab = reply ? null : T();
+      const send = reply ?? replyTo(tab);
+      let countdown = null;
+      const close = () => {
+        clearInterval(countdown);
+        hookDialogs.delete(req.id);
+        leaveModalLayer(el);
+        el.remove();
+      };
+      const answered = (answer) => {
+        if (!isTopModal(el) || !network.isOpen()) return;
+        if (send({ id: req.id, ...answer }) !== false) close();
+      };
+      const cancel = () => answered(req.method === "confirm" ? { confirmed: false } : { cancelled: true });
 
       // The page's other dialogs' footer (`openModal()`): the hint on the left, the answers on the
       // right as `modal-btn`s, the one Enter gives filled in.
@@ -2666,7 +2677,7 @@ import { Workspace } from "./components/Workspace.js";
         foot = footer("hook_hint_confirm", pair(["data-no", "hook_no"], ["data-yes autofocus", "hook_yes"]));
       } else if (req.method === "select") {
         body = `<div>${(req.options || []).map((o, i) => `<div class="hook-option" data-i="${i}">${escapeHtml(o)}</div>`).join("")}</div>`;
-        foot = footer("hook_hint_select");
+        foot = footer("hook_hint_select", `<button class="modal-btn" data-cancel>${escapeHtml(t("cancel"))}</button>`);
       } else if (req.method === "input") {
         body = `<input class="hook-input" placeholder="${escapeHtml(req.placeholder || "")}" autofocus>`;
         foot = footer("hook_hint_input", pair(["data-cancel", "cancel"], ["data-ok", "hook_ok"]));
@@ -2679,27 +2690,27 @@ import { Workspace } from "./components/Workspace.js";
 
       const title = req.title || t("hook_asks");
       let remaining = timeoutSeconds(req);
-      el.innerHTML = `<div class="modal"><div class="modal-header"><span class="hook-title">${escapeHtml(remaining === null ? title : countdownTitle(title, remaining))}</span><span class="modal-close">×</span></div><div class="modal-body">${body}</div>${foot}</div>`;
+      el.innerHTML = `<div class="modal"><div class="modal-header"><span class="hook-title">${escapeHtml(remaining === null ? title : countdownTitle(title, remaining))}</span></div><div class="modal-body">${body}</div>${foot}</div>`;
       document.body.appendChild(el);
-      hookDialog = { id: req.id, el, countdown: null, send };
+      hookDialogs.set(req.id, { tab, el, close, cancel });
       enterModalLayer(el);
       // `TerminalUi::countdown()`: the heading counts down, and at zero the dialog goes. The child
       // has given up on it by then (`RpcUi` withdraws the question), so nothing is sent back.
       if (remaining !== null) {
         const heading = el.querySelector(".hook-title");
-        hookDialog.countdown = setInterval(() => {
+        countdown = setInterval(() => {
           remaining--;
-          if (remaining <= 0) { closeHookDialog(); return; }
+          if (remaining <= 0) { close(); return; }
           heading.textContent = countdownTitle(title, remaining);
         }, 1000);
       }
-      el.querySelector(".modal-close").addEventListener("click", () => answered({ cancelled: true }));
+      el.querySelector("[data-cancel]")?.addEventListener("click", cancel);
 
       if (req.method === "confirm") {
         el.querySelector("[data-yes]").addEventListener("click", () => answered({ confirmed: true }));
-        el.querySelector("[data-no]").addEventListener("click", () => answered({ confirmed: false }));
+        el.querySelector("[data-no]").addEventListener("click", cancel);
+        // Native Enter activates the focused button, including No after a keyboard Tab.
         el.querySelector("[data-yes]").focus();
-        el.onkeydown = (e) => { if (e.key === "Enter") answered({ confirmed: true }); };
       } else if (req.method === "select") {
         const opts = [...el.querySelectorAll(".hook-option")];
         let at = 0;
@@ -2708,6 +2719,7 @@ import { Workspace } from "./components/Workspace.js";
         opts.forEach((o) => o.addEventListener("click", () => answered({ value: req.options[+o.dataset.i] })));
         el.tabIndex = -1; el.focus();
         el.onkeydown = (e) => {
+          if (e.target !== el) return;
           if (e.key === "ArrowDown") { at = Math.min(opts.length - 1, at + 1); focus(); e.preventDefault(); }
           else if (e.key === "ArrowUp") { at = Math.max(0, at - 1); focus(); e.preventDefault(); }
           else if (e.key === "Enter" && opts.length) answered({ value: req.options[at] });
@@ -2716,7 +2728,6 @@ import { Workspace } from "./components/Workspace.js";
         const field = el.querySelector(".hook-input, .hook-editor");
         field.focus();
         el.querySelector("[data-ok]").addEventListener("click", () => answered({ value: field.value }));
-        el.querySelector("[data-cancel]").addEventListener("click", () => answered({ cancelled: true }));
         field.onkeydown = (e) => {
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter" && (req.method === "input" || e.ctrlKey || e.metaKey)) { e.preventDefault(); answered({ value: field.value }); }
@@ -2786,7 +2797,14 @@ import { Workspace } from "./components/Workspace.js";
 
     document.addEventListener("keydown", (e) => {
       // The key is this dialog's alone: a panel under it must not close with it.
-      if (e.key === "Escape" && hookDialog) { e.stopPropagation(); cancelHookDialog(); }
+      if (e.key !== "Escape" || e.isComposing || e.repeat) return;
+      for (const dialog of hookDialogs.values()) {
+        if (!isTopModal(dialog.el)) continue;
+        e.preventDefault();
+        e.stopPropagation();
+        dialog.cancel();
+        break;
+      }
     });
 
     // ---- the extensions' panels ----------------------------------------------------------
@@ -2809,6 +2827,7 @@ import { Workspace } from "./components/Workspace.js";
       }
     });
     network.addCloseListener(() => {
+      clearHookDialogs(null); // Panel actions end with the socket; a tab's child survives.
       for (const [id, run] of panelRuns) run.resolve({ ok: false, error: t("panel_unreachable") });
       panelRuns.clear();
     });

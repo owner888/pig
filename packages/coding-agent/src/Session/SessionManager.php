@@ -107,6 +107,12 @@ final class SessionManager
     /** The end of the branch being talked on. Null in an empty session. */
     private ?string $leaf = null;
 
+    /** @var array{leaf: ?string, change: ?ModelChangeEntry, answer: ?ModelChangeEntry, thinking: ?ThinkingLevelChangeEntry}|null */
+    private ?array $selection = null;
+
+    /** @var array{input: int, output: int, cacheRead: int, cacheWrite: int, cost: float}|null */
+    private ?array $bill = null;
+
     /** @var array<string, string> what each named point is called, by entry id */
     private array $labels = [];
 
@@ -676,10 +682,17 @@ final class SessionManager
      */
     public function everyMessage(): array
     {
-        return array_values(array_map(
-            static fn (array $entry): mixed => $entry['message'],
-            $this->entries,
-        ));
+        return array_column($this->entries, 'message');
+    }
+
+    /**
+     * Sum in file order once. Moving to a different branch never refunds a request.
+     * @return array{input: int, output: int, cacheRead: int, cacheWrite: int, cost: float}
+     * @internal
+     */
+    public function bill(): array
+    {
+        return $this->bill ??= SessionStats::bill($this->everyMessage());
     }
 
     /** When this session began, in milliseconds — its header's `timestamp`. */
@@ -815,6 +828,19 @@ final class SessionManager
      */
     public function branch(): array
     {
+        // Count siblings once, including off-path and non-message entries. Null is the
+        // parent of roots, distinct even from an empty string in a hand-edited file.
+        $children = [];
+        $roots = 0;
+        foreach ($this->entries as $entry) {
+            $parent = $entry['parent'];
+            if ($parent === null) {
+                ++$roots;
+            } else {
+                $children[$parent] = ($children[$parent] ?? 0) + 1;
+            }
+        }
+
         $path = [];
 
         foreach ($this->pathTo($this->leaf) as $id) {
@@ -824,10 +850,11 @@ final class SessionManager
                 continue;
             }
 
+            $parent = $this->entries[$id]['parent'];
             $path[] = [
                 'id' => $id,
-                'message' => $this->entries[$id]['message'],
-                'branches' => $this->childCount($this->entries[$id]['parent']),
+                'message' => $item,
+                'branches' => $parent === null ? $roots : $children[$parent],
                 'label' => $this->labels[$id] ?? null,
             ];
         }
@@ -1099,6 +1126,20 @@ final class SessionManager
         return $this->pathEntries($this->leaf);
     }
 
+    /** @return list<SystemMessage> All tool declarations, including those before compaction. */
+    public function systemMessages(): array
+    {
+        $messages = [];
+        foreach ($this->pathTo($this->leaf) as $id) {
+            $message = $this->entries[$id]['message'];
+            if ($message instanceof SystemMessage) {
+                $messages[] = $message;
+            }
+        }
+
+        return $messages;
+    }
+
     /**
      * The branch being talked on as a file of its own — upstream's `serializeSessionBranch()`
      * (`core/session-export.ts`), which `/export x.jsonl`, `/share` and `/bug` all write.
@@ -1248,7 +1289,7 @@ final class SessionManager
     /**
      * What this branch was being talked on: the model, and how hard it was thinking.
      *
-     * Walked from the root down, so the last one said wins. The model falls back to whatever
+     * Walked from the leaf up, so the last one said wins. The model falls back to whatever
      * answered last, exactly as pi's does — an assistant message carries the provider and the
      * model that produced it, so a conversation records what it was had with even if nobody
      * ever changed it on purpose.
@@ -1263,57 +1304,46 @@ final class SessionManager
      */
     public function settings(): array
     {
-        $model = null;
-        $thinking = null;
+        $change = $answer = $thinking = null;
         $cur = $this->leaf;
 
-        // Traverse backward from leaf to root: the newest changes win, and we can stop
-        // as soon as both settings have been resolved, skipping thousands of earlier entries.
+        // Stop at the last lookup only if it is on this branch. The entries are immutable;
+        // the registry is not, so keep both the explicit selection and the later response.
         while ($cur !== null && isset($this->entries[$cur])) {
-            $item = $this->entries[$cur]['message'];
-
-            if ($model === null) {
-                if ($item instanceof ModelChangeEntry) {
-                    $model = $item;
-                } elseif ($item instanceof AssistantMessage && $item->model !== '' && $item->api !== Api::Virtual) {
-                    $change = $this->lastModelChangeBefore($cur);
-                    $selected = $change === null ? null : Models::find($change->provider, $change->modelId);
-                    $model = $change !== null && $selected !== null && Models::isVirtual($selected)
-                        ? $change
-                        : new ModelChangeEntry($item->provider, $item->model, $item->timestamp);
+            if ($this->selection !== null && $cur === $this->selection['leaf']) {
+                if ($change === null) {
+                    $change = $this->selection['change'];
+                    $answer ??= $this->selection['answer'];
                 }
-            }
-
-            if ($thinking === null && $item instanceof ThinkingLevelChangeEntry) {
-                $thinking = $item;
-            }
-
-            if ($model !== null && $thinking !== null) {
+                $thinking ??= $this->selection['thinking'];
                 break;
             }
 
+            $item = $this->entries[$cur]['message'];
+            if ($item instanceof ModelChangeEntry) {
+                $change ??= $item;
+            } elseif ($item instanceof ThinkingLevelChangeEntry) {
+                $thinking ??= $item;
+            } elseif ($change === null && $answer === null && $item instanceof AssistantMessage && $item->model !== '' && $item->api !== Api::Virtual) {
+                $answer = new ModelChangeEntry($item->provider, $item->model, $item->timestamp);
+            }
+
+            if ($change !== null && $thinking !== null) {
+                break;
+            }
             $cur = $this->entries[$cur]['parent'];
+        }
+
+        $this->selection = ['leaf' => $this->leaf, 'change' => $change, 'answer' => $answer, 'thinking' => $thinking];
+        $model = $change;
+        if ($answer !== null) {
+            $selected = $change === null ? null : Models::find($change->provider, $change->modelId);
+            if ($selected === null || !Models::isVirtual($selected)) {
+                $model = $answer;
+            }
         }
 
         return ['model' => $model, 'thinking' => $thinking];
-    }
-
-    /** The nearest `ModelChangeEntry` above entry $id, or null when nothing above it changed the model. */
-    private function lastModelChangeBefore(string $id): ?ModelChangeEntry
-    {
-        $cur = $this->entries[$id]['parent'];
-
-        while ($cur !== null && isset($this->entries[$cur])) {
-            $item = $this->entries[$cur]['message'];
-
-            if ($item instanceof ModelChangeEntry) {
-                return $item;
-            }
-
-            $cur = $this->entries[$cur]['parent'];
-        }
-
-        return null;
     }
 
     /**
@@ -1332,20 +1362,6 @@ final class SessionManager
         }
 
         return array_reverse($path);
-    }
-
-    /** How many entries call $parent their parent — two or more means a fork. */
-    private function childCount(?string $parent): int
-    {
-        $count = 0;
-
-        foreach ($this->entries as $entry) {
-            if ($entry['parent'] === $parent) {
-                $count++;
-            }
-        }
-
-        return $count;
     }
 
     /**
@@ -1590,22 +1606,21 @@ final class SessionManager
         $this->entries[$id] = ['message' => $message, 'parent' => $this->leaf, 'timestamp' => $entry['timestamp']];
         $this->leaf = $id;
 
-        if (!$this->started && !$this->worthKeeping($message)) {
-            $this->rememberMessageSource($message, $id);
-            return;
-        }
-
         try {
-            $this->write($entry);
+            if ($this->started || $this->worthKeeping($message)) {
+                $this->write($entry);
+            }
         } catch (\Throwable $e) {
-            // Upstream's `_appendEntry()`: keep memory in line with the file. An entry that was
-            // not written must not become the parent of later entries, or the file would hold
-            // entries pointing to a missing parent and a resume would stop at the gap.
+            // A failed write must leave neither a missing parent nor a phantom charge.
             unset($this->entries[$id]);
             $this->leaf = $previousLeaf;
             $this->started = $wasStarted;
 
             throw $e;
+        }
+
+        if ($this->bill !== null) {
+            $this->bill = SessionStats::bill([$message], $this->bill);
         }
         $this->rememberMessageSource($message, $id);
     }
