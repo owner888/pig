@@ -316,6 +316,51 @@
     },
     {
         "type": "chat",
+        "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214-fast",
+        "name": "DeepSeek V4.1 Flash 1214 Fast",
+        "api": "openai-completions",
+        "provider": "together",
+        "baseUrl": "https://api.together.ai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "minimal": null,
+            "low": null,
+            "medium": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.48,
+            "output": 1.92,
+            "cacheRead": 0.0096,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 384000,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsReasoningEffort": false,
+            "maxTokensField": "max_tokens",
+            "supportsStrictMode": false,
+            "thinkingFormat": "together",
+            "supportsLongCacheRetention": false
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "deepseek-ai/DeepSeek-V4.1-Flash-1214-spot",
         "name": "DeepSeek V4.1 Flash 1214 Spot",
         "api": "openai-completions",

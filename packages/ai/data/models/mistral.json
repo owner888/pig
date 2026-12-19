@@ -333,7 +333,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 256000,
         "inputLimits": {
             "images": {
                 "resize": {
@@ -373,7 +373,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 262144,
+        "maxTokens": 256000,
         "inputLimits": {
             "images": {
                 "resize": {
