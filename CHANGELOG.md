@@ -43,6 +43,23 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.96] - 2026-12-19
+
+### Added
+
+- On touch devices, pick the Web chat’s provider, model, thinking level and service tier in a themed bottom sheet. Search providers or models and jump to the current selection without opening the keyboard. Settings and forms use the same sheet, including the searchable API key provider list.
+- Choose photos and videos directly from the Web attachment menu, capture a photo or video on touch devices, or browse all files without a type filter.
+- Show the last 12 WebSocket and page visibility events in Web `/doctor` so a reconnect can be diagnosed without a browser console. The history stays in page memory. A server heartbeat timeout sends close code 4001 when the socket can still carry it.
+
+### Changed
+
+- Refresh the built-in model catalogue to include Gemini Helium and update provider pricing, limits and availability.
+
+### Fixed
+
+- Download attachments such as APKs and ZIPs directly from the Web chat. Opening a new tab could send a Home Screen app’s download to a browser without its login.
+- Check an open WebSocket on a browser offline event instead of immediately discarding it. A transient network change no longer cancels pending RPCs or rebinds every tab. Pause terminal input and tool approvals until the connection responds.
+
 ## [2.0.95] - 2026-12-18
 
 ### Changed

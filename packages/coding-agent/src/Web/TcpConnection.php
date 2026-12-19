@@ -336,14 +336,15 @@ class TcpConnection
     }
 
     /** A final control frame must neither interrupt a partial write nor trigger more output. */
-    public function replyToClose(string $frame): void
+    public function closeWebSocket(?int $code = null, ?string $why = null): void
     {
         if (!$this->isClosed && !$this->hasBacklog()) {
             $this->drainListener = null;
-            $this->sendBuffer = $frame;
-            $this->flush(closeReply: true);
+            $payload = $code === null ? '' : pack('n', $code);
+            $this->sendBuffer = Websocket::createFrame($payload, Websocket::OPCODE_CLOSE);
+            $this->flush(closeReply: $code === null);
         }
-        $this->close();
+        $this->close($why);
     }
 
     /**

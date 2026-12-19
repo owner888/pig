@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../src/Web/assets/css/style.css">
+<select id="model-select" class="select-pill" title="Model" data-i18n-attr="title:model"></select>
+<output>pending</output>
+<script type="module">
+// Serve packages/coding-agent and open this page in a browser: the real modal, layout and events.
+import { attachSelectSheet } from '../../src/Web/assets/js/components/SelectSheet.js';
+import { openModal } from '../../src/Web/assets/js/utils.js';
+const realMatch = window.matchMedia.bind(window);
+let touch = false;
+window.matchMedia = q => q.includes('pointer: coarse') ? { matches: touch } : realMatch(q);
+const output = document.querySelector('output');
+const check = (ok, what) => { if (!ok) throw new Error(what); };
+try {
+  const select = document.querySelector('select');
+  for (let i = 0; i < 100; i++) select.add(new Option(`Example-${i}`));
+  select.selectedIndex = 75;
+  let changes = 0;
+  select.addEventListener('change', () => changes++);
+  check(!attachSelectSheet(select) && !select.closest('.touch-select'), 'Leave desktop controls alone');
+  touch = true;
+  attachSelectSheet(select, { search: 'search_model' });
+  const trigger = select.nextElementSibling;
+  trigger.click();
+  const input = document.querySelector('.choice-sheet input');
+  const list = document.querySelector('.choice-list');
+  check(document.activeElement !== input && list.scrollTop > 0, 'Locate selection without opening keyboard');
+  check(list.querySelector('.selected').textContent === 'Example-75', 'Selected option');
+  const filter = q => { input.value = q; input.dispatchEvent(new Event('input')); };
+  const top = input.getBoundingClientRect().top;
+  filter('none');
+  check(list.querySelector('.choice-empty') && Math.abs(top - input.getBoundingClientRect().top) <= 1, 'Stable search and empty state');
+  filter('eXamPle-36');
+  select.prepend(new Option('New entry'));
+  await Promise.resolve();
+  check(list.children.length === 1, 'Keep filter after asynchronous refresh');
+  list.firstElementChild.click();
+  check(select.value === 'Example-36' && changes === 1 && document.activeElement === trigger, 'One change with current index');
+  trigger.click();
+  document.querySelector('.choice-list .selected').click();
+  trigger.click();
+  document.querySelector('.choice-sheet').click();
+  check(changes === 1 && !document.querySelector('.choice-sheet'), 'Reselect and cancel do not dispatch');
+  trigger.click();
+  select.disabled = true;
+  await Promise.resolve();
+  trigger.click();
+  check(!document.querySelector('.choice-sheet'), 'Disabled selector neither stays open nor opens');
+  let saves = 0;
+  const parent = openModal({
+    title: 'Settings',
+    bodyHtml: '<label>Provider<select><option>First (configured)</option><option>Second</option></select></label>',
+    onConfirm: () => { saves++; return false; },
+  });
+  const provider = parent.modal.querySelector('select');
+  attachSelectSheet(provider, { title: 'Provider', search: 'search_provider' });
+  const button = provider.nextElementSibling;
+  button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  check(!saves, 'Enter on the picker must not submit settings');
+  parent.modal.querySelector('label').click();
+  check(document.querySelector('.choice-sheet .selected').textContent === 'First (configured)', 'Open via label');
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  check(parent.modal.isConnected && !document.querySelector('.choice-sheet'), 'Escape only dismisses the sheet');
+  button.click();
+  const search = document.querySelector('.choice-sheet input');
+  search.value = 'second';
+  search.dispatchEvent(new Event('input'));
+  search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  check(!saves && provider.value === 'Second' && parent.modal.isConnected, 'Only change provider');
+  parent.close();
+  output.textContent = 'PASS';
+} catch (e) {
+  output.textContent = String(e);
+  throw e;
+}
+</script>

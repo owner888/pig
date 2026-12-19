@@ -697,7 +697,7 @@ that deliberately cuts a transfer short.
 ## A socket and a shell can each outlive their owner
 
 A network change can leave an OPEN socket that never delivers, and a frozen tab can become
-visible before the first timer tick. Drop sockets on network loss, but probe on restore rather
+visible before the first timer tick. Probe on a browser offline event and on restore rather
 than assuming a disconnect. Recheck login hashes against the account store on the server heartbeat.
 A full reload loses the terminal ids; release disconnected PTYs after a grace period and cancel
 the timer on attach, kill or eviction. Never let an older connection's close detach a newer one.
@@ -975,3 +975,45 @@ probes in wire order: an ack queued before sleep cannot confirm a write after it
 After a long gap, `app.js` uses the same `catchup.js` path as a hidden page until the wake
 ack. Skip chat draws, not RPC replies, tool questions or terminal frames. Reload the latest
 page only for a stale chat. Tests: `WebMessageBlocksTest`, `WebModeTest`.
+
+## A browser offline event bypassed the wake probe
+
+Dispatching `offline` on a working socket immediately closed it, even on a hidden page.
+Pause input without detaching: `SharedNetwork.resume()` checks the socket once visible.
+Do not use `canSendInput()` to gate the probe itself, or replay keys pressed during the check.
+
+`/doctor` shows the page's last 12 events, not frame payloads or close reason strings.
+A 1006 alone cannot distinguish a network failure from an abrupt close. When the server
+times out a silent peer, `closeWebSocket()` tries to send 4001 without waiting for delivery
+or interrupting queued data. Keep the server warning even if the frame cannot go out.
+Tests: `WebModeTest`, `TcpConnectionTest`, `WebMessageBlocksTest`.
+
+## The chat could preview text but an APK said “Not logged in.”
+
+A Home Screen app can have its own login. Text previews fetched `/api/file` in that page,
+but `target="_blank"` could hand an APK to another browser without its session. Use
+`fileLinkAttrs()` for both links and cards: native `download` on the same-origin URL, no
+new tab for downloads. Keep preview targets, the Strict cookie and native streaming;
+fetching the whole APK into a blob would lose the browser's range and resume path.
+Tests: `WebModeTest::testLocalFileLinksInAnAnswerOpenThroughTheServerAndGetCards`,
+`FileDownloadTest`. Also tap both links in a Home Screen app with only that app signed in.
+
+## The Android file picker opened in Images when the user wanted a recording
+
+An unrestricted file chooser can reopen the last image folder. Keep Browse files unrestricted
+and offer a separate multiple `image/*,video/*` picker. Use distinct photo and video capture
+inputs: a camera opened with mixed types might only take photos. Click the input directly in
+the tap handler while user activation is live. All four paths go through `handleFiles()`;
+a video uploads in chunks, not as a base64 image. Test: `WebMessageBlocksTest`.
+
+## A phone's model selector left the page's theme for a native picker
+
+A native select can open before its click handler. On touch screens `SelectSheet.js` covers
+the control with a button and reuses `openModal()`. Call `attachSelectSheet()` when building
+each form row too, not just at page load: account and schedule rows are rebuilt on changes.
+Redirect labels to the trigger and stop its Enter reaching the enclosing modal's confirmation.
+The node workbench is above normal dialogs, so its choice sheet must be above it too. The underlying
+select still supplies the pill and the change event. Refreshes may rebuild its options during
+search: redraw from the live options, not an index saved before filtering. Keep the input
+still when the results shrink and focus the current row, not Search, on open. Browser test:
+`packages/coding-agent/test/fixtures/web-select-sheet.html`.

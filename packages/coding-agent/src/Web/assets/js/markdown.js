@@ -1,6 +1,6 @@
 import { escapeHtml, copyText } from "./utils.js";
 import { t } from "./i18n.js";
-import { localFilePath, fileUrl, linkKindOf, fileCardsHtml } from "./files.js";
+import { localFilePath, fileUrl, linkKindOf, fileLinkAttrs, fileCardsHtml } from "./files.js";
 
 /** The files the text being rendered links to, for its cards (`renderMarkdown()`); null outside it. */
 let linkedFiles = null;
@@ -20,14 +20,13 @@ function imageHtml(alt, url) {
   if (path !== null) {
     const name = path.split("/").pop();
     const kind = linkKindOf(name);
-    const href = escapeHtml(fileUrl(path));
-    const attrs = `class="file-link" href="${href}" target="_blank" rel="noopener noreferrer" data-kind="${kind}" data-path="${escapeHtml(path)}"`;
+    const attrs = `class="file-link" ${fileLinkAttrs(path, kind)}`;
     if (kind !== "image") {
       linkedFiles?.push(path);
       return `<a ${attrs}>${alt || escapeHtml(name)}</a>`;
     }
     shownImages?.add(path);
-    return `<a ${attrs}><img class="msg-image-inline" src="${href}" alt="${alt || escapeHtml(name)}" loading="lazy"></a>`;
+    return `<a ${attrs}><img class="msg-image-inline" src="${escapeHtml(fileUrl(path))}" alt="${alt || escapeHtml(name)}" loading="lazy"></a>`;
   }
   if (/^https?:/i.test(u)) return `<a href="${u}" target="_blank" rel="noopener noreferrer">${alt || u}</a>`;
   return alt;
@@ -70,7 +69,8 @@ function renderInline(escapedStr) {
       const path = localFilePath(unescapeHtml(u));
       if (path !== null) {
         linkedFiles?.push(path);
-        return `<a class="file-link" href="${escapeHtml(fileUrl(path))}" target="_blank" rel="noopener noreferrer" data-kind="${linkKindOf(path.split("/").pop())}" data-path="${escapeHtml(path)}">${txt}</a>`;
+        const kind = linkKindOf(path.split("/").pop());
+        return `<a class="file-link" ${fileLinkAttrs(path, kind)}>${txt}</a>`;
       }
       // Allow only safe protocols, forbid javascript:, data:, vbscript:
       if (/^(https?:|\/|#|mailto:)/i.test(u) && !/^(javascript:|data:|vbscript:)/i.test(u)) {

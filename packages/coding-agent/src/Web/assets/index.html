@@ -171,8 +171,22 @@
           <div id="pending-images" class="pending-images-bar" style="display:none;"></div>
           <textarea id="prompt-input" rows="1" data-i18n-attr="placeholder:placeholder"></textarea>
         </div>
-        <input type="file" id="file-input" multiple style="display:none;">
-        <button id="attach-btn" class="action-btn btn-attach" data-i18n-attr="title:attach_title">📎</button>
+        <div class="attach-picker">
+          <input type="file" id="file-input" multiple hidden>
+          <input type="file" id="media-input" accept="image/*,video/*" multiple hidden>
+          <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+          <input type="file" id="video-input" accept="video/*" capture="environment" hidden>
+          <button id="attach-btn" class="action-btn btn-attach" aria-controls="attach-menu" aria-expanded="false" data-i18n-attr="title:attach_title,aria-label:attach_title">📎</button>
+          <div id="attach-menu" class="dropdown-menu">
+            <button class="dropdown-item" data-picker="media-input"><span aria-hidden="true">🖼️</span><span data-i18n="attach_media">Photos and videos</span></button>
+            <details>
+              <summary class="dropdown-item"><span aria-hidden="true">📷</span><span data-i18n="attach_camera">Take photo or video</span></summary>
+              <button class="dropdown-item" data-picker="photo-input" data-i18n="attach_photo">Take photo</button>
+              <button class="dropdown-item" data-picker="video-input" data-i18n="attach_video">Record video</button>
+            </details>
+            <button class="dropdown-item" data-picker="file-input"><span aria-hidden="true">📁</span><span data-i18n="attach_files">Browse files</span></button>
+          </div>
+        </div>
         <button id="send-btn" class="action-btn btn-send" data-i18n-attr="title:send_title">➔</button>
         <button id="stop-btn" class="action-btn btn-stop" data-i18n-attr="title:stop_title">■</button>
       </div>

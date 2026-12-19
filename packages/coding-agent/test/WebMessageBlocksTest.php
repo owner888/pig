@@ -528,6 +528,7 @@ final class WebMessageBlocksTest extends TestCase
             advance(1);
             if (sockets.length !== 2 || network.ws !== sockets[1] || !sockets[0].closed || timers.size)
                 throw Error("did not immediately replace the unresponsive socket at 3 seconds");
+            if (network.events.at(-1).key !== "ws_wake_timeout") throw Error("wake timeout not recorded");
             if (sockets[0].onclose || sockets[0].onmessage || sockets[0].onerror || sockets[0].onopen)
                 throw Error("old socket still owns callbacks");
             sockets[1].onopen();
@@ -580,7 +581,7 @@ final class WebMessageBlocksTest extends TestCase
             const make = new Function(...Object.keys(sandbox), src + '\nreturn network;');
             const network = make(...Object.values(sandbox));
             network.init({ getTabs: () => [] });
-            const fail = () => { const ws = sockets[sockets.length - 1]; ws.readyState = 3; ws.onerror(); ws.onclose(); };
+            const fail = () => { const ws = sockets[sockets.length - 1]; ws.readyState = 3; ws.onerror(); ws.onclose({ code: 1006 }); };
             const retry = () => timers.pop()();
 
             network.connect();
@@ -688,7 +689,7 @@ final class WebMessageBlocksTest extends TestCase
             const network = new Function(...Object.keys(sandbox), src + '\nreturn network;')(...Object.values(sandbox));
             const seen = [];
             network.init({ getTabs: () => [], showStatus: (text, level) => seen.push(text + ':' + level), hideStatus: () => seen.push('hidden') });
-            const failOnce = () => { sockets[sockets.length - 1].onclose(); timers.shift()(); };
+            const failOnce = () => { sockets[sockets.length - 1].onclose({ code: 1006 }); timers.shift()(); };
             network.connect();                    // the page opens
             sockets[0].onopen();                  // and is connected
             failOnce(); failOnce(); failOnce();   // then the connection drops and keeps failing
@@ -961,7 +962,14 @@ final class WebMessageBlocksTest extends TestCase
     public function testAnyFileCanBePickedOrDroppedAndNonImagesBecomeTilesOrABashPath(): void
     {
         $html = (string) file_get_contents(__DIR__ . '/../src/Web/assets/index.html');
-        $this->assertStringNotContainsString('id="file-input" accept=', $html, 'the file picker must not grey out non-image files');
+        $this->assertMatchesRegularExpression('/<input type="file" id="file-input" multiple hidden>/', $html, 'Browse files remains unrestricted');
+        $this->assertStringContainsString('id="media-input" accept="image/*,video/*" multiple', $html);
+        foreach (['photo' => 'image', 'video' => 'video'] as $id => $mime) {
+            $this->assertStringContainsString("id=\"{$id}-input\" accept=\"{$mime}/*\" capture=\"environment\"", $html);
+        }
+        foreach (['media', 'photo', 'video', 'file'] as $id) {
+            $this->assertStringContainsString("data-picker=\"{$id}-input\"", $html);
+        }
 
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -1012,7 +1020,7 @@ final class WebMessageBlocksTest extends TestCase
             );
 
                 const fakeFile = (name, type) => ({ name, type, size: 4, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(4) }) });
-                await handleFiles([fakeFile('changelog-1.5.3.md', 'text/markdown'), fakeFile('shot.PNG', '')]);
+                await handleFiles([fakeFile('changelog-1.5.3.md', 'text/markdown'), fakeFile('shot.PNG', ''), fakeFile('recording.mp4', 'video/mp4')]);
                 const firstPrompt = promptInput.value;
                 promptInput.value = '!adb install';
                 promptInput.selectionStart = promptInput.selectionEnd = promptInput.value.length;
@@ -1040,7 +1048,10 @@ final class WebMessageBlocksTest extends TestCase
         // when it is sent, and the kind its pill shows — and the prompt itself is left alone; on
         // a `!` bash line it is the quoted path at the cursor, as before.
         $this->assertSame('', $r['firstPrompt']);
-        $this->assertSame([['changelog-1.5.3.md', '/tmp/pig-upload/changelog-1.5.3.md', 'text', 'TXT']], $r['files']);
+        $this->assertSame([
+            ['changelog-1.5.3.md', '/tmp/pig-upload/changelog-1.5.3.md', 'text', 'TXT'],
+            ['recording.mp4', '/tmp/pig-upload/recording.mp4', 'video', '▶'],
+        ], $r['files']);
         $this->assertSame([['agccam.com.txt', 'text', 'TXT'], ['Doka 1.3.apk', 'archive', 'ZIP']], $r['sent']['files']);
         $this->assertSame('look at /etc/hosts and these', $r['sent']['text']);
         $this->assertSame("!adb install '/tmp/pig-upload/Doka 1.3.apk' ", $r['bashPrompt']);

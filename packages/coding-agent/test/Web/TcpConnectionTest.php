@@ -161,6 +161,17 @@ final class TcpConnectionTest extends TestCase
         (new \ReflectionProperty(TcpConnection::class, 'lastDrainAt'))->setValue($conn, microtime(true) - $seconds);
     }
 
+    public function testHeartbeatCloseSendsOnlyTheCodeAndKeepsTheReasonInTheLog(): void
+    {
+        [$peer, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $conn = new TcpConnection($server, static fn () => null, static fn () => null, Websocket::class);
+        $this->capturingLog(static fn () => $conn->closeWebSocket(Websocket::CLOSE_HEARTBEAT, 'silent for 75 s, no pong'));
+        self::assertTrue($conn->isClosed());
+        self::assertSame("\x88\x02" . pack('n', 4001), stream_get_contents($peer));
+        self::assertSame(['[web] closing a connection: silent for 75 s, no pong'], $this->loggedWarnings());
+        fclose($peer);
+    }
+
     public function testAnythingThePeerSendsCountsAsAliveAPongIncluded(): void
     {
         // What `HttpServer::armHeartbeat()` closes a silent socket on.

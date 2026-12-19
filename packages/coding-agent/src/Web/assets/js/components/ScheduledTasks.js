@@ -2,6 +2,7 @@ import { network } from "../network.js";
 import { autoFocus, escapeHtml, openModal, apiFetch } from "../utils.js";
 import { t, currentLocale } from "../i18n.js";
 import { showNotification } from "../attention.js";
+import { attachSelectSheet } from "./SelectSheet.js";
 
 /**
  * Scheduled tasks, laid out as the Claude app lays its own out — the developer asked for the two to
@@ -574,6 +575,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     const form = modal.querySelector("form");
     const field = (name) => form.elements.namedItem(name);
     field("thinkingLevel").value = task?.thinkingLevel || "";
+    attachSelectSheet(field("thinkingLevel"), { title: t("sched_thinking") });
     form.querySelector(".sf-close").addEventListener("click", closeForm);
     form.querySelector(".sf-cancel").addEventListener("click", closeForm);
     form.querySelector(".sf-alt")?.addEventListener("click", () => { closeForm(); close(); onCreateWithChat(); });
@@ -644,7 +646,11 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
           onSelect: () => { r.frequency = x; drawRows(); },
         })), { align: "left" }));
         row.querySelector(".sf-time")?.addEventListener("change", (e) => { r.time = e.target.value; });
-        row.querySelector(".sf-weekday")?.addEventListener("change", (e) => { r.weekday = Number(e.target.value); });
+        const weekday = row.querySelector(".sf-weekday");
+        if (weekday) {
+          attachSelectSheet(weekday, { title: t("sched_weekday") });
+          weekday.addEventListener("change", (e) => { r.weekday = Number(e.target.value); });
+        }
         row.querySelector(".sf-minute")?.addEventListener("input", (e) => { r.minute = Number(e.target.value); });
         row.querySelector(".sf-cron")?.addEventListener("input", (e) => { r.cron = e.target.value; });
         row.querySelector(".sf-once")?.addEventListener("change", (e) => { r.once = e.target.value; delete r.runAt; });

@@ -20,6 +20,9 @@ final class Websocket implements ProtocolInterface
     public const OPCODE_PING = 0x9;
     public const OPCODE_PONG = 0xA;
 
+    /** Private close code displayed by pig Web's /doctor. */
+    public const CLOSE_HEARTBEAT = 4001;
+
     private const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
     /**
@@ -153,7 +156,7 @@ final class Websocket implements ProtocolInterface
 
         // Client requested connection close
         if ($opcode === self::OPCODE_CLOSE) {
-            $connection->replyToClose(self::createFrame('', self::OPCODE_CLOSE));
+            $connection->closeWebSocket();
 
             return null;
         }

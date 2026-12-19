@@ -2373,27 +2373,60 @@ final class WebModeTest extends TestCase
         ws3.onopen();
         ws3.onmessage({ data: JSON.stringify({ type: "session_bound", tabId: "t1", assetVersion: "bbbbbbbb22222222" }) });
         assert.equal(reloads, 1, "a new asset version triggers location.reload()");
-        listeners.offline();
-        assert.equal(network.isOpen(), false, 'disable input without waiting for a TCP timeout');
-        listeners.online();
-        assert.equal(sockets.length, 4);
-        const restored = sockets.at(-1);
-        restored.onopen();
-        let probes = 0;
-        restored.send = s => { if (JSON.parse(s).type === "probe") probes++; };
-        listeners.pageshow({ persisted: true });
+        let probes = 0, input = 0, lost = 0;
+        network.addCloseListener(() => lost++);
+        ws3.send = s => {
+          if (JSON.parse(s).type === "probe") probes++;
+          if (JSON.parse(s).type === "terminal_input") input++;
+        };
+        document.visibilityState = "hidden";
         listeners.visibilitychange();
+        listeners.offline();
+        network.send({ type: "terminal_input", data: "never replay" });
+        assert.equal(network.canSendInput(), false, 'pause input on offline');
+        assert.equal(network.ws, ws3, 'offline while suspended is not a close');
+        assert.equal(probes, 0);
+        listeners.online();
+        document.visibilityState = "visible";
+        listeners.visibilitychange();
+        listeners.pageshow({ persisted: true });
         listeners.online();
         assert.equal(probes, 1, 'overlapping wake signals share one probe');
-        restored.onmessage({ data: '{"type":"probe_ack"}' });
+        const ack = () => ws3.onmessage({ data: '{"type":"probe_ack"}' });
+        ack();
+        assert.equal(network.canSendInput(), true);
+        assert.equal(input, 0);
+        assert.equal(lost, 0);
+        assert.equal(network.reconnectTimer, null);
+
+        // Even with no online event a foreground round trip proves the socket is alive.
+        listeners.offline();
+        assert.equal(probes, 2);
+        assert.equal(network.canSendInput(), false);
+        ack();
+        network.send({ type: "terminal_input", data: "fresh" });
+        assert.equal(input, 1);
+        assert.equal(network.ws, ws3);
+        assert.match(network.diagnostics(), /offline/i);
+        assert.doesNotMatch(network.diagnostics(), /never replay|fresh/);
+
         network.lastTick = Date.now() - 60_000;
         listeners.visibilitychange();
-        assert.equal(probes, 2, 'wake before the next clock tick also checks the connection');
-        assert.equal(sockets.length, 4, 'a restored page keeps its live socket');
-        restored.onclose();
+        assert.equal(probes, 3, 'wake before the next clock tick also checks the connection');
+        assert.equal(sockets.length, 3, 'a restored page keeps its live socket');
+        ws3.onclose({code: 1006, reason: 'private details'});
+        assert.equal(network.wakeTimer, null);
+        assert.match(network.diagnostics(), /1006/);
+        assert.doesNotMatch(network.diagnostics(), /private details/);
         listeners.visibilitychange();
         listeners.online();
-        assert.equal(sockets.length, 5, 'a closed socket is replaced immediately, just once');
+        assert.equal(sockets.length, 4, 'a closed socket is replaced immediately, just once');
+        assert.equal(lost, 1);
+        sockets.at(-1).onopen();
+        sockets.at(-1).onclose({code: 4001});
+        assert.match(network.diagnostics(), /4001.*heartbeat/i);
+        for (let i = 0; i < 20; i++) listeners.visibilitychange();
+        assert.ok(network.diagnostics().split("\n").length <= 12);
         console.log("reloaded-once");
         process.exit(0);
         JS);
@@ -2713,6 +2746,25 @@ final class WebModeTest extends TestCase
         const apk = renderMarkdown("[Download](/tmp/out/app_1.0+42_arm64.apk)");
         assert.match(apk, /class="file-link" href="\/api\/file\?path=%2Ftmp%2Fout%2Fapp_1\.0%2B42_arm64\.apk"/);
         assert.match(apk, /class="file-card"[^>]*data-kind="archive"/);
+        // A Home Screen app and a new browser tab need not share a login. Both the link and
+        // its card must use the browser's download, including Markdown's non-image fallback.
+        for (const [markup, name] of [
+          [apk, "app_1.0+42_arm64.apk"],
+          [renderMarkdown("![build](file:///tmp/a%22b%26c.zip)"), "a&quot;b&amp;c.zip"],
+          [renderMarkdown("[other](/tmp/out.bin)"), "out.bin"],
+        ]) {
+          const anchors = markup.match(/<a [^>]*>/g);
+          assert.equal(anchors.length, 2);
+          for (const a of anchors) {
+            assert.ok(a.includes(` download="${name}"`), a);
+            assert.doesNotMatch(a, / target=/);
+          }
+        }
+        const previews = renderMarkdown("[photo](/tmp/a.png) [text](/tmp/a.txt) [source](/tmp/a.php) [doc](/tmp/a.pdf) [video](/tmp/a.mp4) [audio](/tmp/a.mp3) [site](https://example.org/a.apk)");
+        assert.doesNotMatch(previews, / download=/);
+        for (const a of previews.match(/<a [^>]*>/g)) {
+          assert.match(a, /target="_blank" rel="noopener noreferrer"/, "previews and external links keep their tab behavior");
+        }
 
         // `![alt](target)`: a local image is a picture in the text, opening in the lightbox, and
         // gets no card; a local file that is not an image is its link and card; a web image is a

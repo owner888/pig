@@ -71,13 +71,21 @@ export class SharedNetwork {
     this.wakeTimer = null;
     this.wasHidden = document.visibilityState !== "visible";
     this.waking = false;
+    this.events = [];
+    this.checkingOffline = false;
     window.addEventListener("offline", () => {
-      this.dropSocket();
-      this.scheduleReconnect();
+      // A network change is a hint, not proof that the browser lost this socket.
+      // Pause input, but leave the tabs and their pending replies attached.
+      this.note("ws_offline");
+      if (!this.canSendInput()) return;
+      this.checkingOffline = true;
+      this.cancelWakeTimer();
+      this.resume();
     });
     window.addEventListener("online", () => this.resume());
     window.addEventListener("pageshow", event => { if (event.persisted) this.resume(); });
     document.addEventListener("visibilitychange", () => {
+      this.note(document.visibilityState === "visible" ? "ws_visible" : "ws_hidden");
       if (document.visibilityState === "visible") this.resume();
       else {
         this.wasHidden = true;
@@ -92,6 +100,7 @@ export class SharedNetwork {
       this.lastTick = now;
       if (!this.ws || now < this.probeAt) return;
       if (!this.isOpen() || this.pendingProbes) {
+        this.note(this.pendingProbes ? "ws_heartbeat_timeout" : "ws_connect_timeout");
         this.dropSocket();
         this.scheduleReconnect();
         return;
@@ -121,10 +130,23 @@ export class SharedNetwork {
       this.wakeTimer = null;
       if (this.closed || document.visibilityState !== "visible") return;
       if (sleptBetween(this.lastTick, Date.now())) return this.resume();
+      this.note("ws_wake_timeout");
       this.dropSocket();
       this.connect();
     }, WAKE_TIMEOUT);
     this.probe();
+  }
+
+  // Page-local /doctor history. Never keep frames, close reasons, URLs or session ids.
+  note(key, code = null) {
+    this.events.push({ at: Date.now(), key, code });
+    if (this.events.length > 12) this.events.shift();
+  }
+
+  diagnostics() {
+    return this.events.map(({ at, key, code }) =>
+      `${new Date(at).toTimeString().slice(0, 8)}  ${t(key, { code })}`
+    ).join("\n");
   }
 
   cancelWakeTimer() {
@@ -218,7 +240,10 @@ export class SharedNetwork {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.ws) this.dropSocket();
+    if (this.ws) {
+      this.note("ws_not_open");
+      this.dropSocket();
+    }
     this.showConnecting();
     const protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${protocol}//${location.host}/ws`);
@@ -228,6 +253,8 @@ export class SharedNetwork {
     this.probeAt = Date.now() + SLEPT_AFTER;
 
     ws.onopen = () => {
+      this.note("ws_open");
+      this.checkingOffline = false;
       this.probeAt = Date.now() + PROBE_INTERVAL;
       this.everOpened = true;
       this.failedTries = 0;
@@ -264,7 +291,11 @@ export class SharedNetwork {
       if (m.type === "probe_ack") {
         if (this.pendingProbes) this.pendingProbes--;
         if (this.pendingProbes) return;
-        this.cancelWakeTimer();
+        if (this.wakeTimer !== null) {
+          this.note("ws_reused");
+          this.checkingOffline = false;
+          this.cancelWakeTimer();
+        }
         if (this.waking) {
           this.waking = false;
           if (document.visibilityState === "visible") this.getActiveTab()?.catchUpNow();
@@ -308,17 +339,21 @@ export class SharedNetwork {
       this.connectionLost();
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
+      this.note(event.code === 4001 ? "ws_server_timeout" : "ws_close", event.code);
       this.ws = null;
       onLost();
       this.scheduleReconnect();
     };
 
-    ws.onerror = () => onLost();
+    ws.onerror = () => {
+      this.note("ws_error");
+      onLost();
+    };
   }
 
   reconnectNow() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (!this.isOpen()) {
       if (this.reconnectTimer) {
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = null;
@@ -345,10 +380,15 @@ export class SharedNetwork {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
+  canSendInput() {
+    return this.isOpen() && !this.checkingOffline;
+  }
+
   send(obj) {
-    if (this.isOpen()) {
-      this.ws.send(JSON.stringify(obj));
-    }
+    // Control frames and session binding still go through during the check. Never
+    // buffer keystrokes (including the touch bar's direct terminal_input) for replay.
+    if (this.checkingOffline && obj.type === "terminal_input") return;
+    if (this.isOpen()) this.ws.send(JSON.stringify(obj));
   }
 }
 

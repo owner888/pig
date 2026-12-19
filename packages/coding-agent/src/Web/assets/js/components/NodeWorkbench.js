@@ -1,5 +1,6 @@
 import { clientId, network } from "../network.js";
 import { autoFocus, escapeHtml } from "../utils.js";
+import { attachSelectSheet } from "./SelectSheet.js";
 import { t, applyI18n } from "../i18n.js";
 import { terminalTheme } from "../theme.js";
 import { loadXterm } from "../xterm-loader.js";
@@ -914,6 +915,7 @@ export class NodeWorkbench {
     document.body.appendChild(modal);
 
     const authSelect = modal.querySelector("#f-auth");
+    attachSelectSheet(authSelect, { title: t("node_auth") });
     const keyRow = modal.querySelector("#f-key-row");
     const secretLabel = modal.querySelector("#f-secret-label");
 

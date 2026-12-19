@@ -70,6 +70,15 @@ export function fileUrl(path) {
   return `/api/file?path=${encodeURIComponent(path)}`;
 }
 
+/** A new tab can leave a Home Screen app's login behind. Let the browser stream downloads
+ * from this page's authenticated URL; only previews need a tab when opened separately. */
+export function fileLinkAttrs(path, kind) {
+  const action = ["image", "text", "code", "pdf", "audio", "video"].includes(kind)
+    ? 'target="_blank" rel="noopener noreferrer"'
+    : `download="${escapeHtml(path.split("/").pop())}"`;
+  return `href="${escapeHtml(fileUrl(path))}" ${action} data-kind="${kind}" data-path="${escapeHtml(path)}"`;
+}
+
 /** The last segment of a path, and the two folders above it, for a card's second line. */
 function placeOf(path) {
   const parts = path.split("/").filter(Boolean);
@@ -91,10 +100,9 @@ export function fileCardsHtml(paths) {
     const name = path.split("/").pop() || path;
     const kind = linkKindOf(name);
     const { glyph } = fileKindOf(name);
-    const url = escapeHtml(fileUrl(path));
-    const attrs = `class="file-card" href="${url}" target="_blank" rel="noopener noreferrer" data-kind="${kind}" data-path="${escapeHtml(path)}" title="${escapeHtml(path)}"`;
+    const attrs = `class="file-card" ${fileLinkAttrs(path, kind)} title="${escapeHtml(path)}"`;
     return kind === "image"
-      ? `<a ${attrs}><img class="msg-image-thumb" src="${url}" alt="${escapeHtml(name)}" loading="lazy"></a>`
+      ? `<a ${attrs}><img class="msg-image-thumb" src="${escapeHtml(fileUrl(path))}" alt="${escapeHtml(name)}" loading="lazy"></a>`
       : `<a ${attrs}>${fileTileHtml({ name, kind, glyph, meta: placeOf(path) })}</a>`;
   });
   return `<div class="msg-files-grid file-cards">${cards.join("")}</div>`;

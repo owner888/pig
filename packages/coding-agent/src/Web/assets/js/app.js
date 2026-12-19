@@ -26,13 +26,14 @@ import { restoreTerminals } from "./terminal-session.js";
 import { createScheduledPages, watchScheduledTasks, scheduleConfirmCard, SCHEDULE_ICONS } from "./components/ScheduledTasks.js";
 import { openCwdPicker, folderName } from "./components/CwdPicker.js";
 import { Workspace } from "./components/Workspace.js";
+import { attachSelectSheet } from "./components/SelectSheet.js";
 
     const chatArea = document.getElementById("chat-area");
     const promptInput = document.getElementById("prompt-input");
     const sendBtn = document.getElementById("send-btn");
     const stopBtn = document.getElementById("stop-btn");
     const attachBtn = document.getElementById("attach-btn");
-    const fileInput = document.getElementById("file-input");
+    const attachMenu = document.getElementById("attach-menu");
     const pendingImagesBar = document.getElementById("pending-images");
     const toggleSidebar = document.getElementById("toggle-sidebar");
     const sidebar = document.getElementById("sidebar");
@@ -717,9 +718,7 @@ import { Workspace } from "./components/Workspace.js";
     // whatever is selected. The <select> stays as the source of truth (its options, its value,
     // its "change" event) so the three cascading handlers below do not know the difference.
     //
-    // Touch devices keep the native picker — iOS's bottom wheel is the better control there, and
-    // a hover-driven menu is the wrong shape for a thumb.
-    const isTouchDevice = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    // Use the same touch sheet inside dialogs as under the prompt.
     let openDropdown = null;
 
     function closeDropdown() {
@@ -731,8 +730,8 @@ import { Workspace } from "./components/Workspace.js";
 
     // `floating`: the menu opens below the select at a fixed position, for a select inside a
     // dialog, whose scrolling body would otherwise clip a menu hung off the select.
-    function enhanceSelect(select, { floating = false } = {}) {
-      if (isTouchDevice) return;
+    function enhanceSelect(select, { floating = false, ...sheet } = {}) {
+      if (attachSelectSheet(select, sheet)) return;
 
       const wrap = document.createElement("div");
       wrap.className = "select-wrap";
@@ -847,8 +846,8 @@ import { Workspace } from "./components/Workspace.js";
       if (openDropdown?.menu.classList.contains("floating") && !openDropdown.menu.contains(e.target)) closeDropdown();
     }, true);
 
-    enhanceSelect(providerSelect);
-    enhanceSelect(modelSelect);
+    enhanceSelect(providerSelect, { search: "search_provider", refresh: refreshCachedAgentModels });
+    enhanceSelect(modelSelect, { search: "search_model", refresh: refreshCachedAgentModels });
     enhanceSelect(thinkingSelect);
     enhanceSelect(serviceTierSelect);
 
@@ -1094,15 +1093,39 @@ import { Workspace } from "./components/Workspace.js";
 
     sendBtn.addEventListener("click", () => submitMessage());
     stopBtn.addEventListener("click", abortTurn);
-    attachBtn.addEventListener("click", () => fileInput.click());
     newSessionBtn.addEventListener("click", () => startNewSession());
     newCustomSessionBtn.addEventListener("click", () => openCustomSessionDialog());
     searchSessionsBtn.addEventListener("click", () => openSessionSearch());
 
-    // File input attachment
-    fileInput.addEventListener("change", (e) => {
-      handleFiles(e.target.files);
-      fileInput.value = "";
+    // Separate capture inputs: a mixed accept list can open a still camera with no video mode.
+    function showAttachments(show) {
+      attachBtn.setAttribute("aria-expanded", String(show));
+      attachMenu.classList.toggle("show", show);
+      if (!show) attachMenu.querySelector("details").open = false;
+    }
+    attachBtn.addEventListener("click", () => showAttachments(!attachMenu.classList.contains("show")));
+    for (const button of attachMenu.querySelectorAll("[data-picker]")) {
+      const input = document.getElementById(button.dataset.picker);
+      button.addEventListener("click", () => {
+        showAttachments(false);
+        attachBtn.focus({ preventScroll: true });
+        input.click(); // keep the original user gesture for mobile browsers
+      });
+      input.addEventListener("change", () => {
+        handleFiles(input.files);
+        input.value = ""; // allow selecting the same file again
+      });
+    }
+    for (const event of ["pointerdown", "focusin"]) {
+      document.addEventListener(event, (e) => {
+        if (attachMenu.classList.contains("show") && !attachBtn.parentElement.contains(e.target)) showAttachments(false);
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !attachMenu.classList.contains("show")) return;
+      e.preventDefault();
+      showAttachments(false);
+      attachBtn.focus({ preventScroll: true });
     });
 
     // Generated markup has no inline scripts. Catch copy before a tool header toggles.
@@ -1375,6 +1398,7 @@ import { Workspace } from "./components/Workspace.js";
       // The paperclip is busy while this tab is uploading, whichever tab started first.
       const busy = uploadingFiles.length > 0;
       if (attachBtn.disabled !== busy) {
+        if (busy) showAttachments(false);
         attachBtn.disabled = busy;
         attachBtn.classList?.toggle("uploading", busy);
         if (busy) attachBtn.innerHTML = `<span class="upload-spinner"></span>`;
@@ -2189,7 +2213,7 @@ import { Workspace } from "./components/Workspace.js";
         `,
         confirmText: t("custom_session_start"),
         cancelText: t("cancel"),
-        onOpen: (modalEl) => enhanceSelect(modalEl.querySelector("#custom-session-mode"), { floating: true }),
+        onOpen: (modalEl) => enhanceSelect(modalEl.querySelector("#custom-session-mode"), { floating: true, title: t("session_mode") }),
         onConfirm: async (modalEl) => {
           const incognito = modalEl.querySelector("#custom-session-mode").value === "private";
           const boxes = (group) => [...modalEl.querySelectorAll(`input[data-group="${group}"]`)];
@@ -2241,6 +2265,7 @@ import { Workspace } from "./components/Workspace.js";
       const text = [...filesToSend.map((f) => f.path), typed].filter((line) => line !== "").join("\n");
 
       if (!text && imgsToSend.length === 0) return;
+      if (network.checkingOffline && text !== "/doctor") return;
 
       promptInput.value = "";
       promptInput.style.height = "38px";
@@ -2284,20 +2309,25 @@ import { Workspace } from "./components/Workspace.js";
 
       if (text === "/doctor") {
         appendUserMessage(text);
-        try {
-          const data = await active.rpc({ type: "doctor" });
-          const card = document.createElement("div");
-          card.className = "tool-card";
-          card.innerHTML = `
-            <div class="tool-header">
-              <span class="tool-header-title">pig doctor</span>
-              <span class="tool-header-status">${escapeHtml(t("doctor_status"))}</span>
-            </div>
-            <div class="tool-body"><pre><code>${escapeHtml(data.plain || "")}</code></pre></div>
-          `;
-          chatScroll.appendChild(card);
-        } catch (err) { appendErrorMessage(err.message); }
+        // The page can diagnose its own connection even when the child is unreachable.
+        const card = document.createElement("div");
+        card.className = "tool-card";
+        card.innerHTML = `
+          <div class="tool-header">
+            <span class="tool-header-title">pig doctor</span>
+            <span class="tool-header-status">${escapeHtml(t("doctor_status"))}</span>
+          </div>
+          <div class="tool-body expanded"><pre><code></code></pre></div>
+        `;
+        const output = card.querySelector("code");
+        output.textContent = `WebSocket\n${network.diagnostics()}`;
+        chatScroll.appendChild(card);
         scrollToBottomIfNeeded();
+        if (!tab.bound || !network.canSendInput()) return;
+        try {
+          const data = await tab.rpc({ type: "doctor" });
+          if (data?.plain) output.textContent += `\n\n${data.plain}`;
+        } catch (err) { output.textContent += `\n\n${err.message}`; }
         return;
       }
 
@@ -2611,7 +2641,7 @@ import { Workspace } from "./components/Workspace.js";
     function replyTo(tab) {
       // Not `tab.rpc()`: that puts an id of its own on the command, and the answer's id is the question's.
       return (reply) => {
-        if (!tab?.bound || !network.isOpen()) return false;
+        if (!tab?.bound || !network.canSendInput()) return false;
         network.send({ type: "rpc_command", tabId: tab.id, command: { type: "extension_ui_response", ...reply } });
         return true;
       };
@@ -2661,7 +2691,7 @@ import { Workspace } from "./components/Workspace.js";
         el.remove();
       };
       const answered = (answer) => {
-        if (!isTopModal(el) || !network.isOpen()) return;
+        if (!isTopModal(el) || !network.canSendInput()) return;
         if (send({ id: req.id, ...answer }) !== false) close();
       };
       const cancel = () => answered(req.method === "confirm" ? { confirmed: false } : { cancelled: true });
@@ -2988,7 +3018,7 @@ import { Workspace } from "./components/Workspace.js";
             }
           };
 
-          enhanceSelect(select, { floating: true });
+          enhanceSelect(select, { floating: true, title: t("provider"), search: "search_provider" });
           select.addEventListener("change", () => { say(""); showHint(); });
           modalEl._keys = { select, input, say, render };
           render();
@@ -3075,6 +3105,7 @@ import { Workspace } from "./components/Workspace.js";
         confirmText: t("accounts_add"),
         cancelText: t("close"),
         onOpen: (modalEl) => {
+          attachSelectSheet(modalEl.querySelector("#account-runtime"), { title: t("account_runtime") });
           const error = modalEl.querySelector("#account-error");
           const list = modalEl.querySelector("#account-list");
           const say = (text) => { error.hidden = !text; error.textContent = text || ""; };
@@ -3097,7 +3128,9 @@ import { Workspace } from "./components/Workspace.js";
                 <select class="select-pill">${runtimeOptions(a.runtime)}</select>
                 <label style="display:flex; align-items:center; gap:4px; font-size:var(--text-sm);"><input type="checkbox"${a.admin ? " checked" : ""}> ${escapeHtml(t("account_admin"))}</label>
               `;
-              row.querySelector("select").addEventListener("change", (e) => change("/api/accounts/update", { name: a.name, runtime: e.target.value }));
+              const runtime = row.querySelector("select");
+              attachSelectSheet(runtime, { title: `${t("account_runtime")} · ${a.name}` });
+              runtime.addEventListener("change", (e) => change("/api/accounts/update", { name: a.name, runtime: e.target.value }));
               row.querySelector("input[type=checkbox]").addEventListener("change", (e) => change("/api/accounts/update", { name: a.name, admin: e.target.checked }));
 
               const reset = document.createElement("button");

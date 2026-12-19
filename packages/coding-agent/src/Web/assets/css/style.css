@@ -2769,8 +2769,66 @@
     .select-pill:hover { border-color: var(--color-text-secondary); }
     .select-pill:focus { border-color: var(--color-primary); box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-primary) 20%, transparent); }
 
-    /* Custom dropdown menu (desktop): anchored flush above the pill, never floating mid-screen.
-       On touch devices the native <select> picker is kept — see enhanceSelect(). */
+    /* Touch: the same select supplies the pill's text; the button opens a bottom sheet. */
+    .touch-select select { pointer-events: none; min-width: 0; }
+    .touch-select .sf-input { width: 100%; }
+    .touch-select button {
+      position: absolute;
+      inset: 0;
+      background: transparent;
+      border: none;
+      border-radius: var(--radius-md);
+    }
+    .touch-select select:disabled + button { display: none; }
+    .touch-select button:focus-visible { outline: 1px solid var(--color-primary); }
+    .choice-sheet { align-items: flex-end; padding: 0; }
+    .choice-sheet .modal {
+      max-height: 85%;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    }
+    .choice-sheet .modal-header { flex-shrink: 0; padding: var(--space-1) var(--space-4); }
+    .choice-sheet .modal-close {
+      display: grid;
+      place-items: center;
+      width: calc(var(--control-lg) + var(--space-2));
+      height: calc(var(--control-lg) + var(--space-2));
+      margin-right: calc(-1 * var(--space-3));
+      font-size: var(--text-xl);
+    }
+    .choice-sheet .modal-body {
+      display: flex;
+      flex-direction: column;
+      flex: 0 1 auto;
+      overflow: hidden;
+      padding: var(--space-2);
+    }
+    .choice-sheet .modal-input {
+      flex-shrink: 0;
+      width: auto;
+      margin: 0 var(--space-2) var(--space-2);
+    }
+    .choice-list {
+      position: relative;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .choice-list .dropdown-item {
+      width: 100%;
+      min-height: calc(var(--control-lg) + var(--space-2));
+      padding: var(--space-2) var(--space-3);
+      background: transparent;
+      border: none;
+      font: var(--text-touch) var(--font-sans);
+      text-align: start;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .choice-list .dropdown-item:disabled { opacity: 0.4; }
+    .choice-list .dropdown-item.selected { background: color-mix(in srgb, var(--color-primary) 12%, transparent); }
+    .choice-empty { padding: var(--space-4); text-align: center; color: var(--color-dim); }
+
+    /* Desktop: anchor the dropdown flush above the pill. */
     .select-wrap {
       position: relative;
       display: flex;
@@ -2925,6 +2983,35 @@
       flex-shrink: 0;
       box-sizing: border-box;
     }
+    .attach-picker { position: relative; flex-shrink: 0; }
+    #attach-menu {
+      left: auto;
+      right: 0;
+      width: max-content;
+      max-width: min(70vw, 20rem);
+      max-height: min(50dvh, 20rem);
+    }
+    #attach-menu .dropdown-item {
+      justify-content: flex-start;
+      gap: var(--space-3);
+      width: 100%;
+      min-height: calc(var(--control-lg) + var(--space-2));
+      padding: var(--space-2) var(--space-3);
+      border: 0;
+      background: transparent;
+      font: var(--text-base) var(--font-sans);
+      white-space: normal;
+      text-align: start;
+    }
+    #attach-menu .dropdown-item:is(:hover, :focus-visible) { background: var(--color-hover); }
+    #attach-menu summary::-webkit-details-marker { display: none; }
+    #attach-menu summary::after { content: "›"; margin-left: auto; }
+    #attach-menu details[open] summary::after { transform: rotate(90deg); }
+    #attach-menu .dropdown-item > [aria-hidden] { width: var(--icon-md); flex-shrink: 0; text-align: center; }
+    #attach-menu details > button.dropdown-item { padding-inline-start: calc(2 * var(--space-3) + var(--icon-md)); }
+    @media not all and (any-pointer: coarse) {
+      #attach-menu details { display: none; }
+    }
     .btn-attach {
       background: var(--color-surface);
       border-color: var(--color-border);
@@ -3036,7 +3123,7 @@
         width: 100%;
         gap: 4px;
       }
-      .select-wrap { flex: 1; }
+      .selectors-group .select-wrap { flex: 1; }
       .select-pill {
         flex: 1;
         min-width: 0;
@@ -3116,7 +3203,7 @@
 
     /* Node Workbench Window & Modal */
     /* The workbench's own dialogs (node form, fingerprint, SFTP editor) go over the workbench. */
-    .node-workbench-dialog { z-index: 11100; }
+    .node-workbench-dialog, .node-workbench-dialog ~ .choice-sheet { z-index: 11100; }
     .node-workbench-modal {
       position: fixed;
       inset: 0;
