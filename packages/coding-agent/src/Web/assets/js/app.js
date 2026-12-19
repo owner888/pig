@@ -26,6 +26,7 @@ import { restoreTerminals } from "./terminal-session.js";
 import { createScheduledPages, watchScheduledTasks, scheduleConfirmCard, SCHEDULE_ICONS } from "./components/ScheduledTasks.js";
 import { openCwdPicker, folderName } from "./components/CwdPicker.js";
 import { Workspace } from "./components/Workspace.js";
+import { ConversationBrowser, sessionImageUrl } from "./components/ConversationBrowser.js";
 import { attachSelectSheet } from "./components/SelectSheet.js";
 
     const chatArea = document.getElementById("chat-area");
@@ -379,6 +380,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         }
         this.render(() => onEvent(evt));
         if (evt.type === "message_end") this.messageAdded();
+        if (evt.type === "message_end" || evt.type === "agent_end" || evt.type === "compaction_end") workspace?.browser.update(this);
       }
 
       /** Stop drawing until the tab is seen: what is on its page is from before, and is replaced then. */
@@ -497,6 +499,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             // (an extension's `newSession()`/`switchSession()` replaces it in place): the history
             // starts over, and `loadMessages()` fills it from the new conversation.
             if (this.state && this.state.sessionId !== s.sessionId) {
+              this.directory = null;
               this.promptHistory = [];
               this.historyIndex = -1;
               this.historyDraft = null;
@@ -573,7 +576,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             this.stale = false;
             this.liveMessages = 0;
             const token = this.remoteToken = {};
-            const d = await this.rpc({ type: "get_messages", limit: FIRST_LOAD, ...imageRefs(this) });
+            const d = await this.rpc({ type: "get_messages", history: true, limit: FIRST_LOAD, ...imageRefs(this) });
             if (this === active) pigReachable();
             if (this.remoteToken !== token) return;
             this.cancelText();
@@ -614,6 +617,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             }
             // Drawing the conversation cleared the chat, so the private session's notice goes back on
             // top of it each time.
+            workspace?.browser.update(this, true);
             if (this.incognito) this.render(() => prependIncognitoNotice());
             this.showStoppedMidRun();
             if (this.remoteStart > 0 && nearTop(this)) fetchOlder(this);
@@ -1135,7 +1139,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       event.stopPropagation();
       if (target.matches(".code-copy-btn")) copyCode(target);
       else if (target.matches(".quote-copy-btn")) copyQuote(target);
-      else if (target.matches("img")) openImageLightbox(target.src);
+      else if (target.matches("img")) workspace.browser.open(active, target, target.src);
       else if (target.hasAttribute("data-copy-command")) window.copyToolCommand(target);
       else window.copyToolOutput(target);
     }, true);
@@ -1149,7 +1153,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       const { kind, path } = link.dataset;
       if (kind === "image") {
         e.preventDefault();
-        openImageLightbox(link.href);
+        workspace.browser.open(active, link, link.href);
       } else if (kind === "text" || kind === "code") {
         e.preventDefault();
         openFileViewer({ name: path.split("/").pop(), path, kind });
@@ -1584,7 +1588,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           imgEl.src = `/api/file?path=${encodeURIComponent(imgPath)}`;
           imgEl.className = "msg-image-thumb";
           imgEl.title = t("clipboard_image", { path: imgPath });
-          imgEl.addEventListener("click", () => openImageLightbox(imgEl.src));
+          imgEl.addEventListener("click", () => workspace.browser.open(tab, imgEl, imgEl.src));
           grid.appendChild(imgEl);
           block.appendChild(grid);
         }
@@ -1600,7 +1604,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           imgEl.src = src;
           imgEl.className = "msg-image-thumb";
           imgEl.title = t("open_full_image");
-          imgEl.addEventListener("click", () => openImageLightbox(src));
+          imgEl.addEventListener("click", () => workspace.browser.open(tab, imgEl, imgEl.src));
           grid.appendChild(imgEl);
         }
         block.appendChild(grid);
@@ -1818,6 +1822,13 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         currentAssistantText = "";
       } else if (evt.type === "message_end") {
         const message = evt.message;
+        if (Number.isInteger(message?.historyIndex)) {
+          let target;
+          if (message.role === "user") target = [...chatScroll.querySelectorAll(".msg-user:not([data-history])")].at(-1);
+          if (message.role === "assistant") target = currentAssistantBlock;
+          if (message.role === "toolResult") target = toolCardFor(message.toolCallId);
+          if (target) target.dataset.history = message.historyIndex;
+        }
         // Ended with nothing more to draw since a reconnect took it off the page: back on it.
         if (message?.role === "assistant" && currentAssistantBlock && !currentAssistantBlock.isConnected) ensureAssistantBlock();
         if (message?.role === "assistant" && message.stopReason === "error" && tab) {
@@ -1828,7 +1839,11 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         }
         if (message?.role === "custom") {
           // A display record can carry the session's new name and end of an external turn.
+          const last = chatScroll.lastElementChild;
           appendHookMessage(message);
+          if (last !== chatScroll.lastElementChild && Number.isInteger(message.historyIndex)) {
+            chatScroll.lastElementChild.dataset.history = message.historyIndex;
+          }
           tab?.refreshState();
         }
         if (message?.role === "compactionSummary" || message?.role === "branchSummary") appendSummaryMessage(message);
@@ -4523,7 +4538,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         img.className = "msg-image-thumb";
         img.loading = "lazy";
         img.src = image.url || `data:${image.mimeType};base64,${image.data}`;
-        img.addEventListener("click", () => openImageLightbox(img.src));
+        img.addEventListener("click", () => workspace.browser.open(active, img, img.src));
         block.appendChild(img);
       }
       chatScroll.appendChild(block);
@@ -4534,6 +4549,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     function drawMessages(msgs) {
       const tab = T();
       for (const m of msgs) {
+        const previous = chatScroll.lastElementChild;
         if (m.role === "user") {
           let text = "";
           let images = [];
@@ -4589,6 +4605,13 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             isError: !!m.cancelled || (typeof m.exitCode === "number" && m.exitCode !== 0),
           });
           chatScroll.appendChild(card.element);
+        }
+        if (Number.isInteger(m.historyIndex)) {
+          const card = m.role === "toolResult" ? toolCardFor(m.toolCallId) : null;
+          if (card) card.dataset.history = m.historyIndex;
+          for (let node = chatScroll.lastElementChild; node && node !== previous; node = node.previousElementSibling) {
+            node.dataset.history = m.historyIndex;
+          }
         }
       }
     }
@@ -4661,7 +4684,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
         const cut = tab ? cutBefore(msgs, msgs.length, FIRST_DRAW) : 0;
         const page = cut > 0 ? msgs.slice(cut) : msgs;
-        if (tab) tab.renderTarget = chatScroll; // Suppress per-message scrollHeight reads until the page is complete.
+        if (tab) {
+          tab.mountedStart = page[0]?.historyIndex;
+          tab.renderTarget = chatScroll; // Suppress per-message scrollHeight reads until the page is complete.
+        }
         try { drawMessages(page); } finally { if (tab) tab.renderTarget = null; }
         chatScroll.scrollTop = chatScroll.scrollHeight;
         if (tab) tab.lastScrollTop = chatScroll.scrollTop;
@@ -4701,6 +4727,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           tab.renderTarget = fragment;
           try { drawMessages(older.msgs.slice(start, older.end)); } finally { tab.renderTarget = null; }
         });
+        tab.mountedStart = older.msgs[start].historyIndex;
         scroller.prepend(fragment);
         scroller.scrollTop = tab.userScrolledUp ? scroller.scrollHeight - fromBottom : scroller.scrollHeight;
         tab.lastScrollTop = scroller.scrollTop;
@@ -4731,7 +4758,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         if (Array.isArray(node)) { node.forEach(walk); return; }
         if (!node || typeof node !== "object") return;
         if (node.type === "image" && node.ref && !node.data) {
-          node.url = `/api/session-image?${new URLSearchParams({ cwd: tab.cwd, file: tab.sessionFile, ref: node.ref })}`;
+          node.url = sessionImageUrl(tab, node.ref);
           return;
         }
         Object.values(node).forEach(walk);
@@ -4750,7 +4777,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       tab.fetchingOlder = true;
       const token = tab.remoteToken;
       try {
-        const d = await tab.rpc({ type: "get_messages", limit: FETCH_MORE, before: tab.remoteStart, ...imageRefs(tab) });
+        const d = await tab.rpc({ type: "get_messages", history: true, limit: FETCH_MORE, before: tab.remoteStart, ...imageRefs(tab) });
         if (tab.remoteToken !== token || tab.closed) return;
         const msgs = withImageUrls(tab, d.messages || []);
         tab.remoteStart = Number.isInteger(d.start) ? d.start : 0;
@@ -4765,6 +4792,64 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       }
     }
 
+    // Jump straight to the requested history page. A marker bridges the unread interval
+    // instead of fetching and building thousands of tool cards to reach an old prompt.
+    async function jumpToMessage(tab, at) {
+      if (tab !== active || tab.closed) return;
+      const token = tab.remoteToken;
+      const root = tab.scroller;
+      const find = () => root.querySelector(`[data-history="${at}"]`);
+      let target = find();
+      if (!target) {
+        const gaps = () => [...root.querySelectorAll(".history-gap")];
+        const gapAt = () => gaps().find(g => at >= +g.dataset.from && at < +g.dataset.end);
+        const end = +(gapAt()?.dataset.end ?? tab.mountedStart);
+        if (!(at < end)) throw new Error(t("ws_missing"));
+        const before = Math.min(at + FIRST_DRAW, end);
+        const d = await tab.rpc({ type: "get_messages", history: true, limit: FIRST_DRAW, before, ...imageRefs(tab) });
+        if (tab.closed || tab !== active || tab.remoteToken !== token) return;
+        if (find()) return jumpToMessage(tab, at);
+        const gap = gapAt();
+        const upper = +(gap?.dataset.end ?? tab.mountedStart);
+        if (at >= upper) throw new Error(t("ws_missing"));
+        const first = Math.max(d.start, +(gap?.dataset.from ?? 0));
+        const last = Math.min(before, upper);
+        const page = d.messages.filter(m => m.historyIndex >= first && m.historyIndex < last);
+        const fragment = document.createDocumentFragment();
+        tab.render(() => {
+          tab.renderTarget = fragment;
+          try { drawMessages(withImageUrls(tab, page)); } finally { tab.renderTarget = null; }
+        });
+        target = fragment.querySelector(`[data-history="${at}"]`);
+        if (!target) throw new Error(t("ws_missing"));
+        const bridge = (from, end) => {
+          const button = document.createElement("button");
+          button.className = "workspace-tab history-gap";
+          button.dataset.from = from;
+          button.dataset.end = end;
+          button.textContent = t("ws_more");
+          button.onclick = () => workspace.browser.locate(tab, from);
+          return button;
+        };
+        if (last < upper) fragment.append(bridge(last, upper));
+        if (gap) {
+          if (first > +gap.dataset.from) fragment.prepend(bridge(+gap.dataset.from, first));
+          gap.replaceWith(fragment);
+        } else {
+          tab.remoteToken = {};
+          tab.olderMessages = null;
+          tab.mountedStart = tab.remoteStart = first;
+          root.prepend(fragment);
+        }
+      }
+      tab.userScrolledUp = true;
+      const rect = target.getBoundingClientRect();
+      root.scrollTop += rect.top - root.getBoundingClientRect().top - Math.max(0, (root.clientHeight - rect.height) / 2);
+      tab.lastScrollTop = root.scrollTop;
+      target.animate([{ backgroundColor: "var(--color-hover)", outline: "2px solid var(--color-primary)" },
+        { backgroundColor: "transparent", outline: "2px solid transparent" }], { duration: 1600 });
+    }
+
     // ---- boot ------------------------------------------------------------------------------
     //
     // The tabs this browser had open come back from localStorage; the one that was active
@@ -4775,7 +4860,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     async function boot() {
       applyI18n();
       sidebarFollowsWidth();
-      workspace = new Workspace();
+      workspace = new Workspace(new ConversationBrowser(jumpToMessage, showStatusBanner));
       loadExtensionLocales();
       loadModels();
       network.connect();
@@ -4904,6 +4989,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
     });
 
-    onLocaleChanged(() => { refreshSidebar(); loadPanels(); });
+    onLocaleChanged(() => { refreshSidebar(); loadPanels(); workspace?.render(active); });
     boot();
 

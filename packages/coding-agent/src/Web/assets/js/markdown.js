@@ -123,12 +123,24 @@ function parseTable(lines) {
   return html;
 }
 
-export function renderMarkdown(rawMd) {
+/** Use the same code fences, escaping and local-only rules for the gallery as for chat. */
+export function markdownPictures(text) {
+  if (!text.includes("](")) return [];
+  const paths = new Set();
+  renderMarkdown(text, paths);
+  return [...paths];
+}
+
+export function renderMarkdown(rawMd, pictures = null) {
   if (!rawMd) return "";
   linkedFiles = [];
   shownImages = new Set();
   try {
     const html = renderBlocks(rawMd);
+    if (pictures) {
+      for (const path of shownImages) pictures.add(path);
+      for (const path of linkedFiles) if (linkKindOf(path) === "image") pictures.add(path);
+    }
     return html + fileCardsHtml(linkedFiles.filter((path) => !shownImages.has(path)));
   } finally {
     linkedFiles = null;

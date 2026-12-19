@@ -617,9 +617,9 @@ final class RpcClient
      *
      * @return array{mimeType: string, data: string} the data base64, as messages hold it
      */
-    public function getImage(string $ref): array
+    public function getImage(string $ref, bool $thumbnail = false): array
     {
-        $data = $this->send(['type' => 'get_image', 'ref' => $ref]) ?? [];
+        $data = $this->send(['type' => 'get_image', 'ref' => $ref, 'thumbnail' => $thumbnail]) ?? [];
 
         return ['mimeType' => (string) ($data['mimeType'] ?? 'image/png'), 'data' => (string) ($data['data'] ?? '')];
     }

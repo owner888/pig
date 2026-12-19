@@ -85,6 +85,14 @@ use Throwable;
  */
 final class RpcMode
 {
+    private ?ConversationHistory $history = null;
+
+    private function history(): ConversationHistory
+    {
+        $history = $this->history ?? new ConversationHistory($this->session->store());
+        return $this->history = $history->sync($this->session);
+    }
+
     /** How much to take off standard input at a time. */
     private const int CHUNK = 65_536;
 
@@ -553,6 +561,7 @@ final class RpcMode
             'set_session_name' => $this->setSessionName($command),
 
             'get_messages' => $this->messagesPage($command),
+            'get_conversation_index' => $this->history()->index($command),
             'get_image' => $this->image($command),
 
             'get_commands' => ['commands' => $this->session->commandInfos()],
@@ -1672,6 +1681,13 @@ final class RpcMode
         $encoded = RpcEvents::encode($event);
 
         if ($encoded !== null) {
+            if ($this->history !== null && $event instanceof \Pig\Agent\MessageEndEvent && is_array($encoded['message'] ?? null)) {
+                $history = $this->history();
+                $at = count($history->messages) - 1;
+                if ($at >= 0 && $history->messages[$at] === $event->message) {
+                    $encoded['message']['historyIndex'] = $at;
+                }
+            }
             $this->send($encoded);
         }
     }
@@ -1729,13 +1745,14 @@ final class RpcMode
      */
     private function messagesPage(array $command): array
     {
-        $all = $this->session->messages();
+        $history = ($command['history'] ?? false) === true ? $this->history() : null;
+        $all = $history?->messages ?? $this->session->messages();
         $limit = $command['limit'] ?? null;
 
         $refs = ($command['images'] ?? null) === 'refs';
 
         if (!is_int($limit) || $limit <= 0) {
-            return ['messages' => $this->encoded($all, $refs ? 0 : null)];
+            return ['messages' => $this->encoded($all, 0, $refs, $history)];
         }
 
         $total = count($all);
@@ -1758,7 +1775,7 @@ final class RpcMode
         }
 
         return [
-            'messages' => $this->encoded(array_slice($all, $start, $end - $start), $refs ? $start : null),
+            'messages' => $this->encoded(array_slice($all, $start, $end - $start), $start, $refs, $history),
             'total' => $total,
             'start' => $start,
         ];
@@ -1766,7 +1783,7 @@ final class RpcMode
 
     /**
      * pig's `get_image`: one image `get_messages` gave by `ref` (`images: "refs"`), as
-     * `{mimeType, data}`. `ref` is the message's index and the path to the image inside it,
+     * `{mimeType, data}`. `ref` is the message index (or branch key) and the path inside it,
      * dotted — `12.content.3`.
      *
      * @param array<string, mixed> $command
@@ -1777,7 +1794,16 @@ final class RpcMode
         $ref = (string) ($command['ref'] ?? '');
         $parts = explode('.', $ref);
         $index = array_shift($parts);
-        $all = $this->session->messages();
+        if (preg_match('/^h(\d+)-[a-f0-9]+$/D', $index, $match)) {
+            $history = $this->history();
+            if (($history->keys[(int) $match[1]] ?? null) !== $index) {
+                throw new \RuntimeException('Image no longer on this branch.');
+            }
+            $all = $history->messages;
+            $index = $match[1];
+        } else {
+            $all = $this->session->messages();
+        }
 
         if (!ctype_digit((string) $index) || !isset($all[(int) $index])) {
             throw new \RuntimeException("No message for the image {$ref}");
@@ -1793,7 +1819,14 @@ final class RpcMode
             throw new \RuntimeException("No image at {$ref}");
         }
 
-        return ['mimeType' => (string) ($node['mimeType'] ?? 'image/png'), 'data' => $node['data']];
+        $mime = (string) ($node['mimeType'] ?? 'image/png');
+        if (($command['thumbnail'] ?? false) === true) {
+            $bytes = base64_decode($node['data'], true);
+            if ($bytes !== false && ($thumb = \Pig\CodingAgent\Utils\ImageProcess::thumbnail($bytes, $mime)) !== null) {
+                return $thumb;
+            }
+        }
+        return ['mimeType' => $mime, 'data' => $node['data']];
     }
 
     /**
@@ -1829,11 +1862,10 @@ final class RpcMode
 
     /**
      * @param list<mixed> $messages
-     * @param int|null $refsFrom the index of the first of `$messages` in the conversation, to give
-     *        images as refs (`imagesAsRefs()`); null keeps them inline
+     * @param int $from the position of the first message on this page
      * @return list<array<string, mixed>>
      */
-    private function encoded(array $messages, ?int $refsFrom = null): array
+    private function encoded(array $messages, int $from, bool $refs, ?ConversationHistory $history): array
     {
         $out = [];
 
@@ -1841,7 +1873,11 @@ final class RpcMode
             $one = SessionCodec::encode($message);
 
             if ($one !== null) {
-                $out[] = $refsFrom === null ? $one : self::imagesAsRefs($one, (string) ($refsFrom + $i));
+                $at = $from + $i;
+                if ($history !== null) {
+                    $one['historyIndex'] = $at;
+                }
+                $out[] = $refs ? self::imagesAsRefs($one, $history->keys[$at] ?? (string) $at) : $one;
             }
         }
 

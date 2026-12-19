@@ -17,12 +17,13 @@ export function selectedWorkspaceKey(widgets, key) {
 }
 
 /**
- * The web workspace is another view of a tab's existing hook state. Extensions supply text
+ * Built-in history sections sit alongside a tab's hook state. Extensions supply text
  * widgets, never client-side HTML or executable code. Opening/resizing is a browser preference;
  * the current section key is kept on the tab, and the contents are replayed by the session pool.
  */
 export class Workspace {
-  constructor() {
+  constructor(browser) {
+    this.browser = browser;
     this.pane = document.getElementById('workspace-pane');
     this.toggleButton = document.getElementById('workspace-toggle');
     this.closeButton = document.getElementById('workspace-close');
@@ -120,10 +121,11 @@ export class Workspace {
     this.toggleButton.setAttribute('aria-expanded', String(visible));
     this.toggleButton.textContent = visible ? '›' : '‹';
     if (visible) this.applyWidth();
+    this.render(this.tab);
   }
 
   render(tab) {
-    const widgets = tab ? widgetsAt(tab.hook, 'workspace') : [];
+    const widgets = tab ? [...this.browser.sections(tab), ...widgetsAt(tab.hook, 'workspace')] : [];
     const key = selectedWorkspaceKey(widgets, tab?.workspaceKey);
     const same = tab === this.tab && key === this.section;
     const scroll = same ? this.content.scrollTop : 0;
@@ -146,6 +148,7 @@ export class Workspace {
       button.addEventListener('click', () => { tab.workspaceKey = w.key; this.render(tab); });
       this.tabs.appendChild(button);
     }
+    if (this.browser.render(this, tab, key)) return;
     const selected = widgets.find((w) => w.key === key);
     this.content.innerHTML = selected ? selected.lines.map(ansiToHtml).join('\n') : '';
     this.content.scrollTop = scroll;

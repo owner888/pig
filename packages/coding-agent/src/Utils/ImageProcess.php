@@ -515,6 +515,29 @@ final class ImageProcess
         return self::$magick = false;
     }
 
+    /**
+     * A two-density Workspace tile. Never launch a transcoder from the Web event loop or
+     * decode an unbounded raster there. Unsupported inputs keep their existing lazy URL.
+     * @return array{mimeType:string,data:string}|null
+     */
+    public static function thumbnail(string $bytes, string $mime): ?array
+    {
+        if (!self::hasCodec() || !in_array($mime, ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)) {
+            return null;
+        }
+        set_error_handler(static fn (): bool => true);
+        try {
+            $size = getimagesizefromstring($bytes);
+        } finally {
+            restore_error_handler();
+        }
+        if (!$size || $size['mime'] !== $mime || $size[0] * $size[1] > 12_000_000 || max($size[0], $size[1]) <= 256) {
+            return null;
+        }
+        $small = self::resize($bytes, $mime, ['maxWidth' => 256, 'maxHeight' => 256]);
+        return $small === null ? null : ['mimeType' => $small['mimeType'], 'data' => $small['data']];
+    }
+
     private static function hasCodec(): bool
     {
         return self::$codec ?? (function_exists('imagecreatefromstring') && function_exists('imagepng'));

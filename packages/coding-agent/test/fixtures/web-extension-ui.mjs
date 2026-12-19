@@ -26,7 +26,7 @@ assert.equal(workspace.workspaceWidth(320, 1440, 300), 320);
 assert.equal(workspace.workspaceWidth(600, 1280, 300), 480);
 assert.equal(workspace.workspaceWidth(100, 1280, 300), 240);
 // The mirrored right-hand chevron tracks the pane even when a page temporarily hides it.
-const toggle = { pane: {}, backdrop: {}, toggleButton: { setAttribute(k, v) { this[k] = v; } }, wide: { matches: true }, applyWidth() {}, open: true, pageMode: false };
+const toggle = { pane: {}, backdrop: {}, toggleButton: { setAttribute(k, v) { this[k] = v; } }, wide: { matches: true }, applyWidth() {}, render() {}, open: true, pageMode: false };
 workspace.Workspace.prototype.sync.call(toggle);
 assert.equal(toggle.toggleButton.textContent, '›');
 assert.equal(toggle.toggleButton['aria-expanded'], 'true');

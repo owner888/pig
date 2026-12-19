@@ -991,9 +991,10 @@ final class HttpServer
                 return;
             }
 
-            Async::spawn(static function () use ($conn, $managed, $ref): void {
+            $thumbnail = ($query['thumb'] ?? null) === '1';
+            Async::spawn(static function () use ($conn, $managed, $ref, $thumbnail): void {
                 try {
-                    $image = $managed->client->getImage($ref);
+                    $image = $managed->client->getImage($ref, $thumbnail);
                     $bytes = base64_decode($image['data'], true);
                 } catch (Throwable $e) {
                     $conn->sendResponse(404, ['Content-Type' => 'text/plain'], $e->getMessage());
@@ -1189,7 +1190,7 @@ final class HttpServer
                     $conn->sendResponse(404, [], '');
                 }
             } else {
-                FileDownload::local($conn, $filePath, $req['headers'], $head);
+                FileDownload::local($conn, $filePath, $req['headers'], $head, ($req['query']['thumb'] ?? null) === '1');
             }
             return;
         }

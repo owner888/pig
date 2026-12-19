@@ -207,6 +207,16 @@ Response:
 
 Messages are `AgentMessage` objects (see [Message Types](/docs/latest/message-types)).
 
+Pig Web uses `history: true` to page through the current saved branch, including messages before compaction. It does not change model context. `limit` and `before` select a page and `historyIndex` is its message position. Set `images: "refs"` to receive references instead of image bytes.
+
+### get_conversation_index
+
+Pig extension. Request `{"type":"get_conversation_index"}` for prompts and image or Markdown link candidates, without embedded images or tool logs. Each row has `at` (the `historyIndex`), `role`, `timestamp`, `text` and `refs`. Pass the returned `next` as `from` along with `cursor` until `next` reaches `total`; reuse that pair for new messages. Replace previous rows if `start` is zero. For a session without a store only the current in-memory context is available.
+
+### get_image
+
+Pass a returned `ref` unchanged. The result contains `mimeType` and base64 `data`. With `thumbnail: true` the child returns a small preview where possible, otherwise the original.
+
 ## Model
 
 ### set_model

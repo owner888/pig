@@ -22,6 +22,20 @@ final class ImageProcessTest extends TestCase
         ImageProcess::$magick = null;
     }
 
+    #[RequiresFunction('imagecreatetruecolor')]
+    public function testWebThumbnailFitsWithoutUpscalingOrRunningAnExternalCodec(): void
+    {
+        $src = self::png(540, 1080);
+        $thumb = ImageProcess::thumbnail($src, 'image/png');
+        $size = TerminalImage::getImageDimensions($thumb['data'], $thumb['mimeType']);
+        $this->assertSame([128, 256], [$size->widthPx, $size->heightPx]);
+        $this->assertNull(ImageProcess::thumbnail(TinyImages::png(), 'image/png'));
+        $this->assertNull(ImageProcess::thumbnail('not a png', 'image/png'));
+        $this->assertNull(ImageProcess::thumbnail($src, 'image/svg+xml'));
+        ImageProcess::$codec = false;
+        $this->assertNull(ImageProcess::thumbnail($src, 'image/png'));
+    }
+
     public function testAnImageInsideTheLimitsGoesThroughAsItIs(): void
     {
         $result = ImageProcess::process(TinyImages::png(), 'image/png');

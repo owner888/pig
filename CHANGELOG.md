@@ -43,6 +43,14 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.97] - 2026-12-19
+
+### Added
+
+- Added searchable **Messages** and a filterable **Images** grid to Web Workspace. Find earlier prompts and pictures on the current saved branch, including those before compaction, without loading every tool result in between.
+- Open a picture from chat or the grid to swipe between images, pinch to zoom around your fingers, download the original or jump to its message. Desktop users can also navigate with the arrow keys.
+- Added `get_conversation_index`, opt-in branch history for `get_messages` and thumbnails for `get_image` so clients can navigate saved conversations without embedding full images in the index.
+
 ## [2.0.96] - 2026-12-19
 
 ### Added

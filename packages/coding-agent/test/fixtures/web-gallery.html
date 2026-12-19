@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../src/Web/assets/css/style.css">
+<output>pending</output>
+<div class="workspace-content"></div>
+<div id="chat"></div>
+<script type="module">
+// Serve packages/coding-agent and open this page in a browser.
+import { ConversationBrowser } from '../../src/Web/assets/js/components/ConversationBrowser.js';
+import { markdownPictures } from '../../src/Web/assets/js/markdown.js';
+const check = (ok, message) => { if (!ok) throw Error(message); };
+const get = selector => document.querySelector(selector);
+const count = selector => document.querySelectorAll(selector).length;
+const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+const output = get('output');
+try {
+  const links = markdownPictures('`![sample](/example.png)` ![remote](https://example.com/a.png) ![photo](/a.png) [again](/a.png)');
+  check(links.length === 1 && links[0] === '/a.png', 'Local displayed files only');
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const rows = [
+    { at: 0, role: 'user', text: 'Before compaction', refs: ['a'] },
+    { at: 1, role: 'toolResult', text: '', refs: ['b', 'c'] },
+    { at: 2, role: 'user', text: '', refs: ['d'] },
+  ].map(row => ({ ...row, timestamp: Date.now() }));
+  let located, calls = 0;
+  const tab = {
+    bound: true, messagesLoaded: true, scroller: get('#chat'),
+    async rpc({ type, from, cursor }) {
+      if (type === 'get_image') return { mimeType: 'image/png', data };
+      check(type === 'get_conversation_index', 'Index without chat history');
+      if (from) check(cursor === `id-${from}`, 'Send previous cursor');
+      calls++;
+      const next = Math.min(rows.length, from + 2);
+      return { start: from, rows: rows.slice(from, next), next, cursor: `id-${next}`, total: rows.length };
+    }
+  };
+  const browser = new ConversationBrowser((source, at) => { located = [source, at]; return Promise.resolve(); }, e => { throw Error(e); });
+  const [messages, images] = browser.sections(tab);
+  let key = messages.key;
+  const workspace = { content: get('.workspace-content'), pane: {}, wide: { matches: true }, tab,
+    render() { browser.render(this, this.tab, key); } };
+  workspace.render();
+  await tick();
+  check(count('.directory-message') === 2 && calls === 2, 'Pages include pure image messages');
+  const search = get('.directory-tools input');
+  search.value = 'BEFORE';
+  search.dispatchEvent(new Event('input'));
+  check(count('.directory-message') === 1, 'Search only user messages');
+  get('.directory-message').click();
+  check(located[0] === tab && located[1] === 0, 'Original message position');
+  rows.push({ at: 3, role: 'user', text: 'new', refs: [], timestamp: Date.now() });
+  browser.update(tab);
+  await tick();
+  check(calls === 3 && get('input') === search && count('.directory-message') === 1, 'Incremental refresh preserves filter');
+  key = images.key;
+  workspace.render();
+  await tick();
+  check(count('.directory-photo') === 4, 'All pictures');
+  get('.directory-photo').click();
+  check(get('dialog header span').textContent === '1 / 4', 'Grid order');
+  const press = key => get('dialog[open]').dispatchEvent(new KeyboardEvent('keydown', { key }));
+  press('ArrowRight');
+  check(get('dialog header span').textContent === '2 / 4' && count('.gallery-stage img') === 3, 'Only adjacent originals');
+  get('.gallery-original').click();
+  check(located[1] === 1, 'Jump from tool result');
+  get('.directory-tools button:nth-child(2)').click();
+  check(count('.directory-photo') === 2, 'Sender filter');
+  const block = document.createElement('div');
+  block.dataset.history = 1;
+  block.innerHTML = '<img class="msg-image-thumb"><img class="msg-image-thumb">';
+  tab.scroller.append(block);
+  await browser.open(tab, block.lastChild, `data:image/png;base64,${data}`);
+  check(get('dialog[open] header span').textContent === '3 / 4', 'Chat opens the exact attachment in conversation order');
+  press('Escape');
+  check(!get('dialog[open]'), 'Dismiss');
+  workspace.tab = { bound: false };
+  workspace.render();
+  check(!count('.directory-photo'), 'No stale content in a different tab');
+  output.textContent = 'PASS';
+} catch (error) {
+  output.textContent = 'FAIL: ' + error.message;
+  throw error;
+}
+</script>

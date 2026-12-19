@@ -860,10 +860,70 @@ final class RpcModeTest extends TestCase
         $this->assertSame('image/png', $image['mimeType']);
         $this->assertMatchesRegularExpression('/^1\.content\.\d+$/', $image['ref'], 'the message index, then the path inside it');
 
+        $index = $this->data(['type' => 'get_conversation_index']);
+        $this->assertCount(1, $index['rows']);
+        $row = $index['rows'][0];
+        $this->assertStringContainsString('look', $row['text']);
+        $this->assertStringNotContainsString($png, json_encode($index));
+        $history = $this->data(['type' => 'get_messages', 'history' => true, 'images' => 'refs']);
+        $original = $history['messages'][$row['at']];
+        $this->assertSame($row['at'], $original['historyIndex']);
+        $this->assertSame($row['refs'], array_column($original['content'], 'ref'));
+        $this->assertSame($png, $this->data(['type' => 'get_image', 'ref' => $row['refs'][0], 'thumbnail' => true])['data']);
+        $more = ['type' => 'get_conversation_index', 'from' => $index['next'], 'cursor' => $index['cursor']];
+        $this->assertSame([], $this->data($more)['rows']);
+        $more['cursor'] = 'different-branch';
+        $this->assertSame($index, $this->data($more));
+
         // Without `images`, as upstream's: the data inline — and `get_image` answers the same.
         $inline = $this->data(['type' => 'get_messages'])['messages'][1]['content'];
         $data = array_values(array_filter(array_column($inline, 'data')))[0];
         $this->assertSame(['mimeType' => 'image/png', 'data' => $data], $this->data(['type' => 'get_image', 'ref' => $image['ref']]));
+    }
+
+    public function testWorkspaceCanLocateALivePromptWithoutReloadingChat(): void
+    {
+        $this->start(answers: ['ok'], store: true);
+        $this->data(['type' => 'get_messages', 'history' => true, 'limit' => 60]);
+        $this->send(['type' => 'prompt', 'message' => 'show this message']);
+        $ended = $this->of('message_end', $this->lines());
+        $row = $this->data(['type' => 'get_conversation_index'])['rows'][0];
+        $this->assertSame('show this message', $row['text']);
+        $positions = array_column(array_column($ended, 'message'), 'historyIndex', 'role');
+        $this->assertSame($row['at'], $positions['user'], json_encode($positions));
+    }
+
+    public function testConversationIndexSurvivesCompactionButNotBranchChanges(): void
+    {
+        $file = SessionManager::create($this->cwd);
+        $file->append(new UserMessage('early prompt'));
+        $root = $file->leaf();
+        $file->append(self::message('![view](/tmp/view.png)'));
+        $file->append(new \Pig\CodingAgent\Session\CompactionEntry('earlier summary'));
+        $file->append(new UserMessage('later prompt'));
+        $file->append(self::message('no links'));
+        $this->start(resume: $file->path);
+        $query = ['type' => 'get_conversation_index'];
+        $first = $this->data($query);
+        $this->assertSame(['early prompt', '![view](/tmp/view.png)', 'later prompt'], array_column($first['rows'], 'text'));
+        $this->assertStringNotContainsString('early prompt', json_encode($this->data(['type' => 'get_messages'])));
+        $read = $this->data(['type' => 'get_messages', 'history' => true, 'before' => 2, 'limit' => 2]);
+        $this->assertSame(0, $read['start']);
+        $this->assertSame($first['rows'][0]['at'], $read['messages'][0]['historyIndex']);
+
+        $store = $this->session->store();
+        $store->append(new UserMessage('new prompt'));
+        $more = $query + ['from' => $first['next'], 'cursor' => $first['cursor']];
+        $delta = $this->data($more);
+        $this->assertSame($first['next'], $delta['start']);
+        $this->assertSame(['new prompt'], array_column($delta['rows'], 'text'));
+        $store->goTo($root);
+        $store->append(new UserMessage('other branch'));
+        $other = $this->data($more);
+        $this->assertSame(0, $other['start']);
+        $this->assertSame(['early prompt', 'other branch'], array_column($other['rows'], 'text'));
+        $store->appendContextEdit($root, null);
+        $this->assertSame(['other branch'], array_column($this->data($query)['rows'], 'text'));
     }
 
     public function testHistoryRefsStripOpaqueProviderSignatures(): void

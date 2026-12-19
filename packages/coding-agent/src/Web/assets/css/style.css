@@ -1715,65 +1715,92 @@
       .empty-state-resource .resource-name { padding-top: 0; }
     }
 
-    /* Image Lightbox */
+    /* Workspace: searchable prompts and the conversation's photos. */
+    .workspace-content.directory {
+      padding: 0; display: flex; flex-direction: column; white-space: normal; overflow: hidden;
+    }
+    .directory-tools {
+      display: flex; flex: none; gap: var(--space-1); padding: var(--space-3); overflow-x: auto;
+    }
+    .directory-tools .workspace-tab { padding-inline: var(--space-2); font-size: var(--text-sm); }
+    .directory-tools [aria-pressed="true"] { color: var(--color-primary); background: var(--color-hover); }
+    .directory-tools input { height: var(--control-lg); }
+    .directory-list { overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-3) var(--space-5); }
+    .directory-note, .directory-day { color: var(--color-text-subtle); font-size: var(--text-sm); padding: var(--space-2); }
+    .directory-day { color: var(--color-text-secondary); font-weight: 600; }
+    .directory-day:not(:first-child) { margin-top: var(--space-4); }
+    .directory-list button {
+      display: block; width: 100%; font: inherit; text-align: start; color: inherit; background: transparent;
+      padding: 0; border: 0; border-radius: var(--radius-md); overflow: hidden; cursor: pointer;
+    }
+    .directory-list button:hover { background: var(--color-hover); }
+    .directory-list .directory-message { padding: var(--space-2); }
+    .directory-excerpt {
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+    }
+    .directory-meta {
+      display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1);
+      color: var(--color-text-subtle); font-size: var(--text-xs);
+    }
+    .directory-meta time { margin-inline-start: auto; }
+    .directory-meta img { width: var(--icon-hero); height: var(--icon-hero); object-fit: cover; border-radius: var(--radius-sm); }
+    .directory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+    .directory-list .directory-photo { aspect-ratio: 1; background: var(--color-hover); }
+    .directory-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .history-gap { align-self: center; color: var(--color-primary); }
+
+    /* Image viewer: a modal top layer keeps focus, gestures and Escape out of the chat. */
     .image-lightbox-overlay {
-      position: fixed;
-      inset: 0;
-      z-index: 99999;
-      background: color-mix(in srgb, var(--color-shadow) 82%, transparent);
-      backdrop-filter: blur(10px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      opacity: 0;
-      transition: opacity 0.2s ease-out;
-      cursor: zoom-out;
+      position: fixed; inset: 0; border: 0; padding: 0; margin: 0; overflow: hidden;
+      width: 100%; height: 100%; max-width: none; max-height: none; user-select: none;
+      color: var(--color-scrim-text); background: var(--color-shadow); font-size: var(--text-base);
     }
-    .image-lightbox-overlay.open {
-      opacity: 1;
+    .image-lightbox-overlay::backdrop { background: var(--color-shadow); }
+    .gallery-stage, .image-lightbox-img { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .gallery-stage { overflow: hidden; touch-action: none; cursor: grab; }
+    .image-lightbox-img { object-fit: contain; pointer-events: none; }
+    @media (prefers-reduced-motion: no-preference) {
+      .gallery-stage:not(.dragging) img { transition: transform 200ms ease-out; }
     }
-    .image-lightbox-overlay.closing {
-      opacity: 0;
+    .image-lightbox-overlay header, .image-lightbox-overlay footer {
+      position: absolute; inset-inline: 0; display: flex; align-items: center; gap: var(--space-2);
+      padding: var(--space-3); transition: opacity 150ms;
     }
-    .image-lightbox-content {
-      position: relative;
-      max-width: 90vw;
-      max-height: 85vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: default;
+    .image-lightbox-overlay header {
+      top: 0; padding-top: calc(env(safe-area-inset-top) + var(--space-3)); justify-content: space-between;
+      background: linear-gradient(var(--color-shadow), transparent);
     }
-    .image-lightbox-img {
-      max-width: 100%;
-      max-height: 85vh;
-      object-fit: contain;
-      border-radius: var(--radius-lg);
-      box-shadow: 0 16px 40px color-mix(in srgb, var(--color-shadow) 50%, transparent), 0 0 0 1px color-mix(in srgb, var(--color-scrim-text) 10%, transparent);
+    .image-lightbox-overlay header span { position: absolute; left: 50%; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
+    .image-lightbox-overlay footer {
+      bottom: 0; padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-3)); flex-direction: column;
+      background: linear-gradient(transparent, var(--color-shadow));
     }
-    .image-lightbox-close {
-      position: absolute;
-      top: 20px;
-      right: 20px;
-      background: color-mix(in srgb, var(--color-scrim-text) 15%, transparent);
-      border: 1px solid color-mix(in srgb, var(--color-scrim-text) 25%, transparent);
-      color: var(--color-scrim-text);
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: var(--icon-md);
-      cursor: pointer;
-      transition: all 0.15s ease;
-      z-index: 100000;
+    .image-lightbox-overlay :is(button, a) {
+      color: inherit; text-decoration: none; border: none; background: color-mix(in srgb, var(--color-shadow) 55%, transparent);
+      border-radius: var(--radius-full); min-width: var(--control-lg); height: var(--control-lg); font: inherit;
+      font-size: var(--text-lg); padding: 0; cursor: pointer;
     }
-    .image-lightbox-close:hover {
-      background: color-mix(in srgb, var(--color-scrim-text) 30%, transparent);
-      transform: scale(1.05);
+    .image-lightbox-overlay :is(button, a):not([hidden]) { display: grid; place-items: center; }
+    .image-lightbox-overlay :is(button, a):hover { background: color-mix(in srgb, var(--color-scrim-text) 20%, transparent); }
+    .image-lightbox-overlay .gallery-original { font-size: var(--text-base); padding-inline: var(--space-4); }
+    .image-lightbox-overlay .gallery-prev, .image-lightbox-overlay .gallery-next {
+      position: absolute; top: 50%; transform: translateY(-50%); font-size: var(--text-xl);
     }
+    .gallery-prev { left: var(--space-3); }
+    .gallery-next { right: var(--space-3); }
+    @media (hover: none) and (pointer: coarse) {
+      .image-lightbox-overlay :is(.gallery-prev, .gallery-next):not([hidden]) { display: none; }
+    }
+    .gallery-strip:not([hidden]) {
+      position: relative; display: flex; max-width: 100%; gap: var(--space-1); overflow-x: auto;
+      padding: var(--space-1); scrollbar-width: none;
+    }
+    .gallery-strip button { flex: none; border-radius: var(--radius-sm); overflow: hidden; opacity: .65; }
+    .gallery-strip img { display: block; width: var(--control-lg); height: var(--control-lg); object-fit: cover; }
+    .gallery-strip button[aria-current="true"] { outline: 2px solid currentColor; opacity: 1; }
+    .image-lightbox-overlay :is(header, footer) { pointer-events: none; }
+    .image-lightbox-overlay:not(.quiet) :is(button, a, .gallery-strip) { pointer-events: auto; }
+    .image-lightbox-overlay.quiet > :not(.gallery-stage) { opacity: 0; pointer-events: none; }
 
     /* Slash Command Autocomplete Popup */
     .slash-autocomplete-popup {

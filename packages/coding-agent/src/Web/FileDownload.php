@@ -32,7 +32,7 @@ final class FileDownload
     }
 
     /** @param array<string, string> $request */
-    public static function local(TcpConnection $conn, string $path, array $request, bool $head): void
+    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false): void
     {
         clearstatcache(true, $path);
         $real = realpath($path);
@@ -57,6 +57,28 @@ final class FileDownload
             $conn->sendRaw(Http::head(304, $headers));
             $conn->finishResponse();
             return;
+        }
+
+        if ($thumbnail && !$head && $size <= 8 * 1024 * 1024 && !isset($request['range'])
+            && in_array($headers['Content-Type'], ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)
+        ) {
+            $bytes = fread($file, max(1, $size));
+            $thumb = $bytes === false ? null : \Pig\CodingAgent\Utils\ImageProcess::thumbnail($bytes, $headers['Content-Type']);
+            if ($thumb !== null) {
+                fclose($file);
+                $conn->sendResponse(200, [
+                    'Content-Type' => $thumb['mimeType'],
+                    'Cache-Control' => 'private, no-cache',
+                    'ETag' => $etag,
+                    'X-Content-Type-Options' => 'nosniff',
+                ], base64_decode($thumb['data']));
+                return;
+            }
+            if (!rewind($file)) {
+                fclose($file);
+                $conn->sendResponse(500, [], '');
+                return;
+            }
         }
 
         $status = 200;

@@ -1017,3 +1017,12 @@ select still supplies the pill and the change event. Refreshes may rebuild its o
 search: redraw from the live options, not an index saved before filtering. Keep the input
 still when the results shrink and focus the current row, not Search, on open. Browser test:
 `packages/coding-agent/test/fixtures/web-select-sheet.html`.
+
+## A gallery built from chat misses earlier pictures
+
+The chat starts at the newest page and the agent context can start at a compaction.
+Neither its DOM nor a context index addresses the entire saved branch. Keep page positions
+and image refs on the same branch projection. Check the cursor after edits or branch changes;
+an old position must not fetch the new picture there. Parse local links with the same Markdown
+renderer, never by loading external URLs. Tests: `RpcModeTest::testConversationIndexSurvivesCompactionButNotBranchChanges`
+and `packages/coding-agent/test/fixtures/web-gallery.html`.
