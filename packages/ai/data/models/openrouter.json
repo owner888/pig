@@ -5541,6 +5541,52 @@
     },
     {
         "type": "chat",
+        "id": "meta/muse-glimmer-1.5",
+        "name": "Meta: Muse Glimmer 1.5",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.3,
+            "output": 1.2,
+            "cacheRead": 0.04,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "meta/muse-glimmer-30b",
         "name": "Meta: Muse Glimmer 30B",
         "api": "openai-completions",
@@ -13176,9 +13222,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.117,
-            "output": 0.878,
-            "cacheRead": 0.105,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -18173,52 +18219,6 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 65536,
-        "compat": {
-            "imageInput": "state-image-urls",
-            "sendImageOptInHeader": false
-        }
-    },
-    {
-        "type": "classifier",
-        "id": "nace-ai/drex-max",
-        "name": "Nace.AI: Drex Max",
-        "api": "typesafe-system-one",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.06,
-            "output": 0.0,
-            "cacheRead": 0.06,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144,
-        "compat": {
-            "imageInput": "state-image-urls",
-            "sendImageOptInHeader": false
-        }
-    },
-    {
-        "type": "classifier",
-        "id": "nace-ai/drex-max-finance",
-        "name": "Nace.AI: Drex Max Finance",
-        "api": "typesafe-system-one",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.06,
-            "output": 0.0,
-            "cacheRead": 0.06,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144,
         "compat": {
             "imageInput": "state-image-urls",
             "sendImageOptInHeader": false

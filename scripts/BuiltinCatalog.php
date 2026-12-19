@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-19T13:00:02Z';
+    public const string GENERATED_AT = '2026-12-19T13:40:44Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1002,8 +1002,6 @@ final class BuiltinCatalog
         'openrouter/microsoft/microsoft-decision-1.1' => ['Microsoft: Microsoft-Decision-1.1', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_768, ['text', 'image'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/morph/prism' => ['Morph: Prism', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 16_384, ['text'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/morph/reflex' => ['Morph: Reflex', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.042, 0.0, 0.002, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
-        'openrouter/nace-ai/drex-max' => ['Nace.AI: Drex Max', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 262_144, ['text', 'image'], 0.06, 0.0, 0.06, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
-        'openrouter/nace-ai/drex-max-finance' => ['Nace.AI: Drex Max Finance', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 262_144, ['text', 'image'], 0.06, 0.0, 0.06, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/nace-ai/drex-max-v2' => ['Nace.AI: Drex Max v2', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 262_144, ['text', 'image'], 0.06, 0.0, 0.06, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/nvidia/nemotron-3.5-decision-8b' => ['NVIDIA: Nemotron 3.5 Decision 8B', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 131_072, ['text'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/nvidia/nemotron-3.5-decision-8b:free' => ['NVIDIA: Nemotron 3.5 Decision 8B (free)', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 131_072, ['text'], 0.0, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
@@ -2068,6 +2066,7 @@ final class BuiltinCatalog
         'meta-llama/llama-4-scout' => ['Meta: Llama 4 Scout', Api::OpenAiCompletions, 327_680, 16_384, false, true, 0.1, 0.3, 0.0, 0.0],
         'meta/muse-ember' => ['Meta: Muse Ember', Api::OpenAiCompletions, 1_048_576, 524_288, true, true, 0.1, 0.5, 0.004, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'meta/muse-ember-1.1' => ['Meta: Muse Ember 1.1', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.07, 0.35, 0.002, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'meta/muse-glimmer-1.5' => ['Meta: Muse Glimmer 1.5', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.3, 1.2, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'meta/muse-glimmer-30b' => ['Meta: Muse Glimmer 30B', Api::OpenAiCompletions, 131_072, 16_384, true, true, 0.3, 1.2, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'meta/muse-glimmer-30b:batch' => ['Meta: Muse Glimmer 30B (batch)', Api::OpenAiCompletions, 131_072, 16_384, true, true, 0.24, 0.96, 0.032, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'meta/muse-spark-1.1' => ['Meta: Muse Spark 1.1', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.25, 4.25, 0.15, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -2248,7 +2247,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
         'qwen/qwen3.6-27b' => ['Qwen: Qwen3.6 27B', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.45, 3.2, 0.1, 0.0],
         'qwen/qwen3.6-27b:tee' => ['Qwen: Qwen3.6 27B (TEE)', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.31, 3.04, 0.1178, 0.0],
-        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.117, 0.878, 0.105, 0.0],
+        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.12, 0.9, 0.108, 0.0],
         'qwen/qwen3.6-flash' => ['Qwen: Qwen3.6 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.1875, 1.125, 0.0, 0.234375, 'tiers' => [[256_000, 0.75, 3.0, 0.0, 0.9375]]],
         'qwen/qwen3.6-plus' => ['Qwen: Qwen3.6 Plus', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.325, 1.95, 0.0, 0.40625, 'tiers' => [[256_000, 1.3, 3.9, 0.0, 1.625]]],
         'qwen/qwen3.7-flash' => ['Qwen: Qwen3.7 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.03, 0.13, 0.006, 0.038, 'tiers' => [[32_000, 0.1, 0.4, 0.02, 0.125], [256_000, 0.2, 0.8, 0.04, 0.25]]],
