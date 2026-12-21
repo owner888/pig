@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.101] - 2026-12-21
+
+### Fixed
+
+- Keep the last sidebar rows visible in the iPad Home Screen app when the hardware keyboard bar appears. The document now covers the full fixed workspace without moving the prompt.
+
 ## [2.0.100] - 2026-12-21
 
 ### Changed

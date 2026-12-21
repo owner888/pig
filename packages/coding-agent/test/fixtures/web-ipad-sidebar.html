@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Serve packages/coding-agent. Reproduce the iPad Home Screen CSS in a resizable frame. -->
+<output>pending</output>
+<iframe title="iPad window" style="width:1158px;height:724px"></iframe>
+<script type="module">
+const output = document.querySelector('output');
+const frame = document.querySelector('iframe');
+const check = (ok, why) => { if (!ok) throw new Error(why); };
+try {
+  const css = await (await fetch('../../src/Web/assets/css/style.css')).text();
+  const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+  frame.srcdoc = `<!doctype html>
+    <aside id="sidebar"><div class="sidebar-scroll">${'<div class="drawer-item">Session</div>'.repeat(30)}</div></aside>
+    <main id="main-view"><div style="flex:1"></div>
+      <div class="bottom-panel"><textarea id="prompt-input"></textarea><div class="controls-row">Model</div></div>
+    </main>`;
+  await loaded;
+  const doc = frame.contentDocument;
+  const style = doc.head.appendChild(doc.createElement('style'));
+  style.textContent = css.replace('(display-mode: standalone)', 'all')
+    .replace('@supports (-webkit-touch-callout: none)', '@supports (display: flex)')
+    .replace('(min-device-width: 744px) and (min-device-height: 744px)', 'all');
+  const root = doc.documentElement;
+  const edge = selector => doc.querySelector(selector).getBoundingClientRect().bottom;
+  // viewport.js keeps these values through focus and blur. A fixed body does not, by
+  // itself, make the document tall enough for WebKit to paint its last two rows.
+  root.style.setProperty('--app-height', '724px');
+  root.style.setProperty('--bar-lift', '68px');
+  const controls = edge('.controls-row');
+  check(frame.contentWindow.getComputedStyle(doc.body).position === 'fixed', 'missing Home Screen layout');
+  for (const height of [724, 656, 724]) {
+    frame.style.height = `${height}px`;
+    check(root.clientHeight === height, 'layout viewport did not resize');
+    check(edge('#sidebar') === 724 && edge('.sidebar-scroll') === 724, 'sidebar moved');
+    check(edge('.controls-row') === controls, 'model controls moved');
+    check(root.scrollHeight === 724, `document ends at ${root.scrollHeight}, before the sidebar bottom`);
+  }
+  frame.style.height = '540px';
+  root.style.setProperty('--app-height', '540px');
+  check(root.scrollHeight === 540 && edge('#sidebar') === 540, 'real resize retained old document height');
+  output.textContent = 'PASS';
+} catch (error) {
+  output.textContent = `FAIL: ${error.message}`;
+  throw error;
+}
+</script>

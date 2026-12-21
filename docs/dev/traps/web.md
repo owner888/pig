@@ -1094,3 +1094,17 @@ height loses up to that strip during editing, keep the pre-focus height through 
 the window dimensions change. A full keyboard replaces the strip with the visual viewport.
 Compare sidebar, message area, prompt and controls before focus, during the slide and after
 blur, then repeat in a smaller window. Test: `WebAutoFocusTest::testIPadHomeScreenReservesTheBarBeforeFirstFocus`.
+
+## A full-height iPad sidebar could still lose its bottom rows
+
+In 2.0.100 the prompt stayed put, but the last two visible sessions disappeared behind
+a blank strip. Measuring `getBoundingClientRect()` alone missed this. Shrinking a 724px
+frame to 656px in iPad mini Safari left the fixed body, sidebar and list at 724px, but
+`document.documentElement.scrollHeight` fell to 656px. A fixed body is out of flow.
+WebKit's `WKContentView.mm` (`updateFixedClippingView:`) clips to the union of the content
+bounds and the layout viewport, not the bounds of the fixed sidebar.
+
+Give the iPad Home Screen root `min-height: var(--app-height)` so the document contains
+the workspace. Do not add another bar height or adjust the prompt. Check the document
+extent as well as both columns through focus, blur and a real window resize.
+Browser fixture: `test/fixtures/web-ipad-sidebar.html` (serve `packages/coding-agent`).

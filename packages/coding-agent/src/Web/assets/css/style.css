@@ -131,9 +131,12 @@
       @supports (-webkit-touch-callout: none) {
         body:not(.login-body) { position: fixed; inset-inline: 0; }
 
-        /* iPadOS can draw window controls over the top-left corner without reporting an
-           inset. Reserve that corner on a tablet even when its window is phone-sized. */
         @media (min-device-width: 744px) and (min-device-height: 744px) {
+          /* The fixed body adds no document height. Keep the sidebar's last rows inside
+             WebKit's content bounds even when the input bar shrinks the layout viewport. */
+          :root { min-height: var(--app-height); }
+
+          /* iPadOS overlays window controls without an inset, even in a phone-sized window. */
           #sidebar { padding-top: var(--control-lg); }
           #sidebar.collapsed ~ #main-view .top-header {
             padding-inline-start: calc(2 * var(--control-md) + var(--space-2));
