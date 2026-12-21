@@ -12983,8 +12983,8 @@
         ],
         "cost": {
             "input": 0.075,
-            "output": 0.111,
-            "cacheRead": 0.068,
+            "output": 0.11,
+            "cacheRead": 0.067,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
