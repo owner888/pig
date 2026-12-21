@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.104] - 2026-12-21
+
+### Changed
+
+- Refresh Hugging Face prices for Gemma 4 26B A4B, Kimi K2.6 and Kimi K3, and the OpenRouter price for Qwen3.5-9B, to match models.dev.
+
+### Fixed
+
+- Reconnect pig Web immediately if the socket closes on return from another app. A quick recovery no longer flashes a warning, clears the draft or jumps to the latest message. The completed answer fills in text missed during streaming.
+
 ## [2.0.103] - 2026-12-21
 
 ### Changed

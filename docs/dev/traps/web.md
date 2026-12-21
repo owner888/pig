@@ -1125,3 +1125,17 @@ If WebKit still shortens the layout, use the actual `clientHeight` for the works
 Subtract the lost strip from the prompt reserve: 724 − 68 and 656 − 0 leave the same
 room for chat. The sidebar must scroll independently to its last row with `scrollY` zero.
 `test/fixtures/web-ipad-sidebar.html` runs the module at both sizes (serve `packages/coding-agent`).
+
+## A close during the foreground probe waited for backoff
+
+After 25 seconds in another app, the iPad reported visible, error and close (1006) in
+one second. `onerror` tore down the wake probe before `onclose` could see it. Record
+the error but handle loss once on close. Replace a socket lost during the probe immediately;
+delay only the banner, not the connection. A failed replacement still backs off. Do not
+infer which peer failed from 1006. Test: `WebMessageBlocksTest`.
+
+The last history page can shift between binds. Keep the visible history index and its
+offset, not a distance from the bottom. `get_messages` excludes unfinished answers:
+`message_end` has the full text even if the connection missed deltas. In
+`test/fixtures/web-chat-scroll.html` check a shifted page, a position older than that
+page, a draft with a selection, and a disconnect mid-answer.

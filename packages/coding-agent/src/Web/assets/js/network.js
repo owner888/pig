@@ -26,6 +26,8 @@ const CLOCK_TICK = 5000;
 // the page that its writes still reach pig, even while output keeps arriving.
 const PROBE_INTERVAL = 15000;
 const WAKE_TIMEOUT = 3000;
+// Give a replacement socket one handshake before warning, not a delay before dialing.
+const WAKE_BANNER_DELAY = 1500;
 
 /**
  * A gap between two looks at the clock longer than this is a sleep (or a tab the browser stopped
@@ -69,6 +71,7 @@ export class SharedNetwork {
 
     this.lastTick = Date.now();
     this.wakeTimer = null;
+    this.bannerTimer = null;
     this.wasHidden = document.visibilityState !== "visible";
     this.waking = false;
     this.events = [];
@@ -117,7 +120,10 @@ export class SharedNetwork {
     const slept = sleptBetween(this.lastTick, now);
     this.wasHidden = false;
     this.lastTick = now;
-    if (!this.isOpen()) return this.reconnectNow();
+    if (!this.isOpen()) {
+      this.loginChecked = false;
+      return this.reconnectNow();
+    }
     if (slept) {
       this.waking = true;
       this.cancelWakeTimer();
@@ -206,6 +212,7 @@ export class SharedNetwork {
 
   /** The banner for where the connection stands: first time, lost, or lost and not coming back. */
   showConnecting() {
+    if (this.bannerTimer !== null || (this.everOpened && document.visibilityState !== "visible")) return;
     const level = this.failedTries >= RECONNECT_TRIES_BEFORE_ERROR ? "error" : this.everOpened || this.failedTries > 0 ? "warning" : "info";
     this.showStatus(t(this.everOpened ? "disconnected" : "connecting"), level);
   }
@@ -219,7 +226,7 @@ export class SharedNetwork {
     // asleep, the tunnel down) every retry failed twice, the socket and this question, and the
     // question has no answer until something can give one. It is asked again when the connection
     // comes back and drops, and when the page is looked at or the network returns
-    // (`reconnectNow()`), which is when somebody is there to be sent to the login.
+    // (`resume()`), which is when somebody is there to be sent to the login.
     if (!this.loginChecked) {
       this.loginChecked = true;
       fetch("/api/login/state", { cache: "no-store" })
@@ -253,6 +260,10 @@ export class SharedNetwork {
     this.probeAt = Date.now() + SLEPT_AFTER;
 
     ws.onopen = () => {
+      if (this.bannerTimer !== null) {
+        clearTimeout(this.bannerTimer);
+        this.bannerTimer = null;
+      }
       this.note("ws_open");
       this.checkingOffline = false;
       this.probeAt = Date.now() + PROBE_INTERVAL;
@@ -332,36 +343,29 @@ export class SharedNetwork {
       if (active) active.onServerMessage(m);
     };
 
-    let lost = false;
-    const onLost = () => {
-      if (lost) return;
-      lost = true;
-      this.connectionLost();
-    };
-
+    // WebKit reports error then close(1006) together on return. Only close owns
+    // teardown: doing it on error would erase the pending wake probe before close.
+    ws.onerror = () => this.note("ws_error");
     ws.onclose = (event) => {
+      const duringWake = this.wakeTimer !== null && document.visibilityState === "visible";
       this.note(event.code === 4001 ? "ws_server_timeout" : "ws_close", event.code);
       this.ws = null;
-      onLost();
-      this.scheduleReconnect();
-    };
-
-    ws.onerror = () => {
-      this.note("ws_error");
-      onLost();
+      this.connectionLost();
+      if (duringWake) this.reconnectNow();
+      else this.scheduleReconnect();
     };
   }
 
   reconnectNow() {
-    if (!this.isOpen()) {
-      if (this.reconnectTimer) {
-        clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = null;
-      }
-      this.reconnectDelay = 1000;
-      this.loginChecked = false;
-      this.connect();
+    if (this.closed || this.isOpen()) return;
+    if (this.everOpened && this.bannerTimer === null) {
+      this.bannerTimer = setTimeout(() => {
+        this.bannerTimer = null;
+        if (!this.closed && !this.isOpen()) this.showConnecting();
+      }, WAKE_BANNER_DELAY);
     }
+    this.reconnectDelay = 1000;
+    this.connect();
   }
 
   scheduleReconnect() {

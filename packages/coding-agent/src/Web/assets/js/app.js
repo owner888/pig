@@ -580,7 +580,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             if (this === active) pigReachable();
             if (this.remoteToken !== token) return;
             this.cancelText();
-            this.render(() => renderMessages(withImageUrls(this, d.messages || [])));
+            const place = this.messagesLoaded && this.readingHistory ? readingPlace(this.scroller) : null;
+            this.render(() => renderMessages(withImageUrls(this, d.messages || []), place));
             // The answer still streaming is not among them (`get_messages` holds ended messages), but
             // its text so far is known: drawn whole, and the rest of it follows into the same block.
             if (this.isRunning && this.currentAssistantText.trim()) this.render(() => drawStreamingText());
@@ -620,7 +621,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             workspace?.browser.update(this, true);
             if (this.incognito) this.render(() => prependIncognitoNotice());
             this.showStoppedMidRun();
-            if (this.remoteStart > 0 && nearTop(this)) fetchOlder(this);
+            if (place && place.index < this.remoteStart) {
+              // Outside the latest page: use the same bounded lookup as a history jump.
+              await jumpToMessage(this, place.index, place);
+            } else if (this.remoteStart > 0 && nearTop(this)) fetchOlder(this);
           } catch (err) {
             if (this === active && this.bound && !this.ended) pigUnreachable(t("what_conversation"), err);
           } finally {
@@ -1836,6 +1840,15 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         currentAssistantText = "";
       } else if (evt.type === "message_end") {
         const message = evt.message;
+        // A rebind in the middle of an answer can miss deltas. get_messages
+        // only has finished messages; message_end carries the complete text.
+        if (message?.role === "assistant" && message.stopReason !== "error") {
+          const text = textOf(message.content);
+          if (text && text !== currentAssistantText) {
+            currentAssistantText = text;
+            drawStreamingText();
+          }
+        }
         if (Number.isInteger(message?.historyIndex)) {
           let target;
           if (message.role === "user") target = [...chatScroll.querySelectorAll(".msg-user:not([data-history])")].at(-1);
@@ -2294,7 +2307,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       const text = [...filesToSend.map((f) => f.path), typed].filter((line) => line !== "").join("\n");
 
       if (!text && imgsToSend.length === 0) return;
-      if (network.checkingOffline && text !== "/doctor") return;
+      // A fast wake reconnect has no banner. Leave the draft and attachments in
+      // place until there is a socket to send them on. /doctor also works offline.
+      const rebinding = active?.messagesLoaded && !active.bound && !active.ended;
+      if ((!network.canSendInput() || rebinding) && text !== "/doctor") return;
 
       slashAutocomplete?.close();
       promptInput.value = "";
@@ -4666,7 +4682,32 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       return 0;
     }
 
-    function renderMessages(msgs) {
+    // The fetched page shifts when messages arrive while disconnected. Keep the
+    // first visible history block at its pixel offset, not a distance from either end.
+    function readingPlace(scroller) {
+      const { top, bottom } = scroller.getBoundingClientRect();
+      for (const block of scroller.querySelectorAll("[data-history]")) {
+        const rect = block.getBoundingClientRect();
+        if (rect.top >= bottom) break;
+        if (rect.bottom <= top) continue;
+        // One assistant message may span a thought, several tools and text.
+        const index = Number(block.dataset.history);
+        const first = scroller.querySelector(`[data-history="${index}"]`);
+        return { index, offset: first.getBoundingClientRect().top - top };
+      }
+      return null;
+    }
+
+    function positionMessage(tab, target, place) {
+      const root = tab.scroller;
+      const rect = target.getBoundingClientRect();
+      const offset = place ? place.offset : Math.max(0, (root.clientHeight - rect.height) / 2);
+      tab.userScrolledUp = true;
+      root.scrollTop += rect.top - root.getBoundingClientRect().top - offset;
+      tab.lastScrollTop = root.scrollTop;
+    }
+
+    function renderMessages(msgs, place) {
       {
         const tab = T();
         chatScroll.innerHTML = "";
@@ -4697,15 +4738,21 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           tab.emptyState = null;
         }
 
-        const cut = tab ? cutBefore(msgs, msgs.length, FIRST_DRAW) : 0;
+        const at = place ? msgs.findIndex(m => m.historyIndex === place.index) : -1;
+        const count = at < 0 ? FIRST_DRAW : Math.max(FIRST_DRAW, msgs.length - at);
+        const cut = tab ? cutBefore(msgs, msgs.length, count) : 0;
         const page = cut > 0 ? msgs.slice(cut) : msgs;
         if (tab) {
           tab.mountedStart = page[0]?.historyIndex;
           tab.renderTarget = chatScroll; // Suppress per-message scrollHeight reads until the page is complete.
         }
         try { drawMessages(page); } finally { if (tab) tab.renderTarget = null; }
-        chatScroll.scrollTop = chatScroll.scrollHeight;
-        if (tab) tab.lastScrollTop = chatScroll.scrollTop;
+        const target = place && chatScroll.querySelector(`[data-history="${place.index}"]`);
+        if (target) positionMessage(tab, target, place);
+        else if (!place || place.index >= msgs[0].historyIndex) {
+          chatScroll.scrollTop = chatScroll.scrollHeight;
+          if (tab) tab.lastScrollTop = chatScroll.scrollTop;
+        }
         if (cut > 0) {
           tab.olderMessages = { msgs, end: cut };
           backfill(tab, PREFILL);
@@ -4809,7 +4856,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
     // Jump straight to the requested history page. A marker bridges the unread interval
     // instead of fetching and building thousands of tool cards to reach an old prompt.
-    async function jumpToMessage(tab, at) {
+    async function jumpToMessage(tab, at, place = null) {
       if (tab !== active || tab.closed) return;
       const token = tab.remoteToken;
       const root = tab.scroller;
@@ -4823,7 +4870,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         const before = Math.min(at + FIRST_DRAW, end);
         const d = await tab.rpc({ type: "get_messages", history: true, limit: FIRST_DRAW, before, ...imageRefs(tab) });
         if (tab.closed || tab !== active || tab.remoteToken !== token) return;
-        if (find()) return jumpToMessage(tab, at);
+        if (find()) return jumpToMessage(tab, at, place);
         const gap = gapAt();
         const upper = +(gap?.dataset.end ?? tab.mountedStart);
         if (at >= upper) throw new Error(t("ws_missing"));
@@ -4857,10 +4904,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           root.prepend(fragment);
         }
       }
-      tab.userScrolledUp = true;
-      const rect = target.getBoundingClientRect();
-      root.scrollTop += rect.top - root.getBoundingClientRect().top - Math.max(0, (root.clientHeight - rect.height) / 2);
-      tab.lastScrollTop = root.scrollTop;
+      positionMessage(tab, target, place);
+      if (place) return;
       target.animate([{ backgroundColor: "var(--color-hover)", outline: "2px solid var(--color-primary)" },
         { backgroundColor: "transparent", outline: "2px solid transparent" }], { duration: 1600 });
     }

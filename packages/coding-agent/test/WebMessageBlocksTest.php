@@ -465,7 +465,8 @@ final class WebMessageBlocksTest extends TestCase
             const network = make(...Object.values(sandbox));
             let binds = 0, lost = 0;
             const tab = { subscribe: () => binds++, onConnectionLost: () => lost++ };
-            network.init({ getTabs: () => [tab] });
+            const banners = [];
+            network.init({ getTabs: () => [tab], showStatus: text => banners.push(text) });
             network.connect();
             sockets[0].onopen();
             intervals.forEach((fn) => fn());          // an ordinary five seconds: nothing happens
@@ -532,7 +533,37 @@ final class WebMessageBlocksTest extends TestCase
             if (sockets[0].onclose || sockets[0].onmessage || sockets[0].onerror || sockets[0].onopen)
                 throw Error("old socket still owns callbacks");
             sockets[1].onopen();
-            console.log(JSON.stringify({ quiet, sockets: sockets.length, oldClosed: sockets[0].closed, binds, lost }));
+            const stats = { quiet, sockets: sockets.length, oldClosed: sockets[0].closed, binds, lost };
+
+            // iPad mini: visible, error, close(1006) in the same second after 25s hidden.
+            const hide = () => { sandbox.document.visibilityState = 'hidden'; listeners.visibilitychange(); now += 25000; };
+            const show = () => { sandbox.document.visibilityState = 'visible'; listeners.visibilitychange(); };
+            const fail = () => {
+                const ws = sockets.at(-1);
+                ws.readyState = 3;
+                ws.onerror();
+                ws.onclose({ code: 1006 });
+            };
+            banners.length = 0;
+            hide(); show(); fail();
+            if (sockets.length !== 3 || lost !== 2 || network.reconnectTimer !== null) throw Error('wake close used retry backoff');
+            if (network.events.at(-1).code !== 1006) throw Error('lost the close code');
+            advance(500);
+            sockets[2].onopen();
+            advance(4000);
+            if (timers.size || banners.length || sockets.length !== 3 || binds !== 3) throw Error('fast recovery flashed or rebound twice');
+
+            // The close can arrive before the visible event instead. A slow handshake must warn.
+            hide(); fail(); show();
+            if (sockets.length !== 4 || banners.length) throw Error('hidden close was not recovered quietly');
+            sockets[3].readyState = sandbox.WebSocket.CONNECTING;
+            advance(1500);
+            if (banners.at(-1) !== 'disconnected') throw Error('slow wake stayed silent');
+            fail();
+            if (sockets.length !== 4 || !network.reconnectTimer) throw Error('failed replacement must back off');
+            advance(1500);
+            if (sockets.length !== 5) throw Error('ordinary retry missing');
+            console.log(JSON.stringify(stats));
             JS;
         $out = [];
         $code = 0;

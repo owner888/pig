@@ -181,6 +181,67 @@ try {
   await paint();
   check(!followed.open && atBottom(), 'long thoughts still fold when following');
   tab.onRpcEvent({ type: 'turn_end' });
+  // Rebinding after a foreground close: the latest page advances while the reader
+  // is partway up it. A fixed scrollTop or distance from the bottom would both drift.
+  const input = win.document.getElementById('prompt-input');
+  input.value = 'draft';
+  input.setSelectionRange(1, 4);
+  tab.onConnectionLost();
+  win.document.getElementById('send-btn').click();
+  check(input.value === 'draft', 'a send while disconnected consumed the draft');
+  const history = Array.from({ length: 200 }, (_, i) => ({ role: 'user', content: `Line ${i}`, historyIndex: i }));
+  let total = 85;
+  tab.sessionFile = 'fixture.jsonl';
+  tab.bound = true;
+  tab.rpc = async ({ type, before = total, limit }) => {
+    if (type !== 'get_messages') return {};
+    const start = Math.max(0, before - limit);
+    return { messages: history.slice(start, before), start, total };
+  };
+  await tab.loadMessages();
+  for (let i = 0; i < 40 && tab.backfilling; i++) await paint();
+  await paint();
+  const lineAt = i => scroller.querySelector(`[data-history="${i}"]`);
+  const top = i => lineAt(i).getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTop += top(65) - 12;
+  await paint();
+  const before = top(65);
+  check(tab.readingHistory && Math.abs(before - 12) <= 1, `failed to scroll to anchor: ${before}`);
+  tab.onConnectionLost();
+  total = 100;
+  tab.bound = true;
+  await tab.loadMessages();
+  await paint();
+  check(tab.userScrolledUp && lineAt(65) && Math.abs(top(65) - before) <= 1, `reconnect lost the reading position: ${before} → ${lineAt(65) && top(65)}, ${tab.userScrolledUp}, scroll=${scroller.scrollTop}, first=${tab.mountedStart}`);
+  check(lineAt(99)?.textContent.includes('Line 99'), 'reconnect missed the new message');
+  check(input.value === 'draft' && input.selectionStart === 1 && input.selectionEnd === 4, 'reconnect changed the draft');
+
+  // A busy session can advance by more than an entire history page during an absence.
+  total = 200;
+  await tab.loadMessages();
+  await paint();
+  check(lineAt(199) && lineAt(65) && Math.abs(top(65) - before) <= 1, 'reconnect lost an older history page');
+  scroller.scrollTop = scroller.scrollHeight;
+  await paint();
+  await tab.loadMessages();
+  await paint();
+  check(atBottom() && !tab.userScrolledUp, 'a reader at the bottom should still follow after a reconnect');
+  // The partial answer isn't in get_messages yet. Its final event includes the
+  // text that went over the old socket while the page was disconnected.
+  tab.onRpcEvent({ type: 'agent_start' });
+  tab.onRpcEvent({ type: 'message_start', message: { role: 'assistant' } });
+  text('First ');
+  await paint();
+  tab.onConnectionLost();
+  tab.bound = true;
+  await tab.loadMessages();
+  text('last');
+  tab.onRpcEvent({ type: 'message_end', message: {
+    role: 'assistant', content: [{ type: 'text', text: 'First middle last' }], historyIndex: total,
+  } });
+  await paint();
+  check(lineAt(total)?.textContent.includes('First middle last'), 'missing mid-reconnect text');
+  check(scroller.querySelectorAll('.msg-assistant').length === 1, 'duplicated the streaming answer');
   output.textContent = 'PASS';
 } catch (error) {
   output.textContent = String(error);
