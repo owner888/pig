@@ -134,9 +134,6 @@
         /* iPadOS can draw window controls over the top-left corner without reporting an
            inset. Reserve that corner on a tablet even when its window is phone-sized. */
         @media (min-device-width: 744px) and (min-device-height: 744px) {
-          /* The floating keyboard bar can shrink 100dvh. It overlays the workspace; only
-             the prompt needs clearance. A full keyboard still overrides this on :root. */
-          :root { --app-height: max(100lvh, var(--bar-window-height, 0px)); }
           #sidebar { padding-top: var(--control-lg); }
           #sidebar.collapsed ~ #main-view .top-header {
             padding-inline-start: calc(2 * var(--control-md) + var(--space-2));
@@ -2764,8 +2761,7 @@
     }
 
     /* Bottom Control Bar matching pi-web */
-    /* `--bar-lift`: how far the prompt has to rise to clear an iPad's floating input bar
-       (viewport.js); 0 everywhere else. */
+    /* Space below the controls, reserved before focus in an iPad Home Screen app (viewport.js). */
     .bottom-panel {
       padding: 8px 20px calc(16px + var(--bar-lift, 0px));
       display: flex;

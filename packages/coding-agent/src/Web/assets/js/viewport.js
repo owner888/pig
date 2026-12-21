@@ -1,16 +1,11 @@
 /**
- * CSS follows the window; only a full on-screen keyboard can shorten the page.
+ * An iPad Home Screen app reserves the floating input bar's strip below the controls from
+ * the start. Neither column changes size on focus. Use the layout viewport, not 100lvh (which
+ * can include the status bar) or innerHeight (which can shrink along with visualViewport).
+ * Other browsers use CSS for the page height and measure any overlap in the focused prompt.
  *
- * When a field is focused, the on-screen keyboard covers the bottom half of an iPad's window.
- * Safari pans the page to keep the field in sight, taking the header with it. While that keyboard
- * is up, the page fits the `visualViewport` (`--app-height` and `--app-offset`). Otherwise, leave
- * CSS in charge: pinning a measured pixel height can leave a resized Home Screen app too short.
- *
- * With a hardware keyboard, what covers the bottom is only the floating input bar (input mode,
- * ↑ ↓, dictation), a strip a few dozen pixels tall. Shrinking the page for it lifted the prompt
- * every time it was focused. For that the page keeps its full height and lets the bar sit over its
- * last row, the selectors and the numbers, which are under the prompt for this reason
- * (index.html). Anything as tall as `KEYBOARD` is a keyboard, and is made room for as before.
+ * Only a full on-screen keyboard shortens the page. Safari can pan the page to keep the field
+ * in sight, taking the header with it, so follow both visualViewport.height and offsetTop.
  *
  * Two things made the page shake with the bar:
  * - **The bar slides in**, so `visualViewport` reports a few heights on the way. Any of them under
@@ -25,6 +20,12 @@
  * Keep the lift across blur in this window, not in localStorage. Another window size, or even a
  * transient reading during a resize, used to set a permanent minimum for every future launch.
  */
+import { isIPadHomeScreen } from "./keyboard.js";
+
+const ipadApp = isIPadHomeScreen(window);
+// On the iPad mini the capsule starts 68 CSS pixels from the bottom. This also leaves the
+// prompt itself more than MARGIN above the capsule, with the controls in between.
+const IPAD_BAR = 68;
 const vv = window.visualViewport;
 const root = document.documentElement;
 const KEYBOARD = 150;
@@ -35,6 +36,22 @@ const MARGIN = 40;
 let kept = 0;
 let beforeBar = 0;
 let width, height;
+let appWindow;
+
+/** Keep the pre-focus layout if WebKit subtracts the capsule from the layout viewport too.
+ * An actual window resize wins. On blur the capsule can still be sliding out. */
+function ipadWindowHeight() {
+  const { innerWidth, outerHeight } = window;
+  const { clientHeight } = root;
+  if (appWindow && appWindow.innerWidth === innerWidth && appWindow.outerHeight === outerHeight
+    && clientHeight < appWindow.clientHeight && appWindow.clientHeight - clientHeight <= IPAD_BAR
+    && (appWindow.covered || document.activeElement?.id === "prompt-input")) {
+    appWindow.covered = true;
+    return appWindow.clientHeight;
+  }
+  appWindow = { innerWidth, outerHeight, clientHeight, covered: false };
+  return clientHeight;
+}
 
 /** What the bar overlaps of the focused prompt now, with its margin. */
 function overlap(input) {
@@ -51,15 +68,10 @@ function fit() {
   if (vv.scale > 1) return;
   // As the bar comes up, Safari can report a shrunken innerHeight with the visible part panned
   // down by the bar's height (inner=770 vv=770@68, then inner=838 vv=770@0).
-  const full = Math.max(window.innerHeight, vv.height + vv.offsetTop);
-  const covered = full - vv.height;
+  const full = ipadApp ? ipadWindowHeight() : Math.max(window.innerHeight, vv.height + vv.offsetTop);
+  const covered = Math.max(full - vv.height, vv.offsetTop);
   const keyboard = covered >= KEYBOARD;
-  const bar = !keyboard && covered > 0;
-  // The iPad Home Screen app may have already subtracted the bar from its CSS height. Supply
-  // a minimum only while the bar is up; a stale JS height must not pin a resized window.
-  if (bar) root.style.setProperty("--bar-window-height", `${Math.round(full)}px`);
-  else root.style.removeProperty("--bar-window-height");
-  if (keyboard) root.style.setProperty("--app-height", `${Math.round(vv.height)}px`);
+  if (keyboard || ipadApp) root.style.setProperty("--app-height", `${Math.round(keyboard ? vv.height : full)}px`);
   else root.style.removeProperty("--app-height");
   // What Safari scrolled to bring the field into view; with the page fitting, nothing needs to be.
   // First, so the prompt is measured where it will be seen. `vv.offsetTop` is not `scrollY`, so
@@ -68,6 +80,11 @@ function fit() {
   // instead of leaving an extra keyboard height of empty space above the keyboard.
   if (window.scrollY !== 0 || (!keyboard && vv.offsetTop !== 0)) window.scrollTo(0, 0);
   root.style.setProperty("--app-offset", `${Math.max(0, Math.round(keyboard ? vv.offsetTop : 0))}px`);
+  if (ipadApp) {
+    root.style.setProperty("--bar-lift", `${keyboard ? 0 : IPAD_BAR}px`);
+    return;
+  }
+  const bar = !keyboard && covered > 0;
   if (width !== window.innerWidth || height !== full) {
     width = window.innerWidth;
     height = full;

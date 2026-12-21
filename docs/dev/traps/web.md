@@ -150,9 +150,9 @@ undo it and a compensating transform arrives a frame late. Found with a temporar
 logging `innerHeight`, `visualViewport` height/offset, `scrollY` and the prompt's bottom per event
 and per frame, then `?lift=N` until it stopped (55 panned, 56 did not: prompt bottom 730, visible 770).
 
-**Rule**: the selectors row sits under the prompt. Estimate keyboard coverage as
+**Rule**: the selectors row sits under the prompt. In Safari estimate keyboard coverage as
 `max(innerHeight - vv.height, vv.offsetTop)`; below `KEYBOARD` (150), CSS keeps the full window
-height (see the [Home Screen case](#the-ipad-accessory-bar-counted-twice)). The prompt is raised
+height (see the [Home Screen case](#the-ipad-home-screen-layout-must-not-change-on-focus)). The prompt is raised
 (`--bar-lift`) until its bottom is `MARGIN` (40) above the visible bottom. Keep that lift across
 blur in the same window, not in browser storage. Do not lower `MARGIN`. When an on-screen keyboard *is* up
 (`covered >= KEYBOARD`), a portrait phone's visual viewport can stay panned down by the keyboard's
@@ -1030,9 +1030,9 @@ and `packages/coding-agent/test/fixtures/web-gallery.html`.
 ## Resizing an iPad Home Screen window left a gap below the sidebar
 
 A pixel `--app-height` overrides `100dvh`, even when the window has resized and WebKit's JS
-viewport measurements still describe a different height. Let CSS fill the window whenever
-there is no on-screen keyboard. While the keyboard is up, handle resizes from both `window`
-and `visualViewport` so a layout-only resize can clear the override. `WebAutoFocusTest` covers
+viewport measurements still describe a different height. Do not pin the app to `innerHeight`.
+Use CSS in a normal browser and the root layout height in the iPad Home Screen app. Listen to
+both `window` and `visualViewport` so a layout-only resize is seen too. `WebAutoFocusTest` covers
 the handoff and the panned keyboard case.
 
 The iPad's window buttons overlay the upper-left corner without contributing a CSS safe-area
@@ -1077,9 +1077,20 @@ mini Safari reproduced both positions in 2.0.98. With the same simulated reading
 kept the sidebar full height but still used the old lift. The screenshot alone does not
 tell us what the device reported.
 
-In standalone iPad WebKit use `100lvh` and, only during bar coverage, at least the current
-window height including any pan. Never use `screen.height`: the window can be smaller.
-A full keyboard still overrides the CSS height. Measure the prompt in the unpanned frame,
-keep its resting position through the bar's animation, and discard it when the window
-changes size. A maximum in local storage outlives the geometry that justified it.
-Test: `WebAutoFocusTest::testIPadBarDoesNotAddAnOldLiftToAnAlreadyShortWindow`.
+Never use `screen.height`: the window can be smaller. A maximum in local storage outlives
+its geometry. In Safari measure the prompt in the unpanned frame and retain the lift only
+in the same window. Test: `WebAutoFocusTest::testIPadSafariMeasuresTheBarWithoutReusingAnOldLift`.
+
+## The iPad Home Screen layout must not change on focus
+
+Testing only the focused state missed the first tap. In 2.0.99 a pair of iPad mini screenshots
+showed the controls clipped at rest and a 100 CSS pixel jump on focus. In a 724px frame,
+replaying `100lvh` at 756 then 656 and letting `innerHeight` shrink along with the visual
+viewport reproduced both positions. Those are simulated readings, not an on-device trace.
+
+`viewport.js` uses the root layout height and reserves the capsule's 68px below the controls
+**before** focus. Do not remeasure the prompt when the capsule slides in. If even the layout
+height loses up to that strip during editing, keep the pre-focus height through blur unless
+the window dimensions change. A full keyboard replaces the strip with the visual viewport.
+Compare sidebar, message area, prompt and controls before focus, during the slide and after
+blur, then repeat in a smaller window. Test: `WebAutoFocusTest::testIPadHomeScreenReservesTheBarBeforeFirstFocus`.

@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.100] - 2026-12-21
+
+### Changed
+
+- Update the bundled OpenRouter prices for `deepseek/deepseek-v4-pro-0813` and `~deepseek/deepseek-pro-latest` to reflect lower input, output and cache-read rates.
+
+### Fixed
+
+- Reserve space below the model controls before the first tap in the iPad Home Screen app. The hardware keyboard bar no longer shifts the conversation or sidebar, and the controls stay visible when the bar is hidden.
+
 ## [2.0.99] - 2026-12-21
 
 ### Changed

@@ -18,6 +18,11 @@ function isIOS(win) {
   return win.CSS.supports("-webkit-touch-callout", "none");
 }
 
+export function isIPadHomeScreen(win) {
+  return isIOS(win)
+    && win.matchMedia("(display-mode: standalone) and (min-device-width: 744px) and (min-device-height: 744px)").matches;
+}
+
 function height(viewport) {
   return viewport.height * viewport.scale;
 }
@@ -49,8 +54,7 @@ export function watchKeyboard(win = window) {
 
 /** Recover stale iPad Home Screen focus on a tap or when a caller handles Enter. */
 export function watchPromptFocus(input, win = window) {
-  if (!isIOS(win)
-    || !win.matchMedia("(display-mode: standalone) and (min-device-width: 744px) and (min-device-height: 744px)").matches) return () => false;
+  if (!isIPadHomeScreen(win)) return () => false;
   const doc = win.document;
   let stale = false;
   const suspect = () => { stale = doc.activeElement === input; };

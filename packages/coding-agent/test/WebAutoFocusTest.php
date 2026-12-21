@@ -102,6 +102,7 @@ const vv = {
 globalThis.localStorage = { getItem: () => "0", setItem() {} };
 globalThis.window = {
   innerHeight: 800,
+  CSS: { supports: () => false },
   scrollY: 0,
   visualViewport: vv,
   scrollTo() {},
@@ -173,7 +174,85 @@ JS;
         $this->assertStringContainsString('WebViewport: passed', implode("\n", $out));
     }
 
-    public function testIPadBarDoesNotAddAnOldLiftToAnAlreadyShortWindow(): void
+    public function testIPadHomeScreenReservesTheBarBeforeFirstFocus(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not available to run the browser module');
+        }
+
+        $viewportUrl = 'file://' . realpath(dirname(__DIR__) . '/src/Web/assets/js/viewport.js');
+        $script = <<<'JS'
+import assert from 'node:assert/strict';
+const props = new Map();
+const root = { clientHeight: 724, style: {
+  setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k),
+  getPropertyValue: k => props.get(k) || '',
+} };
+const vv = Object.assign(new EventTarget(), { height: 724, offsetTop: 0, scale: 1 });
+const input = { id: 'prompt-input', getBoundingClientRect() { throw Error('the capsule must not reposition the prompt'); } };
+globalThis.document = Object.assign(new EventTarget(), {
+  documentElement: root, activeElement: null, getElementById: () => input,
+});
+globalThis.window = Object.assign(new EventTarget(), {
+  innerHeight: 724, innerWidth: 1158, outerHeight: 756, visualViewport: vv, scrollY: 0, scrollTo() {},
+  CSS: { supports: () => true }, matchMedia: () => ({ matches: true }),
+});
+await import(process.argv[1]);
+function check(height, reserve, offset = 0) {
+  assert.equal(props.get('--app-height'), height + 'px', 'sidebar and workspace height');
+  assert.equal(props.get('--bar-lift'), reserve + 'px', 'reserved space below the controls');
+  assert.equal(props.get('--app-offset'), offset + 'px', 'workspace top');
+}
+check(724, 68);
+for (let cycle = 0; cycle < 2; cycle++) {
+  document.activeElement = input;
+  document.dispatchEvent(new Event('focusin'));
+  check(724, 68);
+  for (const [inner, visible, pan] of [[724, 710, 0], [656, 656, 68], [656, 656, 0], [724, 656, 0]]) {
+    window.innerHeight = inner;
+    vv.height = visible;
+    vv.offsetTop = pan;
+    vv.dispatchEvent(new Event('resize'));
+    check(724, 68);
+  }
+  // The layout viewport can follow the bar too. A blur arrives before it grows back.
+  root.clientHeight = window.innerHeight = 656;
+  window.dispatchEvent(new Event('resize'));
+  check(724, 68);
+  document.activeElement = null;
+  document.dispatchEvent(new Event('focusout'));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(724, 68);
+  root.clientHeight = window.innerHeight = vv.height = 724;
+  vv.dispatchEvent(new Event('resize'));
+  check(724, 68);
+}
+// Even a resize by exactly the bar height is a real resize if the window changed.
+document.activeElement = input;
+window.outerHeight -= 68;
+root.clientHeight = window.innerHeight = vv.height = 656;
+window.dispatchEvent(new Event('resize'));
+check(656, 68);
+root.clientHeight = window.innerHeight = vv.height = 540;
+window.dispatchEvent(new Event('resize'));
+check(540, 68);
+vv.height = 240;
+vv.offsetTop = 300;
+vv.dispatchEvent(new Event('resize'));
+check(240, 0, 300);
+vv.height = 472;
+vv.offsetTop = 0;
+vv.dispatchEvent(new Event('resize'));
+check(540, 68);
+JS;
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script) . ' ' . escapeshellarg($viewportUrl) . ' 2>&1', $out, $code);
+        $this->assertSame(0, $code, implode("\n", $out));
+    }
+
+    public function testIPadSafariMeasuresTheBarWithoutReusingAnOldLift(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -187,12 +266,13 @@ import assert from 'node:assert/strict';
 const props = new Map();
 const px = key => parseFloat(props.get(key)) || 0;
 const vv = Object.assign(new EventTarget(), { height: 656, offsetTop: 0, scale: 1 });
-let cssHeight = 656;
-const bodyHeight = () => px('--app-height') || Math.max(cssHeight, px('--bar-window-height'));
+let cssHeight = 724;
+const bodyHeight = () => px('--app-height') || cssHeight;
 const input = { getBoundingClientRect: () => ({ bottom: bodyHeight() - 52 - px('--bar-lift') }) };
 globalThis.localStorage = { getItem: key => key === 'pig_bar_lift' ? '79' : null, setItem() {} };
 globalThis.window = Object.assign(new EventTarget(), {
   innerHeight: 724, innerWidth: 1158, visualViewport: vv, scrollY: 0, scrollTo() {},
+  CSS: { supports: () => true }, matchMedia: () => ({ matches: false }),
 });
 globalThis.document = Object.assign(new EventTarget(), {
   activeElement: input, getElementById: () => input,
@@ -209,7 +289,7 @@ document.activeElement = null;
 vv.height = cssHeight = 724;
 vv.dispatchEvent(new Event('resize'));
 assert.equal(input.getBoundingClientRect().bottom, 616, 'blur must not make the prompt jump');
-assert.equal(props.has('--bar-window-height'), false);
+assert.equal(props.has('--app-height'), false);
 
 document.activeElement = input;
 for (const h of [705, 680, 656]) {
@@ -239,13 +319,11 @@ vv.height = 240;
 vv.dispatchEvent(new Event('resize'));
 assert.equal(bodyHeight(), 240);
 assert.equal(px('--bar-lift'), 0);
-assert.equal(props.has('--bar-window-height'), false);
 JS;
         $out = [];
         $code = 0;
         exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script) . ' ' . escapeshellarg($viewportUrl) . ' 2>&1', $out, $code);
         $this->assertSame(0, $code, implode("\n", $out));
-        $this->assertStringContainsString('max(100lvh, var(--bar-window-height, 0px))', (string) file_get_contents($assets . '/css/style.css'));
     }
 
     /** The mistake from a real run: pinch-zooming an image in the lightbox, the prompt still focused. */
@@ -272,6 +350,7 @@ const input = { getBoundingClientRect: () => ({ bottom: 780 }) };
 globalThis.localStorage = { getItem: () => "0", setItem(k, v) { stored.push(v); } };
 globalThis.window = {
   innerHeight: 800,
+  CSS: { supports: () => false },
   scrollY: 0,
   visualViewport: vv,
   scrollTo() {},
