@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-21T12:56:30Z';
+    public const string GENERATED_AT = '2026-12-21T14:27:11Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2006,7 +2006,7 @@ final class BuiltinCatalog
         'deepseek/deepseek-v4.1-flash-1017:batch' => ['DeepSeek: DeepSeek V4.1 Flash 1017 (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.035, 0.149, 0.0029, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1017:tee' => ['DeepSeek: DeepSeek V4.1 Flash 1017 (TEE)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.3, 1.2, 0.006, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1214' => ['DeepSeek: DeepSeek V4.1 Flash 1214', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.034, 0.6, 0.0165, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek/deepseek-v4.1-flash-1214:batch' => ['DeepSeek: DeepSeek V4.1 Flash 1214 (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.045, 0.191, 0.002, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek/deepseek-v4.1-flash-1214:batch' => ['DeepSeek: DeepSeek V4.1 Flash 1214 (batch)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.045, 0.196, 0.002, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash-1214:tee' => ['DeepSeek: DeepSeek V4.1 Flash 1214 (TEE)', Api::OpenAiCompletions, 1_048_576, 393_216, true, true, 0.55, 1.4, 0.077, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek/deepseek-v4.1-flash:batch' => ['DeepSeek: DeepSeek V4.1 Flash (batch)', Api::OpenAiCompletions, 1_048_576, 384_000, true, true, 0.05, 0.15, 0.004, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'elorian/glimpse' => ['Elorian: Glimpse', Api::OpenAiCompletions, 262_144, 256_000, true, true, 0.6, 3.0, 0.06, 0.0],
@@ -2245,7 +2245,7 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b:tee' => ['Qwen: Qwen3.5-27B (TEE)', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.225, 1.88, 0.05625, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 131_072, true, true, 0.065, 0.75, 0.0325, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.45, 3.0, 0.22, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.0765, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.075, 0.11, 0.067, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
