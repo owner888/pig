@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-21T10:30:46Z';
+    public const string GENERATED_AT = '2026-12-21T11:51:14Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2245,13 +2245,13 @@ final class BuiltinCatalog
         'qwen/qwen3.5-27b:tee' => ['Qwen: Qwen3.5-27B (TEE)', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.225, 1.88, 0.05625, 0.0],
         'qwen/qwen3.5-35b-a3b' => ['Qwen: Qwen3.5-35B-A3B', Api::OpenAiCompletions, 262_144, 131_072, true, true, 0.065, 0.75, 0.0325, 0.0],
         'qwen/qwen3.5-397b-a17b' => ['Qwen: Qwen3.5 397B A17B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.45, 3.0, 0.22, 0.0],
-        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.075, 0.11, 0.067, 0.0],
+        'qwen/qwen3.5-9b' => ['Qwen: Qwen3.5-9B', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.085, 0.125, 0.0765, 0.0],
         'qwen/qwen3.5-flash-02-23' => ['Qwen: Qwen3.5-Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.065, 0.26, 0.0, 0.0],
         'qwen/qwen3.5-plus-02-15' => ['Qwen: Qwen3.5 Plus 2026-02-15', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.26, 1.56, 0.0, 0.0, 'tiers' => [[256_000, 0.325, 1.95, 0.0, 0.0]]],
         'qwen/qwen3.5-plus-20260420' => ['Qwen: Qwen3.5 Plus 2026-04-20', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.3, 1.8, 0.0, 0.375, 'tiers' => [[256_000, 0.375, 2.25, 0.0, 0.46875]]],
         'qwen/qwen3.6-27b' => ['Qwen: Qwen3.6 27B', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.45, 3.2, 0.1, 0.0],
         'qwen/qwen3.6-27b:tee' => ['Qwen: Qwen3.6 27B (TEE)', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.31, 3.04, 0.1178, 0.0],
-        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.12, 0.9, 0.108, 0.0],
+        'qwen/qwen3.6-35b-a3b' => ['Qwen: Qwen3.6 35B A3B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.117, 0.878, 0.105, 0.0],
         'qwen/qwen3.6-flash' => ['Qwen: Qwen3.6 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.1875, 1.125, 0.0, 0.234375, 'tiers' => [[256_000, 0.75, 3.0, 0.0, 0.9375]]],
         'qwen/qwen3.6-plus' => ['Qwen: Qwen3.6 Plus', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.325, 1.95, 0.0, 0.40625, 'tiers' => [[256_000, 1.3, 3.9, 0.0, 1.625]]],
         'qwen/qwen3.7-flash' => ['Qwen: Qwen3.7 Flash', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.03, 0.13, 0.006, 0.038, 'tiers' => [[32_000, 0.1, 0.4, 0.02, 0.125], [256_000, 0.2, 0.8, 0.04, 0.25]]],
@@ -2327,6 +2327,7 @@ final class BuiltinCatalog
         'z-ai/glm-5.3-prime' => ['Z.ai: GLM 5.3 Prime', Api::OpenAiCompletions, 1_000_000, 131_072, true, false, 1.68, 5.28, 0.336, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3:batch' => ['Z.ai: GLM 5.3 (batch)', Api::OpenAiCompletions, 1_048_575, 943_717, true, false, 0.28, 1.249, 0.061, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.3:free' => ['Z.ai: GLM 5.3 (free)', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'z-ai/glm-5.3:tee' => ['Z.ai: GLM 5.3 (TEE)', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 1.8, 5.75, 0.45, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5.4' => ['Z.ai: GLM 5.4', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.4, 4.4, 0.26, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'z-ai/glm-5v-turbo' => ['Z.ai: GLM 5V Turbo', Api::OpenAiCompletions, 202_752, 131_072, true, true, 1.2, 4.0, 0.24, 0.0],
         '~anthropic/claude-fable-latest' => ['Anthropic: Claude Fable Latest', Api::AnthropicMessages, 1_000_000, 128_000, true, true, 8.0, 40.0, 0.2, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
@@ -2356,6 +2357,7 @@ final class BuiltinCatalog
         '~z-ai/glm-flash-latest:tee' => ['Z.ai: GLM Flash Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.08, 0.5, 0.012, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~z-ai/glm-latest' => ['Z.ai: GLM Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.4, 4.4, 0.26, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~z-ai/glm-latest:free' => ['Z.ai: GLM Latest (free)', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 0.0, 0.0, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~z-ai/glm-latest:tee' => ['Z.ai: GLM Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 943_718, true, false, 1.8, 5.75, 0.45, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
     ];
 

@@ -12982,9 +12982,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.11,
-            "cacheRead": 0.067,
+            "input": 0.085,
+            "output": 0.125,
+            "cacheRead": 0.0765,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13222,9 +13222,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.12,
-            "output": 0.9,
-            "cacheRead": 0.108,
+            "input": 0.117,
+            "output": 0.878,
+            "cacheRead": 0.105,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -16340,6 +16340,41 @@
     },
     {
         "type": "chat",
+        "id": "z-ai/glm-5.3:tee",
+        "name": "Z.ai: GLM 5.3 (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.8,
+            "output": 5.75,
+            "cacheRead": 0.45,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "z-ai/glm-5.4",
         "name": "Z.ai: GLM 5.4",
         "api": "openai-completions",
@@ -17645,6 +17680,41 @@
             "input": 0.0,
             "output": 0.0,
             "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
+        "id": "~z-ai/glm-latest:tee",
+        "name": "Z.ai: GLM Latest (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.8,
+            "output": 5.75,
+            "cacheRead": 0.45,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
