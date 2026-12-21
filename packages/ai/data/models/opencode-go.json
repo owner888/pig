@@ -288,6 +288,41 @@
     },
     {
         "type": "chat",
+        "id": "glm-5.3-fast",
+        "name": "GLM-5.3 Fast",
+        "api": "openai-completions",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 2.8,
+            "output": 8.8,
+            "cacheRead": 0.52,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "maxTokensField": "max_tokens",
+            "supportsStrictMode": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "glm-5.3-flash",
         "name": "GLM-5.3-Flash",
         "api": "openai-completions",
@@ -730,6 +765,54 @@
             "output": 10.0,
             "cacheRead": 0.2,
             "cacheWrite": 2.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "maxTokensField": "max_tokens",
+            "supportsStrictMode": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsMidConvoToolAdditions": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "kimi-k3.1-pro-fast",
+        "name": "Kimi K3.1 Pro Fast",
+        "api": "openai-completions",
+        "provider": "opencode-go",
+        "baseUrl": "https://opencode.ai/inference/go/openai/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.4,
+            "cacheWrite": 4.0
         },
         "contextWindow": 1048576,
         "maxTokens": 1048576,

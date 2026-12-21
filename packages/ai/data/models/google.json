@@ -162,9 +162,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.75,
-            "output": 3.75,
-            "cacheRead": 0.075,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -253,48 +253,6 @@
         },
         "contextWindow": 1048576,
         "maxTokens": 65536,
-        "inputLimits": {
-            "maxRequestBytes": 20971520,
-            "images": {
-                "maxPerRequest": 3600,
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
-        "id": "gemini-3.1-flash-lite-image",
-        "name": "Nano Banana 2 Lite",
-        "api": "google-generative-ai",
-        "provider": "google",
-        "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": null,
-            "minimal": "minimal",
-            "low": null,
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": null
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.25,
-            "output": 1.5,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 65536,
-        "maxTokens": 4096,
         "inputLimits": {
             "maxRequestBytes": 20971520,
             "images": {
@@ -558,9 +516,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.75,
-            "output": 3.75,
-            "cacheRead": 0.075,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -600,9 +558,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.75,
-            "output": 3.75,
-            "cacheRead": 0.075,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -642,9 +600,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.75,
-            "output": 3.75,
-            "cacheRead": 0.075,
+            "input": 1.5,
+            "output": 7.5,
+            "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,

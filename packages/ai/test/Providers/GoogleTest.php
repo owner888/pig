@@ -1342,15 +1342,13 @@ final class GoogleTest extends TestCase
 
             $options = $this->translate($model, ReasoningEffort::Medium);
 
-            // A level, whichever one the row's map clamps `medium` to: Nano Banana 2 Lite's has no
-            // MEDIUM, so it is asked for HIGH, as upstream's `clampThinkingLevel()` asks.
+            // A level, whichever one the current chat row's map clamps `medium` to.
             if ($options->thinkingLevel === null || $options->thinkingBudget !== null) {
                 $budgeted[] = $model->id;
             }
         }
 
         $this->assertSame([], $budgeted);
-        $this->assertSame('HIGH', $this->translate(Models::find('google', 'gemini-3.1-flash-lite-image'), ReasoningEffort::Medium)->thinkingLevel);
     }
 
     public function testAModelThatRefusesALevelSaysSoInItsRowRatherThanAtTheProvider(): void

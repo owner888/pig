@@ -341,7 +341,8 @@ final class ModelsTest extends TestCase
         $this->assertSame('https://{location}-aiplatform.googleapis.com', $model->baseUrl);
         $this->assertSame([0.3, 2.5, 0.03, 0.0], [$model->pricing->input, $model->pricing->output, $model->pricing->cacheRead, $model->pricing->cacheWrite]);
         $this->assertSame(['images' => ['resize' => ['maxWidth' => 2000, 'maxHeight' => 2000, 'maxBytes' => 4_718_592, 'jpegQuality' => 80]]], $model->inputLimits);
-        $this->assertCount(14, self::of(Models::GOOGLE_VERTEX));
+        $generated = array_filter(BuiltinCatalog::chat(), static fn (Model $row): bool => $row->provider === Models::GOOGLE_VERTEX);
+        $this->assertSame(array_column($generated, 'id'), array_column(self::of(Models::GOOGLE_VERTEX), 'id'));
     }
 
     public function testBedrockRowsAreUpstreamsCatalogueRows(): void

@@ -171,12 +171,12 @@
             "text"
         ],
         "cost": {
-            "input": 0.78,
-            "output": 2.34,
-            "cacheRead": 0.02574,
+            "input": 1.0,
+            "output": 3.0,
+            "cacheRead": 0.03,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1048576,
+        "contextWindow": 1048568,
         "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
@@ -2599,7 +2599,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.881228,
+            "input": 0.888188,
             "output": 1.5082,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
@@ -2635,9 +2635,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.66,
-            "output": 1.98,
-            "cacheRead": 0.022,
+            "input": 1.32,
+            "output": 3.96,
+            "cacheRead": 0.044,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2672,9 +2672,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.48,
-            "cacheRead": 0.018,
+            "input": 0.13,
+            "output": 0.59,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2719,13 +2719,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.1,
-            "output": 0.4,
-            "cacheRead": 0.002,
+            "input": 0.098,
+            "output": 0.294,
+            "cacheRead": 0.00294,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 393216,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -2860,13 +2860,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
+            "input": 0.034,
             "output": 0.6,
-            "cacheRead": 0.003,
+            "cacheRead": 0.0165,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 393216,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -2907,13 +2907,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.15,
-            "cacheRead": 0.0,
+            "input": 0.045,
+            "output": 0.191,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 384000,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
@@ -4775,9 +4775,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.05625,
-            "output": 0.16875,
-            "cacheRead": 0.028125,
+            "input": 0.075,
+            "output": 0.225,
+            "cacheRead": 0.0375,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -7036,12 +7036,12 @@
             "image"
         ],
         "cost": {
-            "input": 0.207,
-            "output": 8.1,
-            "cacheRead": 0.155,
+            "input": 0.2298,
+            "output": 8.991,
+            "cacheRead": 0.17205,
             "cacheWrite": 0.0
         },
-        "contextWindow": 770000,
+        "contextWindow": 1048576,
         "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
@@ -7441,13 +7441,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.02,
-            "output": 0.096,
-            "cacheRead": 0.01,
+            "input": 0.025,
+            "output": 0.1,
+            "cacheRead": 0.005,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 65536,
+        "maxTokens": 235929,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12435,13 +12435,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.55,
-            "cacheRead": 0.0,
+            "input": 0.14,
+            "output": 0.8,
+            "cacheRead": 0.05,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 16384,
+        "maxTokens": 235929,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -12982,9 +12982,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.075,
+            "output": 0.111,
+            "cacheRead": 0.068,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13649,9 +13649,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 1.56,
-            "cacheRead": 0.0204,
+            "input": 0.04,
+            "output": 1.25,
+            "cacheRead": 0.01632,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -14857,6 +14857,52 @@
     },
     {
         "type": "chat",
+        "id": "thinkingmachines/inkling-2-small:tee",
+        "name": "Thinking Machines: Inkling 2 Small (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": "minimal",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.3,
+            "output": 1.0,
+            "cacheRead": 0.03,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 524288,
+        "maxTokens": 471859,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "thinkingmachines/inkling-small",
         "name": "Thinking Machines: Inkling Small",
         "api": "openai-completions",
@@ -15847,13 +15893,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.94,
-            "output": 2.95,
-            "cacheRead": 0.17014,
+            "input": 0.966,
+            "output": 3.036,
+            "cacheRead": 0.1794,
             "cacheWrite": 0.0
         },
-        "contextWindow": 202752,
-        "maxTokens": 65535,
+        "contextWindow": 200000,
+        "maxTokens": 128000,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -15873,9 +15919,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.94,
-            "output": 2.95,
-            "cacheRead": 0.17014,
+            "input": 1.25,
+            "output": 4.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 202752,
@@ -15943,9 +15989,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.0697,
-            "output": 1.4,
-            "cacheRead": 0.0689,
+            "input": 0.0774,
+            "output": 1.554,
+            "cacheRead": 0.0765,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16578,13 +16624,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
+            "input": 0.034,
             "output": 0.6,
-            "cacheRead": 0.003,
+            "cacheRead": 0.0165,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 393216,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -16669,9 +16715,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.66,
-            "output": 1.98,
-            "cacheRead": 0.022,
+            "input": 1.32,
+            "output": 3.96,
+            "cacheRead": 0.044,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -17063,13 +17109,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.207,
-            "output": 8.1,
-            "cacheRead": 0.155,
+            "input": 0.2298,
+            "output": 8.991,
+            "cacheRead": 0.17205,
             "cacheWrite": 0.0
         },
-        "contextWindow": 770000,
-        "maxTokens": 693000,
+        "contextWindow": 1048576,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
