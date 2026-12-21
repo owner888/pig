@@ -1,10 +1,10 @@
 /**
  * An iPad Home Screen app reserves the floating input bar's strip below the controls from
- * the start. Neither column changes size on focus. Use the layout viewport, not 100lvh (which
- * can include the status bar) or innerHeight (which can shrink along with visualViewport).
+ * the start. Fit the sidebar to the layout viewport and keep the prompt still even if WebKit
+ * subtracts the bar from that viewport. 100lvh can include the status bar.
  * Other browsers use CSS for the page height and measure any overlap in the focused prompt.
  *
- * Only a full on-screen keyboard shortens the page. Safari can pan the page to keep the field
+ * A full on-screen keyboard shortens the page. Safari can pan the page to keep the field
  * in sight, taking the header with it, so follow both visualViewport.height and offsetTop.
  *
  * Two things made the page shake with the bar:
@@ -23,6 +23,12 @@
 import { isIPadHomeScreen } from "./keyboard.js";
 
 const ipadApp = isIPadHomeScreen(window);
+if (ipadApp) {
+  // Keep the strip beside the floating bar available to the sidebar. We already handle
+  // the full keyboard via visualViewport; leave resizes-content on phones and Android.
+  const meta = document.querySelector('meta[name="viewport"]');
+  meta.content = meta.content.replace("interactive-widget=resizes-content", "interactive-widget=resizes-visual");
+}
 // On the iPad mini the capsule starts 68 CSS pixels from the bottom. This also leaves the
 // prompt itself more than MARGIN above the capsule, with the controls in between.
 const IPAD_BAR = 68;
@@ -38,11 +44,10 @@ let beforeBar = 0;
 let width, height;
 let appWindow;
 
-/** Keep the pre-focus layout if WebKit subtracts the capsule from the layout viewport too.
+/** Remember the pre-focus height for the prompt reserve, not the workspace height.
  * An actual window resize wins. On blur the capsule can still be sliding out. */
-function ipadWindowHeight() {
+function ipadWindowHeight(clientHeight) {
   const { innerWidth, outerHeight } = window;
-  const { clientHeight } = root;
   if (appWindow && appWindow.innerWidth === innerWidth && appWindow.outerHeight === outerHeight
     && clientHeight < appWindow.clientHeight && appWindow.clientHeight - clientHeight <= IPAD_BAR
     && (appWindow.covered || document.activeElement?.id === "prompt-input")) {
@@ -68,10 +73,11 @@ function fit() {
   if (vv.scale > 1) return;
   // As the bar comes up, Safari can report a shrunken innerHeight with the visible part panned
   // down by the bar's height (inner=770 vv=770@68, then inner=838 vv=770@0).
-  const full = ipadApp ? ipadWindowHeight() : Math.max(window.innerHeight, vv.height + vv.offsetTop);
+  const layout = ipadApp ? root.clientHeight : Math.max(window.innerHeight, vv.height + vv.offsetTop);
+  const full = ipadApp ? ipadWindowHeight(layout) : layout;
   const covered = Math.max(full - vv.height, vv.offsetTop);
   const keyboard = covered >= KEYBOARD;
-  if (keyboard || ipadApp) root.style.setProperty("--app-height", `${Math.round(keyboard ? vv.height : full)}px`);
+  if (keyboard || ipadApp) root.style.setProperty("--app-height", `${Math.round(keyboard ? vv.height : layout)}px`);
   else root.style.removeProperty("--app-height");
   // What Safari scrolled to bring the field into view; with the page fitting, nothing needs to be.
   // First, so the prompt is measured where it will be seen. `vv.offsetTop` is not `scrollY`, so
@@ -81,7 +87,10 @@ function fit() {
   if (window.scrollY !== 0 || (!keyboard && vv.offsetTop !== 0)) window.scrollTo(0, 0);
   root.style.setProperty("--app-offset", `${Math.max(0, Math.round(keyboard ? vv.offsetTop : 0))}px`);
   if (ipadApp) {
-    root.style.setProperty("--bar-lift", `${keyboard ? 0 : IPAD_BAR}px`);
+    // On the device, 724px can become 656px with scrollY still zero. The missing
+    // 68px already clears the bar; reserving it again would lift the controls.
+    const reserve = keyboard ? 0 : IPAD_BAR - (full - layout);
+    root.style.setProperty("--bar-lift", `${reserve}px`);
     return;
   }
   const bar = !keyboard && covered > 0;

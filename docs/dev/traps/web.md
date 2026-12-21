@@ -159,7 +159,8 @@ blur in the same window, not in browser storage. Do not lower `MARGIN`. When an 
 height (`vv.offsetTop > 0`, because the shrunk page's prompt still lies inside `[vv.offsetTop, full]`
 and `scrollTo(0, 0)` cannot undo `vv.offsetTop` — leaving `.top-header` off the top of the screen
 and an extra keyboard height of empty background above the keyboard): `<meta name="viewport">` sets
-`interactive-widget=resizes-content` so Chromium resizes the layout viewport itself, and
+`interactive-widget=resizes-content` so Chromium resizes the layout viewport itself (the iPad
+Home Screen app switches to `resizes-visual` for the hardware keyboard bar), and
 `viewport.js` sets `--app-offset` (`top: var(--app-offset, 0px)` on `body`) to `vv.offsetTop` while
 `keyboard` is true so `body` aligns with `[vv.offsetTop, vv.offsetTop + vv.height]`.
 
@@ -1089,9 +1090,9 @@ replaying `100lvh` at 756 then 656 and letting `innerHeight` shrink along with t
 viewport reproduced both positions. Those are simulated readings, not an on-device trace.
 
 `viewport.js` uses the root layout height and reserves the capsule's 68px below the controls
-**before** focus. Do not remeasure the prompt when the capsule slides in. If even the layout
-height loses up to that strip during editing, keep the pre-focus height through blur unless
-the window dimensions change. A full keyboard replaces the strip with the visual viewport.
+**before** focus. Do not remeasure the prompt when the capsule slides in. If the layout
+height loses up to that strip during editing, keep the pre-focus height only to calculate
+how much space is still needed. A full keyboard replaces the strip with the visual viewport.
 Compare sidebar, message area, prompt and controls before focus, during the slide and after
 blur, then repeat in a smaller window. Test: `WebAutoFocusTest::testIPadHomeScreenReservesTheBarBeforeFirstFocus`.
 
@@ -1110,4 +1111,17 @@ Keep the iPad workspace in flow with `position: sticky`. A sticky `top` can't mo
 workspace past the end of its containing block. With a 320px software keyboard viewport
 panned by 52px, the bottom must be 372px, not 320px. Apply `--app-offset` as `margin-top`
 instead. Do not add another bar height or adjust the prompt.
-Browser fixture: `test/fixtures/web-ipad-sidebar.html` (serve `packages/coding-agent`).
+
+## A 724px sidebar cannot scroll its last session into a 656px layout viewport
+
+In 2.0.102 the iPad mini reported `innerHeight`, `clientHeight` and `visualViewport.height`
+all falling from 724 to 656 on focus. `outerHeight` stayed 756, `scrollY` and `offsetTop`
+stayed zero. The document, sidebar and list still ended at 724, the controls at 640.
+The simulator only shortened the visual viewport. The old fixture scrolled the whole page
+68px to reach the last row, a move `viewport.js` explicitly undoes.
+
+In `viewport.js` request `interactive-widget=resizes-visual` on iPad Home Screen only.
+If WebKit still shortens the layout, use the actual `clientHeight` for the workspace.
+Subtract the lost strip from the prompt reserve: 724 − 68 and 656 − 0 leave the same
+room for chat. The sidebar must scroll independently to its last row with `scrollY` zero.
+`test/fixtures/web-ipad-sidebar.html` runs the module at both sizes (serve `packages/coding-agent`).

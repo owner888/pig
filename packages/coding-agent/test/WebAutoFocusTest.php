@@ -191,8 +191,10 @@ const root = { clientHeight: 724, style: {
 } };
 const vv = Object.assign(new EventTarget(), { height: 724, offsetTop: 0, scale: 1 });
 const input = { id: 'prompt-input', getBoundingClientRect() { throw Error('the capsule must not reposition the prompt'); } };
+const meta = { content: 'viewport-fit=cover, interactive-widget=resizes-content' };
 globalThis.document = Object.assign(new EventTarget(), {
   documentElement: root, activeElement: null, getElementById: () => input,
+  querySelector: selector => selector === 'meta[name="viewport"]' ? meta : null,
 });
 globalThis.window = Object.assign(new EventTarget(), {
   innerHeight: 724, innerWidth: 1158, outerHeight: 756, visualViewport: vv, scrollY: 0, scrollTo() {},
@@ -216,18 +218,22 @@ for (let cycle = 0; cycle < 2; cycle++) {
     vv.dispatchEvent(new Event('resize'));
     check(724, 68);
   }
-  // The layout viewport can follow the bar too. A blur arrives before it grows back.
-  root.clientHeight = window.innerHeight = 656;
-  window.dispatchEvent(new Event('resize'));
-  check(724, 68);
+  // On device the layout viewport also lost 68px. Deduct only what WebKit took:
+  // the list must fit, while the controls stay at 724 - 68 - 16 = 640 through blur.
+  for (const h of [700, 656]) {
+    root.clientHeight = window.innerHeight = vv.height = h;
+    window.dispatchEvent(new Event('resize'));
+    check(h, h - 656);
+  }
   document.activeElement = null;
   document.dispatchEvent(new Event('focusout'));
   await new Promise(resolve => setTimeout(resolve, 0));
-  check(724, 68);
+  check(656, 0);
   root.clientHeight = window.innerHeight = vv.height = 724;
   vv.dispatchEvent(new Event('resize'));
   check(724, 68);
 }
+assert.equal(meta.content, 'viewport-fit=cover, interactive-widget=resizes-visual');
 // Even a resize by exactly the bar height is a real resize if the window changed.
 document.activeElement = input;
 window.outerHeight -= 68;

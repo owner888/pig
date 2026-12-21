@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.103] - 2026-12-21
+
+### Changed
+
+- Refresh OpenRouter prices for Qwen3.5-9B and Qwen3.6-35B-A3B to match models.dev.
+
+### Fixed
+
+- Fit the iPad Home Screen sidebar to the actual window when the keyboard bar appears. The last session can scroll into view without scrolling the page or moving the prompt.
+
 ## [2.0.102] - 2026-12-21
 
 ### Changed
