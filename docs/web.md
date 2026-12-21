@@ -124,7 +124,7 @@ Running `/web` in your terminal automatically launches your default web browser 
 - **`Enter`**: Submit and send the message. While an input method is composing text, Enter confirms the candidate instead of sending.
 - **`Shift+Enter`**: Insert a newline in the multiline input box with dynamic height expansion for composing code or long prompts.
 - **On a phone or tablet's on-screen keyboard**: there is no Shift, so `Enter` inserts a newline and the **➔** button sends. With a hardware keyboard (an iPad's Magic Keyboard, say), `Enter` sends as above.
-- **iPad Home Screen app**: If the caret stays visible but hardware keys stop typing after resizing or switching windows, tap the prompt. If the app still receives `Enter`, the first plain press can also restore editing; it does not send the draft. Press again to send.
+- **iPad Home Screen app**: The floating hardware keyboard bar leaves the sidebar at full height. The prompt adjusts to the current window, so you don’t need to clear site data after resizing. If the caret stays visible but hardware keys stop typing after resizing or switching windows, tap the prompt. If the app still receives `Enter`, the first plain press can also restore editing; it does not send the draft. Press again to send.
 - **`Command+Enter` (`⌘+Enter`) or `Ctrl+Enter`**: Send, or queue a follow-up if a turn is running. A focused terminal keeps its own keys.
 - **Hold `⌘` for Shortcuts HUD**: Similar to Blink Shell / iPadOS, holding the `⌘` (Command) key on its own for ~0.85s fades in a centered frosted-glass shortcut cheat sheet, which disappears the moment `⌘` is released.
 

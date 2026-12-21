@@ -173,6 +173,81 @@ JS;
         $this->assertStringContainsString('WebViewport: passed', implode("\n", $out));
     }
 
+    public function testIPadBarDoesNotAddAnOldLiftToAnAlreadyShortWindow(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not available to run the browser module');
+        }
+
+        $assets = dirname(__DIR__) . '/src/Web/assets';
+        $viewportUrl = 'file://' . realpath($assets . '/js/viewport.js');
+        $script = <<<'JS'
+import assert from 'node:assert/strict';
+const props = new Map();
+const px = key => parseFloat(props.get(key)) || 0;
+const vv = Object.assign(new EventTarget(), { height: 656, offsetTop: 0, scale: 1 });
+let cssHeight = 656;
+const bodyHeight = () => px('--app-height') || Math.max(cssHeight, px('--bar-window-height'));
+const input = { getBoundingClientRect: () => ({ bottom: bodyHeight() - 52 - px('--bar-lift') }) };
+globalThis.localStorage = { getItem: key => key === 'pig_bar_lift' ? '79' : null, setItem() {} };
+globalThis.window = Object.assign(new EventTarget(), {
+  innerHeight: 724, innerWidth: 1158, visualViewport: vv, scrollY: 0, scrollTo() {},
+});
+globalThis.document = Object.assign(new EventTarget(), {
+  activeElement: input, getElementById: () => input,
+  documentElement: { style: {
+    setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k),
+    getPropertyValue: k => props.get(k) || '',
+  } },
+});
+await import(process.argv[1]);
+assert.equal(bodyHeight(), 724, 'the 68px accessory must not shorten the sidebar');
+assert.equal(input.getBoundingClientRect().bottom, 616, 'clear the visible edge by 40px, not a cached 79px lift');
+
+document.activeElement = null;
+vv.height = cssHeight = 724;
+vv.dispatchEvent(new Event('resize'));
+assert.equal(input.getBoundingClientRect().bottom, 616, 'blur must not make the prompt jump');
+assert.equal(props.has('--bar-window-height'), false);
+
+document.activeElement = input;
+for (const h of [705, 680, 656]) {
+  vv.height = h;
+  vv.dispatchEvent(new Event('resize'));
+  assert.equal(input.getBoundingClientRect().bottom, 616, 'refocus must not follow the sliding bar');
+}
+window.innerHeight = 656;
+vv.offsetTop = 68;
+vv.dispatchEvent(new Event('scroll'));
+assert.equal(bodyHeight(), 724, 'panned frame must not shrink the window');
+assert.equal(px('--bar-lift'), 56);
+vv.offsetTop = 0;
+window.innerHeight = vv.height = cssHeight = 540;
+window.dispatchEvent(new Event('resize'));
+assert.equal(bodyHeight(), 540, 'the smaller window owns its height');
+assert.equal(px('--bar-lift'), 0, 'do not carry the previous window lift into a resize');
+
+document.activeElement = input;
+vv.height = 450;
+vv.dispatchEvent(new Event('resize'));
+assert.equal(px('--bar-lift'), 78);
+vv.height = 472;
+vv.dispatchEvent(new Event('resize'));
+assert.equal(px('--bar-lift'), 56, 'an oversized sample must not become a permanent minimum');
+vv.height = 240;
+vv.dispatchEvent(new Event('resize'));
+assert.equal(bodyHeight(), 240);
+assert.equal(px('--bar-lift'), 0);
+assert.equal(props.has('--bar-window-height'), false);
+JS;
+        $out = [];
+        $code = 0;
+        exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script) . ' ' . escapeshellarg($viewportUrl) . ' 2>&1', $out, $code);
+        $this->assertSame(0, $code, implode("\n", $out));
+        $this->assertStringContainsString('max(100lvh, var(--bar-window-height, 0px))', (string) file_get_contents($assets . '/css/style.css'));
+    }
+
     /** The mistake from a real run: pinch-zooming an image in the lightbox, the prompt still focused. */
     public function testAPinchZoomIsNotTakenForTheIpadsBar(): void
     {

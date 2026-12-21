@@ -152,10 +152,9 @@ and per frame, then `?lift=N` until it stopped (55 panned, 56 did not: prompt bo
 
 **Rule**: the selectors row sits under the prompt. Estimate keyboard coverage as
 `max(innerHeight - vv.height, vv.offsetTop)`; below `KEYBOARD` (150), CSS keeps the full window
-height (`100dvh`). The prompt is raised (`--bar-lift`) until its bottom is `MARGIN` (40) above the
-visible bottom, measured the first time
-the bar is up and kept in `localStorage` (`pig_bar_lift`), so only that first focus moves anything.
-Do not lower `MARGIN` or let the lift drop back to 0 on blur. When an on-screen keyboard *is* up
+height (see the [Home Screen case](#the-ipad-accessory-bar-counted-twice)). The prompt is raised
+(`--bar-lift`) until its bottom is `MARGIN` (40) above the visible bottom. Keep that lift across
+blur in the same window, not in browser storage. Do not lower `MARGIN`. When an on-screen keyboard *is* up
 (`covered >= KEYBOARD`), a portrait phone's visual viewport can stay panned down by the keyboard's
 height (`vv.offsetTop > 0`, because the shrunk page's prompt still lies inside `[vv.offsetTop, full]`
 and `scrollTo(0, 0)` cannot undo `vv.offsetTop` — leaving `.top-header` off the top of the screen
@@ -492,8 +491,8 @@ a trackpad). The prompt kept focus under the lightbox, so `viewport.js` read the
 floating input bar and raised the prompt by it — and kept that lift in `localStorage`
 (`pig_bar_lift`), which is the rule for the bar.
 
-**Rule**: `fit()` does nothing while `vv.scale > 1`; a zoom is neither a keyboard nor a bar. A lift
-already stored by one stays until `pig_bar_lift` is removed from that browser's storage.
+**Rule**: `fit()` does nothing while `vv.scale > 1`; a zoom is neither a keyboard nor a bar.
+The old `pig_bar_lift` is no longer read.
 
 ## Over HTTPS with multiple devices, background tabs sometimes only chimed or stayed silent
 
@@ -1068,3 +1067,19 @@ fallback Enter leaves native controls alone (Cancel is not Confirm), respects ha
 and cannot confirm again while a response is pending. A schedule card's capture listener
 must leave the terminal's keys to xterm rather than answering a question in the chat.
 Tests: `WebKeyboardTest`, `web-select-sheet.html`, `web-schedule-edit.html`.
+
+## The iPad accessory bar counted twice
+
+A landscape screenshot showed two gaps: 68 CSS pixels under the sidebar and another 79
+above that, after subtracting the controls' normal 16px padding. Replaying a 724px window
+with `100dvh` and `visualViewport.height` at 656 and an old `pig_bar_lift` of 79 in iPad
+mini Safari reproduced both positions in 2.0.98. With the same simulated readings 2.0.97
+kept the sidebar full height but still used the old lift. The screenshot alone does not
+tell us what the device reported.
+
+In standalone iPad WebKit use `100lvh` and, only during bar coverage, at least the current
+window height including any pan. Never use `screen.height`: the window can be smaller.
+A full keyboard still overrides the CSS height. Measure the prompt in the unpanned frame,
+keep its resting position through the bar's animation, and discard it when the window
+changes size. A maximum in local storage outlives the geometry that justified it.
+Test: `WebAutoFocusTest::testIPadBarDoesNotAddAnOldLiftToAnAlreadyShortWindow`.

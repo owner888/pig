@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.99] - 2026-12-21
+
+### Changed
+
+- Refresh OpenRouter's output and cache-read prices for `qwen/qwen3.5-9b` to match the current catalogue.
+
+### Fixed
+
+- Keep the sidebar full height in the iPad Home Screen app when the hardware keyboard's floating bar appears. The prompt no longer adds an old window's saved clearance to the gap below it.
+
 ## [2.0.98] - 2026-12-21
 
 ### Changed

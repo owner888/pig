@@ -1,5 +1,5 @@
 /**
- * CSS follows the window (`100dvh`); only a full on-screen keyboard overrides the height.
+ * CSS follows the window; only a full on-screen keyboard can shorten the page.
  *
  * When a field is focused, the on-screen keyboard covers the bottom half of an iPad's window.
  * Safari pans the page to keep the field in sight, taking the header with it. While that keyboard
@@ -22,10 +22,8 @@
  *   that takes (`--bar-lift`), and by nothing when it is clear already, so Safari has nothing to
  *   reveal.
  *
- * That lift, made the moment the bar came up, was itself the prompt moving on every focus. So it
- * is remembered (`LIFT_KEY`, this browser) and kept while the prompt is not focused too: the room
- * for the bar is made once, the first time it is measured, and after that focusing moves nothing.
- * The on-screen keyboard resizes the page anyway, and there the lift is 0.
+ * Keep the lift across blur in this window, not in localStorage. Another window size, or even a
+ * transient reading during a resize, used to set a permanent minimum for every future launch.
  */
 const vv = window.visualViewport;
 const root = document.documentElement;
@@ -34,19 +32,16 @@ const KEYBOARD = 150;
 // the visible height was 770 and Safari panned the page whenever the prompt's bottom edge was
 // lower than 40px above that (731 panned, 730 did not).
 const MARGIN = 40;
-const LIFT_KEY = "pig_bar_lift";
-
 let kept = 0;
-try { kept = Math.max(0, Math.min(KEYBOARD, parseInt(localStorage.getItem(LIFT_KEY) || "0", 10) || 0)); } catch {}
+let beforeBar = 0;
+let width, height;
 
-/** What the bar overlaps of the focused prompt now, with its margin; 0 when it is not focused. */
-function overlap(covered) {
-  const input = document.getElementById("prompt-input");
-  if (covered <= 0 || !input || document.activeElement !== input) return 0;
+/** What the bar overlaps of the focused prompt now, with its margin. */
+function overlap(input) {
   // Where the prompt's bottom edge would be without the current lift.
   const current = parseFloat(root.style.getPropertyValue("--bar-lift")) || 0;
   const bottom = input.getBoundingClientRect().bottom + current;
-  return Math.max(0, Math.ceil(bottom + MARGIN - (vv.offsetTop + vv.height)));
+  return Math.ceil(bottom + MARGIN - vv.height);
 }
 
 function fit() {
@@ -55,10 +50,15 @@ function fit() {
   // lift was kept for good, empty space under the prompt once zoomed back out.
   if (vv.scale > 1) return;
   // As the bar comes up, Safari can report a shrunken innerHeight with the visible part panned
-  // down by the bar's height (inner=770 vv=770@68, then inner=838 vv=770@0). Count that offset
-  // as coverage too, but don't use either measurement to set the height of an unobscured page.
-  const covered = Math.max(window.innerHeight - vv.height, vv.offsetTop);
+  // down by the bar's height (inner=770 vv=770@68, then inner=838 vv=770@0).
+  const full = Math.max(window.innerHeight, vv.height + vv.offsetTop);
+  const covered = full - vv.height;
   const keyboard = covered >= KEYBOARD;
+  const bar = !keyboard && covered > 0;
+  // The iPad Home Screen app may have already subtracted the bar from its CSS height. Supply
+  // a minimum only while the bar is up; a stale JS height must not pin a resized window.
+  if (bar) root.style.setProperty("--bar-window-height", `${Math.round(full)}px`);
+  else root.style.removeProperty("--bar-window-height");
   if (keyboard) root.style.setProperty("--app-height", `${Math.round(vv.height)}px`);
   else root.style.removeProperty("--app-height");
   // What Safari scrolled to bring the field into view; with the page fitting, nothing needs to be.
@@ -68,12 +68,17 @@ function fit() {
   // instead of leaving an extra keyboard height of empty space above the keyboard.
   if (window.scrollY !== 0 || (!keyboard && vv.offsetTop !== 0)) window.scrollTo(0, 0);
   root.style.setProperty("--app-offset", `${Math.max(0, Math.round(keyboard ? vv.offsetTop : 0))}px`);
-  if (!keyboard) {
-    const needed = overlap(covered);
-    if (needed > kept) {
-      kept = needed;
-      try { localStorage.setItem(LIFT_KEY, String(kept)); } catch {}
-    }
+  if (width !== window.innerWidth || height !== full) {
+    width = window.innerWidth;
+    height = full;
+    kept = beforeBar = 0;
+  }
+  // Keep the last resting position as the bar slides back in, not the largest sample of
+  // the animation. Wait for the unpanned frame to measure the actual overlap.
+  if (!bar) beforeBar = kept;
+  else if (vv.offsetTop === 0) {
+    const input = document.getElementById("prompt-input");
+    if (input && document.activeElement === input) kept = Math.max(beforeBar, overlap(input));
   }
   root.style.setProperty("--bar-lift", `${keyboard ? 0 : kept}px`);
 }
