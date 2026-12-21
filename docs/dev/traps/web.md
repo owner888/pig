@@ -803,9 +803,9 @@ only while dirty and remove it on save or explicit discard. Test: `fixtures/web-
 
 The status bar faded both the sidebar's first button and the toolbar, even at rest. This is
 WebKit's scroll-edge effect, not the mobile drawer backdrop. The header alone is narrower
-than the viewport when the sidebar is open. In `style.css`, fix the opaque workspace body
-across the viewport in standalone iOS WebKit. Keep `--app-offset` and `--app-height` from
-`viewport.js`; adding top padding would move the controls without removing the fade.
+than the viewport when the sidebar is open. The opaque workspace body spans both columns.
+In standalone WebKit, `position: sticky` on iPad kept the first row as clear as `fixed`
+on the simulator without taking the body out of flow. iPhone still uses `fixed`.
 
 Check with Safari → Add to Home Screen → Open as Web App, not just responsive mode. Cold
 launch in landscape with the sidebar open, then focus the prompt and rotate with the keyboard
@@ -1101,10 +1101,13 @@ In 2.0.100 the prompt stayed put, but the last two visible sessions disappeared 
 a blank strip. Measuring `getBoundingClientRect()` alone missed this. Shrinking a 724px
 frame to 656px in iPad mini Safari left the fixed body, sidebar and list at 724px, but
 `document.documentElement.scrollHeight` fell to 656px. A fixed body is out of flow.
-WebKit's `WKContentView.mm` (`updateFixedClippingView:`) clips to the union of the content
-bounds and the layout viewport, not the bounds of the fixed sidebar.
+The root minimum height in 2.0.101 restored `scrollHeight` but the developer still saw the
+clipping. In the short frame, scrolling down 68px exposed session 29, not 30: the fixed
+workspace didn't move with the document. This is a reachability test, not a reproduction
+of the device's focus behavior. Check the actual last rows before and after a tap on device.
 
-Give the iPad Home Screen root `min-height: var(--app-height)` so the document contains
-the workspace. Do not add another bar height or adjust the prompt. Check the document
-extent as well as both columns through focus, blur and a real window resize.
+Keep the iPad workspace in flow with `position: sticky`. A sticky `top` can't move the
+workspace past the end of its containing block. With a 320px software keyboard viewport
+panned by 52px, the bottom must be 372px, not 320px. Apply `--app-offset` as `margin-top`
+instead. Do not add another bar height or adjust the prompt.
 Browser fixture: `test/fixtures/web-ipad-sidebar.html` (serve `packages/coding-agent`).

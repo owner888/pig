@@ -124,17 +124,20 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* In an iOS Home Screen app, WebKit fades the first row under the status bar
-       unless it sees a fixed, full-width background. Keep viewport.js in charge
-       of height and top when the keyboard moves the visual viewport. */
+    /* A full-width fixed or sticky background keeps WebKit from fading the first
+       row under the status bar. viewport.js controls height and top. */
     @media (display-mode: standalone) {
       @supports (-webkit-touch-callout: none) {
         body:not(.login-body) { position: fixed; inset-inline: 0; }
 
         @media (min-device-width: 744px) and (min-device-height: 744px) {
-          /* The fixed body adds no document height. Keep the sidebar's last rows inside
-             WebKit's content bounds even when the input bar shrinks the layout viewport. */
-          :root { min-height: var(--app-height); }
+          /* Keep the sidebar in flow. A sticky top is constrained by the document,
+             so apply the software keyboard's pan as space above the workspace. */
+          body:not(.login-body) {
+            position: sticky;
+            top: 0;
+            margin-top: var(--app-offset, 0px);
+          }
 
           /* iPadOS overlays window controls without an inset, even in a phone-sized window. */
           #sidebar { padding-top: var(--control-lg); }

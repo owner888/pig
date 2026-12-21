@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.102] - 2026-12-21
+
+### Changed
+
+- Refresh the OpenRouter catalogue with two GLM TEE models and updated prices for Qwen3.5-9B and Qwen3.6-35B-A3B.
+
+### Fixed
+
+- Let the last sidebar sessions scroll into view in the iPad Home Screen app. The workspace now stays in the document flow when the hardware keyboard bar shortens the viewport.
+
 ## [2.0.101] - 2026-12-21
 
 ### Fixed

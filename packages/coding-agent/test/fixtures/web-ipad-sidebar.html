@@ -23,19 +23,33 @@ try {
     .replace('(min-device-width: 744px) and (min-device-height: 744px)', 'all');
   const root = doc.documentElement;
   const edge = selector => doc.querySelector(selector).getBoundingClientRect().bottom;
-  // viewport.js keeps these values through focus and blur. A fixed body does not, by
-  // itself, make the document tall enough for WebKit to paint its last two rows.
+  // viewport.js keeps these values through focus and blur.
   root.style.setProperty('--app-height', '724px');
   root.style.setProperty('--bar-lift', '68px');
+  const prompt = edge('#prompt-input');
   const controls = edge('.controls-row');
-  check(frame.contentWindow.getComputedStyle(doc.body).position === 'fixed', 'missing Home Screen layout');
+  const list = doc.querySelector('.sidebar-scroll');
+  list.scrollTop = list.scrollHeight;
+  const last = list.lastElementChild;
   for (const height of [724, 656, 724]) {
     frame.style.height = `${height}px`;
     check(root.clientHeight === height, 'layout viewport did not resize');
     check(edge('#sidebar') === 724 && edge('.sidebar-scroll') === 724, 'sidebar moved');
-    check(edge('.controls-row') === controls, 'model controls moved');
+    check(edge('#prompt-input') === prompt && edge('.controls-row') === controls, 'prompt or controls moved');
     check(root.scrollHeight === 724, `document ends at ${root.scrollHeight}, before the sidebar bottom`);
+    // Reveal the bottom strip in the smaller frame. A tall root alone doesn't bring a fixed row with it.
+    frame.contentWindow.scrollTo(0, 724 - height);
+    check(doc.elementFromPoint(30, height - 20) === last, 'last session is not reachable');
+    frame.contentWindow.scrollTo(0, 0);
   }
+  check(frame.contentWindow.getComputedStyle(doc.body).position === 'sticky', 'missing status bar protection');
+  // A full keyboard can pan the visual viewport as well as shorten it.
+  root.style.setProperty('--app-height', '320px');
+  root.style.setProperty('--app-offset', '52px');
+  root.style.setProperty('--bar-lift', '0px');
+  check(edge('#sidebar') === 372, 'workspace did not follow keyboard pan');
+  root.style.setProperty('--app-offset', '0px');
+  root.style.setProperty('--bar-lift', '68px');
   frame.style.height = '540px';
   root.style.setProperty('--app-height', '540px');
   check(root.scrollHeight === 540 && edge('#sidebar') === 540, 'real resize retained old document height');
