@@ -1,10 +1,10 @@
 /**
- * The page is as tall as what can be seen of it — unless all that is hidden is a thin bar.
+ * CSS follows the window (`100dvh`); only a full on-screen keyboard overrides the height.
  *
- * `100vh` on iPad Safari is the whole screen. When a field is focused, the on-screen keyboard
- * covers the bottom half of it, and Safari scrolls the page up to keep the field in sight, taking
- * the header with it. So the page takes its height from `visualViewport` (`--app-height`) and
- * stays scrolled to the top: the prompt sits just above the keyboard, and the header stays put.
+ * When a field is focused, the on-screen keyboard covers the bottom half of an iPad's window.
+ * Safari pans the page to keep the field in sight, taking the header with it. While that keyboard
+ * is up, the page fits the `visualViewport` (`--app-height` and `--app-offset`). Otherwise, leave
+ * CSS in charge: pinning a measured pixel height can leave a resized Home Screen app too short.
  *
  * With a hardware keyboard, what covers the bottom is only the floating input bar (input mode,
  * ↑ ↓, dictation), a strip a few dozen pixels tall. Shrinking the page for it lifted the prompt
@@ -54,14 +54,13 @@ function fit() {
   // by `scale`, and is neither a keyboard nor a bar: measured as one with the prompt focused, its
   // lift was kept for good, empty space under the prompt once zoomed back out.
   if (vv.scale > 1) return;
-  // The screen's height. Not `innerHeight` alone: as the bar comes up Safari reports, for a frame,
-  // `innerHeight` shrunk to what is visible *and* the visible part panned down by the bar's height
-  // (measured: inner=770 vv=770@68, then inner=838 vv=770@0). Taking that
-  // `innerHeight` shrank the page for a frame, which was the whole page jumping on focus.
-  const full = Math.max(window.innerHeight, vv.height + vv.offsetTop);
-  const covered = full - vv.height;
+  // As the bar comes up, Safari can report a shrunken innerHeight with the visible part panned
+  // down by the bar's height (inner=770 vv=770@68, then inner=838 vv=770@0). Count that offset
+  // as coverage too, but don't use either measurement to set the height of an unobscured page.
+  const covered = Math.max(window.innerHeight - vv.height, vv.offsetTop);
   const keyboard = covered >= KEYBOARD;
-  root.style.setProperty("--app-height", `${Math.round(keyboard ? vv.height : full)}px`);
+  if (keyboard) root.style.setProperty("--app-height", `${Math.round(vv.height)}px`);
+  else root.style.removeProperty("--app-height");
   // What Safari scrolled to bring the field into view; with the page fitting, nothing needs to be.
   // First, so the prompt is measured where it will be seen. `vv.offsetTop` is not `scrollY`, so
   // `scrollTo` cannot undo it: on a portrait phone (where the shrunk page's prompt still lies inside
@@ -80,6 +79,7 @@ function fit() {
 }
 
 if (vv) {
+  window.addEventListener("resize", fit);
   vv.addEventListener("resize", fit);
   vv.addEventListener("scroll", fit);
   // The bar can be up before the prompt has focus (another field had it), and focus moves without

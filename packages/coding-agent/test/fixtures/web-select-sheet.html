@@ -54,6 +54,7 @@ try {
     bodyHtml: '<label>Provider<select><option>First (configured)</option><option>Second</option></select></label>',
     onConfirm: () => { saves++; return false; },
   });
+  check(document.activeElement === parent.modal, 'Take focus off the page without opening a keyboard');
   const provider = parent.modal.querySelector('select');
   attachSelectSheet(provider, { title: 'Provider', search: 'search_provider' });
   const button = provider.nextElementSibling;
@@ -69,6 +70,20 @@ try {
   search.dispatchEvent(new Event('input'));
   search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   check(!saves && provider.value === 'Second' && parent.modal.isConnected, 'Only change provider');
+  const cancel = parent.modal.querySelector('.modal-cancel-btn');
+  cancel.focus();
+  const press = (target, options = {}) => target.dispatchEvent(new KeyboardEvent('keydown',
+    { key: 'Enter', bubbles: true, cancelable: true, ...options }));
+  check(press(cancel) && !saves, 'Enter on Cancel is native, not confirmation');
+  const edited = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  edited.preventDefault();
+  parent.modal.dispatchEvent(edited);
+  press(parent.modal, { repeat: true });
+  press(parent.modal, { shiftKey: true });
+  check(!saves, 'The modal does not confirm a handled, repeated or modified Enter');
+  press(parent.modal);
+  press(parent.modal);
+  check(saves === 1, 'An in-flight confirmation cannot run twice');
   parent.close();
   output.textContent = 'PASS';
 } catch (e) {

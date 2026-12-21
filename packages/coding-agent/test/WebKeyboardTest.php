@@ -6,13 +6,10 @@ namespace Pig\CodingAgent\Test;
 
 use PHPUnit\Framework\TestCase;
 
-/**
- * Enter in the web prompt: it sends from a hardware keyboard and breaks the line on an on-screen
- * one, which has no Shift (`assets/js/keyboard.js`). Run under Node against the real file.
- */
+/** Prompt keyboard behavior, run under Node against the real browser module. */
 final class WebKeyboardTest extends TestCase
 {
-    public function testEnterBreaksTheLineOnlyOnAnOnScreenKeyboard(): void
+    public function testEnterAndPromptFocusRecovery(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -26,8 +23,5 @@ final class WebKeyboardTest extends TestCase
 
         $this->assertSame(0, $code, implode("\n", $out));
         $this->assertStringContainsString('Web keyboard: passed', implode("\n", $out));
-
-        $app = (string) file_get_contents(__DIR__ . '/../src/Web/assets/js/app.js');
-        $this->assertStringContainsString('!onScreenKeyboard()', $app, 'the prompt asks before Enter sends');
     }
 }

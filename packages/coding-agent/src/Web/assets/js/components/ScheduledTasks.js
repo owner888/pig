@@ -829,8 +829,10 @@ export function scheduleConfirmCard({ call, req, answer }) {
   };
   const onKey = (e) => {
     if (!el.isConnected) { window.removeEventListener("keydown", onKey, true); return; }
-    if (e.defaultPrevented || e.isComposing || e.repeat) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
     if (e.key !== "Escape" && !(e.key === "Enter" && (e.metaKey || e.ctrlKey))) return;
+    // Capture runs before xterm; a key sent to the shell must never answer a chat card.
+    if (e.target instanceof Element && e.target.closest(".xterm")) return;
     // A background tab's card must not answer for a dialog or the visible tab.
     if (!el.getClientRects().length || [...document.querySelectorAll(".modal-backdrop")].some(m => m.getClientRects().length)) return;
     e.preventDefault();

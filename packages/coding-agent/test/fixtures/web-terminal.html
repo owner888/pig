@@ -148,7 +148,8 @@ try {
 
   const selectable = terminal => {
     const style = win.getComputedStyle(terminal.element.querySelector('.xterm-rows'));
-    return style.userSelect === 'text' && style.pointerEvents === 'auto';
+    // Safari exposes the prefixed computed property only.
+    return (style.userSelect || style.webkitUserSelect) === 'text' && style.pointerEvents === 'auto';
   };
   const touchScreen = win.matchMedia('(any-pointer: coarse)').matches;
   check(selectable(term) === touchScreen, 'only touch devices should expose terminal text for native long-press');

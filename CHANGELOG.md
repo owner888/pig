@@ -43,6 +43,19 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.98] - 2026-12-21
+
+### Changed
+
+- Refresh the bundled model catalogue and pricing. Nano Banana 2 Lite is no longer listed as a Google or Vertex chat model because the source catalogue classifies it as an image model without tool support.
+
+### Fixed
+
+- Keep the Web layout fitted to a resized iPad Home Screen window instead of retaining a stale height, and leave room for iPadOS window controls so they don't cover navigation.
+- Let a tap or plain Enter reconnect the iPad Home Screen prompt to keyboard input if resizing or switching windows left a focused caret that no longer accepts typing. Enter restores editing before it can send the draft, even with slash suggestions open. A height-only resize no longer makes an iPad's hardware Enter act like the software keyboard's newline.
+- Keep dialog buttons and terminal keys from acting on the wrong UI: Enter on Cancel no longer confirms a dialog, an in-flight confirmation cannot run twice, and terminal keys no longer answer schedule cards.
+- Keep words intact in narrow Markdown table columns and scroll tables that need more width.
+
 ## [2.0.97] - 2026-12-19
 
 ### Added

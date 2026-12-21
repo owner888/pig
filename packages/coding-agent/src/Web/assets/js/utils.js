@@ -137,6 +137,7 @@ export function openModal({
 
   const modal = document.createElement("div");
   modal.className = "modal";
+  modal.tabIndex = -1;
   if (width) modal.style.width = width;
 
   modal.innerHTML = `
@@ -175,17 +176,16 @@ export function openModal({
 
   const confirm = async () => {
     const confirmBtn = modal.querySelector(".modal-confirm-btn");
-    if (confirmBtn) {
-      confirmBtn.disabled = true;
-      confirmBtn.style.opacity = "0.7";
-    }
+    if (confirmBtn.disabled) return;
+    confirmBtn.disabled = true;
+    confirmBtn.style.opacity = "0.7";
     try {
       const ok = await onConfirm(modal, close);
       if (ok !== false) {
         close();
       }
     } finally {
-      if (confirmBtn && !closed) {
+      if (!closed) {
         confirmBtn.disabled = false;
         confirmBtn.style.opacity = "";
       }
@@ -195,15 +195,15 @@ export function openModal({
   const onKeyDown = (e) => {
     // A modal opened over this one — a confirmation over a panel — takes the keys first, and a key
     // pressed inside another dialog is that dialog's even once it has closed itself.
-    if (!isTopModal(backdrop)) return;
-    if (e.target instanceof Element && e.target.closest(".modal-backdrop") && !backdrop.contains(e.target)) return;
+    if (!isTopModal(backdrop) || e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target?.closest(".modal-backdrop") && !backdrop.contains(target)) return;
     if (e.key === "Escape") {
       e.preventDefault();
       cancel();
-    } else if (e.key === "Enter" && !hideFooter) {
-      if (e.target?.tagName === "TEXTAREA" || e.isComposing || e.keyCode === 229) {
-        return;
-      }
+    } else if (e.key === "Enter" && !hideFooter && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      // Enter on a button (including Cancel) activates that button, not the dialog's default.
+      if (target?.closest("button, a[href], select, textarea, summary, [contenteditable]")) return;
       e.preventDefault();
       confirm();
     }
@@ -221,6 +221,7 @@ export function openModal({
   }
 
   onOpen(modal, close);
+  if (!closed && !modal.contains(document.activeElement)) modal.focus({ preventScroll: true });
 
   return { modal, backdrop, close };
 }

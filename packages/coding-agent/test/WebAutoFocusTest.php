@@ -91,10 +91,11 @@ JS;
         $script = <<<JS
 const props = new Map();
 const vvListeners = {};
-const docListeners = {};
+const windowListeners = {};
 const vv = {
   height: 800,
   offsetTop: 0,
+  scale: 1,
   addEventListener(type, fn) { vvListeners[type] = fn; },
 };
 
@@ -104,6 +105,7 @@ globalThis.window = {
   scrollY: 0,
   visualViewport: vv,
   scrollTo() {},
+  addEventListener(type, fn) { windowListeners[type] = fn; },
 };
 globalThis.document = {
   activeElement: null,
@@ -111,10 +113,11 @@ globalThis.document = {
     style: {
       setProperty(k, v) { props.set(k, v); },
       getPropertyValue(k) { return props.get(k) || ""; },
+      removeProperty(k) { props.delete(k); },
     },
   },
   getElementById: () => null,
-  addEventListener(type, fn) { docListeners[type] = fn; },
+  addEventListener() {},
 };
 
 await import({$this->jsString($viewportUrl)});
@@ -130,21 +133,32 @@ if (props.get("--app-height") !== "480px" || props.get("--app-offset") !== "320p
   process.exit(1);
 }
 
-// iPad hardware-keyboard bar (68px < 150px): page keeps full height (800px) and 0 offset.
+// iPad hardware-keyboard bar (68px < 150px): CSS owns the full window height, with no offset.
 vv.height = 732;
 vv.offsetTop = 68;
 vvListeners.resize();
-if (props.get("--app-height") !== "800px" || props.get("--app-offset") !== "0px") {
-  console.error("unexpected hardware-bar viewport vars", Object.fromEntries(props));
+if (props.has("--app-height") || props.get("--app-offset") !== "0px") {
+  console.error("the hardware bar overrode the window height", Object.fromEntries(props));
   process.exit(1);
 }
 
-// Keyboard dismissed.
-vv.height = 800;
+// The window shrinks while the keyboard is visible. At first only the layout viewport resizes.
+vv.height = 480;
 vv.offsetTop = 0;
 vvListeners.resize();
-if (props.get("--app-height") !== "800px" || props.get("--app-offset") !== "0px") {
-  console.error("unexpected restored viewport vars", Object.fromEntries(props));
+window.innerHeight = 540;
+windowListeners.resize();
+if (props.has("--app-height") || props.get("--app-offset") !== "0px") {
+  console.error("window resize left a stale keyboard height", Object.fromEntries(props));
+  process.exit(1);
+}
+
+// The bar is dismissed and the window grows again. Even if WebKit reports the same (now stale)
+// height for both APIs, no pixel override may prevent the CSS height from following the window.
+vv.height = 540;
+vvListeners.resize();
+if (props.has("--app-height") || props.get("--app-offset") !== "0px") {
+  console.error("the idle viewport overrode CSS", Object.fromEntries(props));
   process.exit(1);
 }
 
@@ -186,6 +200,7 @@ globalThis.window = {
   scrollY: 0,
   visualViewport: vv,
   scrollTo() {},
+  addEventListener() {},
 };
 globalThis.document = {
   activeElement: input,
@@ -193,6 +208,7 @@ globalThis.document = {
     style: {
       setProperty(k, v) { props.set(k, v); },
       getPropertyValue(k) { return props.get(k) || ""; },
+      removeProperty(k) { props.delete(k); },
     },
   },
   getElementById: () => input,
@@ -208,7 +224,7 @@ vvListeners.resize();
 vv.scale = 1;
 vv.height = 800;
 vvListeners.resize();
-if (stored.length !== 0 || props.get("--bar-lift") !== "0px" || props.get("--app-height") !== "800px") {
+if (stored.length !== 0 || props.get("--bar-lift") !== "0px" || props.has("--app-height")) {
   console.error("a pinch zoom moved the page", stored, Object.fromEntries(props));
   process.exit(1);
 }

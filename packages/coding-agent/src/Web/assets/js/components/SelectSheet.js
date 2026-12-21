@@ -21,8 +21,6 @@ export function attachSelectSheet(select, { title, search, refresh } = {}) {
     trigger.id = `${select.id}-trigger`;
     for (const label of Array.from(select.labels)) label.htmlFor = trigger.id;
   }
-  // Enter on this button is not a confirmation of the enclosing form.
-  trigger.addEventListener("keydown", e => { if (e.key === "Enter") e.stopPropagation(); });
   select.tabIndex = -1;
   select.setAttribute("aria-hidden", "true");
   select.before(wrap);

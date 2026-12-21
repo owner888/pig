@@ -17,7 +17,7 @@ import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
 import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
 import { primeAttention, notifyAway, onPushOpen } from "./attention.js";
-import { onScreenKeyboard, watchKeyboard } from "./keyboard.js";
+import { onScreenKeyboard, watchKeyboard, watchPromptFocus } from "./keyboard.js";
 import { away, catchUp, overCap, DRAWS_MESSAGES } from "./catchup.js";
 import { createHookState, applyHookRequest, widgetsAt, clearWorkspaceWidgets, statusHtml, ansiToHtml, notifyKind, countdownTitle, timeoutSeconds, slashCommandsFrom } from "./hooks.js";
 import { WebTerminal } from "./components/WebTerminal.js";
@@ -1001,39 +1001,52 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     let isComposing = false;
     let compositionEndTime = 0;
     promptInput.addEventListener("compositionstart", () => { isComposing = true; });
+    promptInput.addEventListener("blur", () => { isComposing = false; });
     promptInput.addEventListener("compositionend", () => {
       isComposing = false;
       compositionEndTime = Date.now();
     });
 
     watchKeyboard();
-    promptInput.addEventListener("keydown", (e) => {
-      // Enter sends. Shift+Enter and Option/Alt+Enter are left to the textarea, which breaks the
-      // line on both. While a turn runs, Enter steers it and Cmd/Ctrl+Enter queues the message
-      // for after it — the TUI's keys (`app.message.followUp`), where Alt+Enter is a new line too.
-      // On an on-screen keyboard, which has no Shift, Enter breaks the line and the send button
-      // sends (`keyboard.js`); an iPad's hardware keyboard sends as a desktop's does.
-      const isPlainEnter = e.key === "Enter" && !e.shiftKey && !e.altKey && !onScreenKeyboard();
-      const isModifierEnter = e.key === "Enter" && (e.metaKey || e.ctrlKey);
+    const restorePromptFocus = watchPromptFocus(promptInput);
+    function chatShortcutBlocked() {
+      if (moreMenuDropdown && moreMenuDropdown.style.display !== "none") return true;
+      const overlays = document.querySelectorAll(".modal-backdrop, .hud-backdrop, .image-lightbox-overlay, .session-dropdown-menu");
+      return [...overlays].some(el => el.getClientRects().length > 0);
+    }
 
-      if (isPlainEnter || isModifierEnter) {
-        if (e.isComposing || isComposing || e.keyCode === 229 || (Date.now() - compositionEndTime < 60)) {
-          return;
-        }
+    promptInput.addEventListener("keydown", (e) => {
+      if (!["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown"].includes(e.key) || e.defaultPrevented
+        || e.isComposing || isComposing || e.keyCode === 229 || Date.now() - compositionEndTime < 60) return;
+      const enter = e.key === "Enter";
+      if (enter) hideCommandHud();
+      if (chatShortcutBlocked()) {
+        if (enter) e.preventDefault();
+        return;
+      }
+
+      // Shift/Alt+Enter and the on-screen keyboard's Enter stay native. Cmd/Ctrl+Enter queues
+      // a follow-up. Plain hardware Enter can restore focus, then complete and send a command.
+      const followUp = e.metaKey || e.ctrlKey;
+      if (enter) {
+        if (!followUp && (e.shiftKey || e.altKey || onScreenKeyboard())) return;
         e.preventDefault();
-        hideCommandHud();
-        submitMessage(isModifierEnter);
-      } else if (e.key === "Escape" && isRunning) {
+        if (e.repeat || (!followUp && restorePromptFocus(e))) return;
+        if (!followUp) slashAutocomplete?.handleKeyDown(e);
+        submitMessage(followUp);
+        return;
+      }
+
+      slashAutocomplete?.handleKeyDown(e);
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape" && isRunning) {
         e.preventDefault();
-        abortTurn();
-      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && active && !e.defaultPrevented
-        && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && !isComposing
-        && historyKey(active, e.key)) {
-        // `defaultPrevented`: the slash command list, open, had the key first.
+        if (!e.repeat) abortTurn();
+      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && active
+        && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && historyKey(active, e.key)) {
         e.preventDefault();
         browseHistory(active, e.key === "ArrowUp" ? -1 : 1);
       }
-      // Note: Shift+Enter naturally inserts a newline into the textarea!
     });
 
     // Command key long-press HUD (Blink Shell / iPadOS strict solo-modifier style)
@@ -1126,7 +1139,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       });
     }
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || !attachMenu.classList.contains("show")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229
+        || !attachMenu.classList.contains("show")) return;
       e.preventDefault();
       showAttachments(false);
       attachBtn.focus({ preventScroll: true });
@@ -2282,6 +2296,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       if (!text && imgsToSend.length === 0) return;
       if (network.checkingOffline && text !== "/doctor") return;
 
+      slashAutocomplete?.close();
       promptInput.value = "";
       promptInput.style.height = "38px";
       // Emptied in place: they are the tab's own (`Tab.draft`).
@@ -2842,7 +2857,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
     document.addEventListener("keydown", (e) => {
       // The key is this dialog's alone: a panel under it must not close with it.
-      if (e.key !== "Escape" || e.isComposing || e.repeat) return;
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
       for (const dialog of hookDialogs.values()) {
         if (!isTopModal(dialog.el)) continue;
         e.preventDefault();
@@ -3435,25 +3450,25 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     }, true);
     window.addEventListener("resize", closeSessionDropdown);
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && activeSessionDropdown) {
-        closeSessionDropdown();
-      }
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !activeSessionDropdown) return;
+      e.preventDefault();
+      closeSessionDropdown();
     });
 
     // An unused Enter puts the cursor back where typing happens: in the open terminal or the prompt.
     // A focused control, dialog, menu, HUD or lightbox keeps its Enter.
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
+      if (e.key !== "Enter" || e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229
+        || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return;
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest("input, textarea, select, button, a[href], summary, [contenteditable], [role='button'], [tabindex]")) return;
-      const shown = (selector) => [...document.querySelectorAll(selector)].some((el) => el.getClientRects().length > 0);
-      if (shown(".modal-backdrop, .hud-backdrop, .image-lightbox-overlay, .session-dropdown-menu")) return;
-      if (moreMenuDropdown && moreMenuDropdown.style.display !== "none") return;
+      if (chatShortcutBlocked()) return;
       if (webTerminal.isOpen) {
-        if (!e.repeat && webTerminal.focusFromEnter()) e.preventDefault();
+        if (webTerminal.focusFromEnter()) e.preventDefault();
         return;
       }
       e.preventDefault();
+      if (restorePromptFocus(e)) return;
       promptInput.focus();
       const end = promptInput.value.length;
       promptInput.setSelectionRange(end, end);
@@ -4902,7 +4917,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     slashAutocomplete = new SlashAutocomplete({
       inputElement: promptInput,
       anchorElement: document.querySelector(".input-wrapper"),
-      onSubmit: () => submitMessage(),
     });
 
     const webTerminal = new WebTerminal({
@@ -4978,15 +4992,12 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     });
 
     window.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "`") {
-        e.preventDefault();
-        webTerminal.toggle();
-      }
-      if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K")) {
-        e.preventDefault();
-        openSessionSearch();
-      }
-
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.keyCode === 229 || !(e.ctrlKey || e.metaKey)) return;
+      if (e.key !== "`" && e.key !== "k" && e.key !== "K") return;
+      if (chatShortcutBlocked()) return;
+      e.preventDefault();
+      if (e.key === "`") webTerminal.toggle();
+      else openSessionSearch();
     });
 
     onLocaleChanged(() => { refreshSidebar(); loadPanels(); workspace?.render(active); });

@@ -3,7 +3,7 @@
 <main></main><output>pending</output>
 <script type="module">
 // Run in a browser outside Asia/Shanghai. Exercise the actual editor and inspect its POST.
-import { createScheduledPages } from '../../src/Web/assets/js/components/ScheduledTasks.js';
+import { createScheduledPages, scheduleConfirmCard } from '../../src/Web/assets/js/components/ScheduledTasks.js';
 const output = document.querySelector('output');
 try {
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -48,6 +48,20 @@ try {
   const fresh = document.querySelector('form.sf');
   fresh.requestSubmit();
   if (saved.timezone !== browserZone) throw new Error('New task did not use the browser timezone');
+  const replies = [];
+  const card = scheduleConfirmCard({ req: { message: 'Test' }, answer: value => replies.push(value) });
+  const terminal = document.createElement('div');
+  terminal.className = 'xterm';
+  terminal.innerHTML = '<textarea></textarea>';
+  document.body.append(card, terminal);
+  const send = (target, options) => target.dispatchEvent(new KeyboardEvent('keydown',
+    { bubbles: true, cancelable: true, ...options }));
+  const terminalInput = terminal.firstElementChild;
+  send(terminalInput, { key: 'Escape' });
+  send(terminalInput, { key: 'Enter', ctrlKey: true });
+  if (replies.length) throw new Error('Terminal keys answered a schedule card');
+  send(card, { key: 'Enter', ctrlKey: true });
+  if (JSON.stringify(replies) !== '[true]') throw new Error('The card shortcut no longer confirms');
   output.textContent = 'PASS';
 } catch (e) { output.textContent = String(e); }
 </script>

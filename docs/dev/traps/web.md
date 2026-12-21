@@ -150,9 +150,10 @@ undo it and a compensating transform arrives a frame late. Found with a temporar
 logging `innerHeight`, `visualViewport` height/offset, `scrollY` and the prompt's bottom per event
 and per frame, then `?lift=N` until it stopped (55 panned, 56 did not: prompt bottom 730, visible 770).
 
-**Rule**: the selectors row sits under the prompt, and under a keyboard's height (`KEYBOARD`, 150)
-the page keeps the screen's height, `max(innerHeight, vv.height + vv.offsetTop)`. The prompt is raised
-(`--bar-lift`) until its bottom is `MARGIN` (40) above the visible bottom, measured the first time
+**Rule**: the selectors row sits under the prompt. Estimate keyboard coverage as
+`max(innerHeight - vv.height, vv.offsetTop)`; below `KEYBOARD` (150), CSS keeps the full window
+height (`100dvh`). The prompt is raised (`--bar-lift`) until its bottom is `MARGIN` (40) above the
+visible bottom, measured the first time
 the bar is up and kept in `localStorage` (`pig_bar_lift`), so only that first focus moves anything.
 Do not lower `MARGIN` or let the lift drop back to 0 on blur. When an on-screen keyboard *is* up
 (`covered >= KEYBOARD`), a portrait phone's visual viewport can stay panned down by the keyboard's
@@ -1026,3 +1027,44 @@ and image refs on the same branch projection. Check the cursor after edits or br
 an old position must not fetch the new picture there. Parse local links with the same Markdown
 renderer, never by loading external URLs. Tests: `RpcModeTest::testConversationIndexSurvivesCompactionButNotBranchChanges`
 and `packages/coding-agent/test/fixtures/web-gallery.html`.
+
+## Resizing an iPad Home Screen window left a gap below the sidebar
+
+A pixel `--app-height` overrides `100dvh`, even when the window has resized and WebKit's JS
+viewport measurements still describe a different height. Let CSS fill the window whenever
+there is no on-screen keyboard. While the keyboard is up, handle resizes from both `window`
+and `visualViewport` so a layout-only resize can clear the override. `WebAutoFocusTest` covers
+the handoff and the panned keyboard case.
+
+The iPad's window buttons overlay the upper-left corner without contributing a CSS safe-area
+inset. The Home Screen layout reserves that corner on iPad: above the session actions when the
+sidebar is open, beside the header when it is closed. Use the tablet's device dimensions, not
+the window's current width, so a narrow tablet window doesn't lose the clearance.
+
+## A focused iPad prompt could stop accepting hardware keys
+
+On an iPad Home Screen window the caret and input accessory bar were still visible but a
+Bluetooth keyboard stopped typing. Leaving the app and tapping the prompt on return helped.
+The DOM's focused element is not proof that iPadOS is delivering input to it.
+
+`watchPromptFocus()` marks an already focused prompt on layout resize, window blur or hide.
+A real edit or a real blur clears the mark. The next trusted tap or plain hardware Enter can
+blur and refocus the same textarea in the user gesture, preserving its draft and selection.
+The page's Enter focus shortcut must not move the restored caret, and the prompt must not send
+on the recovery press or its auto-repeat. Do not refocus on resize or wake: that can open the
+software keyboard or steal focus. On iOS compare with the current layout viewport, not a past
+height at the same width; Android still needs that past height when the keyboard resizes both.
+`WebKeyboardTest` covers these paths; the OS's input routing needs a device test.
+
+## A shortcut could act on the wrong layer
+
+A capture-phase slash handler could send before the prompt checked the input method, software
+keyboard or stale focus. The prompt now owns key dispatch: native editing first, then focus
+recovery, then completion and a single submit. Ignore stale suggestions after programmatic
+changes to the draft. A repeated Escape after closing suggestions must not abort the turn.
+
+The shared modal gives focus to a non-editable container if nothing inside took it. Its
+fallback Enter leaves native controls alone (Cancel is not Confirm), respects handled keys,
+and cannot confirm again while a response is pending. A schedule card's capture listener
+must leave the terminal's keys to xterm rather than answering a question in the chat.
+Tests: `WebKeyboardTest`, `web-select-sheet.html`, `web-schedule-edit.html`.

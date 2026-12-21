@@ -319,7 +319,7 @@ bar under the instructions, a row per trigger, and the folder and thinking level
 A `schedule` call's confirmation is a card in the conversation under the call
 (`scheduleConfirmCard()`, `drawScheduleCard()` in `app.js`): the arguments as sent, then task,
 schedule, where it runs, source and instructions, read from `ScheduleTool::summary()`'s lines; Esc
-cancels, ⌘/Ctrl+Enter schedules.
+cancels, ⌘/Ctrl+Enter schedules. These shortcuts leave a focused terminal or an open dialog alone.
 
 - **Missed runs happen once.** The next occurrence counts from `anchorAt`; after a run the anchor is
   *now*, not the occurrence, so a week asleep is one run. Saving or switching on resets the anchor.

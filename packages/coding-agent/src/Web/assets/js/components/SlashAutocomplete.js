@@ -110,22 +110,19 @@ const COMMANDS = [
  * Provides floating auto-completion for slash commands when typing '/'
  * with full keyboard navigation (Up/Down/Enter/Tab/Esc) and fuzzy filtering.
  *
- * As the TUI's editor has it: Enter on a command completes it and sends it in one press
- * (`onSubmit`), Tab and a click only complete it.
+ * The prompt owns key dispatch. Like the TUI editor, hardware Enter completes the command
+ * before the caller submits it; Tab and a click only complete it.
  */
 export class SlashAutocomplete {
-  constructor({ inputElement, anchorElement, onSelect, onSubmit }) {
+  constructor({ inputElement, anchorElement }) {
     this.input = inputElement;
     this.anchor = anchorElement || inputElement;
-    this.onSelect = onSelect;
-    this.onSubmit = onSubmit;
     this.isOpen = false;
     this.selectedIndex = 0;
     this.filteredCommands = [];
+    this.filteredValue = "";
     this.extraCommands = [];
 
-    this.isComposing = false;
-    this.compositionEndTime = 0;
     this.popup = document.createElement("div");
     this.popup.className = "slash-autocomplete-popup";
     this.popup.style.display = "none";
@@ -136,18 +133,7 @@ export class SlashAutocomplete {
   }
 
   bindEvents() {
-    this.input.addEventListener("compositionstart", () => { this.isComposing = true; });
-    this.input.addEventListener("compositionend", () => {
-      this.isComposing = false;
-      this.compositionEndTime = Date.now();
-    });
     this.input.addEventListener("input", () => this.handleInput());
-    // On the document, capturing: the list's keys are the list's before the prompt's own keydown
-    // sees them, whichever was added first. On the prompt itself both ran, the page's first —
-    // Enter sent `/di` as typed, and then the list completed it to `/diff`.
-    document.addEventListener("keydown", (e) => {
-      if (e.target === this.input) this.handleKeyDown(e);
-    }, true);
 
     // Close when clicking outside
     document.addEventListener("click", (e) => {
@@ -185,6 +171,7 @@ export class SlashAutocomplete {
   }
 
   filter(query) {
+    this.filteredValue = this.input.value;
     this.filteredCommands = [...COMMANDS, ...this.extraCommands].filter((cmd) => {
       if (!query) return true;
       return cmd.name.toLowerCase().includes(query) || this.describe(cmd).toLowerCase().includes(query);
@@ -240,13 +227,14 @@ export class SlashAutocomplete {
     });
   }
 
+  isCurrent() {
+    // Programmatic draft changes do not fire input; never apply the previous draft's suggestion.
+    if (this.isOpen && this.input.value !== this.filteredValue) this.close();
+    return this.isOpen;
+  }
+
   handleKeyDown(e) {
-    if (!this.isOpen) return;
-
-    if (e.isComposing || this.isComposing || e.keyCode === 229 || (Date.now() - this.compositionEndTime < 60)) {
-      return;
-    }
-
+    if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !this.isCurrent()) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       this.setSelectedIndex((this.selectedIndex + 1) % this.filteredCommands.length, true);
@@ -254,15 +242,10 @@ export class SlashAutocomplete {
       e.preventDefault();
       this.setSelectedIndex((this.selectedIndex - 1 + this.filteredCommands.length) % this.filteredCommands.length, true);
     } else if (e.key === "Enter" || e.key === "Tab") {
-      e.preventDefault();
-      e.stopPropagation();
-      const chosen = this.filteredCommands[this.selectedIndex];
-      if (chosen) {
-        this.selectCommand(chosen, e.key === "Enter");
-      }
+      if (e.key === "Tab") e.preventDefault();
+      this.selectCommand(this.filteredCommands[this.selectedIndex]);
     } else if (e.key === "Escape") {
       e.preventDefault();
-      e.stopPropagation();
       this.close();
     }
   }
@@ -279,21 +262,13 @@ export class SlashAutocomplete {
     }
   }
 
-  selectCommand(cmd, submit = false) {
-    if (!cmd) return;
+  selectCommand(cmd) {
+    if (!cmd || !this.isCurrent()) return;
     const completion = `/${cmd.name} `;
     this.input.value = completion;
     this.input.focus();
     this.input.selectionStart = this.input.selectionEnd = completion.length;
     this.close();
-
-    if (typeof this.onSelect === "function") {
-      this.onSelect(cmd);
-    }
-
-    if (submit && typeof this.onSubmit === "function") {
-      this.onSubmit();
-    }
   }
 
   updatePosition() {

@@ -130,6 +130,15 @@
     @media (display-mode: standalone) {
       @supports (-webkit-touch-callout: none) {
         body:not(.login-body) { position: fixed; inset-inline: 0; }
+
+        /* iPadOS can draw window controls over the top-left corner without reporting an
+           inset. Reserve that corner on a tablet even when its window is phone-sized. */
+        @media (min-device-width: 744px) and (min-device-height: 744px) {
+          #sidebar { padding-top: var(--control-lg); }
+          #sidebar.collapsed ~ #main-view .top-header {
+            padding-inline-start: calc(2 * var(--control-md) + var(--space-2));
+          }
+        }
       }
     }
 
@@ -2339,6 +2348,8 @@
       font-size: var(--text-base);
       line-height: 1.5;
       text-align: left;
+      /* Keep words intact in narrow columns; wider tables scroll in their wrapper. */
+      word-break: normal;
     }
     .prose th,
     .prose td {
