@@ -174,7 +174,7 @@ JS;
         $this->assertStringContainsString('WebViewport: passed', implode("\n", $out));
     }
 
-    public function testIPadHomeScreenReservesTheBarBeforeFirstFocus(): void
+    public function testIPadReservesTheBarInSafariAndOnTheHomeScreen(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {
@@ -198,7 +198,8 @@ globalThis.document = Object.assign(new EventTarget(), {
 });
 globalThis.window = Object.assign(new EventTarget(), {
   innerHeight: 724, innerWidth: 1158, outerHeight: 756, visualViewport: vv, scrollY: 0, scrollTo() {},
-  CSS: { supports: () => true }, matchMedia: () => ({ matches: true }),
+  CSS: { supports: () => true },
+  matchMedia: query => ({ matches: !query.includes('standalone') || process.argv[2] === 'standalone' }),
 });
 await import(process.argv[1]);
 function check(height, reserve, offset = 0) {
@@ -252,13 +253,16 @@ vv.offsetTop = 0;
 vv.dispatchEvent(new Event('resize'));
 check(540, 68);
 JS;
-        $out = [];
-        $code = 0;
-        exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script) . ' ' . escapeshellarg($viewportUrl) . ' 2>&1', $out, $code);
-        $this->assertSame(0, $code, implode("\n", $out));
+        foreach (['standalone', 'browser'] as $mode) {
+            $out = [];
+            $code = 0;
+            exec(escapeshellarg($node) . ' --input-type=module -e ' . escapeshellarg($script)
+                . ' ' . escapeshellarg($viewportUrl) . ' ' . $mode . ' 2>&1', $out, $code);
+            $this->assertSame(0, $code, $mode . ': ' . implode("\n", $out));
+        }
     }
 
-    public function testIPadSafariMeasuresTheBarWithoutReusingAnOldLift(): void
+    public function testNonTabletWebKitMeasuresTheBarWithoutReusingAnOldLift(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {

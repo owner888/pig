@@ -17,7 +17,7 @@ import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
 import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
 import { primeAttention, notifyAway, onPushOpen } from "./attention.js";
-import { onScreenKeyboard, watchKeyboard, watchPromptFocus } from "./keyboard.js";
+import { onScreenKeyboard, watchKeyboard } from "./keyboard.js";
 import { away, catchUp, overCap, DRAWS_MESSAGES } from "./catchup.js";
 import { createHookState, applyHookRequest, widgetsAt, clearWorkspaceWidgets, statusHtml, ansiToHtml, notifyKind, countdownTitle, timeoutSeconds, slashCommandsFrom } from "./hooks.js";
 import { WebTerminal } from "./components/WebTerminal.js";
@@ -1012,7 +1012,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     });
 
     watchKeyboard();
-    const restorePromptFocus = watchPromptFocus(promptInput);
     function chatShortcutBlocked() {
       if (moreMenuDropdown && moreMenuDropdown.style.display !== "none") return true;
       const overlays = document.querySelectorAll(".modal-backdrop, .hud-backdrop, .image-lightbox-overlay, .session-dropdown-menu");
@@ -1030,12 +1029,12 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       }
 
       // Shift/Alt+Enter and the on-screen keyboard's Enter stay native. Cmd/Ctrl+Enter queues
-      // a follow-up. Plain hardware Enter can restore focus, then complete and send a command.
+      // a follow-up. Plain hardware Enter completes any active slash suggestion before sending.
       const followUp = e.metaKey || e.ctrlKey;
       if (enter) {
         if (!followUp && (e.shiftKey || e.altKey || onScreenKeyboard())) return;
         e.preventDefault();
-        if (e.repeat || (!followUp && restorePromptFocus(e))) return;
+        if (e.repeat) return;
         if (!followUp) slashAutocomplete?.handleKeyDown(e);
         submitMessage(followUp);
         return;
@@ -3484,7 +3483,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         return;
       }
       e.preventDefault();
-      if (restorePromptFocus(e)) return;
       promptInput.focus();
       const end = promptInput.value.length;
       promptInput.setSelectionRange(end, end);

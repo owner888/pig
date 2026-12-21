@@ -1043,25 +1043,23 @@ the window's current width, so a narrow tablet window doesn't lose the clearance
 
 ## A focused iPad prompt could stop accepting hardware keys
 
-On an iPad Home Screen window the caret and input accessory bar were still visible but a
-Bluetooth keyboard stopped typing. Leaving the app and tapping the prompt on return helped.
-The DOM's focused element is not proof that iPadOS is delivering input to it.
+On an iPad mini, switching to another app, typing there and returning left the caret visible
+but no new keydown or input events reached the prompt. A standalone page with only a native
+textarea and no script reproduced this; the same page worked in Safari. Neither cycling
+blur/focus on a tap or Enter nor blurring on hide fixed it. DOM focus does not prove the OS
+is delivering hardware keys, and a window resize does not prove it stopped.
 
-`watchPromptFocus()` marks an already focused prompt on layout resize, window blur or hide.
-A real edit or a real blur clears the mark. The next trusted tap or plain hardware Enter can
-blur and refocus the same textarea in the user gesture, preserving its draft and selection.
-The page's Enter focus shortcut must not move the restored caret, and the prompt must not send
-on the recovery press or its auto-repeat. Do not refocus on resize or wake: that can open the
-software keyboard or steal focus. On iOS compare with the current layout viewport, not a past
-height at the same width; Android still needs that past height when the keyboard resizes both.
-`WebKeyboardTest` covers these paths; the OS's input routing needs a device test.
+Leave focus to the browser. A page Enter can focus the prompt; hardware Enter in a focused
+prompt must not be swallowed after a resize or app switch. On iOS compare with the current
+layout viewport, not a past height at the same width; Android still needs that past height
+when the keyboard resizes both. `WebKeyboardTest` covers key dispatch, not OS input routing.
 
 ## A shortcut could act on the wrong layer
 
-A capture-phase slash handler could send before the prompt checked the input method, software
-keyboard or stale focus. The prompt now owns key dispatch: native editing first, then focus
-recovery, then completion and a single submit. Ignore stale suggestions after programmatic
-changes to the draft. A repeated Escape after closing suggestions must not abort the turn.
+A capture-phase slash handler could send before the prompt checked the input method or
+software keyboard. The prompt now owns key dispatch: native editing first, then completion
+and a single submit. Ignore stale suggestions after programmatic changes to the draft.
+A repeated Escape after closing suggestions must not abort the turn.
 
 The shared modal gives focus to a non-editable container if nothing inside took it. Its
 fallback Enter leaves native controls alone (Cancel is not Confirm), respects handled keys,
@@ -1079,8 +1077,8 @@ kept the sidebar full height but still used the old lift. The screenshot alone d
 tell us what the device reported.
 
 Never use `screen.height`: the window can be smaller. A maximum in local storage outlives
-its geometry. In Safari measure the prompt in the unpanned frame and retain the lift only
-in the same window. Test: `WebAutoFocusTest::testIPadSafariMeasuresTheBarWithoutReusingAnOldLift`.
+its geometry. Outside iPad, measure the prompt in the unpanned frame and retain the lift
+only in the same window. Test: `WebAutoFocusTest::testNonTabletWebKitMeasuresTheBarWithoutReusingAnOldLift`.
 
 ## The iPad Home Screen layout must not change on focus
 
@@ -1094,7 +1092,7 @@ viewport reproduced both positions. Those are simulated readings, not an on-devi
 height loses up to that strip during editing, keep the pre-focus height only to calculate
 how much space is still needed. A full keyboard replaces the strip with the visual viewport.
 Compare sidebar, message area, prompt and controls before focus, during the slide and after
-blur, then repeat in a smaller window. Test: `WebAutoFocusTest::testIPadHomeScreenReservesTheBarBeforeFirstFocus`.
+blur, then repeat in a smaller window. Test: `WebAutoFocusTest::testIPadReservesTheBarInSafariAndOnTheHomeScreen`.
 
 ## A full-height iPad sidebar could still lose its bottom rows
 
@@ -1120,7 +1118,7 @@ stayed zero. The document, sidebar and list still ended at 724, the controls at 
 The simulator only shortened the visual viewport. The old fixture scrolled the whole page
 68px to reach the last row, a move `viewport.js` explicitly undoes.
 
-In `viewport.js` request `interactive-widget=resizes-visual` on iPad Home Screen only.
+In `viewport.js` request `interactive-widget=resizes-visual` on iPad, including Safari.
 If WebKit still shortens the layout, use the actual `clientHeight` for the workspace.
 Subtract the lost strip from the prompt reserve: 724 − 68 and 656 − 0 leave the same
 room for chat. The sidebar must scroll independently to its last row with `scrollY` zero.
@@ -1139,3 +1137,13 @@ offset, not a distance from the bottom. `get_messages` excludes unfinished answe
 `message_end` has the full text even if the connection missed deltas. In
 `test/fixtures/web-chat-scroll.html` check a shifted page, a position older than that
 page, a draft with a selection, and a disconnect mid-answer.
+
+## The Safari sidebar stopped at the top of the floating keyboard bar
+
+The iPad mini showed a blank strip below the sidebar in Safari but not in the Home Screen
+app. Gating the viewport policy on `display-mode: standalone` left Safari with
+`interactive-widget=resizes-content`, so WebKit could shrink the entire page for the bar.
+Share the iPad viewport policy, not the standalone status bar CSS. Use the page's layout
+height below Safari's tabs, not the screen height. Check `web-ipad-sidebar.html?safari`
+and the same fixture without the query. The frame checks reachability and positions;
+only the device can confirm how much space the browser actually leaves beside the bar.

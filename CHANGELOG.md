@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.105] - 2026-12-21
+
+### Changed
+
+- Refresh OpenRouter prices for DeepSeek V4.1 Flash 1214 batch and Qwen3.5-9B to match models.dev.
+- Leave iPad Home Screen prompt focus to the browser. Forcing a blur and refocus did not restore missing hardware keystrokes and could swallow the first Enter after switching apps or resizing the window.
+
+### Fixed
+
+- Keep the sidebar in iPad Safari from lifting above the floating keyboard bar by reserving space under the chat controls instead of shrinking the whole page.
+
 ## [2.0.104] - 2026-12-21
 
 ### Changed

@@ -2767,7 +2767,7 @@
     }
 
     /* Bottom Control Bar matching pi-web */
-    /* Space below the controls, reserved before focus in an iPad Home Screen app (viewport.js). */
+    /* Space below the controls, reserved before focus on iPad (viewport.js). */
     .bottom-panel {
       padding: 8px 20px calc(16px + var(--bar-lift, 0px));
       display: flex;

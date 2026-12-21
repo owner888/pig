@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const { onScreenKeyboard, watchKeyboard, watchPromptFocus } = await import(`${process.argv[2]}/js/keyboard.js`);
+const { onScreenKeyboard, watchKeyboard } = await import(`${process.argv[2]}/js/keyboard.js`);
 globalThis.localStorage = { getItem: () => null };
 const { SlashAutocomplete } = await import(`${process.argv[2]}/js/components/SlashAutocomplete.js`);
 
@@ -48,108 +48,35 @@ assert.equal(onScreenKeyboard(ipad), true, "the software keyboard can still open
 // A touch screen that cannot say: the glass keyboard is the one it has.
 assert.equal(onScreenKeyboard(screen({ touch: true, width: 360, innerHeight: 640, viewport: null })), true);
 
-// The iPad can keep a DOM-focused caret while its window no longer delivers text. A tap or
-// Enter can reattach focus; resizing or switching apps must not open a keyboard on its own.
-function composer({ standaloneTablet = true, webkit = true } = {}) {
-  const events = () => {
-    const handlers = new Map();
-    return {
-      addEventListener(type, handler) { handlers.set(type, handler); },
-      fire(type, e) { handlers.get(type)?.(e); },
-    };
+// Run the prompt and page handlers separately: Enter sends in the prompt, but the
+// page shortcut only focuses the prompt or the open terminal.
+function events() {
+  const handlers = new Map();
+  return {
+    addEventListener(type, handler) { handlers.set(type, handler); },
+    fire(type, e) { handlers.get(type)?.(e); },
   };
-  const doc = { ...events(), hidden: false };
-  const focusCalls = [];
-  const input = {
-    ...events(),
-    value: "一段 draft",
-    selectionStart: 1,
-    selectionEnd: 3,
-    selectionDirection: "backward",
-    blur() { focusCalls.push("blur"); doc.activeElement = null; this.fire("blur"); },
-    focus(options) {
-      focusCalls.push(options);
-      doc.activeElement = this;
-      this.selectionStart = this.selectionEnd = this.value.length;
-      this.selectionDirection = "none";
-    },
-    setSelectionRange(start, end, direction) {
-      [this.selectionStart, this.selectionEnd, this.selectionDirection] = [start, end, direction];
-    },
-  };
-  const win = {
-    ...events(),
-    document: doc,
-    CSS: { supports: () => webkit },
-    matchMedia: () => ({ matches: standaloneTablet }),
-  };
-  doc.activeElement = input;
-  const restore = watchPromptFocus(input, win);
-  return { doc, win, input, focusCalls, restore, tap: () => input.fire("click", { isTrusted: true }) };
 }
-
-const pwa = composer();
-pwa.tap();
-pwa.win.fire("resize");
-pwa.input.fire("input", { isTrusted: false });
-pwa.input.fire("click", { isTrusted: false });
-assert.equal(pwa.restore({ key: "Enter", isTrusted: false }), false, "scripted Enter cannot refocus");
-assert.deepEqual(pwa.focusCalls, [], "resize and synthetic events must not change focus");
-pwa.tap();
-pwa.tap();
-assert.deepEqual(pwa.focusCalls, ["blur", { preventScroll: true }], "restore once on the next tap");
-assert.deepEqual(
-  [pwa.input.value, pwa.input.selectionStart, pwa.input.selectionEnd, pwa.input.selectionDirection],
-  ["一段 draft", 1, 3, "backward"],
-  "preserve the draft and selection",
-);
-
-pwa.focusCalls.length = 0;
-pwa.win.fire("resize");
-pwa.input.fire("input", { isTrusted: true });
-pwa.tap();
-assert.deepEqual(pwa.focusCalls, [], "typing proves focus still works");
-
-pwa.win.fire("blur");
-pwa.tap();
-assert.deepEqual(pwa.focusCalls, ["blur", { preventScroll: true }], "cover window deactivation without a resize");
-pwa.focusCalls.length = 0;
-pwa.doc.hidden = true;
-pwa.doc.fire("visibilitychange");
-pwa.doc.hidden = false;
-pwa.doc.fire("visibilitychange");
-assert.deepEqual(pwa.focusCalls, [], "returning to the page must not raise the keyboard");
-pwa.tap();
-assert.deepEqual(pwa.focusCalls, ["blur", { preventScroll: true }], "cover app switching without a window blur");
-
-pwa.win.fire("resize");
-pwa.input.blur();
-pwa.doc.activeElement = pwa.input; // the browser focused it again on a normal tap
-pwa.focusCalls.length = 0;
-pwa.tap();
-assert.deepEqual(pwa.focusCalls, [], "a new native focus doesn't need repairing");
-
-for (const config of [{ standaloneTablet: false }, { webkit: false }]) {
-  const other = composer(config);
-  other.win.fire("resize");
-  other.tap();
-  assert.equal(other.restore({ key: "Enter", isTrusted: true }), false);
-  assert.deepEqual(other.focusCalls, [], "don't change focus outside iPad Home Screen mode");
-}
-
-// Run the page's two Enter handlers, not just the recovery callback. An Enter that reattaches
-// editing must not reach Submit; the page-level focus shortcut should preserve the caret too.
 const app = readFileSync(`${process.argv[2]}/js/app.js`, "utf8");
-const promptStart = app.indexOf("    const restorePromptFocus =");
+const promptStart = app.indexOf("    watchKeyboard();");
 const pageStart = app.indexOf("    // An unused Enter");
-const installEnter = new Function("promptInput", "watchPromptFocus", "document", "Element",
+const installEnter = new Function("promptInput", "document", "Element", "watchKeyboard",
   "webTerminal", "moreMenuDropdown", "isComposing", "compositionEndTime", "onScreenKeyboard",
   "hideCommandHud", "submitMessage", "slashAutocomplete", "active", "isRunning", "abortTurn",
   app.slice(promptStart, app.indexOf("    // Command key long-press HUD", promptStart))
   + app.slice(pageStart, app.indexOf("    // ---- session tabs", pageStart)));
-const page = composer();
+const page = {
+  doc: events(),
+  focusCalls: [],
+  input: {
+    ...events(),
+    value: "一段 draft",
+    focus() { page.focusCalls.push("focus"); page.doc.activeElement = this; },
+    setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+  },
+};
+page.doc.activeElement = page.input;
 const sent = [];
-let softKeyboard = false;
 let terminalFocuses = 0;
 const terminal = { isOpen: false, focusFromEnter() { terminalFocuses++; return true; } };
 let overlayOpen = false;
@@ -157,8 +84,8 @@ let aborts = 0;
 const slash = Object.assign(Object.create(SlashAutocomplete.prototype), { input: page.input,
   popup: { style: {} }, isOpen: false, selectedIndex: 0, filteredValue: "/di", filteredCommands: [{ name: "diff" }] });
 page.doc.querySelectorAll = () => overlayOpen ? [{ getClientRects: () => [1] }] : [];
-installEnter(page.input, () => page.restore, page.doc, class {}, terminal, null,
-  false, 0, () => softKeyboard, () => {}, (followUp) => sent.push(followUp), slash, null, true,
+installEnter(page.input, page.doc, class {}, () => watchKeyboard(ipad), terminal, null,
+  false, 0, () => onScreenKeyboard(ipad), () => {}, (followUp) => sent.push(followUp), slash, null, true,
   () => { aborts++; });
 function enter(target, options = {}) {
   const event = {
@@ -168,28 +95,28 @@ function enter(target, options = {}) {
   target.fire("keydown", event);
   return event.defaultPrevented;
 }
-page.win.fire("resize");
+ipad.innerHeight = 724;
+ipad.visualViewport.height = 656;
 assert.equal(enter(page.input, { isComposing: true }), undefined, "Enter remains with the IME");
 assert.equal(enter(page.input, { shiftKey: true }), undefined, "Shift+Enter still inserts a newline");
-softKeyboard = true;
+assert.equal(enter(page.input, { altKey: true }), undefined, "Alt+Enter still inserts a newline");
+ipad.visualViewport.height = 380;
 assert.equal(enter(page.input), undefined, "the glass keyboard's Enter is still a newline");
-softKeyboard = false;
+ipad.visualViewport.height = 656;
 assert.equal(enter(page.input), true);
 assert.equal(enter(page.input, { repeat: true }), true);
-assert.deepEqual(page.focusCalls, ["blur", { preventScroll: true }]);
-assert.deepEqual(sent, [], "Enter to reconnect, including auto-repeat, must not send the draft");
-enter(page.input);
-assert.deepEqual(sent, [false], "the next press sends");
+assert.deepEqual(sent, [false], "the first hardware Enter sends once, even after a resize");
+assert.deepEqual(page.focusCalls, [], "sending does not cycle focus");
 
+page.doc.activeElement = null;
+assert.equal(enter(page.doc, { isComposing: true }), undefined);
+assert.equal(enter(page.doc, { repeat: true }), undefined);
+assert.equal(page.doc.activeElement, null, "composition and repeated Enter do not move focus");
+assert.equal(enter(page.doc), true, "an unused page Enter focuses the prompt");
+assert.equal(page.doc.activeElement, page.input);
+assert.deepEqual([page.input.selectionStart, page.input.selectionEnd], [page.input.value.length, page.input.value.length]);
+assert.deepEqual(sent, [false], "the page shortcut does not send");
 page.focusCalls.length = 0;
-page.win.fire("resize");
-assert.equal(enter(page.doc), true, "the page shortcut also reconnects stale prompt focus");
-assert.deepEqual(page.focusCalls, ["blur", { preventScroll: true }]);
-assert.deepEqual([page.input.selectionStart, page.input.selectionEnd], [1, 3]);
-assert.deepEqual(sent, [false], "the page shortcut only restores editing");
-
-page.focusCalls.length = 0;
-page.win.fire("resize");
 enter(page.input, { metaKey: true });
 assert.deepEqual(sent, [false, true], "Cmd+Enter is still the follow-up shortcut");
 terminal.isOpen = true;
@@ -208,14 +135,11 @@ assert.deepEqual(sent, [false, true], "a dialog must not send a draft via focus 
 overlayOpen = false;
 enter(page.input, { key: "Tab", shiftKey: true });
 assert.equal(page.input.value, "/di", "Shift+Tab keeps native focus navigation");
-softKeyboard = true;
+ipad.visualViewport.height = 380;
 assert.equal(enter(page.input), undefined, "the software Enter remains a newline with slash suggestions open");
-softKeyboard = false;
+ipad.visualViewport.height = 656;
 assert.equal(enter(page.input), true);
 assert.equal(enter(page.input, { repeat: true }), true);
-assert.equal(page.input.value, "/di", "focus recovery must not apply a slash suggestion");
-assert.deepEqual(sent, [false, true]);
-enter(page.input);
 assert.equal(page.input.value, "/diff ");
 assert.deepEqual(sent, [false, true, false], "a fresh Enter completes and sends the slash command once");
 

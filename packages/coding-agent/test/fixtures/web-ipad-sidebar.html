@@ -1,13 +1,16 @@
 <!doctype html>
 <meta charset="utf-8">
-<!-- Serve packages/coding-agent. Reproduce the iPad Home Screen CSS in a resizable frame. -->
+<!-- Serve packages/coding-agent. Test the Home Screen app, or add ?safari for a browser tab. -->
 <output>pending</output>
-<iframe title="iPad window" style="width:1158px;height:724px"></iframe>
+<iframe title="iPad window" style="width:1158px"></iframe>
 <script type="module">
+const safari = location.search === '?safari';
 const output = document.querySelector('output');
 const frame = document.querySelector('iframe');
 const check = (ok, why) => { if (!ok) throw new Error(why); };
 try {
+  const full = safari ? 624 : 724;
+  frame.style.height = `${full}px`;
   const css = await (await fetch('../../src/Web/assets/css/style.css')).text();
   const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
   frame.srcdoc = `<!doctype html>
@@ -19,14 +22,14 @@ try {
   await loaded;
   const doc = frame.contentDocument;
   const style = doc.head.appendChild(doc.createElement('style'));
-  style.textContent = css.replace('(display-mode: standalone)', 'all')
+  style.textContent = css.replace('(display-mode: standalone)', safari ? 'not all' : 'all')
     .replace('@supports (-webkit-touch-callout: none)', '@supports (display: flex)')
     .replace('(min-device-width: 744px) and (min-device-height: 744px)', 'all');
   const root = doc.documentElement;
   const edge = selector => doc.querySelector(selector).getBoundingClientRect().bottom;
-  // Run the real sizing code. Only the standalone device check is simulated.
+  // Run the real sizing code with the matching display mode.
   const win = frame.contentWindow;
-  win.matchMedia = () => ({ matches: true });
+  win.matchMedia = query => ({ matches: !safari || !query.includes('standalone') });
   win.CSS.supports = () => true;
   const script = doc.createElement('script');
   script.type = 'module';
@@ -36,15 +39,18 @@ try {
     script.onerror = reject;
     doc.head.append(script);
   });
+  check(doc.querySelector('meta[name="viewport"]').content.includes('interactive-widget=resizes-visual'),
+    'the capsule can resize the whole document');
+  check(edge('#sidebar') === full, 'sidebar does not fill the window');
   const prompt = edge('#prompt-input');
   const controls = edge('.controls-row');
   const list = doc.querySelector('.sidebar-scroll');
   const last = list.lastElementChild;
   const input = doc.querySelector('#prompt-input');
-  // The device reported 724 -> 656 with scrollY = 0. Only scroll the session list.
-  for (const height of [724, 656, 724]) {
-    if (height === 656) input.focus();
-    else input.blur();
+  // With the bar overlaying the page, the sidebar must still reach the bottom.
+  // Also check the fallback for WebKit versions that shrink the layout by 68px.
+  input.focus();
+  for (const height of [full, full - 68, full]) {
     frame.style.height = `${height}px`;
     check(root.clientHeight === height, 'layout viewport did not resize');
     win.dispatchEvent(new win.Event('resize'));
@@ -53,8 +59,9 @@ try {
     check(edge('#sidebar') === height && edge('.sidebar-scroll') === height, 'sidebar outside layout viewport');
     check(edge('#prompt-input') === prompt && edge('.controls-row') === controls, 'prompt or controls moved');
     check(win.scrollY === 0 && root.scrollHeight === height, 'workspace requires page scrolling');
+    if (height < full) input.blur();
   }
-  check(frame.contentWindow.getComputedStyle(doc.body).position === 'sticky', 'missing status bar protection');
+  check(win.getComputedStyle(doc.body).position === (safari ? 'relative' : 'sticky'), 'wrong status bar treatment');
   // A full keyboard can pan the visual viewport as well as shorten it.
   root.style.setProperty('--app-height', '320px');
   root.style.setProperty('--app-offset', '52px');

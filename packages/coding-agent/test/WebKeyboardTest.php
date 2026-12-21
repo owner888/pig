@@ -9,7 +9,7 @@ use PHPUnit\Framework\TestCase;
 /** Prompt keyboard behavior, run under Node against the real browser module. */
 final class WebKeyboardTest extends TestCase
 {
-    public function testEnterAndPromptFocusRecovery(): void
+    public function testPromptAndPageKeyboardShortcuts(): void
     {
         $node = trim((string) shell_exec('command -v node'));
         if ($node === '') {

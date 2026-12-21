@@ -18,9 +18,9 @@ function isIOS(win) {
   return win.CSS.supports("-webkit-touch-callout", "none");
 }
 
-export function isIPadHomeScreen(win) {
+export function isIPad(win) {
   return isIOS(win)
-    && win.matchMedia("(display-mode: standalone) and (min-device-width: 744px) and (min-device-height: 744px)").matches;
+    && win.matchMedia("(min-device-width: 744px) and (min-device-height: 744px)").matches;
 }
 
 function height(viewport) {
@@ -50,31 +50,4 @@ export function watchKeyboard(win = window) {
   if (isIOS(win)) return;
   measure(win);
   win.visualViewport?.addEventListener("resize", () => measure(win));
-}
-
-/** Recover stale iPad Home Screen focus on a tap or when a caller handles Enter. */
-export function watchPromptFocus(input, win = window) {
-  if (!isIPadHomeScreen(win)) return () => false;
-  const doc = win.document;
-  let stale = false;
-  const suspect = () => { stale = doc.activeElement === input; };
-  const clear = () => { stale = false; };
-  win.addEventListener("resize", suspect);
-  win.addEventListener("blur", suspect);
-  doc.addEventListener("visibilitychange", () => { if (doc.hidden) suspect(); });
-  input.addEventListener("blur", clear);
-  input.addEventListener("input", (event) => { if (event.isTrusted) clear(); });
-  const restore = (event) => {
-    if (!event.isTrusted || !stale || doc.activeElement !== input) return false;
-    clear();
-    // Calling focus() on an already focused textarea does nothing. Re-enter editing within
-    // the gesture so WebKit can attach the native keyboard without moving the caret.
-    const { selectionStart, selectionEnd, selectionDirection } = input;
-    input.blur();
-    input.focus({ preventScroll: true });
-    input.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
-    return true;
-  };
-  input.addEventListener("click", restore);
-  return restore;
 }
