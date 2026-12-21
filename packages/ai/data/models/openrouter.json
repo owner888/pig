@@ -12982,9 +12982,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.085,
-            "output": 0.125,
-            "cacheRead": 0.0765,
+            "input": 0.075,
+            "output": 0.11,
+            "cacheRead": 0.067,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -13222,9 +13222,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.117,
-            "output": 0.878,
-            "cacheRead": 0.105,
+            "input": 0.12,
+            "output": 0.9,
+            "cacheRead": 0.108,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
