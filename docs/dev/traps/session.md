@@ -994,3 +994,14 @@ The bill, unlike settings, belongs to the whole file. Extend it only after a suc
 append, not on a failed write, projection or navigation. Previews have their own copy.
 Tests: `SessionManagerTest::testSelectionFollowsTheCurrentPathButBillingIncludesTheAbandonedOne`,
 `VirtualModelsTest`, `AgentSessionTest::testACompactionDoesNotRefundWhatTheSessionSpent`.
+
+## A stateful provider billed several requests, not a window several times over capacity
+
+Antigravity ACP reports cumulative per-turn billing in `session/prompt` and the active window in
+`usage_update`. The former inflated both the footer and the silent-overflow check. Providers with a
+`contextWindowUsage` reader supply the current session's measured size and usage for the footer and
+threshold. While there is no reading, show unknown and skip the threshold; an explicit overflow
+error can still recover. After switching providers, neither the RPC context count nor a transcript
+estimate for a failed or usage-less request may use the old cumulative bill as a window reading.
+An estimate still counts the messages' text. Do not alter the billing counters. Regression:
+`FooterTest` and the `pig-antigravity` synthetic ACP test for cumulative usage.

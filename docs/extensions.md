@@ -104,6 +104,10 @@ It counts in session totals, footer and `/session` accounting, and is never sent
 
 ---
 
+## Report a stateful provider's context window (`registerProvider`)
+
+If a provider manages its own conversation and its per-turn `Usage` can cover several requests, pass `contextWindowUsage: $read` to `new Provider(...)`. This optional callback takes the host session ID and returns the latest measured `['used' => int, 'size' => int]` in tokens, or `null` when unknown. Read cached state only; do not start I/O on this path. The footer and automatic compaction use this reading instead of cumulative billing. A missing reading disables the usage-based threshold, not explicit overflow recovery. Without a callback, the existing single-request usage behavior still applies.
+
 ## Core-managed provider accounts (`registerProvider`)
 
 An OAuth provider can opt in with `new Provider(..., managedAccounts: true)` when calling the existing `registerProvider()` method (default `false`). Its login and refresh flow must supply and preserve a stable `accountId`. Explicit login then retains the previous account. Registration returns a `ProviderAccountAccess` capability only for that provider (`null` otherwise); it becomes invalid when the provider is replaced or unregistered. `ExtensionApi::auth()` and `Auth::useSecondStore()` are removed.

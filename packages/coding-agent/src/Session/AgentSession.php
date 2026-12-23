@@ -29,6 +29,7 @@ use Pig\Agent\ToolExecutionUpdateEvent;
 use Pig\Agent\ToolExecutionEndEvent;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\Context;
+use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Model;
 use Pig\Ai\Models;
@@ -1616,28 +1617,32 @@ final class AgentSession
     {
         $model = $this->limitsModel();
 
-        if ($model === null || $model->contextWindow <= 0) {
+        if ($model === null) {
+            return null;
+        }
+
+        if (($reported = $this->reportedContextUsage($model)) !== null) {
+            return $reported;
+        }
+        if ($model->contextWindow <= 0) {
             return null;
         }
 
         $messages = $this->messages();
-        $usage = Compaction::lastUsage($messages);
-        if ($usage === null && array_filter($messages, static fn ($m): bool => $m instanceof CompactionEntry) !== []) {
-            return new ContextUsage(null, $model->contextWindow, null);
-        }
-
+        $index = Compaction::lastCompletedAssistantIndex($messages);
         $tokens = 0;
         $since = $messages;
 
-        if ($usage !== null) {
-            $tokens = Compaction::calculateContextTokens($usage);
-
-            for ($i = count($messages) - 1; $i >= 0; $i--) {
-                if ($messages[$i] instanceof AssistantMessage && $messages[$i]->usage === $usage) {
-                    $since = array_slice($messages, $i + 1);
-                    break;
-                }
+        if ($index !== null) {
+            $message = $messages[$index];
+            if (ProviderRegistry::get($message->provider)?->contextWindowUsage !== null) {
+                return new ContextUsage(null, $model->contextWindow, null);
             }
+
+            $tokens = Compaction::calculateContextTokens($message->usage);
+            $since = array_slice($messages, $index + 1);
+        } elseif (array_filter($messages, static fn ($m): bool => $m instanceof CompactionEntry) !== []) {
+            return new ContextUsage(null, $model->contextWindow, null);
         }
 
         foreach ($since as $message) {
@@ -1645,6 +1650,22 @@ final class AgentSession
         }
 
         return new ContextUsage($tokens, $model->contextWindow, $tokens / $model->contextWindow * 100);
+    }
+
+    /** Null means no reporter. A reporter with no valid reading explicitly means unknown. */
+    private function reportedContextUsage(Model $model): ?ContextUsage
+    {
+        $read = ProviderRegistry::get($model->provider)?->contextWindowUsage;
+        if ($read === null) {
+            return null;
+        }
+        $reading = $read($this->sessionId());
+        if (!is_int($used = $reading['used'] ?? null) || $used < 0
+            || !is_int($size = $reading['size'] ?? null) || $size <= 0) {
+            return new ContextUsage(null, $model->contextWindow, null);
+        }
+
+        return new ContextUsage($used, $size, $used / $size * 100);
     }
 
     /** @return list<string> The applied logical active set, before hidden-declaration request projection. */
@@ -4138,9 +4159,14 @@ final class AgentSession
         return null;
     }
 
-    /** What the last completed turn carried, or 0 when nothing has been answered yet. */
+    /** Measured context tokens, or 0 when no reading is available. */
     public function contextTokens(): int
     {
+        $model = $this->limitsModel();
+        if ($model !== null && ($reported = $this->reportedContextUsage($model)) !== null) {
+            return $reported->tokens ?? 0;
+        }
+
         $usage = Compaction::lastUsage($this->messages());
 
         return $usage === null ? 0 : Compaction::calculateContextTokens($usage);
@@ -4166,7 +4192,7 @@ final class AgentSession
             return false;
         }
 
-        return $this->thresholdExceeded($last, ($this->modelForMessage($last) ?? $model)->contextWindow, $compactedAt);
+        return $this->thresholdExceeded($last, $this->modelForMessage($last) ?? $model, $compactedAt);
     }
 
     /**
@@ -4594,7 +4620,8 @@ final class AgentSession
         }
 
         $messageModel = $this->modelForMessage($message);
-        $contextWindow = ($messageModel ?? $this->limitsModel())?->contextWindow ?? 0;
+        $limits = $messageModel ?? $this->limitsModel();
+        $statefulContext = ProviderRegistry::get($message->provider)?->contextWindowUsage !== null;
         $compactedAt = $this->latestCompactionTimestamp();
 
         if ($compactedAt !== null && $message->timestamp <= $compactedAt) {
@@ -4606,8 +4633,10 @@ final class AgentSession
         // Upstream's `recoverableLength` too: "A length stop is recoverable when output ended below
         // the model's original desired limit" — while the attempt is still in the context, since an
         // omitted one has already been recovered from.
-        $contextOverflow = $messageModel !== null && Overflow::happened($message, $messageModel->contextWindow);
-        $recoverableLength = $messageModel !== null
+        // A stateful agent can bill several requests in one turn. Only an explicit overflow
+        // error is meaningful here; the measured window drives its threshold check below.
+        $contextOverflow = $messageModel !== null && Overflow::happened($message, $statefulContext ? null : $messageModel->contextWindow);
+        $recoverableLength = $messageModel !== null && !$statefulContext
             && in_array($message, $this->agent->state->messages, true)
             && Overflow::isRecoverableLength($message, $messageModel->maxTokens);
 
@@ -4651,7 +4680,7 @@ final class AgentSession
         }
 
         // Case 3, which `shouldCompact()` answers for the latest message on its own.
-        if ($this->thresholdExceeded($message, $contextWindow, $compactedAt)) {
+        if ($limits !== null && $this->thresholdExceeded($message, $limits, $compactedAt)) {
             return $this->runAutoCompaction('threshold', willRetry: false);
         }
 
@@ -4704,8 +4733,16 @@ final class AgentSession
      * it failed or reported nothing — `estimateContextTokens()` over the conversation, unless the
      * reading that estimate starts from predates the latest compaction.
      */
-    private function thresholdExceeded(AssistantMessage $message, int $contextWindow, ?int $compactedAt): bool
+    private function thresholdExceeded(AssistantMessage $message, Model $model, ?int $compactedAt): bool
     {
+        if (($reported = $this->reportedContextUsage($model)) !== null) {
+            return $reported->tokens !== null && Compaction::shouldCompact($reported->tokens, $reported->contextWindow, $this->compactionSettings());
+        }
+        // A prior turn from a stateful provider is still cumulative after switching models.
+        if (ProviderRegistry::get($message->provider)?->contextWindowUsage !== null) {
+            return false;
+        }
+
         $direct = Compaction::calculateContextTokens($message->usage);
 
         if ($message->stopReason === StopReason::Error || $direct === 0) {
@@ -4725,7 +4762,7 @@ final class AgentSession
             $tokens = $direct;
         }
 
-        return Compaction::shouldCompact($tokens, $contextWindow, $this->compactionSettings());
+        return Compaction::shouldCompact($tokens, $model->contextWindow, $this->compactionSettings());
     }
 
     /** When the newest compaction summary in the conversation was written, or null for none. */

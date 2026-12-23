@@ -60,6 +60,9 @@ final readonly class Provider
      *        `ClassifierApi::Extension`
      * @param bool $managedAccounts pig's optional core OAuth account management. Sign-ins must
      *        supply and preserve a stable accountId. Explicit login retains a previous account.
+     * @param (Closure(string): ?array{used: int, size: int})|null $contextWindowUsage a stateful
+     *        provider's last measured window for the host session ID; must not start I/O.
+     *        A null reading means unknown, not that turn totals should be used instead.
      */
     public function __construct(
         public string $id,
@@ -77,6 +80,7 @@ final readonly class Provider
         public ?ProviderImages $imageApi = null,
         public ?ProviderClassifier $classifierApi = null,
         public bool $managedAccounts = false,
+        public ?Closure $contextWindowUsage = null,
     ) {
         if ($id === '' || $name === '') {
             throw new \InvalidArgumentException('A provider needs an id and a name.');

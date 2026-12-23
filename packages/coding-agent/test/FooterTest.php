@@ -12,6 +12,8 @@ use Pig\Agent\ThinkingLevel;
 use Pig\Ai\Api;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\Cost;
+use Pig\Ai\Extension\Provider;
+use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\Model;
 use Pig\Ai\StopReason;
 use Pig\Ai\TextContent;
@@ -281,6 +283,48 @@ final class FooterTest extends TestCase
         $this->spent($session, new Usage(60_000, 0, 0, 0));
 
         $this->assertStringContainsString('30.0%/200k', $this->lines($session)[1]);
+    }
+
+    public function testAStatefulProvidersWindowIsSeparateFromCumulativeBilling(): void
+    {
+        $session = $this->session();
+        $stateless = $session->agent->state->model;
+        $model = new Model('fixture', 'Stateful fixture', Api::Extension, 'stateful-fixture', 'http://127.0.0.1:1', 800_000, 64_000, false);
+        $session->agent->setModel($model);
+        $reading = null;
+        ProviderRegistry::register(new Provider($model->provider, $model->name, [$model], contextWindowUsage: function (string $id) use ($session, &$reading): ?array {
+            $this->assertSame($session->sessionId(), $id);
+            return $reading;
+        }));
+        try {
+            $session->agent->appendMessage(new AssistantMessage([new TextContent('ok')], $model->api, $model->provider, $model->id,
+                new Usage(input: 218_365, output: 36_934, cacheRead: 5_199_841, totalTokens: 5_441_286), StopReason::Stop));
+            $this->assertStringContainsString('?/800k', $this->lines($session)[1]);
+            $this->assertFalse($session->shouldCompact(), 'No live reading after restart; never use the saved billing total.');
+
+            $reading = ['used' => 186_664, 'size' => 1_048_576];
+            $line = $this->lines($session)[1];
+            $this->assertStringContainsString('17.8%/1.0M', $line);
+            $this->assertStringContainsString('R5.2M', $line);
+            $this->assertFalse($session->shouldCompact());
+
+            $reading['used'] = 1_040_000;
+            $this->assertTrue($session->shouldCompact(), 'A genuinely full ACP window still compacts.');
+
+            $session->agent->setModel($stateless);
+            $this->assertStringContainsString('?/200k', $this->lines($session)[1]);
+            $this->assertSame(0, $session->contextTokens(), 'RPC must not expose cumulative billing as context.');
+
+            $this->spent($session, new Usage(), StopReason::Error);
+            $this->assertFalse($session->shouldCompact(), 'The fallback estimate must not use the old cumulative bill.');
+            $this->assertSame(5_199_841, $session->stats()->cacheRead);
+
+            $this->spent($session, new Usage(totalTokens: 190_000));
+            $this->assertSame(190_000, $session->contextTokens());
+            $this->assertTrue($session->shouldCompact(), 'A valid reading from the new model still triggers compaction.');
+        } finally {
+            ProviderRegistry::unregister($model->provider);
+        }
     }
 
     public function testAnAbortedTurnIsNotWhatTheNextOneWillLookLike(): void

@@ -107,6 +107,7 @@ final class ProviderRegistry
             classifiers: $classifiers, refreshModels: $registered?->refreshModels, images: $images,
             replacesModels: $registered?->replacesModels ?? false, imageApi: $registered?->imageApi,
             classifierApi: $registered?->classifierApi, managedAccounts: $registered?->managedAccounts ?? false,
+            contextWindowUsage: $registered?->contextWindowUsage,
         );
     }
 

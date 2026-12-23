@@ -9,6 +9,7 @@ use Pig\Agent\AgentError;
 use Pig\Agent\ThinkingLevel;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\Context;
+use Pig\Ai\Extension\ProviderRegistry;
 use Pig\Ai\ImageContent;
 use Pig\Ai\Model;
 use Pig\Ai\SimpleStreamOptions;
@@ -101,7 +102,24 @@ final class Compaction
     }
 
     /**
-     * The usage of the last turn that actually completed.
+     * The last completed turn's usage as a context reading. A stateful provider's bill is not one.
+     *
+     * @param list<mixed> $messages
+     */
+    public static function lastUsage(array $messages): ?Usage
+    {
+        $index = self::lastCompletedAssistantIndex($messages);
+        if ($index === null) {
+            return null;
+        }
+
+        $message = $messages[$index];
+
+        return ProviderRegistry::get($message->provider)?->contextWindowUsage === null ? $message->usage : null;
+    }
+
+    /**
+     * The index of the last assistant turn that actually completed.
      *
      * An aborted or failed turn reports whatever it had got to, which is not what the
      * next request will carry.
@@ -117,7 +135,7 @@ final class Compaction
      *
      * @param list<mixed> $messages
      */
-    public static function lastUsage(array $messages): ?Usage
+    public static function lastCompletedAssistantIndex(array $messages): ?int
     {
         $compactedAt = 0;
 
@@ -140,21 +158,19 @@ final class Compaction
             // `<=`, not `<`: the summary is written straight after the turn it replaces,
             // and a millisecond is wide enough to hold both. Discarding a good reading
             // costs one turn without one; keeping a stale one costs every turn after it.
-            return $message->timestamp <= $compactedAt ? null : $message->usage;
+            return $message->timestamp <= $compactedAt ? null : $i;
         }
 
         return null;
     }
 
-    /**
-     * Upstream's `getAssistantUsage()`: an assistant message's usage, unless it was aborted, failed,
-     * or reported nothing at all.
-     */
+    /** Upstream's `getAssistantUsage()`, excluding stateful providers' cumulative billing. */
     private static function assistantUsage(mixed $message): ?Usage
     {
         if (!$message instanceof AssistantMessage
             || $message->stopReason === StopReason::Aborted
             || $message->stopReason === StopReason::Error
+            || ProviderRegistry::get($message->provider)?->contextWindowUsage !== null
             || self::calculateContextTokens($message->usage) <= 0
         ) {
             return null;

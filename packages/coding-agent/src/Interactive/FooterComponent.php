@@ -411,13 +411,11 @@ final class FooterComponent implements Component
             $parts[] = '$' . number_format($stats->cost, 3) . ($subscription ? ' (sub)' : '');
         }
 
-        // Under a virtual model, the window is the physical model's that answered last.
-        $window = ($session->routedModel()?->model ?? $model)?->contextWindow ?? 0;
-        // Upstream's `getContextUsage()`: the last count plus an estimate of what was said since;
-        // null right after a compaction, when nothing has measured the new context yet — shown
-        // as `?` like upstream, not `0.0%`, which reads as the conversation having been emptied.
-        $used = $session->contextUsage()?->tokens;
-        $percent = $used !== null && $window > 0 ? $used / $window * 100 : 0.0;
+        // A stateful provider may report a window different from the model catalogue's.
+        // With no measurement, show `?` rather than a misleading `0.0%`.
+        $context = $session->contextUsage();
+        $window = $context?->contextWindow ?? 0;
+        $percent = $context?->percent;
 
         // What reaching the top *means*: a pause and a summary, or a request that gets refused.
         // `/settings` can change it mid-session, so it is read here rather than remembered.
@@ -425,10 +423,10 @@ final class FooterComponent implements Component
 
         return [
             'parts' => $parts,
-            'context' => ($used === null ? '?' : number_format($percent, 1) . '%') . '/' . self::tokens($window) . $auto,
+            'context' => ($percent === null ? '?' : number_format($percent, 1) . '%') . '/' . self::tokens($window) . $auto,
             'level' => match (true) {
-                $percent > self::ALARM_AT => 'error',
-                $percent > self::WARN_AT => 'warning',
+                $percent !== null && $percent > self::ALARM_AT => 'error',
+                $percent !== null && $percent > self::WARN_AT => 'warning',
                 default => null,
             },
         ];

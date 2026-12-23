@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Use stateful providers' measured context window for the footer and automatic compaction, rather than treating a turn's cumulative usage as a single request. An unavailable reading is shown as unknown, not an overflow.
+
 ## [2.0.106] - 2026-12-23
 
 ### Added
