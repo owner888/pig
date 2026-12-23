@@ -1028,9 +1028,9 @@ final class WebMessageBlocksTest extends TestCase
             const attachBtn = { disabled: false };
             (async () => {
             // The kinds and the tile are the shared module's (`files.js`), imported by `app.js`.
-            const { fileKindOf, fileTileHtml } = await import(require('url').pathToFileURL(require('path').join(require('path').dirname(process.argv[1]), 'files.js')).href);
+            const { fileKindOf, fileLineCount, fileTileHtml, humanSize, isTextPreview, TEXT_PREVIEW_LIMIT } = await import(require('url').pathToFileURL(require('path').join(require('path').dirname(process.argv[1]), 'files.js')).href);
             const fn = new Function(
-                'promptInput', 'attachBtn', 'pendingImages', 'pendingFiles', 'renderPendingImages', 'resizePrompt', 'randomHex', 'apiFetch', 'FileReader', 'appendErrorMessage', 't', 'active', 'fileKindOf', 'fileTileHtml',
+                'promptInput', 'attachBtn', 'pendingImages', 'pendingFiles', 'renderPendingImages', 'resizePrompt', 'randomHex', 'apiFetch', 'FileReader', 'appendErrorMessage', 't', 'active', 'fileKindOf', 'fileLineCount', 'fileTileHtml', 'humanSize', 'isTextPreview', 'TEXT_PREVIEW_LIMIT',
                 `${src.slice(filesStart, filesEnd)}\n${src.slice(start, end)}\nreturn { handleFiles, insertPathsAtCursor, splitUploadLines };`,
             );
             const { handleFiles, splitUploadLines } = fn(
@@ -1047,7 +1047,11 @@ final class WebMessageBlocksTest extends TestCase
                 (k) => k,
                 null,
                 fileKindOf,
+                fileLineCount,
                 fileTileHtml,
+                humanSize,
+                isTextPreview,
+                TEXT_PREVIEW_LIMIT,
             );
 
                 const fakeFile = (name, type) => ({ name, type, size: 4, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(4) }) });

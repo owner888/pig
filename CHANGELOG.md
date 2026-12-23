@@ -43,6 +43,16 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.106] - 2026-12-23
+
+### Added
+
+- Preview HTML and PDF files alongside text and code in the Web file viewer, with a fullscreen toggle and a download button. HTML previews allow inline styles but block scripts and network subresources; images still open in the fullscreen gallery.
+
+### Changed
+
+- Refresh the built-in model catalogue for current availability, limits, and pricing, including Claude Opus and Sonnet 5.6.
+
 ## [2.0.105] - 2026-12-21
 
 ### Changed

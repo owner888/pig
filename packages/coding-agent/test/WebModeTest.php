@@ -2557,7 +2557,7 @@ final class WebModeTest extends TestCase
                     $res = $get("bytes={$range}");
                     self::assertSame(206, $res->status);
                     self::assertSame("bytes {$from}-{$to}/10000", $res->header('content-range'));
-                    self::assertSame('sandbox', $res->header('content-security-policy'));
+                    self::assertSame("sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", $res->header('content-security-policy'));
                     self::assertSame($etag, $res->header('etag'));
                     self::assertNull($res->header('content-encoding'));
                     self::assertSame(substr($bytes, $from, $to - $from + 1), $res->body->all());
@@ -2664,23 +2664,28 @@ final class WebModeTest extends TestCase
         $http = new HttpClient();
         $dir = sys_get_temp_dir() . '/pig-file-type-' . bin2hex(random_bytes(4));
         mkdir($dir);
-        foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+        $names = ['report.pdf', 'notes.md', 'page.HTML', 'page.htm', 'chart.svg', 'photo.avif', 'image.bmp'];
+        foreach ($names as $name) {
             file_put_contents("{$dir}/{$name}", 'x');
         }
 
-        Async::run(function () use ($server, $http, $port, $dir): void {
+        Async::run(function () use ($server, $http, $port, $dir, $names): void {
             $server->start();
             $get = fn (string $name, array $headers = []) => $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode("{$dir}/{$name}"), $headers));
             $seen = [];
-            foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+            foreach ($names as $name) {
                 $res = $get($name);
                 $seen[$name] = [$res->header('content-type'), $res->header('content-security-policy'), $res->header('x-content-type-options'), $res->header('cache-control')];
             }
+            $html = ['text/html; charset=utf-8', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", 'nosniff', 'no-cache'];
             $this->assertSame([
                 'report.pdf' => ['application/pdf', null, 'nosniff', 'no-cache'],
                 'notes.md' => ['text/plain; charset=utf-8', null, 'nosniff', 'no-cache'],
-                'page.html' => ['text/html; charset=utf-8', 'sandbox', 'nosniff', 'no-cache'],
+                'page.HTML' => $html,
+                'page.htm' => $html,
                 'chart.svg' => ['image/svg+xml', 'sandbox', 'nosniff', 'no-cache'],
+                'photo.avif' => ['image/avif', null, 'nosniff', 'no-cache'],
+                'image.bmp' => ['image/bmp', null, 'nosniff', 'no-cache'],
             ], $seen);
 
             $etag = (string) $get('report.pdf')->header('etag');
@@ -2689,7 +2694,7 @@ final class WebModeTest extends TestCase
             $server->stop();
         });
 
-        foreach (['report.pdf', 'notes.md', 'page.html', 'chart.svg'] as $name) {
+        foreach ($names as $name) {
             unlink("{$dir}/{$name}");
         }
         rmdir($dir);
@@ -2715,7 +2720,17 @@ final class WebModeTest extends TestCase
         globalThis.document = { createElement: () => ({}), getElementById: () => null };
         Object.defineProperty(globalThis, "navigator", { value: { language: "en" }, configurable: true });
         const { renderMarkdown } = await import(process.argv[2] + "/markdown.js");
-        const { localFilePath } = await import(process.argv[2] + "/files.js");
+        const { fileKindOf, isDocumentPreview, localFilePath } = await import(process.argv[2] + "/files.js");
+
+        for (const name of ["report.pdf", "report.html", "report.HTM", "notes.txt", "code.php"]) {
+          const { kind } = fileKindOf(name);
+          assert.equal(isDocumentPreview(kind), true, name);
+          assert.match(renderMarkdown(`[link](/tmp/${name})`), /target="_blank"[^>]*data-kind="(?:pdf|html|text|code)"/);
+        }
+        for (const name of ["chart.svg", "photo.avif", "image.BMP"]) {
+          assert.equal(fileKindOf(name).kind, "image");
+          assert.match(renderMarkdown(`[link](/tmp/${name})`), /data-kind="image"[^>]*><img/);
+        }
 
         assert.equal(localFilePath("file:///tmp/out/a%20b.pdf"), "/tmp/out/a b.pdf");
         assert.equal(localFilePath("/Users/me/chart.png"), "/Users/me/chart.png");

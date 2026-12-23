@@ -1,6 +1,6 @@
 import { escapeHtml, copyText } from "./utils.js";
 import { t } from "./i18n.js";
-import { localFilePath, fileUrl, linkKindOf, fileLinkAttrs, fileCardsHtml } from "./files.js";
+import { localFilePath, fileUrl, fileKindOf, fileLinkAttrs, fileCardsHtml } from "./files.js";
 
 /** The files the text being rendered links to, for its cards (`renderMarkdown()`); null outside it. */
 let linkedFiles = null;
@@ -19,7 +19,7 @@ function imageHtml(alt, url) {
   const path = localFilePath(unescapeHtml(u));
   if (path !== null) {
     const name = path.split("/").pop();
-    const kind = linkKindOf(name);
+    const { kind } = fileKindOf(name);
     const attrs = `class="file-link" ${fileLinkAttrs(path, kind)}`;
     if (kind !== "image") {
       linkedFiles?.push(path);
@@ -69,7 +69,7 @@ function renderInline(escapedStr) {
       const path = localFilePath(unescapeHtml(u));
       if (path !== null) {
         linkedFiles?.push(path);
-        const kind = linkKindOf(path.split("/").pop());
+        const { kind } = fileKindOf(path.split("/").pop());
         return `<a class="file-link" ${fileLinkAttrs(path, kind)}>${txt}</a>`;
       }
       // Allow only safe protocols, forbid javascript:, data:, vbscript:
@@ -139,7 +139,7 @@ export function renderMarkdown(rawMd, pictures = null) {
     const html = renderBlocks(rawMd);
     if (pictures) {
       for (const path of shownImages) pictures.add(path);
-      for (const path of linkedFiles) if (linkKindOf(path) === "image") pictures.add(path);
+      for (const path of linkedFiles) if (fileKindOf(path.split("/").pop()).kind === "image") pictures.add(path);
     }
     return html + fileCardsHtml(linkedFiles.filter((path) => !shownImages.has(path)));
   } finally {

@@ -8,13 +8,14 @@ import { t, __t, currentLocale, setLocale, applyI18n, onLocaleChanged, loadExten
 import { openThemeModal, initTheme, applyTheme, hasTheme, onThemeApplied, currentTheme } from "./theme.js";
 import { clientId, network } from "./network.js";
 import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode, copyQuote } from "./markdown.js";
-import { fileKindOf, fileTileHtml } from "./files.js";
+import { fileKindOf, fileLineCount, fileTileHtml, humanSize, isDocumentPreview, isTextPreview, TEXT_PREVIEW_LIMIT } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
 import { ToolExecutionComponent, fitCollapsePad } from "./components/ToolExecutionComponent.js";
 import { WebToolExecutionRenderer } from "./components/WebToolExecutionRenderer.js";
 import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
+import { openFileViewer } from "./components/FileViewer.js";
 import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
 import { primeAttention, notifyAway, onPushOpen } from "./attention.js";
 import { onScreenKeyboard, watchKeyboard } from "./keyboard.js";
@@ -1162,8 +1163,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     }, true);
 
     // A file an answer linked to (`files.js`), as its link in the text or its card under it: an
-    // image in the lightbox and a text file in the viewer an attachment opens in; anything else
-    // the link opens — a PDF in the browser's viewer, the rest downloaded.
+    // image in the lightbox, or a document in the same viewer that attachments use.
     document.addEventListener("click", (e) => {
       const link = e.target.closest?.("a.file-card, a.file-link");
       if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -1171,7 +1171,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       if (kind === "image") {
         e.preventDefault();
         workspace.browser.open(active, link, link.href);
-      } else if (kind === "text" || kind === "code") {
+      } else if (isDocumentPreview(kind)) {
         e.preventDefault();
         openFileViewer({ name: path.split("/").pop(), path, kind });
       }
@@ -1242,53 +1242,15 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
     /** "70 lines" for a text file (read here, before it is sent), its size for anything else. */
     async function fileMetaOf(file, kind) {
-      if ((kind === "text" || kind === "code") && file.size <= 4 * 1024 * 1024) {
+      if (isTextPreview(kind) && file.size <= TEXT_PREVIEW_LIMIT) {
         try {
-          const content = await file.text();
-          const lines = content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
-          return t("file_lines", { n: lines });
+          return t("file_lines", { n: fileLineCount(await file.text()) });
         } catch {}
       }
       return humanSize(file.size);
     }
 
     const DEL_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
-
-    /** A tile clicked: the file's name, a line about it, and its text when it is text — the way the Claude app shows one. */
-    async function openFileViewer(pending) {
-      // Before it is sent the file is a `File` in this page; once sent it is a path on the server's
-      // disk (`/api/file`), which is the same for a text file read back in a later visit.
-      const textual = pending.kind === "text" || pending.kind === "code";
-      let content = null;
-      let size = pending.file?.size ?? null;
-      if (pending.file) {
-        if (textual && pending.file.size <= 4 * 1024 * 1024) {
-          try { content = await pending.file.text(); } catch { content = null; }
-        }
-      } else if (pending.path) {
-        try {
-          const res = await apiFetch(`/api/file?path=${encodeURIComponent(pending.path)}`);
-          if (res.ok) {
-            const blob = await res.blob();
-            size = blob.size;
-            if (textual && blob.size <= 4 * 1024 * 1024) content = await blob.text();
-          }
-        } catch { content = null; }
-      }
-      const parts = [humanSize(size || 0)];
-      if (content !== null) parts.push(t("file_lines", { n: content === "" ? 0 : content.split("\n").length - (content.endsWith("\n") ? 1 : 0) }));
-      openModal({
-        title: pending.name,
-        width: "min(760px, 94vw)",
-        hideFooter: true,
-        bodyHtml: `
-          <div class="file-viewer-meta">${escapeHtml(parts.join(" · "))}</div>
-          ${content !== null
-            ? `<pre class="file-viewer-pre">${escapeHtml(content)}</pre>`
-            : `<div class="file-viewer-none">${escapeHtml(t("file_no_preview"))}</div>`}
-        `,
-      });
-    }
 
     function imageMimeOf(file) {
       if (SUPPORTED_IMAGE_MIMES.has(file.type)) return file.type;
@@ -1511,14 +1473,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     // Shared by the composer (the tiles before a send) and the conversation (the tiles a sent
     // message is drawn with); the kinds and the tile itself are `files.js`'s. The test fixtures
     // slice this region by its two marker lines.
-    function humanSize(bytes) {
-      if (!(bytes >= 1024)) return `${bytes || 0} B`;
-      const units = ["KB", "MB", "GB"];
-      let n = bytes / 1024;
-      let i = 0;
-      while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-      return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
-    }
 
     /** The lines of a message that are files the page staged (`/api/upload`), and the rest of it. */
     const UPLOAD_LINE = /^\/\S.*\/pig-upload-[0-9a-f]+\/[^\n]+$/;

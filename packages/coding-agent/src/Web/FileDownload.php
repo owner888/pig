@@ -254,7 +254,8 @@ final class FileDownload
      * The type is what a browser needs to show a file the agent made in its own tab — a PDF in its
      * viewer, a text file as text, a video playing — and anything else downloads. An HTML page or
      * an SVG is the agent's (or a web page's) markup on this page's origin, where it could call the
-     * API as the signed-in user, so it opens sandboxed: shown, its scripts kept in a null origin.
+     * API as the signed-in user, so it opens sandboxed. HTML previews also block subresource
+     * requests; inline styles and embedded images/fonts still work in a self-contained report.
      * `nosniff` stops a browser second-guessing an octet-stream into something it runs.
      *
      * `no-cache`, not a day's `max-age`: the agent writes the same `chart.png` again, and the card
@@ -273,6 +274,8 @@ final class FileDownload
             'gif' => 'image/gif',
             'webp' => 'image/webp',
             'svg' => 'image/svg+xml',
+            'avif' => 'image/avif',
+            'bmp' => 'image/bmp',
             'pdf' => 'application/pdf',
             'html', 'htm' => 'text/html; charset=utf-8',
             'mp4', 'm4v' => 'video/mp4',
@@ -292,7 +295,9 @@ final class FileDownload
             'Cache-Control' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
         ];
-        if (str_starts_with($type, 'text/html') || $type === 'image/svg+xml') {
+        if (str_starts_with($type, 'text/html')) {
+            $headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
+        } elseif ($type === 'image/svg+xml') {
             $headers['Content-Security-Policy'] = 'sandbox';
         }
         if ($etag !== null) {

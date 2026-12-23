@@ -9,7 +9,9 @@ import { escapeHtml } from "./utils.js";
 
 /** Kinds of file by extension: the tile's colour and the glyph drawn on it. */
 export const FILE_KINDS = [
-  ["code", "</>", ["php", "js", "mjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "hpp", "m", "mm", "sh", "rb", "dart", "lua", "css", "html", "vue", "sql"]],
+  ["code", "</>", ["php", "js", "mjs", "ts", "tsx", "jsx", "py", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "hpp", "m", "mm", "sh", "rb", "dart", "lua", "css", "vue", "sql"]],
+  ["html", "</>", ["html", "htm"]],
+  ["image", "IMG", ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]],
   ["pdf", "PDF", ["pdf"]],
   ["archive", "ZIP", ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "apk", "ipa", "jar"]],
   ["audio", "♪", ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"]],
@@ -19,9 +21,6 @@ export const FILE_KINDS = [
   ["text", "TXT", ["txt", "md", "log", "json", "yaml", "yml", "xml", "toml", "ini", "conf", "env"]],
 ];
 
-/** The images a linked file's card shows as a picture rather than a tile. */
-const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "svg"];
-
 export function fileKindOf(name) {
   const ext = (name || "").split(".").pop()?.toLowerCase() || "";
   for (const [kind, glyph, exts] of FILE_KINDS) {
@@ -30,10 +29,27 @@ export function fileKindOf(name) {
   return { kind: "other", glyph: (ext || "file").slice(0, 4).toUpperCase() };
 }
 
-/** What a linked file opens as (`app.js`): `image` in the lightbox, else its kind's tile. */
-export function linkKindOf(name) {
-  const ext = (name || "").split(".").pop()?.toLowerCase() || "";
-  return IMAGE_EXTENSIONS.includes(ext) ? "image" : fileKindOf(name).kind;
+export function isTextPreview(kind) {
+  return kind === "text" || kind === "code";
+}
+
+export function isDocumentPreview(kind) {
+  return kind === "html" || kind === "pdf" || isTextPreview(kind);
+}
+
+export const TEXT_PREVIEW_LIMIT = 4 * 1024 * 1024;
+
+export function fileLineCount(text) {
+  return text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
+}
+
+export function humanSize(bytes) {
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  if (i === 0) return `${n} B`;
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
 }
 
 /** The card a file is shown as, before and after it is sent. */
@@ -73,7 +89,7 @@ export function fileUrl(path) {
 /** A new tab can leave a Home Screen app's login behind. Let the browser stream downloads
  * from this page's authenticated URL; only previews need a tab when opened separately. */
 export function fileLinkAttrs(path, kind) {
-  const action = ["image", "text", "code", "pdf", "audio", "video"].includes(kind)
+  const action = isDocumentPreview(kind) || ["image", "audio", "video"].includes(kind)
     ? 'target="_blank" rel="noopener noreferrer"'
     : `download="${escapeHtml(path.split("/").pop())}"`;
   return `href="${escapeHtml(fileUrl(path))}" ${action} data-kind="${kind}" data-path="${escapeHtml(path)}"`;
@@ -91,15 +107,14 @@ function placeOf(path) {
  * The files an answer linked to, one card each under it, as the Claude app shows a file it made:
  * a picture for an image, the attachment's tile for anything else. A card is a link to the file,
  * which the page opens in its viewer or lightbox where it has one (`app.js`), and the browser
- * otherwise — a PDF in its own viewer, anything else downloaded.
+ * otherwise.
  */
 export function fileCardsHtml(paths) {
   const unique = [...new Set(paths)];
   if (unique.length === 0) return "";
   const cards = unique.map((path) => {
     const name = path.split("/").pop() || path;
-    const kind = linkKindOf(name);
-    const { glyph } = fileKindOf(name);
+    const { kind, glyph } = fileKindOf(name);
     const attrs = `class="file-card" ${fileLinkAttrs(path, kind)} title="${escapeHtml(path)}"`;
     return kind === "image"
       ? `<a ${attrs}><img class="msg-image-thumb" src="${escapeHtml(fileUrl(path))}" alt="${escapeHtml(name)}" loading="lazy"></a>`
