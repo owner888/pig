@@ -490,6 +490,46 @@
     },
     {
         "type": "chat",
+        "id": "claude-opus-5-6",
+        "name": "Claude Opus 5.6",
+        "api": "anthropic-messages",
+        "provider": "opencode",
+        "baseUrl": "https://opencode.ai/inference/anthropic",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
+            "cacheWrite": 5.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "forceAdaptiveThinking": true,
+            "supportsTemperature": false
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "claude-sonnet-4-6",
         "name": "Claude Sonnet 4.6",
         "api": "anthropic-messages",
@@ -592,6 +632,45 @@
             "forceAdaptiveThinking": true,
             "supportsTemperature": false,
             "supportsMidConvoSystemMessages": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "claude-sonnet-5-6",
+        "name": "Claude Sonnet 5.6",
+        "api": "anthropic-messages",
+        "provider": "opencode",
+        "baseUrl": "https://opencode.ai/inference/anthropic",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "forceAdaptiveThinking": true
         },
         "inputLimits": {
             "images": {

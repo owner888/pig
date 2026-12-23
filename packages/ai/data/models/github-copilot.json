@@ -325,6 +325,57 @@
     },
     {
         "type": "chat",
+        "id": "claude-opus-5.6",
+        "name": "Claude Opus 5.6",
+        "api": "anthropic-messages",
+        "provider": "github-copilot",
+        "baseUrl": "https://api.individual.githubcopilot.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
+            "cacheWrite": 5.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "forceAdaptiveThinking": true,
+            "supportsStrictTools": true,
+            "supportsTemperature": false
+        },
+        "headers": {
+            "User-Agent": "GitHubCopilotChat/0.35.0",
+            "Editor-Version": "vscode/1.107.0",
+            "Editor-Plugin-Version": "copilot-chat/0.35.0",
+            "Copilot-Integration-Id": "vscode-chat"
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        },
+        "promptCache": {
+            "short": 300,
+            "long": 3600
+        }
+    },
+    {
+        "type": "chat",
         "id": "claude-sonnet-4.6",
         "name": "Claude Sonnet 4.6",
         "api": "anthropic-messages",
@@ -453,6 +504,56 @@
             "supportsMidConvoEffort": true,
             "supportsMidConvoSystemMessages": true,
             "supportsMidConvoToolChanges": true
+        },
+        "headers": {
+            "User-Agent": "GitHubCopilotChat/0.35.0",
+            "Editor-Version": "vscode/1.107.0",
+            "Editor-Plugin-Version": "copilot-chat/0.35.0",
+            "Copilot-Integration-Id": "vscode-chat"
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        },
+        "promptCache": {
+            "short": 300,
+            "long": 3600
+        }
+    },
+    {
+        "type": "chat",
+        "id": "claude-sonnet-5.6",
+        "name": "Claude Sonnet 5.6",
+        "api": "anthropic-messages",
+        "provider": "github-copilot",
+        "baseUrl": "https://api.individual.githubcopilot.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "forceAdaptiveThinking": true,
+            "supportsStrictTools": true
         },
         "headers": {
             "User-Agent": "GitHubCopilotChat/0.35.0",

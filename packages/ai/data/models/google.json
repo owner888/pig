@@ -433,7 +433,7 @@
         ],
         "cost": {
             "input": 1.5,
-            "output": 9.0,
+            "output": 7.5,
             "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
@@ -811,7 +811,7 @@
         ],
         "cost": {
             "input": 1.5,
-            "output": 9.0,
+            "output": 7.5,
             "cacheRead": 0.15,
             "cacheWrite": 0.0
         },

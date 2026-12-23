@@ -2476,6 +2476,46 @@
     },
     {
         "type": "chat",
+        "id": "global.anthropic.claude-opus-5-6",
+        "name": "Claude Opus 5.6 (Global)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 4.0,
+            "output": 20.0,
+            "cacheRead": 0.2,
+            "cacheWrite": 5.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
         "name": "Claude Sonnet 4.5 (Global)",
         "api": "bedrock-converse-stream",
@@ -2590,6 +2630,46 @@
         "type": "chat",
         "id": "global.anthropic.claude-sonnet-5-5",
         "name": "Claude Sonnet 5.5 (Global)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "global.anthropic.claude-sonnet-5-6",
+        "name": "Claude Sonnet 5.6 (Global)",
         "api": "bedrock-converse-stream",
         "provider": "amazon-bedrock",
         "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
@@ -3603,6 +3683,46 @@
         },
         "contextWindow": 1000000,
         "maxTokens": 128000,
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "in.anthropic.claude-sonnet-5-6",
+        "name": "Claude Sonnet 5.6 (India)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.2,
+            "output": 11.0,
+            "cacheRead": 0.11,
+            "cacheWrite": 2.75
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -6323,6 +6443,46 @@
     },
     {
         "type": "chat",
+        "id": "us.anthropic.claude-opus-5-6",
+        "name": "Claude Opus 5.6 (US)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 4.4,
+            "output": 22.0,
+            "cacheRead": 0.22,
+            "cacheWrite": 5.5
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
         "name": "Claude Sonnet 4.5 (US)",
         "api": "bedrock-converse-stream",
@@ -6437,6 +6597,46 @@
         "type": "chat",
         "id": "us.anthropic.claude-sonnet-5-5",
         "name": "Claude Sonnet 5.5 (US)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 2.2,
+            "output": 11.0,
+            "cacheRead": 0.11,
+            "cacheWrite": 2.75
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "us.anthropic.claude-sonnet-5-6",
+        "name": "Claude Sonnet 5.6 (US)",
         "api": "bedrock-converse-stream",
         "provider": "amazon-bedrock",
         "baseUrl": "https://bedrock-runtime.us-east-1.amazonaws.com",
