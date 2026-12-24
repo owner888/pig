@@ -43,7 +43,11 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.107] - 2026-12-24
+
+### Changed
+
+- Refresh the built-in model catalogue for current availability, limits, and pricing.
 
 ### Fixed
 
