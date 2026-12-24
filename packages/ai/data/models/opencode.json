@@ -2973,7 +2973,7 @@
     {
         "type": "chat",
         "id": "hy4-flash-free",
-        "name": "Hy4 flash Free",
+        "name": "Hy4.1 flash Free",
         "api": "openai-completions",
         "provider": "opencode",
         "baseUrl": "https://opencode.ai/inference/openai/v1",
@@ -3957,49 +3957,6 @@
             "supportsDeveloperRole": false,
             "maxTokensField": "max_tokens",
             "supportsStrictMode": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
-        "id": "subq-savant-1.4-free",
-        "name": "SubQ Savant 1.4 Free",
-        "api": "openai-responses",
-        "provider": "opencode",
-        "baseUrl": "https://opencode.ai/inference/openai/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": null,
-            "minimal": null,
-            "low": "low",
-            "medium": null,
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 4194304,
-        "maxTokens": 4194304,
-        "compat": {
-            "sessionAffinityFormat": "openai-nosession"
         },
         "inputLimits": {
             "images": {

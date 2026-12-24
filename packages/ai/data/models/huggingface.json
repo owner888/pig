@@ -938,8 +938,8 @@
         ],
         "cost": {
             "input": 0.1,
-            "output": 0.88,
-            "cacheRead": 0.045,
+            "output": 0.89,
+            "cacheRead": 0.035,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -1214,9 +1214,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.25,
-            "output": 0.8,
-            "cacheRead": 0.05,
+            "input": 0.126,
+            "output": 0.252,
+            "cacheRead": 0.0027,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1442,7 +1442,7 @@
         "cost": {
             "input": 0.2156,
             "output": 0.6468,
-            "cacheRead": 0.00686,
+            "cacheRead": 0.0069,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1483,8 +1483,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.888188,
-            "output": 1.5082,
+            "input": 0.89,
+            "output": 1.5016,
             "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
@@ -1550,9 +1550,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.2,
-            "cacheRead": 0.02,
+            "input": 0.05,
+            "output": 0.24,
+            "cacheRead": 0.018,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -1638,9 +1638,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.04,
-            "output": 0.08,
-            "cacheRead": 0.034,
+            "input": 0.02,
+            "output": 0.1,
+            "cacheRead": 0.018,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2410,9 +2410,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.93,
-            "output": 5.05,
-            "cacheRead": 0.071,
+            "input": 0.95,
+            "output": 4.96,
+            "cacheRead": 0.082,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2510,9 +2510,9 @@
             "text"
         ],
         "cost": {
-            "input": 0.3,
-            "output": 1.2,
-            "cacheRead": 0.06,
+            "input": 0.25,
+            "output": 2.0,
+            "cacheRead": 0.1,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -2779,9 +2779,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0195,
-            "output": 0.07175,
-            "cacheRead": 0.001025,
+            "input": 0.035,
+            "output": 0.1405,
+            "cacheRead": 0.0015,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -2869,7 +2869,7 @@
         "cost": {
             "input": 0.06,
             "output": 0.24,
-            "cacheRead": 0.01,
+            "cacheRead": 0.012,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -3181,6 +3181,39 @@
                     "jpegQuality": 80
                 }
             }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "zai-org/GLM-5.4",
+        "name": "GLM-5.4",
+        "api": "openai-completions",
+        "provider": "huggingface",
+        "baseUrl": "https://router.huggingface.co/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 1.2,
+            "output": 4.0,
+            "cacheRead": 0.22,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true
         }
     }
 ]
