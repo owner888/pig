@@ -309,6 +309,37 @@ final class SessionPoolTest extends TestCase
         });
     }
 
+    public function testAnUnwatchedChildSurvivesCompactionBeforeItsTurnStarts(): void
+    {
+        $pool = $this->pool(idleTtl: 0.15);
+
+        Async::run(function () use ($pool): void {
+            $a = $pool->bind(1, '/tmp', 'a.jsonl', 'c1');
+
+            try {
+                $a->client->relay(['type' => 'prompt', 'message' => 'after compaction', 'compactMs' => 500, 'id' => 'p1']);
+                $deadline = microtime(true) + 3.0;
+                while (!in_array('compaction_start', $this->typesFor($a), true) && microtime(true) < $deadline) {
+                    Async::delay(0.01);
+                }
+                self::assertSame(['compaction_start'], $this->typesFor($a), 'the prompt has not started its turn');
+
+                $pool->detach(1);
+                Async::delay(0.3);
+                self::assertSame($a, $pool->find('/tmp', 'a.jsonl'), 'the child survives a disconnect longer than the idle TTL');
+                self::assertSame(['compaction_start'], $this->typesFor($a));
+
+                // The fixture answers the state request after completing the summary and the turn.
+                $a->client->getState();
+                self::assertContains('compaction_end', $this->typesFor($a));
+                self::assertContains('agent_settled', $this->typesFor($a));
+                self::assertNotNull($a->idleTimer, 'the child can be reaped after the work settles');
+            } finally {
+                $pool->shutdown();
+            }
+        });
+    }
+
     // ---- a child that dies -----------------------------------------------------------------
 
     public function testAChildThatDiesIsUnregisteredAndItsBrowsersAreTold(): void

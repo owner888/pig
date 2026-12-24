@@ -48,6 +48,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### Fixed
 
 - Use stateful providers' measured context window for the footer and automatic compaction, rather than treating a turn's cumulative usage as a single request. An unavailable reading is shown as unknown, not an overflow.
+- Keep a Web session alive when the browser disconnects during context compaction, including before the next turn starts, so idle cleanup does not cancel the summary or the pending prompt.
 
 ## [2.0.106] - 2026-12-23
 

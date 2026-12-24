@@ -25,10 +25,10 @@ use Pig\CodingAgent\Rpc\RpcClient;
  *
  * Three rules, each pi-web's and each a consequence of children costing something:
  *
- * - **A child with no browser and no turn in flight dies after `IDLE_TTL`.** Not at once: a page
- *   reload is a disconnect and a reconnect a second apart, and respawning a child per reload is
- *   a cold start the person feels. Not never: a tab closed on Friday is a `php` process over the
- *   weekend. The timer is cancelled by a client attaching or a turn starting, and re-armed when
+ * - **A child with no browser, turn or compaction in flight dies after `IDLE_TTL`.** Not at once:
+ *   a page reload is a disconnect and a reconnect a second apart, and respawning a child per reload
+ *   is a cold start the person feels. Not never: a tab closed on Friday is a `php` process over the
+ *   weekend. The timer is cancelled by a client attaching or work starting, and re-armed when
  *   the last of either goes away.
  * - **A child that exits is unregistered and its browsers are told**, so a tab whose agent died
  *   shows `session_ended` rather than a spinner. Nothing restarts it here: the browser's next
@@ -150,8 +150,8 @@ final class SessionPool
      * open if there is one, so the run is drawn there as it goes, or a child of its own nobody is
      * bound to yet.
      *
-     * The idle timer is armed for a child nobody is bound to, so one whose prompt never starts a
-     * turn is stopped like any other; `agent_start` disarms it.
+     * The idle timer is armed for a child nobody is bound to. `agent_start` or a compaction before
+     * the turn disarms it.
      *
      * @param array<string, string> $environment what a child started for it is started with (`bind()`)
      * @throws \Throwable whatever `RpcClient::start()` throws when the child cannot be started
@@ -347,6 +347,14 @@ final class SessionPool
             $managed->running = false;
             $managed->pendingUi = [];
             $this->reapIfIdle($managed);
+        } elseif ($type === 'compaction_start') {
+            // A long context is summarised before `agent_start`. A detached browser must not
+            // make the child's in-flight summary look idle to the reaper.
+            $managed->compacting = true;
+            $this->clearIdleTimer($managed);
+        } elseif ($type === 'compaction_end') {
+            $managed->compacting = false;
+            $this->reapIfIdle($managed);
         } elseif ($type === 'extension_ui_request' && in_array($event['method'] ?? null, self::DIALOGS, true) && is_string($event['id'] ?? null)) {
             $managed->pendingUi[$event['id']] = $event;
         } elseif ($type === 'extension_ui_request' && array_key_exists($event['method'] ?? '', self::LASTING)) {
@@ -361,9 +369,14 @@ final class SessionPool
         }
     }
 
+    private static function canReap(ManagedSession $managed): bool
+    {
+        return !$managed->closing && $managed->clients === [] && !$managed->running && !$managed->compacting;
+    }
+
     private function reapIfIdle(ManagedSession $managed): void
     {
-        if ($managed->closing || $managed->clients !== [] || $managed->running) {
+        if (!self::canReap($managed)) {
             $this->clearIdleTimer($managed);
 
             return;
@@ -376,7 +389,7 @@ final class SessionPool
         $managed->idleTimer = Loop::get()->delay($this->idleTtl, function () use ($managed): void {
             $managed->idleTimer = null;
 
-            if (!$managed->closing && $managed->clients === [] && !$managed->running) {
+            if (self::canReap($managed)) {
                 // `RpcClient::stop()` parks its fiber while the child winds down, and a loop
                 // timer's callback is not in one — so the reap runs in a fiber of its own.
                 Async::spawn(fn () => $this->close($managed));

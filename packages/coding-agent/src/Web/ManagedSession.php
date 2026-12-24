@@ -30,8 +30,11 @@ final class ManagedSession
      */
     public array $watchers = [];
 
-    /** True between `agent_start` and `agent_settled`: a turn in flight keeps an idle child alive. */
+    /** True between `agent_start` and `agent_settled`. */
     public bool $running = false;
+
+    /** A compaction can be running before the first `agent_start`. */
+    public bool $compacting = false;
 
     /** The loop timer that will stop this child for being idle, when one is armed. */
     public ?string $idleTimer = null;

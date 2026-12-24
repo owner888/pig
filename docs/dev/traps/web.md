@@ -1147,3 +1147,15 @@ Share the iPad viewport policy, not the standalone status bar CSS. Use the page'
 height below Safari's tabs, not the screen height. Check `web-ipad-sidebar.html?safari`
 and the same fixture without the query. The frame checks reachability and positions;
 only the device can confirm how much space the browser actually leaves beside the bar.
+
+## A disconnected Web session could be reaped during compaction
+
+A long session can emit `compaction_start` from prompt preparation, before the child
+acknowledges the prompt or emits `agent_start`. If the browser detaches, the pool's idle
+TTL used to close the child and RPC shutdown cancelled the summary. The new prompt and
+an aborted assistant response could then be written only after that cancellation, so
+their timestamps do not measure how long the prompt waited.
+
+Keep the child alive between `compaction_start` and `compaction_end`, independently of
+the turn's `agent_start` / `agent_settled` lifetime. A summary after a turn starts must
+not make that turn idle when the summary ends. Regression: `SessionPoolTest::testAnUnwatchedChildSurvivesCompactionBeforeItsTurnStarts`.

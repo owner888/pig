@@ -11,8 +11,8 @@
  * a prompt answers with it the way a real child's session would.
  *
  * Ignores `--mode rpc` on its argv; honours `--session <path>` as the file it reports; a
- * `prompt` may carry `holdMs` for how long the turn should appear to take. A message starting
- * `ask:` asks a hook's `confirm` and waits for the answer; one starting `fail:` ends in an error;
+ * `prompt` may carry `compactMs` for a compaction before the turn and `holdMs` for the turn itself.
+ * A message starting `ask:` asks a hook's `confirm` and waits for the answer; `fail:` ends in an error;
  * one starting `notify:` ends with an extension's `systemNotify()`, as `system-notify.php` does.
  */
 
@@ -72,6 +72,14 @@ while (($raw = fgets(STDIN)) !== false) {
             // An input hook takes the prompt; no agent events follow the RPC response.
             $respond(['disposition' => 'handled']);
             continue;
+        }
+        if (isset($cmd['compactMs'])) {
+            $out(['type' => 'compaction_start', 'reason' => 'threshold']);
+            usleep($cmd['compactMs'] * 1000);
+            $out([
+                'type' => 'compaction_end', 'reason' => 'threshold', 'aborted' => false, 'willRetry' => false,
+                'result' => ['summary' => 'Earlier history', 'firstKeptEntryId' => 'kept0001', 'tokensBefore' => 98000, 'estimatedTokensAfter' => 3000],
+            ]);
         }
         $messages[] = ['role' => 'user', 'content' => [['type' => 'text', 'text' => $text]], 'timestamp' => (int) (microtime(true) * 1000)];
         $respond($resumeQuestion ? ['outcome' => 'continued'] : ['disposition' => 'started']);
