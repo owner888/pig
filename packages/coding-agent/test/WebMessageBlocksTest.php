@@ -194,6 +194,39 @@ final class WebMessageBlocksTest extends TestCase
         $this->assertGreaterThan(80, $result['run'], 'about ten from the end, not back at the prompt');
     }
 
+    public function testCompactionStatusSeparatesTheFinishedReplyFromTheSummaryAndFollowsTheTab(): void
+    {
+        $result = $this->runAppJs(<<<'JS'
+            const banner = { textContent: '', style: {} };
+            const document = { getElementById: id => id === 'compaction-status' ? banner : null };
+            const t = key => key;
+            const first = { compaction: null }, second = { compaction: null };
+            let active = first;
+            const draw = eval('(' + src.match(/function drawCompactionStatus\(\) \{[\s\S]*?\n    \}/)[0] + ')');
+            const eventBody = src.match(/\} else if \(evt\.type === "compaction_start"\) \{([\s\S]*?)(?=\n        if \(evt\.result\))/)[1];
+            const update = new Function('evt', 'tab', 'active', 'drawCompactionStatus', 'if (evt.type === "compaction_start") {' + eventBody + '}');
+            const seen = [];
+            update({ type: 'compaction_start', afterReply: true }, first, active, draw);
+            seen.push(banner.textContent);
+            update({ type: 'compaction_start', reason: 'threshold' }, second, active, draw);
+            seen.push(banner.textContent);
+            active = second;
+            draw();
+            seen.push(banner.textContent);
+            update({ type: 'compaction_end' }, second, active, draw);
+            seen.push(banner.style.display);
+            // The same start event from get_state (reconnecting part-way through the summary).
+            active = { compaction: first.compaction };
+            draw();
+            seen.push(banner.textContent);
+            console.log(JSON.stringify({ seen }));
+            JS);
+
+        self::assertSame([
+            'compacting_after_reply', 'compacting_after_reply', 'compacting_banner', 'none', 'compacting_after_reply',
+        ], $result['seen']);
+    }
+
     public function testARetryBannerCountsDownLikeTheTerminalsAndGoesWhenTheRetryStarts(): void
     {
         // `showRetryBanner()` in app.js, run as it is, against a fake clock and banner: upstream's

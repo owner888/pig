@@ -130,7 +130,7 @@ prompt is accepted, so it holds across a restart; a refused one is not kept and 
   (`text_delta`, `toolcall_start/delta/end` …), never the whole message so far; tool events carry
   `args` / `partialResult`; `agent_settled`, `queue_update`, `entry_appended` and
   `thinking_level_changed` are emitted; `auto_retry_start/end`; `compaction_start/end` for manual,
-  threshold and overflow alike; `bash_execution_update` streams a `bash` command's output.
+  threshold and overflow alike. A `compaction_start` following a completed reply also has `afterReply: true`; `get_state.compaction` carries the same event only while compaction is active, for a reconnect. `bash_execution_update` streams a `bash` command's output.
   `--mode json` writes the session header first.
 - **Extension UI**: `extension_ui_request` / `extension_ui_response`, a UUID `id` on every request,
   `setStatus` / `setWidget` / `setTitle` and `notify` (`notifyType`) told rather than asked, widget

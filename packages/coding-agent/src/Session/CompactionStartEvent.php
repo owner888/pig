@@ -25,6 +25,8 @@ final readonly class CompactionStartEvent implements AgentEvent
     /** @param 'manual'|'threshold'|'overflow' $reason */
     public function __construct(
         public string $reason,
+        /** Whether the automatic compaction follows a successfully finished reply. */
+        public bool $afterReply = false,
     ) {
     }
 }

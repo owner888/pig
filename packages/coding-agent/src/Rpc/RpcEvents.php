@@ -199,6 +199,7 @@ final class RpcEvents
             $event instanceof CompactionStartEvent => [
                 'type' => 'compaction_start',
                 'reason' => $event->reason,
+                ...($event->afterReply ? ['afterReply' => true] : []),
             ],
 
             // `result` is upstream's `CompactionResult | undefined`, which `JSON.stringify` leaves

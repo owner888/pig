@@ -1699,6 +1699,10 @@ final class RpcModeTest extends TestCase
     {
         $this->start();
         $this->assertSame(['type' => 'compaction_start', 'reason' => 'threshold'], RpcEvents::encode(new \Pig\CodingAgent\Session\CompactionStartEvent('threshold')));
+        $this->assertSame(
+            ['type' => 'compaction_start', 'reason' => 'threshold', 'afterReply' => true],
+            RpcEvents::encode(new \Pig\CodingAgent\Session\CompactionStartEvent('threshold', afterReply: true)),
+        );
 
         $failed = RpcEvents::encode(new \Pig\CodingAgent\Session\CompactionEndEvent('overflow', null, false, false, 'Context overflow recovery failed: no'));
         $this->assertSame(['type' => 'compaction_end', 'reason' => 'overflow', 'aborted' => false, 'willRetry' => false, 'errorMessage' => 'Context overflow recovery failed: no'], $failed);

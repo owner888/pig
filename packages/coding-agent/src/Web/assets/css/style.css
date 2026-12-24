@@ -3848,6 +3848,7 @@
     /* A page takes the conversation's place and nothing else: the header and the tab bar stay as
        they are on every page (docs/dev/design/web-ui.md). */
     #main-view.page-mode > #status-banner,
+    #main-view.page-mode > #compaction-status,
     #main-view.page-mode > #chat-area,
     #main-view.page-mode > #scroll-bottom-btn,
     #main-view.page-mode > .bottom-panel { display: none !important; }

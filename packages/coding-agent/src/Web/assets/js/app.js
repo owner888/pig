@@ -93,6 +93,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
 
         // Stream state, per tab.
         this.isRunning = false;
+        this.compaction = null;
         // What is waiting to go in, from `queue_update`, and what has just left that queue and is
         // about to arrive as a user message — drawn then, and not when it was typed.
         this.queue = { steering: [], followUp: [] };
@@ -323,6 +324,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           clearHookDialogs(this);
           this.bound = false;
           this.ended = true;
+          this.compaction = null;
+          if (this === active) drawCompactionStatus();
           this.failPending("the agent exited");
           this.render(() => { setRunningState(false); appendErrorMessage(t("agent_exited", { reason: m.reason ? ": " + m.reason : "" })); });
           agentWorkingChanged();
@@ -506,6 +509,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
               this.historyDraft = null;
             }
             this.state = s;
+            this.compaction = s.compaction ?? null;
             this.isPersisted = (typeof s.isPersisted === "boolean") ? s.isPersisted : !!(s.sessionFile && (s.messageCount > 0));
             if (this.isPersisted && s.sessionFile) {
               this.sessionPath = s.sessionFile;
@@ -1933,13 +1937,18 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         if (evt.errorMessage) appendErrorMessage(evt.errorMessage);
         if (tab === active) showRetryBanner(evt);
       } else if (evt.type === "summarization_retry_attempt_start") {
-        if (tab === active) showStatusBanner(t(evt.source === "branchSummary" ? "summarising_branch_banner" : "compacting_banner"));
+        if (tab === active) {
+          if (evt.source === "branchSummary") showStatusBanner(t("summarising_branch_banner"));
+          else hideRetryBanner();
+        }
       } else if (evt.type === "summarization_retry_finished") {
         if (tab === active) hideStatusBanner();
       } else if (evt.type === "compaction_start") {
-        if (tab === active) showStatusBanner(t("compacting_banner"));
+        tab.compaction = evt;
+        if (tab === active) drawCompactionStatus();
       } else if (evt.type === "compaction_end") {
-        if (tab === active) hideStatusBanner();
+        tab.compaction = null;
+        if (tab === active) drawCompactionStatus();
         if (evt.result) appendSummaryMessage({ role: "compactionSummary", summary: evt.result.summary, tokensBefore: evt.result.tokensBefore, timestamp: Date.now() });
         if (evt.errorMessage) appendErrorMessage(evt.errorMessage);
         tab?.refreshState();
@@ -2008,6 +2017,14 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         body.innerHTML = ToolExecutionComponent.bodyCopyButton() + `<div class="tool-terminal">${escapeHtml(evt.output)}</div>`;
         body.scrollTop = body.scrollHeight;
       }
+    }
+
+    function drawCompactionStatus() {
+      const banner = document.getElementById("compaction-status");
+      const compaction = active?.compaction;
+      const label = compaction ? t(compaction.afterReply ? "compacting_after_reply" : "compacting_banner") : "";
+      if (banner.textContent !== label) banner.textContent = label;
+      banner.style.display = label ? "flex" : "none";
     }
 
     /** @param {"info"|"warning"|"error"} level how much it needs looking at — the banner's colour */
@@ -3730,6 +3747,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     }
 
     function applyActiveTabToChrome() {
+      drawCompactionStatus();
       const cur = active;
       if (!cur) return;
       // The prompt's border in the private session's colour, as the TUI's editor border.

@@ -1005,3 +1005,12 @@ error can still recover. After switching providers, neither the RPC context coun
 estimate for a failed or usage-less request may use the old cumulative bill as a window reading.
 An estimate still counts the messages' text. Do not alter the billing counters. Regression:
 `FooterTest` and the `pig-antigravity` synthetic ACP test for cumulative usage.
+
+## Updating a summary kept expanding it
+
+A long conversation wrote 40K-token checkpoints. The developer chose to keep pi’s
+structure but not its instruction to preserve all existing information: each summary
+is a replacement handoff, with an explicit length target and no stale history or
+re-readable logs. `Compaction` does not impose a hard completion cap (#9512): a length
+stop can lose the whole summary, including the next steps. `CompactionTest` covers both
+the first checkpoint and an update that receives the previous one.

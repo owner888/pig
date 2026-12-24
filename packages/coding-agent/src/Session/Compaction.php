@@ -1036,14 +1036,14 @@ final class Compaction
     public const string SUMMARIZATION_SYSTEM_PROMPT = "You are a context summarization assistant. Your task is to read a conversation between a user and an AI assistant, then produce a structured summary following the exact format specified.\n\n"
         . 'Do NOT continue the conversation. Do NOT respond to any questions in the conversation. ONLY output the structured summary.';
 
-    /** Upstream's `SUMMARIZATION_PROMPT`, word for word. */
+    /** Upstream's structure, with pig's handoff scope below. */
     public const string SUMMARIZATION_PROMPT = <<<'TEXT'
         The messages above are a conversation to summarize. Create a structured context checkpoint summary that another LLM will use to continue the work.
 
         Use this EXACT format:
 
         ## Goal
-        [What is the user trying to accomplish? Can be multiple items if the session covers different tasks.]
+        [The user's current goals, not completed side tasks.]
 
         ## Constraints & Preferences
         - [Any constraints, preferences, or requirements mentioned by user]
@@ -1051,7 +1051,7 @@ final class Compaction
 
         ## Progress
         ### Done
-        - [x] [Completed tasks/changes]
+        - [x] [Verified milestones that matter for continuing the work]
 
         ### In Progress
         - [ ] [Current work]
@@ -1069,32 +1069,25 @@ final class Compaction
         - [Any data, examples, or references needed to continue]
         - [Or "(none)" if not applicable]
 
-        Keep each section concise. Preserve exact file paths, function names, and error messages.
         TEXT;
 
-    /** Upstream's `UPDATE_SUMMARIZATION_PROMPT` (its `UPDATE_SUMMARIZATION_INSTRUCTIONS` included), word for word. */
+    /** Upstream's structure, but replace the old checkpoint rather than accumulating it. */
     public const string UPDATE_SUMMARIZATION_PROMPT = <<<'TEXT'
         The messages above are NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
 
-        Update the existing structured summary with new information. RULES:
-        - PRESERVE all existing information from the previous summary
-        - ADD new progress, decisions, and context from the new messages
-        - UPDATE the Progress section: move items from "In Progress" to "Done" when completed
-        - UPDATE "Next Steps" based on what was accomplished
-        - PRESERVE exact file paths, function names, and error messages
-        - If something is no longer relevant, you may remove it
+        Write a replacement checkpoint, not an appendix. Merge the previous summary with the new messages; the latest verified state wins. Drop superseded decisions, resolved blockers, and completed side work that no longer affects the task.
 
         Use this EXACT format:
 
         ## Goal
-        [Preserve existing goals, add new ones if the task expanded]
+        [The user's current goals]
 
         ## Constraints & Preferences
-        - [Preserve existing, add new ones discovered]
+        - [Still-applicable user requirements and preferences]
 
         ## Progress
         ### Done
-        - [x] [Include previously done items AND newly completed items]
+        - [x] [Verified milestones that matter for continuing the work]
 
         ### In Progress
         - [ ] [Current work - update based on progress]
@@ -1103,15 +1096,18 @@ final class Compaction
         - [Current blockers - remove if resolved]
 
         ## Key Decisions
-        - **[Decision]**: [Brief rationale] (preserve all previous, add new)
+        - **[Decision]**: [Brief rationale for a decision still in force]
 
         ## Next Steps
         1. [Update based on current state]
 
         ## Critical Context
-        - [Preserve important context, add new if needed]
+        - [Only the information needed to resume]
+        TEXT;
 
-        Keep each section concise. Preserve exact file paths, function names, and error messages.
+    /** A prompt budget, not an API output cap: truncation can discard the handoff entirely. */
+    private const string CHECKPOINT_GUIDANCE = <<<'TEXT'
+        Write for the next agent to resume, not to archive the session. Aim for at most 1,200 words; use fewer when possible. Keep current constraints, decisions, verified results, and actionable next steps. Keep exact file paths, symbols, and error messages only when they are needed to continue. Do not copy source code, logs, or tool output that can be read again. Deduplicate details and omit stale history.
         TEXT;
 
     /** Upstream's `TURN_PREFIX_SUMMARIZATION_PROMPT`, word for word: the beginning of a turn the cut split. */
@@ -1297,6 +1293,7 @@ final class Compaction
         ?string $sessionId = null,
     ): array {
         $basePrompt = $previousSummary !== null && $previousSummary !== '' ? self::UPDATE_SUMMARIZATION_PROMPT : self::SUMMARIZATION_PROMPT;
+        $basePrompt .= "\n\n" . self::CHECKPOINT_GUIDANCE;
 
         if ($customInstructions !== null && $customInstructions !== '') {
             $basePrompt = "{$basePrompt}\n\nAdditional focus: {$customInstructions}";

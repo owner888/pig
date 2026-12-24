@@ -430,8 +430,10 @@ final class CompactionTest extends TestCase
         // is the model being told to update a summary it was not given, which drops everything
         // the first compaction said.
         $this->assertStringContainsString("<previous-summary>\nwhat came before\n</previous-summary>", $request);
-        $this->assertStringContainsString('PRESERVE all existing information', $request);
-        $this->assertStringContainsString('[Preserve existing goals, add new ones if the task expanded]', $request, "upstream's format block");
+        $this->assertStringContainsString('Write a replacement checkpoint, not an appendix.', $request);
+        $this->assertStringContainsString('Drop superseded decisions, resolved blockers, and completed side work', $request);
+        $this->assertStringContainsString('Aim for at most 1,200 words', $request);
+        $this->assertStringContainsString('## Next Steps', $request, "upstream's format block");
     }
 
     public function testAFirstCompactionCarriesNoEmptySummaryBlock(): void
@@ -446,7 +448,8 @@ final class CompactionTest extends TestCase
         ));
 
         $this->assertStringNotContainsString("<previous-summary>\n", $request);
-        $this->assertStringContainsString('Keep each section concise', $request, 'the first-time prompt');
+        $this->assertStringContainsString('Aim for at most 1,200 words', $request, 'the first-time prompt has the same handoff scope');
+        $this->assertStringContainsString('Do not copy source code, logs, or tool output that can be read again.', $request);
     }
 
     public function testWhatThePersonAskedToFocusOnIsPassedOn(): void

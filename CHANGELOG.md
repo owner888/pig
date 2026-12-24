@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.108] - 2026-12-24
+
+### Changed
+
+- Write concise handoff summaries during context compaction, replacing stale history instead of accumulating it across checkpoints.
+- Refresh the built-in model catalogue for current availability, limits, and pricing.
+
+### Fixed
+
+- Show Web context compaction separately from a finished reply, and restore the status when switching tabs or reconnecting, so summarization does not look like the task ran again.
+
 ## [2.0.107] - 2026-12-24
 
 ### Changed

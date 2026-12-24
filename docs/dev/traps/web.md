@@ -1159,3 +1159,12 @@ their timestamps do not measure how long the prompt waited.
 Keep the child alive between `compaction_start` and `compaction_end`, independently of
 the turn's `agent_start` / `agent_settled` lifetime. A summary after a turn starts must
 not make that turn idle when the summary ends. Regression: `SessionPoolTest::testAnUnwatchedChildSurvivesCompactionBeforeItsTurnStarts`.
+
+## A completed reply looked like a second task when compaction began
+
+A successful reply can be written before the prompt has settled. The Web host must
+display the summary as separate status, not a new assistant bubble or a new run. Use
+the active `compaction_start` status from `get_state` if the live event was missed;
+the session already knows whether it is preparing a prompt or cleaning up after a
+successful reply. Keep network/retry notices separate and never let one tab clear
+another tab’s status. Regression: `WebMessageBlocksTest::testCompactionStatusSeparatesTheFinishedReplyFromTheSummaryAndFollowsTheTab`.

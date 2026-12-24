@@ -809,6 +809,7 @@ final class RpcMode
         $model = $this->session->model();
         $store = $this->session->store();
         $name = $this->session->getSessionName();
+        $compaction = $this->session->activeCompaction();
 
         return [
             ...($model === null ? [] : ['model' => self::model($model)]),
@@ -817,6 +818,7 @@ final class RpcMode
             'serviceTier' => $this->session->serviceTier(),
             'isStreaming' => $this->session->isStreaming(),
             'isCompacting' => $this->session->isCompacting(),
+            ...($compaction === null ? [] : ['compaction' => RpcEvents::encode($compaction)]),
             'steeringMode' => $this->session->steeringMode()->value,
             'followUpMode' => $this->session->followUpMode()->value,
             ...($store === null ? [] : ['sessionFile' => $store->path]),

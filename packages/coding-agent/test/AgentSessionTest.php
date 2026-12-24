@@ -557,18 +557,48 @@ final class AgentSessionTest extends TestCase
             Timestamp::nowMs() - 1_000,
         ));
 
-        $reasons = [];
-        $session->subscribe(static function (AgentEvent $event) use (&$reasons): void {
+        $starts = [];
+        $session->subscribe(static function (AgentEvent $event) use (&$starts): void {
             if ($event instanceof CompactionStartEvent) {
-                $reasons[] = $event->reason;
+                $starts[] = $event;
             }
         });
 
         Async::run(static fn () => $session->prompt('one more thing'));
 
-        $this->assertSame(['threshold'], $reasons);
+        $this->assertEquals([new CompactionStartEvent('threshold')], $starts, 'this summary precedes the reply');
         $this->assertInstanceOf(CompactionEntry::class, $session->messages()[0]);
         $this->assertSame('and the answer', $session->lastAssistantText());
+    }
+
+    public function testAutomaticCompactionAfterAnAnswerRemembersThatTheReplyIsComplete(): void
+    {
+        $calls = 0;
+        $session = $this->session([], streamFn: function () use (&$calls): AssistantMessageEventStream {
+            return ++$calls === 1
+                ? $this->replay('finished reply', new Usage(input: 190_000, totalTokens: 190_000))
+                : $this->replay('checkpoint');
+        });
+
+        foreach (range(1, 6) as $ignored) {
+            $session->agent->appendMessage(new UserMessage(str_repeat('x', 40_000)));
+        }
+
+        $seen = [];
+        $session->subscribe(static function (AgentEvent $event) use ($session, &$seen): void {
+            if ($event instanceof CompactionStartEvent || $event instanceof CompactionEndEvent) {
+                $seen[] = [$event, $session->activeCompaction()];
+            }
+        });
+
+        Async::run(static fn () => $session->prompt('finish the work'));
+
+        self::assertCount(2, $seen);
+        self::assertEquals(new CompactionStartEvent('threshold', afterReply: true), $seen[0][0]);
+        self::assertSame($seen[0][0], $seen[0][1], 'a reconnect reads the same live status');
+        self::assertInstanceOf(CompactionEndEvent::class, $seen[1][0]);
+        self::assertNull($seen[1][1], 'no active status after the summary');
+        self::assertSame(2, $calls, 'one reply and one summary, not another turn');
     }
 
     public function testCompactingDoesNotLeaveTheSessionAskingToCompactAgain(): void
@@ -3726,7 +3756,7 @@ final class AgentSessionTest extends TestCase
         };
     }
 
-    private function replay(string $text): AssistantMessageEventStream
+    private function replay(string $text, ?Usage $usage = null): AssistantMessageEventStream
     {
         $stream = new AssistantMessageEventStream();
         $message = new AssistantMessage(
@@ -3734,7 +3764,7 @@ final class AgentSessionTest extends TestCase
             Api::AnthropicMessages,
             'anthropic',
             'test-model',
-            new Usage(),
+            $usage ?? new Usage(),
             StopReason::Stop,
         );
 

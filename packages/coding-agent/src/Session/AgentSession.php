@@ -257,6 +257,8 @@ final class AgentSession
      */
     private ?AbortController $compacting = null;
 
+    private ?CompactionStartEvent $activeCompaction = null;
+
     /**
      * What the `before_agent_start` handlers made of the prompt for the run in progress —
      * upstream's `_runSystemPromptOptions`: "Prompt options after before_agent_start mutations for
@@ -5277,14 +5279,20 @@ final class AgentSession
         // Upstream's `compaction_start`: the manual one before anything is looked at (so "Nothing
         // to compact" arrives as its `compaction_end`), the automatic ones only once
         // `runAutoCompaction()` has found something to cut.
-        $this->announce(new CompactionStartEvent($reason));
+        $this->activeCompaction = new CompactionStartEvent(
+            $reason,
+            afterReply: $reason !== 'manual' && $this->runActive && !$this->startingRun
+                && !$willRetry && $this->lastAssistant()?->stopReason === StopReason::Stop,
+        );
 
         try {
+            $this->announce($this->activeCompaction);
             $done = $this->summariseAndSwapIn($instructions, $compacting->signal, $reason, $willRetry, $preparation);
         } catch (Throwable $problem) {
             $failure = $problem;
         } finally {
             $this->compacting = null;
+            $this->activeCompaction = null;
 
             if ($listener !== null) {
                 $signal?->removeListener($listener);
@@ -5342,6 +5350,12 @@ final class AgentSession
 
     /** Set when the last compaction's content came from a `session_before_compact` handler. */
     private bool $compactionFromExtension = false;
+
+    /** The same compaction status a live listener saw, for a Web client that connects mid-summary. */
+    public function activeCompaction(): ?CompactionStartEvent
+    {
+        return $this->activeCompaction;
+    }
 
     /** Whether a summariser is running right now — a compaction from either door, or a tree navigation's branch summary, as upstream's `isCompacting`. */
     public function isCompacting(): bool
