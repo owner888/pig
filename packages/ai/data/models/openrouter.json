@@ -200,8 +200,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.5,
-            "output": 1.33,
+            "input": 0.485,
+            "output": 1.466,
             "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
@@ -2814,9 +2814,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -3086,8 +3086,8 @@
             "image"
         ],
         "cost": {
-            "input": 0.035,
-            "output": 0.133,
+            "input": 0.03,
+            "output": 0.115,
             "cacheRead": 0.001,
             "cacheWrite": 0.0
         },
@@ -15260,52 +15260,6 @@
     },
     {
         "type": "chat",
-        "id": "thinkingmachines/inkling-small",
-        "name": "Thinking Machines: Inkling Small",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": true,
-        "thinkingLevelMap": {
-            "off": "none",
-            "minimal": "minimal",
-            "low": "low",
-            "medium": "medium",
-            "high": "high",
-            "xhigh": null,
-            "max": "max"
-        },
-        "input": [
-            "text",
-            "image"
-        ],
-        "cost": {
-            "input": 0.45,
-            "output": 1.2,
-            "cacheRead": 0.1,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 524288,
-        "maxTokens": 262144,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        },
-        "inputLimits": {
-            "images": {
-                "resize": {
-                    "maxWidth": 2000,
-                    "maxHeight": 2000,
-                    "maxBytes": 4718592,
-                    "jpegQuality": 80
-                }
-            }
-        }
-    },
-    {
-        "type": "chat",
         "id": "thinkingmachines/inkling-small:batch",
         "name": "Thinking Machines: Inkling Small (batch)",
         "api": "openai-completions",
@@ -17107,9 +17061,9 @@
             "text"
         ],
         "cost": {
-            "input": 1.32,
-            "output": 3.96,
-            "cacheRead": 0.044,
+            "input": 0.66,
+            "output": 1.98,
+            "cacheRead": 0.022,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
