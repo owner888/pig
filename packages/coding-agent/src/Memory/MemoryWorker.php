@@ -19,6 +19,8 @@ use Pig\Ai\ToolResultMessage;
 use Pig\Ai\TranscriptContext;
 use Pig\Ai\Utils\AssistantMessageEventStream;
 use Pig\Ai\Utils\Transcript;
+use Pig\Async\Deferred;
+use Pig\Async\Loop;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Prompt\SystemPrompt;
 use Pig\CodingAgent\Tools\Paths;
@@ -30,18 +32,52 @@ final class MemoryWorker
 {
     public const array TOOLS = ['read', 'bash', 'edit', 'write'];
 
+    private ?Deferred $lockWait = null;
     private ?Agent $agent = null;
     private bool $cancelled = false;
 
     public function cancel(): void
     {
         $this->cancelled = true;
+        if ($this->lockWait !== null && !$this->lockWait->future->isComplete()) {
+            $this->lockWait->complete(null);
+        }
         $this->agent?->abort();
     }
 
     public function cancelled(): bool
     {
         return $this->cancelled;
+    }
+
+    /** @param resource $lock */
+    private function acquire($lock): void
+    {
+        // Only retry local contention, never a model request. Bound the retained transcript
+        // to about 30 seconds and let shutdown interrupt even the longest backoff.
+        $scheduler = Loop::scheduler();
+        for ($attempt = 0; !$this->cancelled; $attempt++) {
+            if (flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+                return;
+            }
+            if (!$busy || $attempt === 10) {
+                throw new RuntimeException('Could not acquire the memory writer lock');
+            }
+            $wait = $this->lockWait = new Deferred();
+            $timer = $scheduler->delay(min(5.0, 0.1 * 2 ** $attempt), static function () use ($wait): void {
+                if (!$wait->future->isComplete()) {
+                    $wait->complete(null);
+                }
+            });
+            try {
+                $wait->future->await();
+            } finally {
+                $scheduler->cancel($timer);
+                $this->lockWait = null;
+            }
+        }
+
+        throw new RuntimeException('Memory writer cancelled');
     }
 
     /**
@@ -53,7 +89,7 @@ final class MemoryWorker
         Model $model,
         ?string $apiKey,
         array $messages,
-        string $prompt,
+        Closure $buildPrompt,
         int $maxTurns,
         Closure $stream,
         Closure $buildOptions,
@@ -70,9 +106,9 @@ final class MemoryWorker
         }
 
         try {
-            if (!flock($lock, LOCK_EX | LOCK_NB)) {
-                throw new RuntimeException('Another memory writer is active');
-            }
+            $this->acquire($lock);
+            // Another process may have changed the manifest while we were waiting.
+            $prompt = $buildPrompt();
 
             $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home);
             $turns = 0;

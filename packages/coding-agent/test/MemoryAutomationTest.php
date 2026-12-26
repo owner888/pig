@@ -466,6 +466,36 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertFileDoesNotExist($path);
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testBusyWriterRetriesWithoutAnotherPromptUnlessCancelled(bool $cancel): void
+    {
+        $dir = MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir);
+        $lock = fopen($dir . '/.writer-lock', 'c');
+        $this->assertTrue(flock($lock, LOCK_EX | LOCK_NB));
+        $requests = [];
+        $session = $this->memorySession(static function ($model, $context) use (&$requests) {
+            $requests[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+
+            return self::reply(new TextContent('done'));
+        });
+        Async::run(static fn () => $session->prompt('remember this preference'));
+        Loop::get()->delay(0.01, static function () use ($dir, $lock, $session, $cancel): void {
+            if ($cancel) {
+                $session->cancelMemoryTasks();
+            }
+            file_put_contents($dir . '/other-writer.md', 'A new topic');
+            fclose($lock);
+        });
+        Loop::get()->run();
+        $this->assertCount($cancel ? 1 : 2, $requests);
+        if (!$cancel) {
+            $this->assertStringContainsString('other-writer.md', $requests[1]);
+        }
+        $this->assertSame([], $session->memoryTasks());
+    }
+
     public function testOverlappingExtractionsCoalesceAndOnlyProcessNewMessages(): void
     {
         $seen = [];

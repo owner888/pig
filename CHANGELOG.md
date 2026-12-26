@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Fixed
 
+- Retry a busy cross-process memory lock asynchronously and read the manifest after acquisition, without retrying model requests.
 - Exclude only turns with confirmed direct saves from extraction, so a later write cannot discard earlier preferences in the batch.
 - Count manual `/dream` only after a successful turn so failed or cancelled runs do not postpone automatic consolidation.
 

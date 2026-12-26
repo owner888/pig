@@ -222,7 +222,7 @@ final class MemoryExtractor
             MemoryPaths::ensureDir($project);
         }
 
-        $prompt = MemoryPrompt::buildExtractPrompt(
+        $prompt = static fn () => MemoryPrompt::buildExtractPrompt(
             $count,
             $global,
             $project,

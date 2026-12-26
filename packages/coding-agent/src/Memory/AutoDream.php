@@ -146,7 +146,7 @@ final class AutoDream
                     $model,
                     $apiKey,
                     [],
-                    MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds),
+                    static fn () => MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds),
                     self::MAX_TURNS,
                     $stream,
                     $buildOptions,
