@@ -1484,6 +1484,23 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('Cache warming: idle · Inactive (waiting for first request)', $this->screenText());
     }
 
+    public function testMemoryCostsAreBrokenDownWithoutAddingToTheBillAgain(): void
+    {
+        $this->start(store: true);
+        $store = $this->session->store();
+        $store->appendUsage('memory_recall', 'p', 'a', new Usage(10, 2, cost: new Cost(total: 0.01)));
+        $store->appendUsage('memory_recall', 'p', 'b', new Usage(3, 1, 4, cost: new Cost(total: 0.02)));
+        $store->appendUsage('extract_memories', 'p', 'a', new Usage(8, 2, cost: new Cost(total: 0.04)));
+        $store->appendUsage('auto_dream', 'p', 'a', new Usage(2, 3, cost: new Cost(total: 0.05)));
+        $store->appendUsage('cache_warm', 'p', 'a', new Usage(1, cost: new Cost(total: 0.01)));
+        $this->type('/session');
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Memory recall: 20 tokens · $0.0300', $this->screenText());
+        $this->assertStringContainsString('Memory extraction: 10 tokens · $0.0400', $this->screenText());
+        $this->assertStringContainsString('Memory consolidation: 5 tokens · $0.0500', $this->screenText());
+        $this->assertStringContainsString('36 tokens · $0.1300', $this->screenText());
+    }
+
     public function testExitStopsTheWholeThing(): void
     {
         $this->start();

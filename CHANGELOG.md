@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Break down recorded recall, extraction and automatic consolidation costs in `/session` without charging them twice.
 - Check a global or project index on demand for stale links, duplicates, unlisted topics and truncation without rewriting files.
 - Delete a topic and its index links from the preview with explicit confirmation. The index itself cannot be deleted.
 - Preview memory files in the terminal before opening an editor, without adding their contents to the chat.

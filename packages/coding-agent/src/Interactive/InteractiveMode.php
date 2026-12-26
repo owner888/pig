@@ -4402,7 +4402,8 @@ final class InteractiveMode
         // Upstream's per-model cost lines under the total: what each physical model the session
         // reached cost — a virtual model's requests under the models it routed them to. "A single
         // entry repeats the total, unless it names a model other than the selected one."
-        $breakdown = \Pig\CodingAgent\UsageCostBreakdown::of($this->session->accountingMessages());
+        $entries = $this->session->accountingMessages();
+        $breakdown = \Pig\CodingAgent\UsageCostBreakdown::of($entries);
         $selected = $this->session->model();
         $selectedKey = $selected === null ? null : "{$selected->provider}/{$selected->id}";
 
@@ -4412,9 +4413,28 @@ final class InteractiveMode
             }
         }
 
+        // These side requests are already in the session and model totals. This is a
+        // breakdown by purpose, not an extra charge. Manual /dream is a main turn.
+        $kinds = ['memory_recall' => 'recall', 'extract_memories' => 'extraction', 'auto_dream' => 'consolidation'];
+        $memory = [];
+        foreach ($entries as $entry) {
+            if ($entry instanceof UsageEntry && isset($kinds[$entry->kind])) {
+                $usage = $entry->usage;
+                $memory[$entry->kind] = isset($memory[$entry->kind]) ? $memory[$entry->kind]->plus($usage) : $usage;
+            }
+        }
+        foreach ($kinds as $kind => $label) {
+            if (!isset($memory[$kind])) {
+                continue;
+            }
+            $usage = $memory[$kind];
+            $tokens = $usage->input + $usage->output + $usage->cacheRead + $usage->cacheWrite;
+            $lines[] = sprintf('Memory %s: %s tokens · $%.4f', $label, number_format($tokens ?: $usage->totalTokens), $usage->cost->total);
+        }
+
         // Upstream's "Cache Re-billed" line, under the cost: what was in the previous request's
         // prompt and billed again rather than read from the cache.
-        $waste = CacheStats::waste($this->session->accountingMessages());
+        $waste = CacheStats::waste($entries);
 
         if ($waste['missedTokens'] > 0) {
             $detail = number_format($waste['missedTokens']) . ' tokens, ' . ($waste['missCount'] === 1 ? '1 miss' : "{$waste['missCount']} misses");
