@@ -39,6 +39,8 @@ final class MemoryExtractor
 
     /** Last model-visible message processed (UserMessage|AssistantMessage). */
     private ?object $lastCursor = null;
+    /** Scheduling clears the turn counter, but only advancing the cursor finishes a batch. */
+    private bool $unfinished = false;
 
     private ?MemoryWorker $worker = null;
 
@@ -49,6 +51,11 @@ final class MemoryExtractor
     public function running(): bool
     {
         return $this->worker !== null;
+    }
+
+    public function hasUnfinishedBatch(): bool
+    {
+        return $this->unfinished;
     }
 
     public function cancel(): void
@@ -161,6 +168,7 @@ final class MemoryExtractor
     public function reset(array $messages): void
     {
         $this->cancel();
+        $this->unfinished = false;
         $this->lastCursor = self::lastVisibleMessage($messages);
     }
 
@@ -209,10 +217,12 @@ final class MemoryExtractor
         if ($count === 0) {
             $this->activity?->record('Extraction', 'Skipped', 'no unsaved turns');
             $this->lastCursor = $params['cursor'];
+            $this->unfinished = false;
 
             return false;
         }
 
+        $this->unfinished = true;
         $worker = $this->worker = new MemoryWorker();
         Async::spawn(function () use ($worker, $count, $params): void {
             try {
@@ -276,6 +286,7 @@ final class MemoryExtractor
         );
 
         $this->lastCursor = $params['cursor'];
+        $this->unfinished = false;
         if ($written !== [] && $params['onWritten'] !== null) {
             ($params['onWritten'])($written);
         }

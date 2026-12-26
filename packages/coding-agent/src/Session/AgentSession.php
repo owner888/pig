@@ -1188,7 +1188,7 @@ final class AgentSession
     private function saveMemoryBatch(): void
     {
         if (!$this->canResumeMemoryBatch() || $this->isStreaming()
-            || ($this->memoryTurns === 0 && !$this->memoryExtractor->running())) {
+            || ($this->memoryTurns === 0 && !$this->memoryExtractor->hasUnfinishedBatch())) {
             return;
         }
         try {

@@ -371,6 +371,38 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertCount(4, $calls, 'do not replay a completed batch');
     }
 
+    public function testFailedExtractionIsCheckpointedEvenAfterTheWorkerStops(): void
+    {
+        $attempts = [];
+        $stream = static function ($model, $context) use (&$attempts) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (str_contains($json, 'memory extraction subagent')) {
+                $attempts[] = $json;
+                if (count($attempts) === 1) {
+                    throw new \RuntimeException('synthetic failure');
+                }
+            }
+
+            return self::reply(new TextContent('OK'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(static fn () => $session->prompt('remember compact layout'));
+        Loop::get()->run();
+        $this->assertSame([], $session->memoryTasks());
+        $path = $session->store()->path;
+        $session->dispose();
+        $next = $this->memorySession($stream);
+        Async::run(static fn () => $next->switchTo($path));
+        $this->assertCount(1, $attempts, 'neither exit nor resume calls the model');
+        Async::run(static fn () => $next->prompt('another detail'));
+        Loop::get()->run();
+        $this->assertCount(2, $attempts);
+        $this->assertStringContainsString('remember compact layout', $attempts[1]);
+        $this->assertStringContainsString('most recent ~4 messages', $attempts[1]);
+        $next->dispose();
+        $this->assertCount(1, SessionManager::open($path)->customEntries('pig.memory-batch'));
+    }
+
     public function testDirectSaveDoesNotDiscardTheFirstTwoTurnsOfABatch(): void
     {
         $calls = [];
