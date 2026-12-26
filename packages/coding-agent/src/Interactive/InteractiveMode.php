@@ -8610,18 +8610,8 @@ final class InteractiveMode
         $list->setCloseHandler($this->closePicker(...));
         $list->setChangeHandler(function (string $id, string $value) use ($files): void {
             if (isset($files[$id])) {
-                $this->showListPicker("$id memory — open in editor", array_keys($files[$id]), function (string $name) use ($files, $id): void {
-                    $path = $files[$id][$name];
-                    Async::spawn(function () use ($path): void {
-                        if (!$this->settings->memoryEnabled() || $this->session->isIncognito() || !MemoryPaths::isWithinMemoryDir($path, $this->cwd)) {
-                            $this->sayWarning('This memory file is no longer available.');
-
-                            return;
-                        }
-                        MemoryPaths::ensureDir(dirname($path));
-                        $this->externalEditor('', $this->sayError(...), $path);
-                        $this->session->loadout()?->invalidateMemoryCache();
-                    });
+                $this->showListPicker("$id memory — preview", array_keys($files[$id]), function (string $name) use ($files, $id): void {
+                    $this->previewMemory($name, $files[$id][$name]);
                 });
 
                 return;
@@ -8640,6 +8630,47 @@ final class InteractiveMode
             $this->showMemory($id);
         });
         $this->showOverlay($list);
+    }
+
+    private function memoryFileAvailable(string $path): bool
+    {
+        return $this->settings->memoryEnabled() && !$this->session->isIncognito()
+            && !MemoryPaths::isDisabledByEnv() && !is_link($path)
+            && MemoryPaths::isWithinMemoryDir($path, $this->cwd)
+            && (is_file($path) ? is_readable($path) : basename($path) === MemoryStore::ENTRYPOINT_NAME);
+    }
+
+    private function previewMemory(string $name, string $path): void
+    {
+        if (!$this->memoryFileAvailable($path)) {
+            $this->sayWarning('This memory file is no longer available.');
+
+            return;
+        }
+        $limit = MemoryStore::MAX_ENTRYPOINT_BYTES;
+        $body = is_file($path) ? file_get_contents($path, length: $limit + 1) : '';
+        if ($body === false) {
+            $this->sayWarning('Cannot read memory file.');
+
+            return;
+        }
+        $preview = strlen($body) > $limit ? mb_strcut($body, 0, $limit, 'UTF-8') . "\n… (preview truncated)" : $body;
+        $this->showOverlay(new MemoryPreview(
+            $name,
+            $preview === '' ? '-' : mb_scrub($preview, 'UTF-8'),
+            fn (): int => $this->tui->terminal->rows(),
+            $this->closePicker(...),
+            fn () => Async::spawn(function () use ($path): void {
+                if (!$this->memoryFileAvailable($path)) {
+                    $this->sayWarning('This memory file is no longer available.');
+
+                    return;
+                }
+                MemoryPaths::ensureDir(dirname($path));
+                $this->externalEditor('', $this->sayError(...), $path);
+                $this->session->loadout()?->invalidateMemoryCache();
+            }),
+        ));
     }
 
     private function handleDreamCommand(): void

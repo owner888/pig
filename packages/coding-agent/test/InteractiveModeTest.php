@@ -3574,6 +3574,34 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('hello', $this->editorText());
     }
 
+    public function testMemoryPreviewScrollsAndClosesWithoutSendingTheBody(): void
+    {
+        $this->start();
+        $dir = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/note.md', "private preview\n" . str_repeat("line\n", 16) . 'last row');
+        $this->openMemoryTopic();
+        $this->assertStringContainsString('private preview', $this->screen());
+        $this->assertStringNotContainsString('last row', $this->screen());
+        $this->type("\x1b[6~");
+        $this->assertStringContainsString('last row', $this->screen());
+        $this->type(self::ESC);
+        $this->assertStringNotContainsString('last row', $this->screen());
+        $this->assertSame('', $this->editorText());
+    }
+
+    private function openMemoryTopic(): void
+    {
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        for ($i = 0; $i < 4; $i++) {
+            $this->type(self::DOWN);
+        }
+        $this->type(self::ENTER);
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+    }
+
     public function testMemoryPickerNeverDeletesTheRealIndexWhenAnEditorFails(): void
     {
         $this->start();
@@ -3588,6 +3616,8 @@ final class InteractiveModeTest extends TestCase
             $this->type(self::DOWN);
         }
         $this->type(self::ENTER);
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('kept', $this->screen());
         $this->type(self::ENTER);
         $this->settle();
         $this->assertStringContainsString('Failed to launch external editor: pig-missing-editor', $this->screen());

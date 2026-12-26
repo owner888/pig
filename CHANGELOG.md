@@ -45,6 +45,10 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ## Unreleased
 
+### Added
+
+- Preview memory files in the terminal before opening an editor, without adding their contents to the chat.
+
 ### Changed
 
 - Check explicit preferences immediately and checkpoint unfinished batches on clean exit or switch. Resume them on the same saved branch without a shutdown request.
