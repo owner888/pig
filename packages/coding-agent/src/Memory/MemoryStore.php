@@ -29,6 +29,19 @@ final class MemoryStore
 
     public const int FRONTMATTER_MAX_LINES = 30;
 
+    /** @return resource */
+    public static function openWriterLock(?string $home = null)
+    {
+        $global = MemoryPaths::globalDir($home);
+        MemoryPaths::ensureDir($global);
+        $lock = fopen($global . '/.writer-lock', 'c');
+        if ($lock === false) {
+            throw new \RuntimeException('Cannot open the memory writer lock');
+        }
+
+        return $lock;
+    }
+
     /** @return array<string, string> Relative name to local path, without loading any bodies. */
     public static function topicFiles(string $dir): array
     {

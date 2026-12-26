@@ -27,6 +27,7 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         private readonly Closure $rows,
         private readonly Closure $close,
         private readonly Closure $edit,
+        private readonly ?Closure $delete,
     ) {
     }
 
@@ -58,11 +59,12 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         $height = $this->pageSize();
         $this->offset = min($this->offset, max(0, count($this->lines) - $height));
         $theme = Themes::theme();
+        $actions = $this->delete !== null ? ' · d delete' : '';
 
         return [
             $theme->fg('accent', Width::truncate(Width::replaceControlCharacters($this->title), $width)),
             ...array_slice($this->lines, $this->offset, $height),
-            $theme->fg('muted', Width::truncate('↑↓ scroll · Enter edit · Esc close', $width)),
+            $theme->fg('muted', Width::truncate("↑↓ scroll · Enter edit{$actions} · Esc close", $width)),
         ];
     }
 
@@ -75,6 +77,9 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         } elseif ($keys->matches($data, 'tui.select.confirm')) {
             ($this->close)();
             ($this->edit)();
+        } elseif ($this->delete !== null && \Pig\Tui\Keys::matchesName($data, 'd')) {
+            ($this->close)();
+            ($this->delete)();
         } else {
             $delta = match (true) {
                 $keys->matches($data, 'tui.select.down') => 1,

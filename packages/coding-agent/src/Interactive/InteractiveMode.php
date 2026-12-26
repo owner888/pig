@@ -51,6 +51,7 @@ use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
 use Pig\CodingAgent\Memory\DreamLock;
+use Pig\CodingAgent\Memory\MemoryIndex;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryStore;
 use Pig\CodingAgent\ProjectTrust;
@@ -8611,7 +8612,7 @@ final class InteractiveMode
         $list->setChangeHandler(function (string $id, string $value) use ($files): void {
             if (isset($files[$id])) {
                 $this->showListPicker("$id memory — preview", array_keys($files[$id]), function (string $name) use ($files, $id): void {
-                    $this->previewMemory($name, $files[$id][$name]);
+                    $this->previewMemory($name, $files[$id][$name], dirname($files[$id][MemoryStore::ENTRYPOINT_NAME]));
                 });
 
                 return;
@@ -8640,7 +8641,7 @@ final class InteractiveMode
             && (is_file($path) ? is_readable($path) : basename($path) === MemoryStore::ENTRYPOINT_NAME);
     }
 
-    private function previewMemory(string $name, string $path): void
+    private function previewMemory(string $name, string $path, string $dir): void
     {
         if (!$this->memoryFileAvailable($path)) {
             $this->sayWarning('This memory file is no longer available.');
@@ -8670,6 +8671,21 @@ final class InteractiveMode
                 $this->externalEditor('', $this->sayError(...), $path);
                 $this->session->loadout()?->invalidateMemoryCache();
             }),
+            $name === MemoryStore::ENTRYPOINT_NAME ? null : function () use ($name, $path, $dir): void {
+                $this->showListPicker("Delete $name and its index entry?", ['Cancel', 'Delete'], function (string $action) use ($name, $path, $dir): void {
+                    if ($action !== 'Delete' || !$this->memoryFileAvailable($path)) {
+                        return;
+                    }
+                    try {
+                        MemoryIndex::deleteTopic($this->cwd, $dir, $name);
+                        $this->session->cancelMemoryTasks();
+                        $this->session->loadout()?->invalidateMemoryCache();
+                        $this->ui->notify("Deleted $name");
+                    } catch (Throwable $error) {
+                        $this->sayError($error->getMessage());
+                    }
+                });
+            },
         ));
     }
 

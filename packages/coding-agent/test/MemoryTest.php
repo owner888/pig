@@ -8,6 +8,7 @@ use Pig\Async\Async;
 use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Memory\MemoryIndex;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\Memory\MemoryStore;
@@ -93,6 +94,21 @@ final class MemoryTest extends ToolTestCase
     }
 
     // ---- store: truncation, scanning, freshness -------------------------------------------
+
+    public function testDeletingNestedTopicLeavesSameNamedRootTopicAndProtectsIndex(): void
+    {
+        $dir = MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir . '/folder');
+        file_put_contents($dir . '/note.md', 'root');
+        file_put_contents($dir . '/folder/note.md', 'nested');
+        file_put_contents($dir . '/MEMORY.md', "- [Root](note.md)\n- [Nested](folder/note.md)\n");
+        MemoryIndex::deleteTopic($this->cwd, $dir, 'folder/note.md');
+        $this->assertFileDoesNotExist($dir . '/folder/note.md');
+        $this->assertSame('root', file_get_contents($dir . '/note.md'));
+        $this->assertSame("- [Root](note.md)\n", file_get_contents($dir . '/MEMORY.md'));
+        $this->expectException(\RuntimeException::class);
+        MemoryIndex::deleteTopic($this->cwd, $dir, 'MEMORY.md');
+    }
 
     public function testEntrypointTruncatesByLinesAndBytesAtNewlineBoundary(): void
     {

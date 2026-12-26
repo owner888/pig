@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Delete a topic and its index links from the preview with explicit confirmation. The index itself cannot be deleted.
 - Preview memory files in the terminal before opening an editor, without adding their contents to the chat.
 
 ### Changed

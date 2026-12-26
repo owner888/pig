@@ -96,14 +96,7 @@ final class MemoryWorker
         Closure $recordUsage,
         ?string $home,
     ): array {
-        $global = MemoryPaths::globalDir($home);
-        MemoryPaths::ensureDir($global);
-        // Both jobs can edit the global index, even in different projects. Never block the
-        // event loop on another writer: keep the cursor/previous dream time for a later try.
-        $lock = fopen($global . '/.writer-lock', 'c');
-        if ($lock === false) {
-            throw new RuntimeException('Cannot open the memory writer lock');
-        }
+        $lock = MemoryStore::openWriterLock($home);
 
         try {
             $this->acquire($lock);

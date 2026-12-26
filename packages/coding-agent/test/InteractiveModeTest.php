@@ -3590,6 +3590,27 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('', $this->editorText());
     }
 
+    public function testMemoryTopicDeletionRequiresConfirmationAndPreservesOtherLinks(): void
+    {
+        $this->start();
+        $dir = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+        $other = "# Notes\r\n- [Other](other.md) — also mentions note.md\r\n";
+        file_put_contents($dir . '/MEMORY.md', $other . "- [Note](note.md) — one\r\n- [Again](./note.md)\r\n");
+        file_put_contents($dir . '/note.md', 'private');
+        $this->openMemoryTopic();
+        $this->type('d');
+        $this->assertStringContainsString('Delete note.md', $this->screen());
+        $this->type(self::ENTER);
+        $this->assertFileExists($dir . '/note.md');
+        $this->openMemoryTopic();
+        $this->type('d');
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->assertFileDoesNotExist($dir . '/note.md');
+        $this->assertSame($other, file_get_contents($dir . '/MEMORY.md'));
+    }
+
     private function openMemoryTopic(): void
     {
         $this->type('/memory');
