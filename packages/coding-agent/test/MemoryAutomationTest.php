@@ -410,6 +410,56 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertCount(4, $calls, 'do not cross the completed turn to reuse an old checkpoint');
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['memory', false])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['autoExtract', true])]
+    public function testExtractionNeverSendsTheDisabledPeriodOrAProcessedPrefix(string $feature, bool $resume): void
+    {
+        $requests = [];
+        $stream = static function ($model, $context) use (&$requests) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (str_contains($json, 'memory extraction subagent')) {
+                $requests[] = $json;
+            }
+
+            return self::reply(new TextContent(str_contains($json, 'hidden question') && !str_contains($json, 'visible question')
+                ? 'hidden answer' : 'normal answer'));
+        };
+        $session = $this->memorySession($stream);
+        $settings = $session->settings();
+        foreach ([false, true] as $enabled) {
+            if ($feature === 'memory') {
+                $settings->setMemoryEnabled($enabled);
+            } else {
+                $settings->setMemoryAutoExtract($enabled);
+            }
+            $session->syncMemorySettings($feature);
+            if (!$enabled) {
+                Async::run(static fn () => $session->prompt('hidden question'));
+                Loop::get()->run();
+            }
+        }
+        $this->assertSame([], $requests);
+        Async::run(static fn () => $session->prompt('visible question'));
+        if ($resume) {
+            $path = $session->store()->path;
+            $session->dispose();
+            $session = $this->memorySession($stream);
+            Async::run(static fn () => $session->switchTo($path));
+        }
+        foreach (['remember visible preference', 'remember another preference'] as $question) {
+            Async::run(static fn () => $session->prompt($question));
+            Loop::get()->run();
+        }
+        $this->assertCount(2, $requests);
+        foreach ($requests as $json) {
+            $this->assertStringNotContainsString('hidden question', $json);
+            $this->assertStringNotContainsString('hidden answer', $json);
+        }
+        $this->assertStringContainsString('visible question', $requests[0]);
+        $this->assertStringNotContainsString('visible question', $requests[1]);
+        $this->assertStringContainsString('hidden question', json_encode($session->messages(), JSON_THROW_ON_ERROR));
+    }
+
     public function testFailedExtractionIsCheckpointedEvenAfterTheWorkerStops(): void
     {
         $attempts = [];
@@ -685,6 +735,17 @@ final class MemoryAutomationTest extends ToolTestCase
             $this->assertStringContainsString('other-writer.md', $requests[1]);
         }
         $this->assertSame([], $session->memoryTasks());
+    }
+
+    public function testMissingExtractionCursorDoesNotFallBackToEarlierPrivateHistory(): void
+    {
+        $extractor = new MemoryExtractor();
+        $extractor->reset([new UserMessage('boundary')]);
+        $messages = [new UserMessage('earlier private conversation')];
+        $this->assertSame(0, $extractor->pendingCount($messages));
+        $model = new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false);
+        $this->assertFalse($extractor->maybeRun($this->workspace, $model, 'k', $messages,
+            static fn () => throw new \LogicException('unexpected request'), static fn ($m, $o) => $o, static fn () => null));
     }
 
     public function testOverlappingExtractionsCoalesceAndOnlyProcessNewMessages(): void

@@ -64,6 +64,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - Recover a pending batch through trailing session metadata without crossing a later conversation turn or replaying a completed batch.
 - Exclude manual `/dream` instructions and responses from memory extraction and its checkpoint counts, including after resume.
 - Share topic deletion times across sessions so stale batches cannot restore a deleted file or index link. Refresh changed indexes at prompt boundaries and drop removed topics from pending recall.
+- Send only pending turns to the extraction model, not the full conversation prefix or messages from disabled periods.
 - Describe memory and auto-dream settings in the editor schema, including defaults and positive thresholds.
 - Retry a busy cross-process memory lock asynchronously and read the manifest after acquisition, without retrying model requests.
 - Exclude only turns with confirmed direct saves from extraction, so a later write cannot discard earlier preferences in the batch.

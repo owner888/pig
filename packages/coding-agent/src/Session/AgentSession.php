@@ -1321,6 +1321,7 @@ final class AgentSession
                 $active ? static fn (array $tools): ?string => \Pig\CodingAgent\Memory\MemoryPrompt::build($cwd, $tools) : null,
             );
         } elseif ($changed === 'autoExtract') {
+            $this->memoryInput = null;
             $this->memoryExtractor?->reset($this->messages());
             $this->memoryTurns = 0;
         } elseif ($changed === 'autoRecall' && !$this->settings?->memoryAutoRecall()) {
@@ -4087,6 +4088,7 @@ final class AgentSession
         // declares both again, so the new file starts with them as the old one did.
         $this->agent->reset();
         $this->agent->clearMessages();
+        $this->memoryExtractor?->reset([]);
         if ($setup !== null && $fresh !== null) {
             $this->restore($fresh->messages());
             $this->restoreSettings();
@@ -4440,6 +4442,7 @@ final class AgentSession
 
             // Upstream's `navigateTree()`: the branch's loadout, whatever the tools came from at startup.
             $this->agent->replaceMessages($this->store->messages());
+            $this->restoreMemoryBatch($this->messages());
             $this->restoreToolsFromTranscript();
 
             // The new place is installed; `session_tree` handlers may prompt or navigate again.

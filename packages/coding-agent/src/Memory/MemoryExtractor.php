@@ -10,6 +10,7 @@ use Pig\Ai\Model;
 use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\SystemMessage;
 use Pig\Ai\TextContent;
+use Pig\Ai\ToolResultMessage;
 use Pig\Ai\TranscriptContext;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
@@ -24,8 +25,8 @@ use Throwable;
  * - Skip only the turns the main agent saved. Retain earlier unsaved turns in the batch.
  * - Coalescing: if an extraction is already running, stashes the latest context snapshot and runs
  *   one trailing pass after the current extraction finishes.
- * - Cache-friendly fork: seeds the subagent with the conversation's existing transcript prefix
- *   (including its system message); `MemoryWorker` enforces the 5-turn cap.
+ * - Isolation over prefix reuse: only send pending turns with a fresh worker system prompt.
+ *   The parent transcript may include messages from a disabled period.
  */
 final class MemoryExtractor
 {
@@ -133,28 +134,47 @@ final class MemoryExtractor
     }
 
     /**
-     * A write covers its user turn, not the whole batch. Drop the complete turn, including
-     * paired calls/results, but preserve system updates and the already processed prefix.
+     * The cursor is a data boundary, not just a hint for the extraction prompt. A lost
+     * cursor after compaction must never expand the window to the previous conversation.
      *
      * @param list<mixed> $messages
      * @return list<mixed>
      */
+    private function pendingMessages(array $messages): array
+    {
+        if ($this->lastCursor === null) {
+            return $messages;
+        }
+        $index = array_search($this->lastCursor, $messages, true);
+
+        return $index === false ? [] : array_slice($messages, $index + 1);
+    }
+
+    /**
+     * Start at a user turn, never at an orphaned tool result. Parent system patches,
+     * summaries and attachments may repeat earlier content, so do not forward them.
+     *
+     * @param list<mixed> $messages
+     * @return list<UserMessage|AssistantMessage|ToolResultMessage>
+     */
     private function unsavedTurns(array $messages, string $cwd, ?string $home): array
     {
-        $index = array_search($this->lastCursor, $messages, true);
-        $start = $index === false ? 0 : $index + 1;
-        $kept = array_slice($messages, 0, $start);
-        $end = count($messages);
-        for ($i = $start; $i <= $end; $i++) {
-            if ($i !== $end && !$messages[$i] instanceof UserMessage) {
-                continue;
+        $kept = [];
+        $turn = [];
+        $pending = $this->pendingMessages($messages);
+        $end = count($pending);
+        for ($i = 0; $i <= $end; $i++) {
+            if ($i === $end || $pending[$i] instanceof UserMessage) {
+                if ($turn !== [] && !self::hasMemoryWritesSince($turn, null, $cwd, $home)) {
+                    array_push($kept, ...$turn);
+                }
+                if ($i === $end) {
+                    break;
+                }
+                $turn = [$pending[$i]];
+            } elseif ($turn !== [] && ($pending[$i] instanceof AssistantMessage || $pending[$i] instanceof ToolResultMessage)) {
+                $turn[] = $pending[$i];
             }
-            $turn = array_slice($messages, $start, $i - $start);
-            if (self::hasMemoryWritesSince($turn, null, $cwd, $home)) {
-                $turn = array_filter($turn, static fn ($message) => $message instanceof SystemMessage);
-            }
-            array_push($kept, ...$turn);
-            $start = $i;
         }
 
         return $kept;
@@ -190,7 +210,7 @@ final class MemoryExtractor
     /** @param list<mixed> $messages */
     public function pendingCount(array $messages): int
     {
-        return self::countVisibleMessagesSince(self::withoutDreams($messages), $this->lastCursor);
+        return self::countVisibleMessagesSince($this->pendingMessages(self::withoutDreams($messages)), null);
     }
 
     /** Only rewind a known unfinished suffix of this same saved branch. */
@@ -268,7 +288,7 @@ final class MemoryExtractor
         $messages = self::withoutDreams($messages);
         $params['cursor'] = self::lastVisibleMessage($messages);
         $params['messages'] = $this->unsavedTurns($messages, $cwd, $home);
-        $count = self::countVisibleMessagesSince($params['messages'], $this->lastCursor);
+        $count = self::countVisibleMessagesSince($params['messages'], null);
         if ($count === 0) {
             $this->activity?->record('Extraction', 'Skipped', 'no unsaved turns');
             $this->advance($params['cursor']);
@@ -279,8 +299,7 @@ final class MemoryExtractor
         $this->unfinished = true;
         // The batch predates the worker: another session may have deleted a topic
         // between the first eligible message and this dispatch.
-        $visible = self::visibleMessages($params['messages']);
-        $since = $visible[count($visible) - $count]->timestamp;
+        $since = $params['messages'][0]->timestamp;
         $worker = $this->worker = new MemoryWorker($since, $this->excluded);
         Async::spawn(function () use ($worker, $count, $params): void {
             try {

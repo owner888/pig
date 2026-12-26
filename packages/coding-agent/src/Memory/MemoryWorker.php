@@ -92,7 +92,7 @@ final class MemoryWorker
     }
 
     /**
-     * @param list<mixed> $messages Parent prefix for extraction, empty for a fresh consolidation.
+     * @param list<mixed> $messages Pending turns for extraction, empty for consolidation.
      * @return list<string> Distinct paths with confirmed writes.
      */
     public function run(
@@ -144,16 +144,14 @@ final class MemoryWorker
             $this->agent->setThinkingLevel(ThinkingLevel::Off);
             $this->agent->setTools($tools);
 
-            if (Transcript::getCurrentSystemMessage($messages) === null) {
-                $memory = MemoryPrompt::build($cwd, self::TOOLS, $home);
-                array_unshift($messages, new SystemMessage(
-                    '',
-                    SystemPrompt::sections($cwd, self::TOOLS, contextFiles: [], memory: $memory),
-                    array_map(static fn (AgentTool $tool): Tool => Transcript::toToolDeclaration($tool->definition()), $tools),
-                    null,
-                    0,
-                ));
-            }
+            $memory = MemoryPrompt::build($cwd, self::TOOLS, $home);
+            array_unshift($messages, new SystemMessage(
+                '',
+                SystemPrompt::sections($cwd, self::TOOLS, contextFiles: [], memory: $memory),
+                array_map(static fn (AgentTool $tool): Tool => Transcript::toToolDeclaration($tool->definition()), $tools),
+                null,
+                0,
+            ));
 
             $this->agent->replaceMessages($messages);
             $this->stage = 'model request';
