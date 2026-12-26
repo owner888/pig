@@ -60,6 +60,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### Fixed
 
 - Checkpoint failed extraction batches even after the worker stops so the next eligible prompt on resume can retry them.
+- Keep unrelated pending turns when deleting a topic. Protect the deleted path and index link until that batch finishes, including after resume.
 - Describe memory and auto-dream settings in the editor schema, including defaults and positive thresholds.
 - Retry a busy cross-process memory lock asynchronously and read the manifest after acquisition, without retrying model requests.
 - Exclude only turns with confirmed direct saves from extraction, so a later write cannot discard earlier preferences in the batch.

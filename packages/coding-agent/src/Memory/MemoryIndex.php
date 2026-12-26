@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Memory;
 
+use Pig\CodingAgent\Tools\EditDiff;
 use RuntimeException;
 
 /** Edit only the documented one-link-per-line index format, not incidental prose. */
@@ -20,6 +21,27 @@ final class MemoryIndex
         }
 
         return str_ends_with(strtolower($name), '.md') && !str_contains($name, '://') ? $name : null;
+    }
+
+    /** @param array<string, true> $excluded */
+    public static function restoresDeletedLink(string $path, array $arguments, array $excluded): bool
+    {
+        $dir = dirname($path);
+        // An edit can replace just the target, not the entire Markdown line.
+        if (isset($arguments['edits'])) {
+            [, $current] = EditDiff::splitBom(self::read($path));
+            [$text] = EditDiff::apply(EditDiff::toLf($current), array_values($arguments['edits']), $path);
+        } else {
+            [, $text] = EditDiff::splitBom($arguments['content']);
+        }
+        foreach (explode("\n", $text) as $line) {
+            $name = self::target($line);
+            if ($name !== null && !str_contains($name, "\0") && isset($excluded[MemoryPaths::topicKey($dir . '/' . $name)])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function read(string $path): string

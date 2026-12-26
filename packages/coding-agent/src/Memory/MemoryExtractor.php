@@ -41,6 +41,20 @@ final class MemoryExtractor
     private ?object $lastCursor = null;
     /** Scheduling clears the turn counter, but only advancing the cursor finishes a batch. */
     private bool $unfinished = false;
+    /** @var array<string, true> Path fingerprints, never deleted topic names or contents. */
+    private array $excluded = [];
+
+    public function excludeDeletedTopic(string $path): void
+    {
+        $this->cancel();
+        $this->excluded[MemoryPaths::topicKey($path)] = true;
+    }
+
+    /** @return list<string> */
+    public function excludedTopics(): array
+    {
+        return array_keys($this->excluded);
+    }
 
     private ?MemoryWorker $worker = null;
 
@@ -152,13 +166,19 @@ final class MemoryExtractor
     }
 
     /** Only rewind a known unfinished suffix of this same saved branch. */
-    public function resumeBatch(array $messages, int $count): bool
+    public function resumeBatch(array $messages, int $count, mixed $excluded = []): bool
     {
         $visible = self::visibleMessages($messages);
         $at = count($visible) - $count;
-        if ($count <= 0 || $at < 0) {
+        if ($count <= 0 || $at < 0 || !is_array($excluded)) {
             return false;
         }
+        foreach ($excluded as $key) {
+            if (!is_string($key) || preg_match('/^[0-9a-f]{64}$/D', $key) !== 1) {
+                return false;
+            }
+        }
+        $this->excluded = array_fill_keys($excluded, true);
         $this->lastCursor = $at === 0 ? null : $visible[$at - 1];
 
         return true;
@@ -168,8 +188,14 @@ final class MemoryExtractor
     public function reset(array $messages): void
     {
         $this->cancel();
+        $this->advance(self::lastVisibleMessage($messages));
+    }
+
+    private function advance(?object $cursor): void
+    {
+        $this->lastCursor = $cursor;
         $this->unfinished = false;
-        $this->lastCursor = self::lastVisibleMessage($messages);
+        $this->excluded = [];
     }
 
     /**
@@ -216,14 +242,13 @@ final class MemoryExtractor
         $count = self::countVisibleMessagesSince($params['messages'], $this->lastCursor);
         if ($count === 0) {
             $this->activity?->record('Extraction', 'Skipped', 'no unsaved turns');
-            $this->lastCursor = $params['cursor'];
-            $this->unfinished = false;
+            $this->advance($params['cursor']);
 
             return false;
         }
 
         $this->unfinished = true;
-        $worker = $this->worker = new MemoryWorker();
+        $worker = $this->worker = new MemoryWorker($this->excluded);
         Async::spawn(function () use ($worker, $count, $params): void {
             try {
                 if (!$worker->cancelled()) {
@@ -285,8 +310,7 @@ final class MemoryExtractor
             $home,
         );
 
-        $this->lastCursor = $params['cursor'];
-        $this->unfinished = false;
+        $this->advance($params['cursor']);
         if ($written !== [] && $params['onWritten'] !== null) {
             ($params['onWritten'])($written);
         }

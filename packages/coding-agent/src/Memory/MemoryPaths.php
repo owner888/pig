@@ -270,6 +270,12 @@ final class MemoryPaths
         return ($isAbsolute ? '/' : '') . implode('/', $stack);
     }
 
+    /** Identify a deleted path across a restart without copying its name into the session. */
+    public static function topicKey(string $path): string
+    {
+        return hash('sha256', self::resolveDeepestExisting($path));
+    }
+
     private static function canonical(string $path): string
     {
         $normalized = str_replace('\\', '/', rtrim($path, '/\\'));

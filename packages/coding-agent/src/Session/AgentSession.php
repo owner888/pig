@@ -108,6 +108,7 @@ use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\DreamLock;
 use Pig\CodingAgent\Memory\MemoryActivity;
 use Pig\CodingAgent\Memory\MemoryExtractor;
+use Pig\CodingAgent\Memory\MemoryIndex;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryRecall;
 use Pig\CodingAgent\Memory\MemoryWorker;
@@ -1192,14 +1193,18 @@ final class AgentSession
             return;
         }
         try {
-            $leaf = $this->store->leaf();
-            $last = $leaf === null ? null : $this->store->entry($leaf)['message'];
-            if ($last instanceof CustomEntry && $last->customType === self::MEMORY_BATCH) {
+            $count = $this->memoryExtractor->pendingCount($this->messages());
+            if ($count === 0) {
                 return;
             }
-            $count = $this->memoryExtractor->pendingCount($this->messages());
-            if ($count > 0) {
-                $this->store->appendCustomEntry(self::MEMORY_BATCH, ['session' => $this->store->id, 'count' => $count]);
+            $batch = ['session' => $this->store->id, 'count' => $count];
+            if ($this->memoryExtractor->excludedTopics() !== []) {
+                $batch['excluded'] = $this->memoryExtractor->excludedTopics();
+            }
+            $leaf = $this->store->leaf();
+            $last = $leaf === null ? null : $this->store->entry($leaf)['message'];
+            if (!$last instanceof CustomEntry || $last->customType !== self::MEMORY_BATCH || $last->data !== $batch) {
+                $this->store->appendCustomEntry(self::MEMORY_BATCH, $batch);
             }
         } catch (Throwable $error) {
             Logger::debug('Could not checkpoint memory batch', ['error' => $error->getMessage()]);
@@ -1217,7 +1222,7 @@ final class AgentSession
         $entry = $this->store->entry($leaf)['message'];
         if ($entry instanceof CustomEntry && $entry->customType === self::MEMORY_BATCH
             && ($entry->data['session'] ?? null) === $this->store->id && is_int($entry->data['count'] ?? null)
-            && $this->memoryExtractor->resumeBatch($messages, $entry->data['count'])) {
+            && $this->memoryExtractor->resumeBatch($messages, $entry->data['count'], $entry->data['excluded'] ?? [])) {
             // Run on the next eligible prompt, never merely because a file was opened.
             $this->memoryTurns = MemoryExtractor::BATCH_TURNS - 1;
         }
@@ -1256,6 +1261,19 @@ final class AgentSession
     public function manualDreamPrompt(): string
     {
         return $this->queuedDream = AutoDream::buildManualPrompt($this->cwd, $this->sessionId());
+    }
+
+    /** A topic deletion invalidates stale work, not the other turns in the batch. */
+    public function deleteMemoryTopic(string $dir, string $name): void
+    {
+        MemoryIndex::deleteTopic($this->cwd, $dir, $name);
+        $this->loadout?->invalidateMemoryCache();
+        $this->cancelMemoryPrefetch();
+        $this->autoDream?->cancel();
+        if ($this->memoryExtractor !== null && ($this->memoryTurns > 0 || $this->memoryExtractor->hasUnfinishedBatch()
+            || $this->memoryInput !== null)) {
+            $this->memoryExtractor->excludeDeletedTopic($dir . '/' . $name);
+        }
     }
 
     public function cancelMemoryTasks(): void

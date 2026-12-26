@@ -8725,9 +8725,7 @@ final class InteractiveMode
                         return;
                     }
                     try {
-                        MemoryIndex::deleteTopic($this->cwd, $dir, $name);
-                        $this->session->cancelMemoryTasks();
-                        $this->session->loadout()?->invalidateMemoryCache();
+                        $this->session->deleteMemoryTopic($dir, $name);
                         $this->ui->notify("Deleted $name");
                     } catch (Throwable $error) {
                         $this->sayError($error->getMessage());

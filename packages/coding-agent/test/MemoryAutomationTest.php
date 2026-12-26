@@ -403,6 +403,51 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertCount(1, SessionManager::open($path)->customEntries('pig.memory-batch'));
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testDeletionKeepsUnrelatedTurnsButBlocksStaleTopicAndIndexWrites(bool $resume): void
+    {
+        $dir = MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/old.md', 'old');
+        file_put_contents($dir . '/MEMORY.md', "- [Old](old.md)\n- [New](new.md)\n");
+        $extracts = [];
+        $stream = static function ($model, $context) use (&$extracts, $dir) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (!str_contains($json, 'memory extraction subagent')) {
+                return self::reply(new TextContent('OK'));
+            }
+            $extracts[] = $json;
+
+            return self::reply(match (count($extracts)) {
+                1 => new ToolCall('save', 'write', ['path' => $dir . '/new.md', 'content' => 'compact']),
+                2 => new ToolCall('stale', 'write', ['path' => $dir . '/./old.md', 'content' => 'restored']),
+                3 => new ToolCall('link', 'write', ['path' => $dir . '/MEMORY.md', 'content' => '- [Old](./old.md)']),
+                4 => new ToolCall('partial', 'edit', ['path' => $dir . '/MEMORY.md', 'edits' => [['oldText' => 'new.md', 'newText' => 'old.md']]]),
+                default => new TextContent('finished'),
+            });
+        };
+        $session = $this->memorySession($stream);
+        foreach (['compact layout', 'cross-platform work'] as $text) {
+            Async::run(static fn () => $session->prompt($text));
+            Loop::get()->run();
+        }
+        $session->deleteMemoryTopic($dir, 'old.md');
+        if ($resume) {
+            $path = $session->store()->path;
+            $session->dispose();
+            $session = $this->memorySession($stream);
+            Async::run(static fn () => $session->switchTo($path));
+        }
+        Async::run(static fn () => $session->prompt('another detail'));
+        Loop::get()->run();
+        $this->assertCount(5, $extracts);
+        $this->assertStringContainsString('most recent ~6 messages', $extracts[0]);
+        $this->assertSame('compact', file_get_contents($dir . '/new.md'));
+        $this->assertFileDoesNotExist($dir . '/old.md');
+        $this->assertSame("- [New](new.md)\n", file_get_contents($dir . '/MEMORY.md'));
+    }
+
     public function testDirectSaveDoesNotDiscardTheFirstTwoTurnsOfABatch(): void
     {
         $calls = [];

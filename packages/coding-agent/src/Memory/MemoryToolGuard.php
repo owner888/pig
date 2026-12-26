@@ -54,6 +54,7 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
         private AgentTool $tool,
         private string $cwd,
         private ?string $home = null,
+        private array $excluded = [],
     ) {
     }
 
@@ -61,10 +62,10 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
      * @param list<AgentTool> $tools
      * @return list<AgentTool>
      */
-    public static function wrap(array $tools, string $cwd, ?string $home = null): array
+    public static function wrap(array $tools, string $cwd, ?string $home = null, array $excluded = []): array
     {
         return array_map(
-            static fn (AgentTool $tool): AgentTool => new self($tool, $cwd, $home),
+            static fn (AgentTool $tool): AgentTool => new self($tool, $cwd, $home, $excluded),
             $tools,
         );
     }
@@ -126,6 +127,9 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
                 $absolute = Paths::resolve($path, $this->cwd);
 
                 if (MemoryPaths::isWithinMemoryDir($absolute, $this->cwd, $this->home)) {
+                    if ($this->excluded !== []) {
+                        $this->checkDeletion($absolute, $arguments);
+                    }
                     return ToolExecution::run($this->tool, $toolCallId, $arguments, $signal, $onUpdate);
                 }
             }
@@ -140,6 +144,16 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
         throw new AgentError(
             "Tool {$name} is not permitted during memory consolidation (only read, grep, find, ls, read-only bash, and edit/write within memory directories are allowed)",
         );
+    }
+
+    private function checkDeletion(string $path, array $arguments): void
+    {
+        if (isset($this->excluded[MemoryPaths::topicKey($path)])) {
+            throw new AgentError('This topic was deleted during the batch. Do not recreate it.');
+        }
+        if (basename($path) === MemoryStore::ENTRYPOINT_NAME && MemoryIndex::restoresDeletedLink($path, $arguments, $this->excluded)) {
+            throw new AgentError('Do not restore an index link to a deleted memory topic.');
+        }
     }
 
     /**
