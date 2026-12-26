@@ -1491,6 +1491,46 @@
     },
     {
         "type": "chat",
+        "id": "eu.anthropic.claude-fable-5-2",
+        "name": "Claude Fable 5.2 (EU)",
+        "api": "bedrock-converse-stream",
+        "provider": "amazon-bedrock",
+        "baseUrl": "https://bedrock-runtime.eu-central-1.amazonaws.com",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "xhigh": "xhigh",
+            "max": "max",
+            "off": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 8.8,
+            "output": 44.0,
+            "cacheRead": 0.22,
+            "cacheWrite": 11.0
+        },
+        "contextWindow": 1000000,
+        "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
+        "inputLimits": {
+            "images": {
+                "maxPerMessage": 20,
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "eu.anthropic.claude-haiku-4-5-20251001-v1:0",
         "name": "Claude Haiku 4.5 (EU)",
         "api": "bedrock-converse-stream",

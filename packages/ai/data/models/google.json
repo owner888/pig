@@ -648,7 +648,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 32768,
+        "maxTokens": 65536,
         "inputLimits": {
             "maxRequestBytes": 20971520,
             "images": {
@@ -690,7 +690,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 32768,
+        "maxTokens": 65536,
         "inputLimits": {
             "maxRequestBytes": 20971520,
             "images": {
