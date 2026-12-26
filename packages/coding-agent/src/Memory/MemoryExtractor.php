@@ -8,8 +8,9 @@ use Closure;
 use Pig\Ai\AssistantMessage;
 use Pig\Ai\Model;
 use Pig\Ai\SimpleStreamOptions;
-use Pig\Ai\TranscriptContext;
 use Pig\Ai\SystemMessage;
+use Pig\Ai\TextContent;
+use Pig\Ai\TranscriptContext;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\Async\Async;
@@ -159,16 +160,43 @@ final class MemoryExtractor
         return $kept;
     }
 
+    /**
+     * Manual /dream is delivered as a user message, including on resume. Drop its whole
+     * exchange from the extraction fork, not just the prompt, and preserve system patches.
+     * Use the same projection for checkpoint counts and cursor identity.
+     *
+     * @param list<mixed> $messages
+     * @return list<mixed>
+     */
+    private static function withoutDreams(array $messages): array
+    {
+        $dream = false;
+        $changed = false;
+        foreach ($messages as $index => $message) {
+            if ($message instanceof UserMessage) {
+                $first = $message->content[0] ?? null;
+                $dream = $first instanceof TextContent
+                    && str_starts_with($first->text, MemoryPrompt::CONSOLIDATION_INTRO . "\n\n");
+            }
+            if ($dream && !$message instanceof SystemMessage) {
+                unset($messages[$index]);
+                $changed = true;
+            }
+        }
+
+        return $changed ? array_values($messages) : $messages;
+    }
+
     /** @param list<mixed> $messages */
     public function pendingCount(array $messages): int
     {
-        return self::countVisibleMessagesSince($messages, $this->lastCursor);
+        return self::countVisibleMessagesSince(self::withoutDreams($messages), $this->lastCursor);
     }
 
     /** Only rewind a known unfinished suffix of this same saved branch. */
     public function resumeBatch(array $messages, int $count, mixed $excluded = []): bool
     {
-        $visible = self::visibleMessages($messages);
+        $visible = self::visibleMessages(self::withoutDreams($messages));
         $at = count($visible) - $count;
         if ($count <= 0 || $at < 0 || !is_array($excluded)) {
             return false;
@@ -188,7 +216,7 @@ final class MemoryExtractor
     public function reset(array $messages): void
     {
         $this->cancel();
-        $this->advance(self::lastVisibleMessage($messages));
+        $this->advance(self::lastVisibleMessage(self::withoutDreams($messages)));
     }
 
     private function advance(?object $cursor): void
@@ -237,6 +265,7 @@ final class MemoryExtractor
             return true;
         }
 
+        $messages = self::withoutDreams($messages);
         $params['cursor'] = self::lastVisibleMessage($messages);
         $params['messages'] = $this->unsavedTurns($messages, $cwd, $home);
         $count = self::countVisibleMessagesSince($params['messages'], $this->lastCursor);

@@ -707,6 +707,46 @@ final class MemoryAutomationTest extends ToolTestCase
         Loop::get()->run();
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testManualDreamIsNotUserEvidenceForLaterExtraction(bool $resume): void
+    {
+        $calls = 0;
+        $extracts = [];
+        $stream = static function ($model, $context) use (&$calls, &$extracts) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (str_contains($json, 'memory extraction subagent')) {
+                $extracts[] = $json;
+            }
+
+            return self::reply(new TextContent(++$calls === 2 ? 'internal consolidation summary' : 'OK'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(static fn () => $session->prompt("# Dream: Memory Consolidation\nordinary user discussion"));
+        Async::run(static fn () => $session->prompt($session->manualDreamPrompt()));
+        Loop::get()->run();
+        $this->assertSame([], $extracts);
+        $this->assertSame('internal consolidation summary', $session->lastAssistantText());
+        if ($resume) {
+            $path = $session->store()->path;
+            $session->dispose();
+            $session = $this->memorySession($stream);
+            Async::run(static fn () => $session->switchTo($path));
+        }
+        foreach (['remember this preference', 'remember another preference'] as $input) {
+            Async::run(static fn () => $session->prompt($input));
+            Loop::get()->run();
+        }
+        $this->assertCount(2, $extracts);
+        $this->assertStringContainsString('ordinary user discussion', $extracts[0]);
+        $this->assertStringContainsString('most recent ~4 messages', $extracts[0]);
+        $this->assertStringContainsString('most recent ~2 messages', $extracts[1]);
+        foreach ($extracts as $json) {
+            $this->assertStringNotContainsString('You are performing a dream', $json);
+            $this->assertStringNotContainsString('internal consolidation summary', $json);
+        }
+    }
+
     public function testOnlySuccessfulManualConsolidationAdvancesTheTimeGate(): void
     {
         $dir = MemoryPaths::projectDir($this->workspace);

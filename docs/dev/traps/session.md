@@ -1041,3 +1041,17 @@ The analogous `/dream` trap was stamping the lock when building the prompt. A qu
 can be cleared, and a tool failure can still be followed by a normal stop. Track delivery and
 check results at settlement. Background results are per session, never raw provider errors:
 a late cancellation must not populate the replacement session's activity panel.
+
+## Batch scheduling, deletion and resume are different boundaries
+
+A failed extraction had no running worker and no remaining turn count, but its cursor had not
+advanced. `MemoryExtractor` tracks unfinished work independently. Removing one topic is not a
+session reset: invalidate stale tasks and protect the deleted path and its index links until
+the batch advances. A checkpoint may include path fingerprints but never deleted file contents.
+`AgentSession::memoryBatchCheckpoint()` walks only the active branch's metadata tail, stopping
+at a new message or context edit so later usage and extension notes do not hide a valid batch.
+
+Manual `/dream` travels as a user message. Counting it as user evidence sent the maintenance
+instructions and their answer to extraction. `MemoryExtractor::withoutDreams()` projects out
+the exchange for both checkpoint arithmetic and the worker, without changing chat history.
+`MemoryAutomationTest` covers these interactions, including after reopening the saved file.

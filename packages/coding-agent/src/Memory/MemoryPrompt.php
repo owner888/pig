@@ -16,6 +16,12 @@ use Pig\CodingAgent\Session\JsonlSessionStore;
  */
 final class MemoryPrompt
 {
+    public const string CONSOLIDATION_INTRO = <<<'TEXT'
+# Dream: Memory Consolidation
+
+You are performing a dream — a reflective pass over your memory files. Synthesize what you've learned recently into durable, well-organized memories so that future sessions can orient quickly.
+TEXT;
+
     private const string DIR_EXISTS_GUIDANCE = 'This directory already exists — write to it directly with the write tool (do not run mkdir or check for its existence).';
 
     private const string DIRS_EXIST_GUIDANCE = 'Both directories already exist — write to them directly with the write tool (do not run mkdir or check for their existence).';
@@ -178,10 +184,10 @@ PROMPT;
         $entrypoint = MemoryStore::ENTRYPOINT_NAME;
         $maxLines = MemoryStore::MAX_ENTRYPOINT_LINES;
 
-        return <<<PROMPT
-# Dream: Memory Consolidation
+        $intro = self::CONSOLIDATION_INTRO;
 
-You are performing a dream — a reflective pass over your memory files. Synthesize what you've learned recently into durable, well-organized memories so that future sessions can orient quickly.
+        return <<<PROMPT
+{$intro}
 
 {$dirBlock}
 
