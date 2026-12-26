@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-26T18:24:13Z';
+    public const string GENERATED_AT = '2026-12-26T19:00:32Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1058,6 +1058,7 @@ final class BuiltinCatalog
         'vercel-ai-gateway/microsoft/microsoft-decision-1' => ['Decision-1', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 32_768, ['text'], 0.042, 0.0, 0.0, 0.0],
         'vercel-ai-gateway/modaic/mo' => ['Mo', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 262_144, ['text'], 0.04, 0.0, 0.0, 0.0],
         'vercel-ai-gateway/nace-ai/drex-max-v2' => ['Drex Max v2', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 262_144, ['text'], 0.035, 0.0, 0.0, 0.0],
+        'vercel-ai-gateway/nace-ai/drex-max-v2.5' => ['Drex Max v2.5', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 262_144, ['text'], 0.035, 0.0, 0.0, 0.0],
         'vercel-ai-gateway/openai/gpt-6-luna-decisions' => ['GPT-6 Luna Decisions', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 1_050_000, ['text'], 0.1, 0.0, 0.0, 0.0],
         'vercel-ai-gateway/parallel/parallel-decisions-fast' => ['Decisions Fast', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 32_000, ['text'], 0.0, 0.0, 0.0, 0.0],
         'vercel-ai-gateway/perplexity/pplx-decider-flash-v1.2' => ['Decider Flash V1.2 4B', ClassifierApi::TypesafeSystemOne, 'https://ai-gateway.vercel.sh/typesafe/v1', 262_144, ['text'], 0.01, 0.0, 0.0, 0.0],
@@ -1591,7 +1592,7 @@ final class BuiltinCatalog
         'Qwen/Qwen3.5-35B-A3B' => ['Qwen3.5 35B-A3B', 262_144, 65_536, true, true, 0.14, 1.0, 0.05, 0.0],
         'Qwen/Qwen3.5-397B-A17B' => ['Qwen3.5-397B-A17B', 262_144, 32_768, true, true, 0.45, 3.0, 0.22, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'Qwen/Qwen3.5-9B' => ['Qwen3.5 9B', 262_144, 65_536, true, true, 0.085, 0.125, 0.0765, 0.0],
-        'Qwen/Qwen3.6-27B' => ['Qwen3.6 27B', 262_144, 65_536, true, true, 0.45, 3.2, 0.1, 0.0],
+        'Qwen/Qwen3.6-27B' => ['Qwen3.6 27B', 262_144, 65_536, true, true, 0.32, 3.2, 0.0, 0.0],
         'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.1, 0.89, 0.035, 0.0],
         'Qwen/Qwen3.8-2.4T-A95B' => ['Qwen3.8 2.4T A95B', 1_000_000, 131_072, true, false, 2.0, 6.0, 0.25, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 262_144, 131_072, true, true, 0.04, 1.35, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
@@ -1603,7 +1604,7 @@ final class BuiltinCatalog
         'XiaomiMiMo/MiMo-V2.6-Pro-RL' => ['MiMo-V2.6-Pro', 1_048_576, 131_072, true, true, 0.3655, 0.7395, 0.00306, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-V3' => ['DeepSeek-V3', 163_840, 8_192, false, false, 0.32, 0.89, 0.0, 0.0],
         'deepseek-ai/DeepSeek-V3.1' => ['DeepSeek-V3.1', 163_840, 8_192, true, false, 0.25, 0.95, 0.13, 0.0],
-        'deepseek-ai/DeepSeek-V3.2' => ['DeepSeek-V3.2', 163_840, 65_536, true, false, 0.26, 0.38, 0.13, 0.0],
+        'deepseek-ai/DeepSeek-V3.2' => ['DeepSeek-V3.2', 131_072, 65_536, true, false, 0.63, 1.12, 0.07, 0.0],
         'deepseek-ai/DeepSeek-V4-Flash' => ['DeepSeek V4 Flash', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.014, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-V4-Flash-0731' => ['DeepSeek V4 Flash 0731', 1_048_576, 384_000, true, false, 0.06, 0.18, 0.015, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp' => ['DeepSeek V4 Flash Vision Exp', 1_048_576, 384_000, true, true, 0.2156, 0.6468, 0.0069, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -1632,7 +1633,7 @@ final class BuiltinCatalog
         'moonshotai/Kimi-K2.6' => ['Kimi-K2.6', 262_144, 262_144, true, true, 0.57, 2.4, 0.114, 0.0],
         'moonshotai/Kimi-K2.7-Code' => ['Kimi K2.7 Code', 262_144, 262_144, true, true, 0.6, 3.0, 0.12, 0.0],
         'moonshotai/Kimi-K3' => ['Kimi K3', 1_048_576, 1_048_576, true, true, 1.5, 7.5, 0.15, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'moonshotai/Kimi-K3.1-Pro' => ['Kimi K3.1 Pro', 1_048_576, 1_048_576, true, true, 0.66, 4.01, 0.059, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'moonshotai/Kimi-K3.1-Pro' => ['Kimi K3.1 Pro', 1_048_576, 1_048_576, true, true, 0.65, 4.234, 0.081, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8' => ['Nemotron 3 Super 120B A12B', 262_144, 262_144, true, false, 0.075, 0.4, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => null, 'max' => null]],
         'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16' => ['Nemotron 3 Ultra 550B A55B', 262_144, 128_000, true, false, 0.3, 1.2, 0.06, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16' => ['Nemotron 3.5 Lightning 30B A3B', 262_144, 262_144, true, false, 0.025, 0.1, 0.005, 0.0],
@@ -1652,7 +1653,7 @@ final class BuiltinCatalog
         'zai-org/GLM-4.7-Flash' => ['GLM-4.7-Flash', 131_072, 128_000, true, false, 0.0605, 0.4, 0.0, 0.0],
         'zai-org/GLM-5' => ['GLM-5', 202_752, 131_072, true, false, 1.0, 3.2, 0.0, 0.0],
         'zai-org/GLM-5.2' => ['GLM-5.2', 1_048_576, 131_072, true, false, 0.5625, 1.8, 0.105, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
-        'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.0774, 1.554, 0.0765, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'zai-org/GLM-5.3' => ['GLM-5.3', 1_048_576, 131_072, true, false, 0.4, 0.8, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.3-Flash' => ['GLM-5.3-Flash', 1_048_576, 131_072, true, true, 0.042, 0.184, 0.041, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-5.4' => ['GLM-5.4', 1_048_576, 131_072, true, false, 1.0, 3.5, 0.22, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         // <<< generated
@@ -2139,7 +2140,6 @@ final class BuiltinCatalog
         'moonshotai/kimi-k3.1-pro:tee' => ['MoonshotAI: Kimi K3.1 Pro (TEE)', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 2.0, 10.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3.2-flash' => ['MoonshotAI: Kimi K3.2 Flash', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.3, 1.2, 0.006, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'moonshotai/kimi-k3:batch' => ['MoonshotAI: Kimi K3 (batch)', Api::OpenAiCompletions, 1_048_576, 16_384, true, true, 2.28, 11.4, 0.228, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'moonshotai/kimi-k3:tee' => ['MoonshotAI: Kimi K3 (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.3, 12.0, 0.17411, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'motif-technologies/motif-3' => ['Motif Technologies: Motif 3', Api::OpenAiCompletions, 262_144, 235_929, true, false, 0.3, 1.2, 0.06, 0.0],
         'nex-agi/nex-ic' => ['Nex AGI: Nex-IC', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.6, 2.4, 0.012, 0.0],
         'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' => ['NVIDIA: Nemotron 3 Nano Omni (free)', Api::OpenAiCompletions, 256_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
@@ -2378,7 +2378,6 @@ final class BuiltinCatalog
         '~google/gemini-neon-latest' => ['Google: Gemini Neon Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 3.0, 15.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         '~google/gemini-pro-latest' => ['Google: Gemini Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 4.0, 20.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         '~moonshotai/kimi-latest' => ['MoonshotAI: Kimi Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.192, 15.9, 0.182, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        '~moonshotai/kimi-latest:tee' => ['MoonshotAI: Kimi Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.3, 12.0, 0.17411, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~moonshotai/kimi-pro-latest' => ['MoonshotAI: Kimi Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.3, 8.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~moonshotai/kimi-pro-latest:tee' => ['MoonshotAI: Kimi Pro Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.0, 10.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~openai/gpt-astra-latest' => ['OpenAI: GPT Astra Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
@@ -2818,7 +2817,7 @@ final class BuiltinCatalog
         'tencent/hy4' => ['Tencent Hy4', 1_048_576, 131_072, true, true, 0.834, 2.501, 0.042, 0.0],
         'tencent/hy4-flash' => ['Hy4 Flash', 262_144, 64_000, true, true, 0.07, 0.281, 0.003, 0.0],
         'tencent/hy4-preview' => ['Tencent Hy4 Preview', 1_024_000, 64_000, true, false, 0.834, 2.501, 0.042, 0.0],
-        'tencent/hy4.1-flash' => ['Tencent Hy4.1 Flash', 1_024_000, 64_000, true, true, 0.07, 0.281, 0.003, 0.0],
+        'tencent/hy4.1-flash' => ['Tencent Hy4.1 Flash', 1_048_576, 131_072, true, true, 0.056, 0.2248, 0.0024, 0.0],
         'thinkingmachines/inkling-2-mini' => ['Inkling 2 Mini', 1_048_576, 1_000_000, true, true, 0.075, 0.3, 0.015, 0.0],
         'thinkingmachines/inkling-2-small' => ['Inkling 2 Small', 1_048_576, 131_072, true, true, 0.3, 1.0, 0.03, 0.0],
         'thinkingmachines/inkling-small' => ['Inkling Small', 1_000_000, 1_000_000, true, true, 0.45, 1.2, 0.1, 0.0],
