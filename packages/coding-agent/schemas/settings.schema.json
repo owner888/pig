@@ -128,6 +128,48 @@
     "theme": {
       "type": "string"
     },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Load and save persistent global and project memory outside private sessions and remote sandboxes.",
+          "default": true
+        },
+        "autoRecall": {
+          "type": "boolean",
+          "description": "Prefetch relevant topics without delaying the main request.",
+          "default": true
+        },
+        "autoExtract": {
+          "type": "boolean",
+          "description": "Check for missed memories in the background in saved sessions.",
+          "default": true
+        }
+      }
+    },
+    "autoDream": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Periodically consolidate memory when both thresholds are met.",
+          "default": true
+        },
+        "minHours": {
+          "type": "integer",
+          "description": "Minimum hours between automatic consolidations.",
+          "minimum": 1,
+          "default": 24
+        },
+        "minSessions": {
+          "type": "integer",
+          "description": "Minimum other sessions touched since the last consolidation.",
+          "minimum": 1,
+          "default": 5
+        }
+      }
+    },
     "compaction": {
       "type": "object",
       "properties": {
