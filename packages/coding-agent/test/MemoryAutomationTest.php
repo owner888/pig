@@ -429,6 +429,13 @@ final class MemoryAutomationTest extends ToolTestCase
         Async::run(static fn () => $session->prompt('记住以后用中文'));
         Loop::get()->run();
         $this->assertSame(2, array_count_values($calls)['extract']);
+        $results = implode("\n", $session->memoryResults());
+        $this->assertStringContainsString('Extraction: Succeeded', $results);
+        $this->assertStringContainsString('Extraction: Skipped — batch 2/3', $results);
+        $this->assertStringContainsString('Consolidation: Skipped', $results);
+        $this->assertStringNotContainsString('记住以后用中文', $results);
+        Async::run(static fn () => $session->startNew());
+        $this->assertSame([], $session->memoryResults());
     }
 
     public function testFailedBackgroundCredentialLookupDoesNotFailTheAnswer(): void
@@ -447,6 +454,9 @@ final class MemoryAutomationTest extends ToolTestCase
         Loop::get()->run();
         $this->assertSame('answer', $session->lastAssistantText());
         $this->assertSame(2, $keys, 'no candidates, no recall key; no eligible sessions, no dream key');
+        $results = implode("\n", $session->memoryResults());
+        $this->assertStringContainsString('Extraction: Failed', $results);
+        $this->assertStringNotContainsString('unavailable', $results, 'never show raw provider errors');
         $this->assertSame([], $session->memoryTasks());
     }
 
@@ -521,6 +531,7 @@ final class MemoryAutomationTest extends ToolTestCase
         });
         Loop::get()->run();
         $this->assertCount($cancel ? 1 : 2, $requests);
+        $this->assertStringContainsString($cancel ? 'Extraction: Cancelled' : 'Extraction: Succeeded', implode("\n", $session->memoryResults()));
         if (!$cancel) {
             $this->assertStringContainsString('other-writer.md', $requests[1]);
         }

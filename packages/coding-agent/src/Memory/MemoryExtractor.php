@@ -42,6 +42,10 @@ final class MemoryExtractor
 
     private ?MemoryWorker $worker = null;
 
+    public function __construct(private readonly ?MemoryActivity $activity = null)
+    {
+    }
+
     public function running(): bool
     {
         return $this->worker !== null;
@@ -50,7 +54,10 @@ final class MemoryExtractor
     public function cancel(): void
     {
         $this->pending = null;
-        $this->worker?->cancel();
+        if ($this->worker !== null) {
+            $this->activity?->record('Extraction', 'Cancelled');
+            $this->worker->cancel();
+        }
         $this->worker = null;
     }
 
@@ -200,6 +207,7 @@ final class MemoryExtractor
         $params['messages'] = $this->unsavedTurns($messages, $cwd, $home);
         $count = self::countVisibleMessagesSince($params['messages'], $this->lastCursor);
         if ($count === 0) {
+            $this->activity?->record('Extraction', 'Skipped', 'no unsaved turns');
             $this->lastCursor = $params['cursor'];
 
             return false;
@@ -210,8 +218,14 @@ final class MemoryExtractor
             try {
                 if (!$worker->cancelled()) {
                     $this->extract($worker, $count, $params);
+                    if (!$worker->cancelled()) {
+                        $this->activity?->record('Extraction', 'Succeeded');
+                    }
                 }
             } catch (Throwable $error) {
+                if (!$worker->cancelled()) {
+                    $this->activity?->record('Extraction', 'Failed', $worker->failureStage());
+                }
                 // Do not move the cursor past a failed write or an incomplete model response.
                 Logger::debug('MemoryExtractor failed', ['error' => $error->getMessage()]);
             } finally {

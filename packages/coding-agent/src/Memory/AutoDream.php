@@ -41,6 +41,10 @@ final class AutoDream
     private ?MemoryWorker $worker = null;
     private ?Closure $rollback = null;
 
+    public function __construct(private readonly ?MemoryActivity $activity = null)
+    {
+    }
+
     public function running(): bool
     {
         return $this->worker !== null;
@@ -48,8 +52,16 @@ final class AutoDream
 
     public function cancel(): void
     {
-        $this->worker?->cancel();
+        if ($this->worker !== null) {
+            $this->activity?->record('Consolidation', 'Cancelled');
+            $this->worker->cancel();
+        }
         $this->worker = null;
+        $this->rollbackLock();
+    }
+
+    private function rollbackLock(): void
+    {
         if ($this->rollback !== null) {
             ($this->rollback)();
             $this->rollback = null;
@@ -94,11 +106,13 @@ final class AutoDream
         $hoursSince = ($now - $lastAt) / 3600.0;
 
         if ($lastAt > 0 && $hoursSince < $minHours) {
+            $this->activity?->record('Consolidation', 'Skipped', "less than {$minHours}h since last run");
             return false;
         }
 
         // 2. Scan throttle (when time gate passes before session gate is met).
         if ($this->lastSessionScanAt > 0 && ($now - $this->lastSessionScanAt) < self::SESSION_SCAN_INTERVAL_SECONDS) {
+            $this->activity?->record('Consolidation', 'Skipped', 'recent session scan');
             return false;
         }
         $this->lastSessionScanAt = $now;
@@ -108,6 +122,7 @@ final class AutoDream
         $sessionIds = DreamLock::listSessionsTouchedSince($transcriptDir, $lastAt, $currentSessionId);
 
         if (count($sessionIds) < $minSessions) {
+            $this->activity?->record('Consolidation', 'Skipped', count($sessionIds) . "/$minSessions other sessions");
             return false;
         }
 
@@ -115,6 +130,7 @@ final class AutoDream
         $priorMtime = DreamLock::tryAcquire($lockDir, $now);
 
         if ($priorMtime === null) {
+            $this->activity?->record('Consolidation', 'Skipped', 'consolidation lock busy');
             return false;
         }
 
@@ -154,13 +170,15 @@ final class AutoDream
                     $home,
                 );
                 $this->rollback = null;
+                $this->activity?->record('Consolidation', 'Succeeded');
 
                 if ($onCompleted !== null) {
                     $onCompleted($written);
                 }
             } catch (Throwable $error) {
                 if ($this->worker === $worker) {
-                    $this->cancel();
+                    $this->activity?->record('Consolidation', 'Failed', $worker->failureStage());
+                    $this->rollbackLock();
                     Logger::debug('AutoDream consolidation failed', ['error' => $error->getMessage()]);
                 }
             } finally {

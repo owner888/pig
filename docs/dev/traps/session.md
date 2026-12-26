@@ -1028,3 +1028,16 @@ A second trap was fetching the key before the time/session gates. An unavailable
 made an otherwise successful `prompt()` throw for a dream that was not going to run. Resolve
 it in the worker for a real request. Invalidate changed indexes now, but rebuild only the
 memory section on the next prompt: clearing a cache alone left the old rendered section in use.
+
+## Saving one memory discarded the rest of the batch
+
+Resetting the cursor on a successful `write` discarded earlier turns that had not yet been
+checked. `MemoryExtractor::unsavedTurns()` skips the saved user turn and paired tool results,
+not the batch. Advance to the original tail, not the filtered tail. A clean shutdown checkpoints
+only the size of a pending suffix on that branch; do not re-extract arbitrary resumed history.
+`MemoryAutomationTest` covers a direct save in turn three and resuming a short session.
+
+The analogous `/dream` trap was stamping the lock when building the prompt. A queued prompt
+can be cleared, and a tool failure can still be followed by a normal stop. Track delivery and
+check results at settlement. Background results are per session, never raw provider errors:
+a late cancellation must not populate the replacement session's activity panel.

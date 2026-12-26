@@ -3591,6 +3591,26 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('hello', $this->editorText());
     }
 
+    public function testMemoryActivityPanelShowsReasonsWithoutAddingMessages(): void
+    {
+        $this->start(answers: ['done'], store: true);
+        $this->settings->setMemoryAutoExtract(true);
+        $this->type('ordinary prompt');
+        $this->type(self::ENTER);
+        $this->settle();
+        $before = $this->session->messages();
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        for ($i = 0; $i < 7; $i++) {
+            $this->type(self::DOWN);
+        }
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Memory activity', $this->screen());
+        $this->assertStringContainsString('Extraction: Skipped — batch 1/3', $this->screen());
+        $this->type(self::ESC);
+        $this->assertSame($before, $this->session->messages());
+    }
+
     public function testMemoryPreviewScrollsAndClosesWithoutSendingTheBody(): void
     {
         $this->start();

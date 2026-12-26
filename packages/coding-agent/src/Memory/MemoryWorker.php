@@ -35,6 +35,12 @@ final class MemoryWorker
     private ?Deferred $lockWait = null;
     private ?Agent $agent = null;
     private bool $cancelled = false;
+    private string $stage = 'preparation';
+
+    public function failureStage(): string
+    {
+        return $this->stage;
+    }
 
     public function cancel(): void
     {
@@ -96,11 +102,13 @@ final class MemoryWorker
         Closure $recordUsage,
         ?string $home,
     ): array {
+        $this->stage = 'writer lock';
         $lock = MemoryStore::openWriterLock($home);
 
         try {
             $this->acquire($lock);
             // Another process may have changed the manifest while we were waiting.
+            $this->stage = 'preparation';
             $prompt = $buildPrompt();
 
             $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home);
@@ -139,6 +147,7 @@ final class MemoryWorker
             }
 
             $this->agent->replaceMessages($messages);
+            $this->stage = 'model request';
             $this->agent->prompt($prompt);
             $output = array_slice($this->agent->state->messages, count($messages));
             $last = null;
@@ -156,6 +165,8 @@ final class MemoryWorker
             if ($this->cancelled || $last?->stopReason !== StopReason::Stop) {
                 throw new RuntimeException('Memory worker did not finish successfully');
             }
+
+            $this->stage = 'memory write';
 
             return self::writtenPaths($output, $cwd, $home, requireSuccess: true);
         } finally {

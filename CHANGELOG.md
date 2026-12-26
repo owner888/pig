@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Added
 
+- Show recent background outcomes and skip reasons in `/memory`. Session-local diagnostics omit queries, file contents and raw provider errors.
 - Break down recorded recall, extraction and automatic consolidation costs in `/session` without charging them twice.
 - Check a global or project index on demand for stale links, duplicates, unlisted topics and truncation without rewriting files.
 - Delete a topic and its index links from the preview with explicit confirmation. The index itself cannot be deleted.

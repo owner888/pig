@@ -26,8 +26,8 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         private readonly string $content,
         private readonly Closure $rows,
         private readonly Closure $close,
-        private readonly Closure $edit,
-        private readonly ?Closure $delete,
+        private readonly ?Closure $edit = null,
+        private readonly ?Closure $delete = null,
     ) {
     }
 
@@ -59,12 +59,12 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         $height = $this->pageSize();
         $this->offset = min($this->offset, max(0, count($this->lines) - $height));
         $theme = Themes::theme();
-        $actions = $this->delete !== null ? ' · d delete' : '';
+        $actions = ($this->edit !== null ? ' · Enter edit' : '') . ($this->delete !== null ? ' · d delete' : '');
 
         return [
             $theme->fg('accent', Width::truncate(Width::replaceControlCharacters($this->title), $width)),
             ...array_slice($this->lines, $this->offset, $height),
-            $theme->fg('muted', Width::truncate("↑↓ scroll · Enter edit{$actions} · Esc close", $width)),
+            $theme->fg('muted', Width::truncate("↑↓ scroll{$actions} · Esc close", $width)),
         ];
     }
 
@@ -74,7 +74,7 @@ final class MemoryPreview implements Component, InputHandler, CapturesViewportIn
         $keys = Keybindings::getKeybindings();
         if ($keys->matches($data, 'tui.select.cancel')) {
             ($this->close)();
-        } elseif ($keys->matches($data, 'tui.select.confirm')) {
+        } elseif ($this->edit !== null && $keys->matches($data, 'tui.select.confirm')) {
             ($this->close)();
             ($this->edit)();
         } elseif ($this->delete !== null && \Pig\Tui\Keys::matchesName($data, 'd')) {

@@ -106,6 +106,7 @@ use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\DreamLock;
+use Pig\CodingAgent\Memory\MemoryActivity;
 use Pig\CodingAgent\Memory\MemoryExtractor;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryRecall;
@@ -181,6 +182,7 @@ final class AgentSession
     /** Whether a session names itself (`SessionTitle`): off until a mode with a person in it turns it on. */
     private bool $autoSessionName = false;
 
+    private readonly MemoryActivity $memoryActivity;
     private ?AutoDream $autoDream = null;
     private ?string $queuedDream = null;
     private ?UserMessage $manualDream = null;
@@ -403,6 +405,7 @@ final class AgentSession
             SessionManager::assertValidSessionId($sessionId);
         }
 
+        $this->memoryActivity = new MemoryActivity();
         $this->memoryId = $sessionId ?? SessionManager::createSessionId();
         $this->memoryCreatedAt = Timestamp::nowMs();
         // Upstream's agent carries the session manager's id as its `sessionId` — the in-memory
@@ -780,6 +783,7 @@ final class AgentSession
         $this->scratch = $directory;
         $this->incognito = true;
         $this->cancelMemoryTasks();
+        $this->memoryActivity->clear();
         $this->loadout?->useMemory(null);
         // Whatever way this process ends — `/quit`, Ctrl+C, a crash the handler catches — not only
         // through `dispose()`.
@@ -894,6 +898,7 @@ final class AgentSession
         $this->cacheWarmer?->cancel();
         $this->saveMemoryBatch();
         $this->cancelMemoryTasks();
+        $this->memoryActivity->clear();
         $this->loadout?->invalidateMemoryCache();
         $this->closeSessionResources();
         $this->store = $store;
@@ -1147,7 +1152,7 @@ final class AgentSession
      */
     public function enableAutoDream(): void
     {
-        $this->autoDream ??= new AutoDream();
+        $this->autoDream ??= new AutoDream($this->memoryActivity);
     }
 
     /**
@@ -1167,7 +1172,7 @@ final class AgentSession
     public function enableMemoryExtraction(): void
     {
         if ($this->memoryExtractor === null) {
-            $this->memoryExtractor = new MemoryExtractor();
+            $this->memoryExtractor = new MemoryExtractor($this->memoryActivity);
             $this->restoreMemoryBatch($this->messages());
         }
     }
@@ -1241,6 +1246,12 @@ final class AgentSession
         return $tasks;
     }
 
+    /** @return list<string> */
+    public function memoryResults(): array
+    {
+        return $this->memoryActivity->latest();
+    }
+
     /** The prompt can be steered, cleared or rejected before a user message is delivered. */
     public function manualDreamPrompt(): string
     {
@@ -1263,6 +1274,7 @@ final class AgentSession
     {
         if ($changed === 'memory') {
             $this->cancelMemoryTasks();
+            $this->memoryActivity->clear();
             $cwd = $this->cwd;
             $active = $this->settings?->memoryEnabled() && !$this->incognito && !MemoryPaths::isDisabledByEnv()
                 && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
@@ -1309,6 +1321,9 @@ final class AgentSession
             try {
                 return $signal->aborted() ? [] : $this->selectMemories($query, $model, $signal);
             } catch (Throwable $error) {
+                if (!$signal->aborted()) {
+                    $this->memoryActivity->record('Recall', 'Failed', 'preparation');
+                }
                 Logger::debug('Memory prefetch failed', ['error' => $error->getMessage()]);
 
                 return [];
@@ -1329,6 +1344,7 @@ final class AgentSession
             $this->memoryOptions(...),
             $this->memoryUsageRecorder('memory_recall'),
             signal: $signal,
+            activity: $this->memoryActivity,
         );
     }
 
@@ -1374,6 +1390,7 @@ final class AgentSession
     private function cancelMemoryPrefetch(): void
     {
         if ($this->memoryPrefetch?->isComplete() === false) {
+            $this->memoryActivity->record('Recall', 'Cancelled', 'turn ended or task stopped');
             $this->memoryPrefetchController?->abort();
         }
 
@@ -1435,6 +1452,10 @@ final class AgentSession
                     $this->memoryUsageRecorder('extract_memories'),
                     onWritten: fn (array $paths) => $this->memorySaved('Saved', $paths),
                 );
+            } elseif (!$extractor->running()) {
+                $reason = $this->autoDream?->running() ? 'consolidation running'
+                    : "batch {$this->memoryTurns}/" . MemoryExtractor::BATCH_TURNS;
+                $this->memoryActivity->record('Extraction', 'Skipped', $reason);
             }
         }
 
@@ -5565,6 +5586,7 @@ final class AgentSession
         try {
             $this->scheduleMemoryWork($aborted);
         } catch (Throwable $error) {
+            $this->memoryActivity->record('Scheduling', 'Failed');
             Logger::debug('Memory scheduling failed', ['error' => $error->getMessage()]);
         }
 

@@ -8623,6 +8623,7 @@ final class InteractiveMode
             $last = DreamLock::readLastConsolidatedAt($project ?? $global);
             $running = $this->session->memoryTasks();
             $rows[] = new SettingItem('dream', 'Last consolidation', $last === 0 ? '-' : date('Y-m-d H:i', $last), 'Enter to run /dream now', ['run']);
+            $rows[] = new SettingItem('results', 'Recent results', 'View', 'Latest outcome per background task and status in this session', ['open']);
             $rows[] = new SettingItem('tasks', 'Background tasks', $running === [] ? '-' : implode(', ', $running), 'Enter to cancel memory tasks without stopping the main answer', $running === [] ? [] : ['cancel']);
         }
 
@@ -8645,6 +8646,17 @@ final class InteractiveMode
             if ($id === 'dream') {
                 $this->closePicker();
                 $this->handleDreamCommand();
+
+                return;
+            }
+            if ($id === 'results') {
+                $results = $this->session->memoryResults();
+                $this->showOverlay(new MemoryPreview(
+                    'Memory activity',
+                    $results === [] ? '-' : implode("\n", $results),
+                    fn (): int => $this->tui->terminal->rows(),
+                    $this->closePicker(...),
+                ));
 
                 return;
             }

@@ -157,6 +157,7 @@ final class MemoryRecall
         Closure $recordUsage,
         ?string $home = null,
         ?AbortSignal $signal = null,
+        ?MemoryActivity $activity = null,
     ): array {
         if (trim($query) === '') {
             return [];
@@ -165,12 +166,16 @@ final class MemoryRecall
         $surfaced = self::collectSurfaced($messages, $cwd);
 
         if ($surfaced['totalBytes'] >= self::MAX_SESSION_BYTES) {
+            $activity?->record('Recall', 'Skipped', 'session budget used');
+
             return [];
         }
 
         $candidates = self::scanCandidates($cwd, $surfaced['paths'], $home);
 
         if ($candidates === []) {
+            $activity?->record('Recall', 'Skipped', 'no new topics');
+
             return [];
         }
 
@@ -196,7 +201,12 @@ final class MemoryRecall
 
             $reply = $response->result()->await();
 
-            if ($signal?->aborted() || !$reply instanceof AssistantMessage || $reply->stopReason === StopReason::Error || $reply->stopReason === StopReason::Aborted) {
+            if ($signal?->aborted()) {
+                return [];
+            }
+            if (!$reply instanceof AssistantMessage || $reply->stopReason !== StopReason::Stop) {
+                $activity?->record('Recall', 'Failed', 'selector request');
+
                 return [];
             }
 
@@ -211,8 +221,16 @@ final class MemoryRecall
                 }
             }
 
-            $selectedFilenames = self::parseSelectedFilenames($text);
+            $selectedFilenames = self::selection($text);
+            if ($selectedFilenames === null) {
+                $activity?->record('Recall', 'Failed', 'invalid selector response');
+
+                return [];
+            }
         } catch (Throwable $error) {
+            if (!$signal?->aborted()) {
+                $activity?->record('Recall', 'Failed', 'selector request');
+            }
             Logger::debug('MemoryRecall side query failed', ['error' => $error->getMessage()]);
 
             return [];
@@ -231,6 +249,8 @@ final class MemoryRecall
                 }
             }
         }
+
+        $activity?->record('Recall', 'Succeeded', count($selected) . ' selected');
 
         return $selected;
     }
@@ -300,11 +320,14 @@ final class MemoryRecall
      */
     public static function parseSelectedFilenames(string $raw): array
     {
-        $trimmed = trim($raw);
+        // The public parser treats malformed responses as an empty selection.
+        return self::selection($raw) ?? [];
+    }
 
-        if ($trimmed === '') {
-            return [];
-        }
+    /** @return list<string>|null null distinguishes invalid output from a valid empty selection. */
+    private static function selection(string $raw): ?array
+    {
+        $trimmed = trim($raw);
 
         if (preg_match('/```(?:json)?\s*(\{.*?\})\s*```/s', $trimmed, $match) === 1) {
             $trimmed = $match[1];
@@ -320,7 +343,7 @@ final class MemoryRecall
         $decoded = json_decode($trimmed, true);
 
         if (!is_array($decoded) || !isset($decoded['selected_memories']) || !is_array($decoded['selected_memories'])) {
-            return [];
+            return null;
         }
 
         $result = [];
