@@ -9,6 +9,7 @@ use Pig\Ai\AssistantMessage;
 use Pig\Ai\Model;
 use Pig\Ai\SimpleStreamOptions;
 use Pig\Ai\TranscriptContext;
+use Pig\Ai\SystemMessage;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\Async\Async;
@@ -19,8 +20,7 @@ use Throwable;
  * Turn-end background memory extraction, ported from Claude Code's `extractMemories.ts`.
  *
  * Runs asynchronously after a prompt settles when the main agent did not write to memory itself:
- * - Mutual exclusion: skips and advances cursor if the main agent successfully wrote to
- *   a memory path since the previous cursor.
+ * - Skip only the turns the main agent saved. Retain earlier unsaved turns in the batch.
  * - Coalescing: if an extraction is already running, stashes the latest context snapshot and runs
  *   one trailing pass after the current extraction finishes.
  * - Cache-friendly fork: seeds the subagent with the conversation's existing transcript prefix
@@ -103,6 +103,34 @@ final class MemoryExtractor
         return MemoryWorker::writtenPaths($recent, $cwd, $home) !== [];
     }
 
+    /**
+     * A write covers its user turn, not the whole batch. Drop the complete turn, including
+     * paired calls/results, but preserve system updates and the already processed prefix.
+     *
+     * @param list<mixed> $messages
+     * @return list<mixed>
+     */
+    private function unsavedTurns(array $messages, string $cwd, ?string $home): array
+    {
+        $index = array_search($this->lastCursor, $messages, true);
+        $start = $index === false ? 0 : $index + 1;
+        $kept = array_slice($messages, 0, $start);
+        $end = count($messages);
+        for ($i = $start; $i <= $end; $i++) {
+            if ($i !== $end && !$messages[$i] instanceof UserMessage) {
+                continue;
+            }
+            $turn = array_slice($messages, $start, $i - $start);
+            if (self::hasMemoryWritesSince($turn, null, $cwd, $home)) {
+                $turn = array_filter($turn, static fn ($message) => $message instanceof SystemMessage);
+            }
+            array_push($kept, ...$turn);
+            $start = $i;
+        }
+
+        return $kept;
+    }
+
     /** Start from the live branch, never re-extract a resumed or previously disabled period. */
     public function reset(array $messages): void
     {
@@ -149,13 +177,11 @@ final class MemoryExtractor
             return true;
         }
 
-        $count = self::countVisibleMessagesSince($messages, $this->lastCursor);
+        $params['cursor'] = self::lastVisibleMessage($messages);
+        $params['messages'] = $this->unsavedTurns($messages, $cwd, $home);
+        $count = self::countVisibleMessagesSince($params['messages'], $this->lastCursor);
         if ($count === 0) {
-            return false;
-        }
-
-        if (self::hasMemoryWritesSince($messages, $this->lastCursor, $cwd, $home)) {
-            $this->lastCursor = self::lastVisibleMessage($messages);
+            $this->lastCursor = $params['cursor'];
 
             return false;
         }
@@ -216,7 +242,7 @@ final class MemoryExtractor
             $home,
         );
 
-        $this->lastCursor = self::lastVisibleMessage($params['messages']);
+        $this->lastCursor = $params['cursor'];
         if ($written !== [] && $params['onWritten'] !== null) {
             ($params['onWritten'])($written);
         }

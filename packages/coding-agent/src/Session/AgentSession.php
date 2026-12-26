@@ -1624,11 +1624,8 @@ final class AgentSession
                 $this->toolProgress->clear();
                 if (!$event->message->isError && in_array($event->message->toolName, ['write', 'edit'], true)
                     && MemoryWorker::writtenPaths([$this->lastAssistant(), $event->message], $this->cwd) !== []) {
-                    // Do not let a direct save in an earlier, batched turn suppress later work.
+                    // The extractor filters this turn, not the rest of its unfinished batch.
                     $this->loadout?->invalidateMemoryCache();
-                    $this->memoryExtractor?->reset($this->messages());
-                    $this->memoryTurns = 0;
-                    $this->memoryInput = null;
                 }
             }
         }

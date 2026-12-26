@@ -47,6 +47,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ### Fixed
 
+- Exclude only turns with confirmed direct saves from extraction, so a later write cannot discard earlier preferences in the batch.
 - Count manual `/dream` only after a successful turn so failed or cancelled runs do not postpone automatic consolidation.
 
 ## [2.0.111] - 2026-12-26

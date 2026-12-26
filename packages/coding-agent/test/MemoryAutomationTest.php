@@ -340,6 +340,30 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertFileExists($globalDir . '/user_name.md');
     }
 
+    public function testDirectSaveDoesNotDiscardTheFirstTwoTurnsOfABatch(): void
+    {
+        $calls = [];
+        $stream = static function (Model $model, TranscriptContext $context) use (&$calls): AssistantMessageEventStream {
+            $calls[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+
+            return self::reply(count($calls) === 3
+                ? new ToolCall('direct', 'write', ['path' => MemoryPaths::globalDir() . '/note.md', 'content' => 'done'])
+                : new TextContent('OK'));
+        };
+        MemoryPaths::ensureDir(MemoryPaths::globalDir());
+        $session = $this->memorySession($stream);
+        foreach (['compact layout', 'cross-platform work', 'remember dark mode', 'remember short replies'] as $text) {
+            Async::run(static fn () => $session->prompt($text));
+            Loop::get()->run();
+        }
+        $this->assertCount(7, $calls);
+        $this->assertStringContainsString('compact layout', $calls[4]);
+        $this->assertStringContainsString('cross-platform work', $calls[4]);
+        $this->assertStringNotContainsString('remember dark mode', $calls[4]);
+        $this->assertStringContainsString('most recent ~4 messages', $calls[4]);
+        $this->assertStringContainsString('most recent ~2 messages', $calls[6]);
+    }
+
     public function testAcknowledgementsSkipSideQueriesAndOrdinaryPromptsBatchInThrees(): void
     {
         MemoryPaths::ensureDir(MemoryPaths::globalDir());
@@ -513,6 +537,7 @@ final class MemoryAutomationTest extends ToolTestCase
     private function memorySession(\Closure $stream, ?\Closure $key = null): AgentSession
     {
         $agent = new Agent(new AgentOptions(streamFn: $stream, getApiKey: $key, apiKey: 'k'));
+        $agent->setTools(ToolSet::create($this->workspace, ['write']));
         $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false));
         $session = new AgentSession($agent, $this->workspace, SessionManager::create($this->workspace), Settings::inMemory());
         $session->enableMemoryExtraction();
