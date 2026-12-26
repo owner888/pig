@@ -134,7 +134,7 @@ final class AutoDream
             return false;
         }
 
-        $worker = $this->worker = new MemoryWorker();
+        $worker = $this->worker = new MemoryWorker($lastAt * 1000);
         $this->rollback = static fn () => DreamLock::rollback($lockDir, $priorMtime);
 
         Async::spawn(function () use (

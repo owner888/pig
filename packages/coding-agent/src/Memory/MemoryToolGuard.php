@@ -127,6 +127,9 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
                 $absolute = Paths::resolve($path, $this->cwd);
 
                 if (MemoryPaths::isWithinMemoryDir($absolute, $this->cwd, $this->home)) {
+                    if (in_array(basename($absolute), [MemoryIndex::DELETIONS, '.writer-lock'], true)) {
+                        throw new AgentError('Memory coordination files are not editable.');
+                    }
                     if ($this->excluded !== []) {
                         $this->checkDeletion($absolute, $arguments);
                     }

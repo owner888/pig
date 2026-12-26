@@ -4,12 +4,49 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Memory;
 
+use Pig\Ai\Timestamp;
 use Pig\CodingAgent\Tools\EditDiff;
 use RuntimeException;
 
 /** Edit only the documented one-link-per-line index format, not incidental prose. */
 final class MemoryIndex
 {
+    public const string DELETIONS = '.deleted-topics.json';
+
+    /** One deletion time per path fingerprint. No names, bodies or conversation data. */
+    private static function deletions(string $raw): array
+    {
+        $times = $raw === '' ? [] : json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        if (!is_array($times)) {
+            throw new RuntimeException('Invalid memory deletion record.');
+        }
+        foreach ($times as $key => $time) {
+            if (!is_string($key) || preg_match('/^[0-9a-f]{64}$/D', $key) !== 1 || !is_int($time)) {
+                throw new RuntimeException('Invalid memory deletion record.');
+            }
+        }
+
+        return $times;
+    }
+
+    /** @return array<string, true> Read under the same writer lock as deleteTopic(). */
+    public static function deletedSince(string $cwd, ?string $home, int $since): array
+    {
+        $excluded = [];
+        foreach ([MemoryPaths::globalDir($home), MemoryPaths::projectDir($cwd, $home)] as $dir) {
+            if ($dir === null) {
+                continue;
+            }
+            foreach (self::deletions(self::read($dir . '/' . self::DELETIONS)) as $key => $time) {
+                if ($time >= $since) {
+                    $excluded[$key] = true;
+                }
+            }
+        }
+
+        return $excluded;
+    }
+
     private static function target(string $line): ?string
     {
         if (!preg_match('~^\h*[-*+]\h+\[[^]]*\]\(([^)]+)\)~', $line, $match)) {
@@ -46,6 +83,7 @@ final class MemoryIndex
 
     private static function read(string $path): string
     {
+        clearstatcache(true, $path);
         if (is_link($path)) {
             throw new RuntimeException('Cannot update a linked memory index.');
         }
@@ -123,6 +161,11 @@ final class MemoryIndex
             if (!isset($topics[$name]) || !MemoryPaths::isMemoryTopicFile($topics[$name], $cwd)) {
                 throw new RuntimeException('This memory topic is no longer available.');
             }
+            $record = $dir . '/' . self::DELETIONS;
+            $before = self::read($record);
+            $times = self::deletions($before);
+            $times[MemoryPaths::topicKey($topics[$name])] = Timestamp::nowMs();
+            $after = json_encode($times, JSON_THROW_ON_ERROR);
             $path = MemoryPaths::entrypoint($dir);
             $raw = self::read($path);
             $lines = explode("\n", $raw);
@@ -130,11 +173,17 @@ final class MemoryIndex
             if ($updated !== $raw) {
                 self::replace($path, $raw, $updated);
             }
+            $recorded = false;
             try {
+                self::replace($record, $before, $after);
+                $recorded = true;
                 if (!unlink($topics[$name])) {
                     throw new RuntimeException('Cannot delete the memory topic.');
                 }
             } catch (\Throwable $error) {
+                if ($recorded) {
+                    self::replace($record, $after, $before);
+                }
                 if ($updated !== $raw) {
                     self::replace($path, $updated, $raw);
                 }

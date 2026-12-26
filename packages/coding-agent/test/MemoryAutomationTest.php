@@ -153,6 +153,8 @@ final class MemoryAutomationTest extends ToolTestCase
         $again = Async::run(fn () => MemoryRecall::select('fix integration tests again', $this->workspace, $model, 'k', [$recalled], $stream, $buildOptions, $recordUsage));
         $this->assertSame([], $again);
         $this->assertSame(1, $calls);
+        unlink($topic);
+        $this->assertNull(MemoryRecall::forTranscript($selected, [], $this->workspace), 'deleted while a tool ran');
     }
 
     public function testMemoryPrefetchSkipsABusyBoundaryAndJoinsOnceAfterLaterTools(): void
@@ -483,6 +485,39 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertSame('compact', file_get_contents($dir . '/new.md'));
         $this->assertFileDoesNotExist($dir . '/old.md');
         $this->assertSame("- [New](new.md)\n", file_get_contents($dir . '/MEMORY.md'));
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith([false])]
+    #[\PHPUnit\Framework\Attributes\TestWith([true])]
+    public function testOtherSessionDeletionProtectsAnOlderBatchButNotAFreshOne(bool $project): void
+    {
+        $dir = $project ? MemoryPaths::projectDir($this->workspace) : MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir);
+        $topic = $dir . '/removed.md';
+        file_put_contents($topic, 'original');
+        $writes = 0;
+        $stream = static function ($model, $context) use (&$writes, $topic) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (str_contains($json, 'memory extraction subagent') && ++$writes % 2 === 1) {
+                return self::reply(new ToolCall("write-$writes", 'write', ['path' => $topic, 'content' => 'new note']));
+            }
+
+            return self::reply(new TextContent('OK'));
+        };
+        $older = $this->memorySession($stream);
+        $other = $this->memorySession($stream);
+        Async::run(static fn () => $older->prompt('compact layout'));
+        $other->deleteMemoryTopic($dir, 'removed.md');
+        Async::run(static fn () => $older->prompt('remember earlier preferences'));
+        Loop::get()->run();
+        $this->assertSame(2, $writes);
+        $this->assertFileDoesNotExist($topic);
+
+        // A new, explicit request after the deletion is not part of the stale batch.
+        Async::run(static fn () => Async::delay(0.005));
+        Async::run(static fn () => $other->prompt('remember a new note'));
+        Loop::get()->run();
+        $this->assertSame('new note', file_get_contents($topic));
     }
 
     public function testDirectSaveDoesNotDiscardTheFirstTwoTurnsOfABatch(): void

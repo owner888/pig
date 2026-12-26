@@ -38,7 +38,7 @@ final class MemoryWorker
     private string $stage = 'preparation';
 
     /** @param array<string, true> $excluded */
-    public function __construct(private readonly array $excluded = [])
+    public function __construct(private readonly int $since, private readonly array $excluded = [])
     {
     }
 
@@ -114,12 +114,13 @@ final class MemoryWorker
             $this->acquire($lock);
             // Another process may have changed the manifest while we were waiting.
             $this->stage = 'preparation';
+            $excluded = $this->excluded + MemoryIndex::deletedSince($cwd, $home, $this->since);
             $prompt = $buildPrompt();
-            if ($this->excluded !== []) {
+            if ($excluded !== []) {
                 $prompt .= "\nThe user deleted topics during this batch. Do not restore them or their links from the earlier conversation.";
             }
 
-            $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home, $this->excluded);
+            $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home, $excluded);
             $turns = 0;
             $this->agent = new Agent(new AgentOptions(
                 apiKey: $apiKey,

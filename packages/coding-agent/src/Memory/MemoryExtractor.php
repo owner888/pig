@@ -277,7 +277,11 @@ final class MemoryExtractor
         }
 
         $this->unfinished = true;
-        $worker = $this->worker = new MemoryWorker($this->excluded);
+        // The batch predates the worker: another session may have deleted a topic
+        // between the first eligible message and this dispatch.
+        $visible = self::visibleMessages($params['messages']);
+        $since = $visible[count($visible) - $count]->timestamp;
+        $worker = $this->worker = new MemoryWorker($since, $this->excluded);
         Async::spawn(function () use ($worker, $count, $params): void {
             try {
                 if (!$worker->cancelled()) {

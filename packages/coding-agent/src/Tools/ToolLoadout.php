@@ -14,6 +14,7 @@ use Pig\CodingAgent\Extensions\RegisteredTool;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Extensions\ExtensionGuardedTool;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
+use Pig\CodingAgent\Memory\MemoryStore;
 use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Prompt\ContextFile;
 use Pig\CodingAgent\Prompt\ContextFiles;
@@ -101,7 +102,7 @@ final class ToolLoadout
      */
     private ?Closure $memory = null;
 
-    /** @var array{key: string, value: ?string}|null */
+    /** @var array{key: string, value: ?string, revision: string}|null */
     private ?array $memoryCache = null;
 
     /**
@@ -330,9 +331,13 @@ final class ToolLoadout
     /** Rebuild invalidated indexes at a prompt boundary, not in the middle of a tool loop. */
     public function refreshMemory(): void
     {
-        if ($this->memory === null || $this->memoryCache !== null || !isset($this->sections['memory'])) {
+        if ($this->memory === null || !isset($this->sections['memory'])) {
             return;
         }
+        if ($this->memoryCache !== null && $this->memoryCache['revision'] === MemoryStore::indexRevision($this->cwd)) {
+            return;
+        }
+        $this->invalidateMemoryCache();
 
         // Only the files changed. Do not rebuild tools, extensions or project context here.
         $declared = array_values(array_diff($this->promptOptions['selectedTools'], $this->promptOptions['hiddenTools']));
@@ -430,8 +435,9 @@ final class ToolLoadout
             return $this->memoryCache['value'];
         }
 
+        $revision = MemoryStore::indexRevision($this->cwd);
         $value = ($this->memory)($declaredActive);
-        $this->memoryCache = ['key' => $key, 'value' => $value];
+        $this->memoryCache = ['key' => $key, 'value' => $value, 'revision' => $revision];
 
         return $value;
     }

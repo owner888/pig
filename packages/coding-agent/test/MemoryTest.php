@@ -331,6 +331,18 @@ final class MemoryTest extends ToolTestCase
         $this->assertStringNotContainsString('updated-index-marker', $enabled->session->systemPrompt());
         $loadout->refreshMemory();
         $this->assertStringContainsString('updated-index-marker', $enabled->session->systemPrompt());
+        $global = MemoryPaths::entrypoint(MemoryPaths::globalDir());
+        $project = MemoryPaths::entrypoint(MemoryPaths::projectDir($workspace));
+        $mtime = filemtime($global);
+        file_put_contents($global, 'another-index-marker');
+        touch($global, $mtime);
+        file_put_contents($project, 'project-index-marker');
+        $loadout->refreshMemory();
+        $this->assertStringContainsString('another-index-marker', $enabled->session->systemPrompt());
+        $this->assertStringContainsString('project-index-marker', $enabled->session->systemPrompt());
+        unlink($project);
+        $loadout->refreshMemory();
+        $this->assertStringNotContainsString('project-index-marker', $enabled->session->systemPrompt());
         $enabled->session->goIncognito();
         $this->assertStringNotContainsString('<memory>', $enabled->session->systemPrompt());
         $this->assertStringNotContainsString('updated-index-marker', $enabled->session->systemPrompt());

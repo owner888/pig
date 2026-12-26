@@ -130,6 +130,30 @@ final class MemoryStore
         ];
     }
 
+    /**
+     * Prompt-boundary check only. Stat alone misses same-size edits in the same second;
+     * read at most the visible prefix of each index, never scan the topic directory.
+     */
+    public static function indexRevision(string $cwd): string
+    {
+        $revision = [];
+        foreach ([MemoryPaths::globalDir(), MemoryPaths::projectDir($cwd)] as $dir) {
+            if ($dir === null) {
+                continue;
+            }
+            $path = MemoryPaths::entrypoint($dir);
+            clearstatcache(true, $path);
+            if (is_file($path) && is_readable($path)) {
+                $prefix = file_get_contents($path, length: self::MAX_ENTRYPOINT_BYTES);
+                if ($prefix !== false) {
+                    $revision[] = $path . ':' . filesize($path) . ':' . hash('xxh3', $prefix);
+                }
+            }
+        }
+
+        return implode("\n", $revision);
+    }
+
     /** Read and truncate `$dir/MEMORY.md`, returning null when missing or empty. */
     public static function readEntrypoint(string $dir): ?string
     {

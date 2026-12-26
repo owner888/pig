@@ -274,7 +274,9 @@ final class MemoryRecall
         $remainingBudget = self::MAX_SESSION_BYTES - $surfaced['totalBytes'];
 
         foreach ($selected as $path => $item) {
-            if (isset($surfaced['paths'][$path])) {
+            // A different session can delete a topic after selection but before the tool boundary.
+            clearstatcache(true, $path);
+            if (isset($surfaced['paths'][$path]) || !is_file($path) || is_link($path) || filemtime($path) !== $item['mtime']) {
                 continue;
             }
 
