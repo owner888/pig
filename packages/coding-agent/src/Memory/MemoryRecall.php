@@ -17,6 +17,7 @@ use Pig\Ai\TranscriptContext;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\Ai\Utils\Transcript;
+use Pig\Async\AbortSignal;
 use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Session\CustomMessage;
 use Pig\CodingAgent\Tools\Paths;
@@ -47,9 +48,15 @@ final class MemoryRecall
     /** Cumulative recalled memory bytes per active transcript before throttling. */
     public const int MAX_SESSION_BYTES = 64_000;
 
+    /** Match confirmations only, not a word count: Chinese requests need not contain spaces. */
+    public static function isAcknowledgement(string $query): bool
+    {
+        return preg_match('/^(?:好[的呀啊]?|行|嗯+|收到|谢+谢|多谢|ok(?:ay)?|thanks?|thank you)[\s.!。！]*$/iu', trim($query)) === 1;
+    }
+
     /**
      * Collect already-surfaced memory paths (from prior `relevant_memories` messages and direct
-     * `read` tool calls) and cumulative recalled bytes from the active transcript.
+     * file reads or writes) and cumulative recalled bytes from the active transcript.
      *
      * @param list<mixed> $messages
      * @return array{paths: array<string, true>, totalBytes: int}
@@ -82,7 +89,7 @@ final class MemoryRecall
 
             if ($message instanceof AssistantMessage) {
                 foreach ($message->content as $block) {
-                    if ($block instanceof ToolCall && $block->name === 'read') {
+                    if ($block instanceof ToolCall && in_array($block->name, ['read', 'write', 'edit'], true)) {
                         $raw = $block->arguments['path'] ?? null;
 
                         if (is_string($raw) && $raw !== '') {
@@ -130,15 +137,16 @@ final class MemoryRecall
     }
 
     /**
-     * Select and load relevant topic memories for `$query`. Returns null when no candidate files
+     * Select relevant topic memories for `$query`. Returns an empty array when no candidate files
      * exist, the session byte budget is full, the selector picks nothing, or the side query fails.
      *
      * @param list<mixed> $messages
      * @param Closure(Model, TranscriptContext, SimpleStreamOptions): \Pig\Ai\Utils\AssistantMessageEventStream $stream
      * @param Closure(Model, SimpleStreamOptions): SimpleStreamOptions $buildOptions
      * @param Closure(string, string, Usage): void $recordUsage
+     * @return array<string, array{mtime: int, content: string}> Bounded contents keyed by absolute path.
      */
-    public static function recall(
+    public static function select(
         string $query,
         string $cwd,
         Model $model,
@@ -148,22 +156,22 @@ final class MemoryRecall
         Closure $buildOptions,
         Closure $recordUsage,
         ?string $home = null,
-        ?int $now = null,
-    ): ?CustomMessage {
+        ?AbortSignal $signal = null,
+    ): array {
         if (trim($query) === '') {
-            return null;
+            return [];
         }
 
         $surfaced = self::collectSurfaced($messages, $cwd);
 
         if ($surfaced['totalBytes'] >= self::MAX_SESSION_BYTES) {
-            return null;
+            return [];
         }
 
         $candidates = self::scanCandidates($cwd, $surfaced['paths'], $home);
 
         if ($candidates === []) {
-            return null;
+            return [];
         }
 
         $manifest = MemoryStore::formatManifest($candidates);
@@ -178,7 +186,8 @@ final class MemoryRecall
                 new SystemMessage($systemPrompt),
                 new UserMessage($userPrompt),
             ]));
-            $options = $buildOptions($model, new SimpleStreamOptions(maxTokens: 256, apiKey: $apiKey, maxRetries: 0));
+            $options = $buildOptions($model, new SimpleStreamOptions(maxTokens: 256, signal: $signal, apiKey: $apiKey, maxRetries: 0));
+            $signal?->throwIfAborted();
             $response = $stream($model, $context, $options);
 
             foreach ($response as $ignored) {
@@ -187,8 +196,8 @@ final class MemoryRecall
 
             $reply = $response->result()->await();
 
-            if (!$reply instanceof AssistantMessage || $reply->stopReason === StopReason::Error || $reply->stopReason === StopReason::Aborted) {
-                return null;
+            if ($signal?->aborted() || !$reply instanceof AssistantMessage || $reply->stopReason === StopReason::Error || $reply->stopReason === StopReason::Aborted) {
+                return [];
             }
 
             if ($reply->usage->totalTokens > 0 || $reply->usage->input > 0 || $reply->usage->output > 0) {
@@ -206,49 +215,59 @@ final class MemoryRecall
         } catch (Throwable $error) {
             Logger::debug('MemoryRecall side query failed', ['error' => $error->getMessage()]);
 
+            return [];
+        }
+
+        $byFilename = array_column($candidates, null, 'filename');
+        $selected = [];
+
+        foreach ($selectedFilenames as $filename) {
+            if (isset($byFilename[$filename])) {
+                $item = $byFilename[$filename];
+                $content = self::readBounded($item['path']);
+
+                if ($content !== null) {
+                    $selected[$item['path']] = ['mtime' => $item['mtime'], 'content' => $content];
+                }
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
+     * Check the live transcript again: tools may have read or changed files during prefetch.
+     *
+     * @param array<string, array{mtime: int, content: string}> $selected
+     * @param list<mixed> $messages
+     */
+    public static function forTranscript(array $selected, array $messages, string $cwd, ?int $now = null): ?CustomMessage
+    {
+        if ($selected === []) {
             return null;
         }
 
-        if ($selectedFilenames === []) {
-            return null;
-        }
-
-        $byFilename = [];
-        foreach ($candidates as $candidate) {
-            $byFilename[$candidate['filename']] = $candidate;
-        }
-
+        $surfaced = self::collectSurfaced($messages, $cwd);
         $blocks = [];
         $paths = [];
         $bytes = 0;
         $remainingBudget = self::MAX_SESSION_BYTES - $surfaced['totalBytes'];
 
-        foreach ($selectedFilenames as $filename) {
-            if (!isset($byFilename[$filename]) || count($paths) >= self::MAX_SELECTED) {
+        foreach ($selected as $path => $item) {
+            if (isset($surfaced['paths'][$path])) {
                 continue;
             }
 
-            $item = $byFilename[$filename];
-
-            if (in_array($item['path'], $paths, true)) {
-                continue;
-            }
-
-            $content = self::readBounded($item['path']);
-
-            if ($content === null) {
-                continue;
-            }
-
+            $content = $item['content'];
             $itemBytes = strlen($content);
 
-            if ($bytes > 0 && ($bytes + $itemBytes) > $remainingBudget) {
+            if ($bytes + $itemBytes > $remainingBudget) {
                 break;
             }
 
-            $header = self::memoryHeader($item['path'], $item['mtime'], $now);
+            $header = self::memoryHeader($path, $item['mtime'], $now);
             $blocks[] = "<system-reminder>\n{$header}\n\n{$content}\n</system-reminder>";
-            $paths[] = $item['path'];
+            $paths[] = $path;
             $bytes += $itemBytes;
         }
 

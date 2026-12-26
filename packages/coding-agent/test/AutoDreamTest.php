@@ -342,13 +342,46 @@ final class AutoDreamTest extends ToolTestCase
         $settings = Settings::inMemory(['autoDream' => ['enabled' => true, 'minHours' => 24, 'minSessions' => 5]]);
         $session = new AgentSession($agent, $this->workspace, $store, $settings);
         $session->enableAutoDream();
+        $notices = [];
+        $session->onMemorySaved(static function (string $notice) use (&$notices): void {
+            $notices[] = $notice;
+        });
 
         Async::run(static fn () => $session->prompt('hello'));
         Loop::get()->run();
 
         $this->assertSame(3, $callIndex);
+        $this->assertSame([], $notices, 'an index edit is not another topic');
         $this->assertSame("- [Kept](kept.md) — pruned index\n", file_get_contents($targetFile));
         $this->assertGreaterThan(0, DreamLock::readLastConsolidatedAt($lockDir));
+    }
+
+    public function testCancellationBeforeTheWorkerStartsImmediatelyRestoresTheLock(): void
+    {
+        $dir = JsonlSessionStore::directory($this->workspace);
+        mkdir($dir, 0o755, true);
+        touch($dir . '/previous.jsonl');
+        $dream = new AutoDream();
+        $calls = 0;
+        $started = $dream->maybeRun(
+            $this->workspace,
+            new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false),
+            'k',
+            'current',
+            static function () use (&$calls): void {
+                $calls++;
+            },
+            static fn (Model $m, SimpleStreamOptions $o) => $o,
+            static fn () => null,
+            minSessions: 1,
+        );
+        $this->assertTrue($started);
+        $this->assertTrue($dream->running());
+        $dream->cancel();
+        $this->assertFalse($dream->running());
+        $this->assertSame(0, DreamLock::readLastConsolidatedAt(MemoryPaths::projectDir($this->workspace)));
+        Loop::get()->run();
+        $this->assertSame(0, $calls);
     }
 
     public function testManualDreamPromptOmitsReadOnlyBashConstraintAndStampsLock(): void

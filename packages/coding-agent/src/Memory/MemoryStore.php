@@ -29,6 +29,39 @@ final class MemoryStore
 
     public const int FRONTMATTER_MAX_LINES = 30;
 
+    /** @return array<string, string> Relative name to local path, without loading any bodies. */
+    public static function topicFiles(string $dir): array
+    {
+        if (!is_dir($dir) || !is_readable($dir)) {
+            return [];
+        }
+
+        $root = rtrim(str_replace('\\', '/', $dir), '/');
+        $files = [];
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
+            flags: RecursiveIteratorIterator::CATCH_GET_CHILD,
+        );
+        /** @var SplFileInfo $entry */
+        foreach ($iterator as $entry) {
+            if (!$entry->isFile() || $entry->isLink() || !$entry->isReadable()) {
+                continue;
+            }
+            $name = $entry->getFilename();
+            if (!str_ends_with(strtolower($name), '.md') || $name === self::ENTRYPOINT_NAME) {
+                continue;
+            }
+
+            $path = str_replace('\\', '/', $entry->getPathname());
+            $relative = ltrim(substr($path, strlen($root)), '/');
+            if (preg_match('/[\x00-\x1f\x7f]/', $relative) === 0) {
+                $files[$relative] = $path;
+            }
+        }
+
+        return $files;
+    }
+
     /** @var list<string> */
     public const array TYPES = ['user', 'feedback', 'project', 'reference'];
 
@@ -110,41 +143,13 @@ final class MemoryStore
      */
     public static function scanFiles(string $dir, string $prefix = ''): array
     {
-        if (!is_dir($dir) || !is_readable($dir)) {
-            return [];
-        }
-
-        $root = rtrim(str_replace('\\', '/', $dir), '/');
         $headers = [];
-
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS),
-        );
-
-        /** @var SplFileInfo $entry */
-        foreach ($iterator as $entry) {
-            if (!$entry->isFile()) {
-                continue;
-            }
-
-            $name = $entry->getFilename();
-
-            if (!str_ends_with(strtolower($name), '.md') || $name === self::ENTRYPOINT_NAME) {
-                continue;
-            }
-
-            $fullPath = str_replace('\\', '/', $entry->getPathname());
-
-            if (!is_readable($fullPath)) {
-                continue;
-            }
-
-            $relative = ltrim(substr($fullPath, strlen($root)), '/');
+        foreach (self::topicFiles($dir) as $relative => $fullPath) {
             $filename = $prefix !== '' ? $prefix . '/' . $relative : $relative;
             $head = self::readHeadLines($fullPath, self::FRONTMATTER_MAX_LINES);
             $meta = self::parseHeader($head);
 
-            $mtime = $entry->getMTime();
+            $mtime = filemtime($fullPath);
             $headers[] = [
                 'filename' => $filename,
                 'path' => $fullPath,

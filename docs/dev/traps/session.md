@@ -1014,3 +1014,17 @@ is a replacement handoff, with an explicit length target and no stale history or
 re-readable logs. `Compaction` does not impose a hard completion cap (#9512): a length
 stop can lose the whole summary, including the next steps. `CompactionTest` covers both
 the first checkpoint and an update that receives the previous one.
+
+## A memory writer outlived the session that started it
+
+`/incognito` detached the session file but an extraction already awaiting the provider still
+wrote its result. Disabling new jobs does not stop existing ones. Cancel recall, the active
+writer and any pending extraction at the session boundary. Check abort again at the tool, not
+just at the provider. Roll back the dream timestamp on cancellation, and count successful
+write results, not requests to write. `MemoryAutomationTest` delivers a late write after a
+switch, disable, disposal and private mode; `AutoDreamTest` cancels before the first tick.
+
+A second trap was fetching the key before the time/session gates. An unavailable credential
+made an otherwise successful `prompt()` throw for a dream that was not going to run. Resolve
+it in the worker for a real request. Invalidate changed indexes now, but rebuild only the
+memory section on the next prompt: clearing a cache alone left the old rendered section in use.

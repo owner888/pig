@@ -258,6 +258,7 @@ final class RpcMode
         $this->session->enableMemoryRecall();
         $this->session->enableMemoryExtraction();
         $this->session->enableAutoDream();
+        $this->session->onMemorySaved($this->ui->notify(...));
 
         $this->session->setMode('rpc');
         $this->session->onShutdownRequest(function (): void {

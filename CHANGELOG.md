@@ -43,6 +43,23 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.111] - 2026-12-26
+
+### Added
+
+- Added `/memory` in the terminal to edit global and project memory files, control each automation and cancel background work. Terminal and RPC notifications count confirmed topic saves and improvements, not index changes.
+
+### Changed
+
+- Refreshed the model catalogue to reflect current OpenRouter and Vercel AI Gateway availability, pricing and output limits.
+- Shortened memory guidance while retaining both indexes. Skip recall and extraction for simple acknowledgements and batch ordinary extraction every three eligible prompts; recognized corrections and memory requests bypass the batch.
+
+### Fixed
+
+- Cancel background memory work on private mode, disable, switch or shutdown. Refresh invalidated indexes at the next prompt. Resolve credentials only for actual side requests and keep background failures out of the main turn.
+- Serialize background writers, check tool results before counting writes, and retain the extraction cursor or roll back consolidation on failure or cancellation.
+- Prefetch memories alongside the main request so neither the submitted question nor the answer waits for the selector. Add ready results once after tool calls and cancel unfinished work on Escape or when the prompt ends.
+
 ## [2.0.110] - 2026-12-26
 
 ### New Features

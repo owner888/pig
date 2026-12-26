@@ -1,0 +1,170 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pig\CodingAgent\Memory;
+
+use Closure;
+use Pig\Agent\Agent;
+use Pig\Agent\AgentOptions;
+use Pig\Agent\AgentTool;
+use Pig\Agent\ThinkingLevel;
+use Pig\Ai\AssistantMessage;
+use Pig\Ai\Model;
+use Pig\Ai\SimpleStreamOptions;
+use Pig\Ai\StopReason;
+use Pig\Ai\SystemMessage;
+use Pig\Ai\Tool;
+use Pig\Ai\ToolResultMessage;
+use Pig\Ai\TranscriptContext;
+use Pig\Ai\Utils\AssistantMessageEventStream;
+use Pig\Ai\Utils\Transcript;
+use Pig\CodingAgent\CodingAgent;
+use Pig\CodingAgent\Prompt\SystemPrompt;
+use Pig\CodingAgent\Tools\Paths;
+use Pig\CodingAgent\Tools\ToolSet;
+use RuntimeException;
+
+/** One cancellable, bounded writer shared by background extraction and consolidation. */
+final class MemoryWorker
+{
+    public const array TOOLS = ['read', 'bash', 'edit', 'write'];
+
+    private ?Agent $agent = null;
+    private bool $cancelled = false;
+
+    public function cancel(): void
+    {
+        $this->cancelled = true;
+        $this->agent?->abort();
+    }
+
+    public function cancelled(): bool
+    {
+        return $this->cancelled;
+    }
+
+    /**
+     * @param list<mixed> $messages Parent prefix for extraction, empty for a fresh consolidation.
+     * @return list<string> Distinct paths with confirmed writes.
+     */
+    public function run(
+        string $cwd,
+        Model $model,
+        ?string $apiKey,
+        array $messages,
+        string $prompt,
+        int $maxTurns,
+        Closure $stream,
+        Closure $buildOptions,
+        Closure $recordUsage,
+        ?string $home,
+    ): array {
+        $global = MemoryPaths::globalDir($home);
+        MemoryPaths::ensureDir($global);
+        // Both jobs can edit the global index, even in different projects. Never block the
+        // event loop on another writer: keep the cursor/previous dream time for a later try.
+        $lock = fopen($global . '/.writer-lock', 'c');
+        if ($lock === false) {
+            throw new RuntimeException('Cannot open the memory writer lock');
+        }
+
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                throw new RuntimeException('Another memory writer is active');
+            }
+
+            $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home);
+            $turns = 0;
+            $this->agent = new Agent(new AgentOptions(
+                apiKey: $apiKey,
+                convertToLlm: CodingAgent::toLlm(...),
+                streamFn: function (Model $m, TranscriptContext $context, SimpleStreamOptions $options) use ($stream, $buildOptions, $maxTurns, &$turns): AssistantMessageEventStream {
+                    if ($this->cancelled || ++$turns > $maxTurns) {
+                        throw new RuntimeException('Memory worker cancelled or turn limit reached');
+                    }
+                    $opts = $buildOptions($m, new SimpleStreamOptions(
+                        maxTokens: $options->maxTokens,
+                        apiKey: $options->apiKey,
+                        signal: $options->signal,
+                        maxRetries: 0,
+                    ));
+                    $options->signal?->throwIfAborted();
+
+                    return $stream($m, $context, $opts);
+                },
+            ));
+            $this->agent->setModel($model);
+            $this->agent->setThinkingLevel(ThinkingLevel::Off);
+            $this->agent->setTools($tools);
+
+            if (Transcript::getCurrentSystemMessage($messages) === null) {
+                $memory = MemoryPrompt::build($cwd, self::TOOLS, $home);
+                array_unshift($messages, new SystemMessage(
+                    '',
+                    SystemPrompt::sections($cwd, self::TOOLS, contextFiles: [], memory: $memory),
+                    array_map(static fn (AgentTool $tool): Tool => Transcript::toToolDeclaration($tool->definition()), $tools),
+                    null,
+                    0,
+                ));
+            }
+
+            $this->agent->replaceMessages($messages);
+            $this->agent->prompt($prompt);
+            $output = array_slice($this->agent->state->messages, count($messages));
+            $last = null;
+            foreach ($output as $message) {
+                if (!$message instanceof AssistantMessage) {
+                    continue;
+                }
+                $last = $message;
+                $usage = $message->usage;
+                if ($usage->totalTokens > 0 || $usage->input > 0 || $usage->output > 0) {
+                    $recordUsage($message->provider, $message->responseModel ?? $message->model, $usage);
+                }
+            }
+
+            if ($this->cancelled || $last?->stopReason !== StopReason::Stop) {
+                throw new RuntimeException('Memory worker did not finish successfully');
+            }
+
+            return self::writtenPaths($output, $cwd, $home, requireSuccess: true);
+        } finally {
+            $this->agent = null;
+            fclose($lock);
+        }
+    }
+
+    /**
+     * @param list<mixed> $messages
+     * @return list<string>
+     */
+    public static function writtenPaths(array $messages, string $cwd, ?string $home = null, bool $requireSuccess = false): array
+    {
+        $calls = [];
+        $written = [];
+        foreach ($messages as $message) {
+            if ($message instanceof AssistantMessage) {
+                foreach ($message->toolCalls() as $call) {
+                    if (in_array($call->name, ['write', 'edit'], true)) {
+                        $calls[$call->id] = $call->arguments['path'] ?? '';
+                    }
+                }
+            } elseif ($message instanceof ToolResultMessage && isset($calls[$message->toolCallId])) {
+                $path = $calls[$message->toolCallId];
+                if (!$message->isError && is_string($path) && $path !== '') {
+                    $absolute = Paths::resolve($path, $cwd);
+                    if (MemoryPaths::isWithinMemoryDir($absolute, $cwd, $home)) {
+                        $written[$absolute] = true;
+                    }
+                    unset($calls[$message->toolCallId]);
+                }
+            }
+        }
+        if ($requireSuccess && $calls !== []) {
+            throw new RuntimeException('Memory write failed or did not return a result');
+        }
+
+        return array_keys($written);
+    }
+}

@@ -2371,3 +2371,16 @@ live ID. Headers stay outside the transform and unchanged renders stay cached.
 `ExtensionContextTest::testMarkdownContextUsesActualWidthAndRecomputesWhenStreamingEnds`,
 `SessionManagerTest::testProjectedMessagesKeepExactPersistedIdsAndEntryTimestamps`, and
 `InteractiveModeTest::testMarkdownContextsHavePersistedEntryMetadataOnlyWhenReplayingTheConversation`.
+
+## The editor cleared but the submitted question waited for memory recall
+
+**Cause**: `prepareRun()` awaited the memory selector before the agent could emit the user
+`message_start` event. The editor cleared immediately, but TUI had no message to draw until the
+selector's separate model request came back.
+
+**Rule**: Spawn the selector at the first `prepareRequest`, after the real user message events.
+Only consume an already completed future after tools, via `prepareNextTurnWithContext`, never
+between a tool call and its result. Cancel unused work when the prompt ends. Do not echo a
+provisional copy from the editor: input hooks can change or consume it.
+`InteractiveModeTest::testTheQuestionAndDirectAnswerDoNotWaitForMemoryRecall` holds the selector
+open in both terminal modes. `MemoryAutomationTest` checks late results across tool rounds.

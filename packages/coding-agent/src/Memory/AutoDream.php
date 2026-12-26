@@ -5,29 +5,13 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Memory;
 
 use Closure;
-use Pig\Agent\Agent;
-use Pig\Agent\AgentLoopTurnUpdate;
-use Pig\Agent\AgentOptions;
-use Pig\Agent\AgentTool;
-use Pig\Agent\PrepareNextTurnContext;
-use Pig\Agent\ThinkingLevel;
-use Pig\Ai\AssistantMessage;
 use Pig\Ai\Model;
 use Pig\Ai\SimpleStreamOptions;
-use Pig\Ai\StopReason;
-use Pig\Ai\SystemMessage;
-use Pig\Ai\Tool;
 use Pig\Ai\TranscriptContext;
 use Pig\Ai\Usage;
-use Pig\Ai\UserMessage;
-use Pig\Ai\Utils\Transcript;
-use Pig\Async\AbortSignal;
 use Pig\Async\Async;
-use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Logger;
-use Pig\CodingAgent\Prompt\SystemPrompt;
 use Pig\CodingAgent\Session\JsonlSessionStore;
-use Pig\CodingAgent\Tools\ToolSet;
 use Throwable;
 
 /**
@@ -54,7 +38,23 @@ final class AutoDream
 
     private int $lastSessionScanAt = 0;
 
-    private bool $running = false;
+    private ?MemoryWorker $worker = null;
+    private ?Closure $rollback = null;
+
+    public function running(): bool
+    {
+        return $this->worker !== null;
+    }
+
+    public function cancel(): void
+    {
+        $this->worker?->cancel();
+        $this->worker = null;
+        if ($this->rollback !== null) {
+            ($this->rollback)();
+            $this->rollback = null;
+        }
+    }
 
     /**
      * Evaluate the gates and, when open, spawn the background consolidation agent.
@@ -63,7 +63,7 @@ final class AutoDream
      * @param Closure(Model, TranscriptContext, SimpleStreamOptions): \Pig\Ai\Utils\AssistantMessageEventStream $stream
      * @param Closure(Model, SimpleStreamOptions): SimpleStreamOptions $buildOptions
      * @param Closure(string, string, Usage): void $recordUsage
-     * @param Closure(): void|null $onCompleted
+     * @param Closure(list<string>): void|null $onCompleted
      * @param Closure(): int|null $clock
      */
     public function maybeRun(
@@ -80,7 +80,7 @@ final class AutoDream
         ?Closure $onCompleted = null,
         ?Closure $clock = null,
     ): bool {
-        if ($this->running) {
+        if ($this->running()) {
             return false;
         }
 
@@ -118,9 +118,11 @@ final class AutoDream
             return false;
         }
 
-        $this->running = true;
+        $worker = $this->worker = new MemoryWorker();
+        $this->rollback = static fn () => DreamLock::rollback($lockDir, $priorMtime);
 
         Async::spawn(function () use (
+            $worker,
             $cwd,
             $model,
             $apiKey,
@@ -129,36 +131,42 @@ final class AutoDream
             $recordUsage,
             $globalDir,
             $projectDir,
-            $lockDir,
             $transcriptDir,
             $sessionIds,
-            $priorMtime,
             $home,
             $onCompleted,
         ): void {
+            if ($worker->cancelled()) {
+                return;
+            }
+
             try {
-                $this->runSubagent(
+                $written = $worker->run(
                     $cwd,
                     $model,
                     $apiKey,
+                    [],
+                    MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds),
+                    self::MAX_TURNS,
                     $stream,
                     $buildOptions,
                     $recordUsage,
-                    $globalDir,
-                    $projectDir,
-                    $transcriptDir,
-                    $sessionIds,
                     $home,
                 );
+                $this->rollback = null;
 
                 if ($onCompleted !== null) {
-                    $onCompleted();
+                    $onCompleted($written);
                 }
             } catch (Throwable $error) {
-                DreamLock::rollback($lockDir, $priorMtime);
-                Logger::debug('AutoDream consolidation failed', ['error' => $error->getMessage()]);
+                if ($this->worker === $worker) {
+                    $this->cancel();
+                    Logger::debug('AutoDream consolidation failed', ['error' => $error->getMessage()]);
+                }
             } finally {
-                $this->running = false;
+                if ($this->worker === $worker) {
+                    $this->worker = null;
+                }
             }
         });
 
@@ -181,93 +189,5 @@ final class AutoDream
         DreamLock::recordConsolidation($lockDir);
 
         return MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds, readOnlyBash: false);
-    }
-
-    /**
-     * @param Closure(Model, TranscriptContext, SimpleStreamOptions): \Pig\Ai\Utils\AssistantMessageEventStream $stream
-     * @param Closure(Model, SimpleStreamOptions): SimpleStreamOptions $buildOptions
-     * @param Closure(string, string, Usage): void $recordUsage
-     * @param list<string> $sessionIds
-     */
-    private function runSubagent(
-        string $cwd,
-        Model $model,
-        ?string $apiKey,
-        Closure $stream,
-        Closure $buildOptions,
-        Closure $recordUsage,
-        string $globalDir,
-        ?string $projectDir,
-        string $transcriptDir,
-        array $sessionIds,
-        ?string $home,
-    ): void {
-        $toolNames = ['read', 'bash', 'edit', 'write'];
-        $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, $toolNames), $cwd, $home);
-        $memorySection = MemoryPrompt::build($cwd, $toolNames, $home);
-        $sections = SystemPrompt::sections($cwd, $toolNames, contextFiles: [], memory: $memorySection);
-
-        $turns = 0;
-
-        $agent = null;
-        $agent = new Agent(new AgentOptions(
-            apiKey: $apiKey,
-            convertToLlm: CodingAgent::toLlm(...),
-            streamFn: static function (Model $m, TranscriptContext $context, SimpleStreamOptions $options) use ($stream, $buildOptions, $apiKey): \Pig\Ai\Utils\AssistantMessageEventStream {
-                $opts = $buildOptions($m, new SimpleStreamOptions(
-                    maxTokens: $options->maxTokens,
-                    apiKey: $options->apiKey ?? $apiKey,
-                    signal: $options->signal,
-                    maxRetries: 0,
-                ));
-
-                return $stream($m, $context, $opts);
-            },
-            prepareNextTurnWithContext: static function (PrepareNextTurnContext $turn, ?AbortSignal $signal) use (&$turns, &$agent): ?AgentLoopTurnUpdate {
-                $turns++;
-
-                if ($turns >= self::MAX_TURNS && $agent instanceof Agent) {
-                    $agent->abort();
-                }
-
-                return null;
-            },
-        ));
-
-        $agent->setModel($model);
-        $agent->setThinkingLevel(ThinkingLevel::Off);
-        $agent->setTools($tools);
-        $agent->replaceMessages([new SystemMessage(
-            '',
-            $sections,
-            array_map(static fn (AgentTool $tool): Tool => Transcript::toToolDeclaration($tool->definition()), $tools),
-            null,
-            0,
-        )]);
-
-        $prompt = MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds);
-        $agent->prompt($prompt);
-
-        $failed = false;
-
-        foreach ($agent->state->messages as $message) {
-            if (!$message instanceof AssistantMessage) {
-                continue;
-            }
-
-            if ($message->stopReason === StopReason::Error) {
-                $failed = true;
-
-                continue;
-            }
-
-            if ($message->usage->totalTokens > 0 || $message->usage->input > 0 || $message->usage->output > 0) {
-                $recordUsage($message->provider, $message->responseModel ?? $message->model, $message->usage);
-            }
-        }
-
-        if ($failed) {
-            throw new \RuntimeException('AutoDream model request returned an error');
-        }
     }
 }

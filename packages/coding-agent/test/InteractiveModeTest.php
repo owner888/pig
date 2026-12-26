@@ -3516,6 +3516,93 @@ final class InteractiveModeTest extends TestCase
         $this->assertStringContainsString('Pig v0.0.0', $this->screen());
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['regular'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['fullscreen'])]
+    public function testTheQuestionAndDirectAnswerDoNotWaitForMemoryRecall(string $mode): void
+    {
+        $this->start(['main answer', 'selector response'], tuiMode: $mode);
+        $memory = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($memory);
+        file_put_contents($memory . '/topic.md', "---\nname: topic\ndescription: Test topic\ntype: user\n---\n\nA memory to select.");
+
+        $this->holdTheAgent(letThrough: 1);
+        $this->type('Explain the test topic');
+        $this->settle();
+        $this->terminal->clearWrites();
+        $this->type(self::ENTER);
+        $this->settle();
+
+        $this->assertNotNull($this->held);
+        $this->assertSame('', $this->editorText());
+        $this->assertStringContainsString('Explain the test topic', $this->terminal->output());
+        $this->assertFalse($this->session->isStreaming(), 'a direct answer never waits for the held selector');
+        $this->assertTrue($this->held->result()->isComplete());
+        $this->assertSame(StopReason::Aborted, $this->held->result()->await()->stopReason);
+
+        $screen = $this->mode->screen();
+        $shown = $screen instanceof TuiAltScreen ? implode("\n", array_map(Ansi::strip(...), $screen->getScreenLines())) : $this->screen();
+        $this->assertStringContainsString('main answer', $shown);
+        $this->assertSame(1, substr_count($shown, 'Explain the test topic'));
+    }
+
+    public function testMemoryPickerTogglesIndividualFeaturesAndListsRealTopics(): void
+    {
+        $this->start();
+        $dir = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/test-note.md', 'Example');
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Automatic recall', $this->screen());
+        $this->assertStringContainsString('1 topic', $this->screen());
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->assertFalse($this->settings->memoryAutoRecall());
+        $this->assertTrue($this->settings->memoryEnabled());
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->assertTrue($this->settings->memoryAutoExtract());
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->assertFalse($this->settings->autoDreamEnabled());
+        $this->type(self::DOWN);
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('MEMORY.md', $this->screen());
+        $this->assertStringContainsString('test-note.md', $this->screen());
+        $this->type(self::ESC);
+        $this->type('hello');
+        $this->assertSame('hello', $this->editorText());
+    }
+
+    public function testMemoryPickerNeverDeletesTheRealIndexWhenAnEditorFails(): void
+    {
+        $this->start();
+        $this->settings->setExternalEditor('pig-missing-editor');
+        $dir = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+        $path = $dir . '/MEMORY.md';
+        file_put_contents($path, 'kept');
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        for ($i = 0; $i < 4; $i++) {
+            $this->type(self::DOWN);
+        }
+        $this->type(self::ENTER);
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->assertStringContainsString('Failed to launch external editor: pig-missing-editor', $this->screen());
+        $this->assertSame('kept', file_get_contents($path));
+    }
+
+    public function testMemoryPickerDoesNotExposeFilesInIncognito(): void
+    {
+        $this->start(incognito: true);
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        $this->assertStringContainsString('Persistent memory is unavailable', $this->screen());
+        $this->assertStringNotContainsString('Global memory', $this->screen());
+    }
+
     // ---- the queue ------------------------------------------------------------------------------
 
     public function testTypingWhileTheAgentWorksQueuesRatherThanRefuses(): void

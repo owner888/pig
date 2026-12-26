@@ -180,6 +180,7 @@ final class MemoryTest extends ToolTestCase
         $prompt = MemoryPrompt::build($workspace, ToolSet::CODING);
         $this->assertNotNull($prompt);
 
+        $this->assertLessThan(5000, strlen($prompt), 'short guidance leaves room for the two indexes');
         $this->assertStringContainsString('## Memory scope', $prompt);
         $this->assertStringContainsString('<scope>always global</scope>', $prompt);
         $this->assertStringContainsString('## What NOT to save in memory', $prompt);
@@ -292,6 +293,15 @@ final class MemoryTest extends ToolTestCase
             withContextFiles: false,
         ));
         $this->assertStringContainsString('<memory>', $enabled->session->systemPrompt());
+        file_put_contents(MemoryPaths::entrypoint(MemoryPaths::globalDir()), 'updated-index-marker');
+        $loadout = $enabled->session->loadout();
+        $loadout->invalidateMemoryCache();
+        $this->assertStringNotContainsString('updated-index-marker', $enabled->session->systemPrompt());
+        $loadout->refreshMemory();
+        $this->assertStringContainsString('updated-index-marker', $enabled->session->systemPrompt());
+        $enabled->session->goIncognito();
+        $this->assertStringNotContainsString('<memory>', $enabled->session->systemPrompt());
+        $this->assertStringNotContainsString('updated-index-marker', $enabled->session->systemPrompt());
 
         $disabledSettings = Settings::inMemory(['memory' => ['enabled' => false]]);
         $disabled = Async::run(static fn () => CodingAgent::session(

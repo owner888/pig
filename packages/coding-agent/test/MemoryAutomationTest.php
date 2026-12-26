@@ -16,11 +16,13 @@ use Pig\Ai\StartEvent;
 use Pig\Ai\StopReason;
 use Pig\Ai\TextContent;
 use Pig\Ai\ToolCall;
+use Pig\Ai\ToolResultMessage;
 use Pig\Ai\TranscriptContext;
 use Pig\Ai\Usage;
 use Pig\Ai\UserMessage;
 use Pig\Ai\Utils\AssistantMessageEventStream;
 use Pig\Async\Async;
+use Pig\Async\Deferred;
 use Pig\Async\Loop;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Memory\MemoryExtractor;
@@ -123,8 +125,8 @@ final class MemoryAutomationTest extends ToolTestCase
         };
 
         // 0 topic files → 0 API calls.
-        $empty = Async::run(fn () => MemoryRecall::recall('run tests', $this->workspace, $model, 'k', [], $stream, $buildOptions, $recordUsage));
-        $this->assertNull($empty);
+        $empty = Async::run(fn () => MemoryRecall::select('run tests', $this->workspace, $model, 'k', [], $stream, $buildOptions, $recordUsage));
+        $this->assertSame([], $empty);
         $this->assertSame(0, $calls);
 
         // Seed one stale global topic file.
@@ -134,7 +136,10 @@ final class MemoryAutomationTest extends ToolTestCase
         file_put_contents($topic, "---\nname: db\ndescription: Never mock DB in integration tests\ntype: feedback\n---\n\nAlways hit real DB.");
         touch($topic, time() - 7 * 86_400);
 
-        $recalled = Async::run(fn () => MemoryRecall::recall('fix integration tests', $this->workspace, $model, 'k', [], $stream, $buildOptions, $recordUsage));
+        $selected = Async::run(fn () => MemoryRecall::select('fix integration tests', $this->workspace, $model, 'k', [], $stream, $buildOptions, $recordUsage));
+        $read = new AssistantMessage([new ToolCall('read-topic', 'read', ['path' => $topic])], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), StopReason::ToolUse);
+        $this->assertNull(MemoryRecall::forTranscript($selected, [$read], $this->workspace), 'already read during prefetch');
+        $recalled = MemoryRecall::forTranscript($selected, [], $this->workspace);
         $this->assertInstanceOf(CustomMessage::class, $recalled);
         $this->assertFalse($recalled->display);
         $this->assertSame(MemoryRecall::CUSTOM_TYPE, $recalled->customType);
@@ -145,48 +150,107 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertSame(1, $usageCalls);
 
         // Second turn with the recalled message already in transcript → filtered out → 0 API calls.
-        $again = Async::run(fn () => MemoryRecall::recall('fix integration tests again', $this->workspace, $model, 'k', [$recalled], $stream, $buildOptions, $recordUsage));
-        $this->assertNull($again);
+        $again = Async::run(fn () => MemoryRecall::select('fix integration tests again', $this->workspace, $model, 'k', [$recalled], $stream, $buildOptions, $recordUsage));
+        $this->assertSame([], $again);
         $this->assertSame(1, $calls);
     }
 
-    public function testSessionIntegratesMemoryRecallBeforePrompt(): void
+    public function testMemoryPrefetchSkipsABusyBoundaryAndJoinsOnceAfterLaterTools(): void
     {
         $globalDir = MemoryPaths::globalDir();
         MemoryPaths::ensureDir($globalDir);
-        file_put_contents($globalDir . '/user_go.md', "---\nname: go\ndescription: 10 years Go background\ntype: user\n---\n\nFrame explanations using Go analogues.");
+        file_put_contents($globalDir . '/user_go.md', "---\nname: go\ndescription: Go background\ntype: user\n---\n\nUse Go analogues.");
+        file_put_contents($this->workspace . '/example.txt', 'example');
 
         $requests = [];
-        $call = 0;
-        $stream = function (Model $m, TranscriptContext $ctx, SimpleStreamOptions $o) use (&$requests, &$call): AssistantMessageEventStream {
-            $call++;
-            $requests[] = $ctx;
-            $text = $call === 1
-                ? '{"selected_memories": ["global/user_go.md"]}'
-                : 'Think of it like a goroutine.';
-            $msg = new AssistantMessage([new TextContent($text)], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(15, 5, 0, 0, 20), StopReason::Stop);
-            $s = new AssistantMessageEventStream();
-            Async::spawn(static function () use ($s, $msg): void {
-                $s->push(new StartEvent($msg));
-                $s->push(new DoneEvent(StopReason::Stop, $msg));
-                $s->end();
+        $selectors = 0;
+        $release = new Deferred();
+        $stream = static function (Model $model, TranscriptContext $ctx, SimpleStreamOptions $options) use (&$requests, &$selectors, $release): AssistantMessageEventStream {
+            $stream = new AssistantMessageEventStream();
+
+            if ($options->maxTokens === 256) {
+                $selectors++;
+                Async::spawn(static function () use ($release, $stream): void {
+                    $release->future->await();
+                    $reply = new AssistantMessage([new TextContent('{"selected_memories":["global/user_go.md"]}')], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(15, 5, 0, 0, 20), StopReason::Stop);
+                    $stream->push(new DoneEvent(StopReason::Stop, $reply));
+                });
+
+                return $stream;
+            }
+
+            $requests[] = json_encode($ctx->messages, JSON_THROW_ON_ERROR);
+            $round = count($requests);
+
+            if ($round === 2) {
+                $release->complete();
+            }
+
+            $block = $round <= 3 ? new ToolCall("read-$round", 'read', ['path' => 'example.txt']) : new TextContent('Done.');
+            $reason = $block instanceof ToolCall ? StopReason::ToolUse : StopReason::Stop;
+            $reply = new AssistantMessage([$block], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), $reason);
+            Async::spawn(static function () use ($stream, $reply): void {
+                $stream->push(new StartEvent($reply));
+                $stream->push(new DoneEvent($reply->stopReason, $reply));
             });
 
-            return $s;
+            return $stream;
         };
 
         $agent = new Agent(new AgentOptions(streamFn: $stream, apiKey: 'k', convertToLlm: CodingAgent::toLlm(...)));
-        $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 8_000, false));
+        $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false));
+        $agent->setTools(ToolSet::create($this->workspace, ['read']));
         $store = SessionManager::create($this->workspace);
         $session = new AgentSession($agent, $this->workspace, $store, Settings::inMemory());
         $session->enableMemoryRecall();
 
         Async::run(static fn () => $session->prompt('explain PHP fibers'));
 
-        $this->assertSame(2, $call);
-        // The main request (call 2) includes the recalled memory inside its user-role messages.
-        $encoded = json_encode($requests[1]->messages, JSON_THROW_ON_ERROR);
-        $this->assertStringContainsString('Frame explanations using Go analogues.', $encoded);
+        $this->assertCount(4, $requests);
+        $this->assertStringNotContainsString('Use Go analogues.', $requests[0]);
+        $this->assertStringNotContainsString('Use Go analogues.', $requests[1]);
+        $this->assertSame(1, substr_count($requests[2], 'Use Go analogues.'));
+        $this->assertSame(1, substr_count($requests[3], 'Use Go analogues.'));
+        $this->assertCount(1, array_filter($store->messages(), static fn ($message): bool => $message instanceof CustomMessage && $message->customType === MemoryRecall::CUSTOM_TYPE));
+
+        Async::run(static fn () => $session->prompt('explain another fiber example'));
+        $this->assertSame(1, $selectors, 'the memory in the transcript is not recalled again');
+    }
+
+    public function testAbortCancelsTheSelectorWithoutWaitingForTheMainRequestToClose(): void
+    {
+        $dir = MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/note.md', "---\nname: example\ndescription: Example note\ntype: user\n---\n\nExample.");
+        $started = new Deferred();
+        $main = new AssistantMessageEventStream();
+        $selector = new AssistantMessageEventStream();
+        $stream = static function (Model $model, TranscriptContext $ctx, SimpleStreamOptions $options) use ($started, $main, $selector): AssistantMessageEventStream {
+            if ($options->maxTokens === 256) {
+                $started->complete($options->signal);
+
+                return $selector;
+            }
+
+            return $main;
+        };
+        $agent = new Agent(new AgentOptions(streamFn: $stream, apiKey: 'k'));
+        $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false));
+        $session = new AgentSession($agent, $this->workspace, null, Settings::inMemory());
+        $session->enableMemoryRecall();
+
+        Async::run(function () use ($session, $started, $main, $selector): void {
+            $prompt = Async::spawn(static fn () => $session->prompt('test cancellation'));
+            $signal = $started->future->await();
+            $this->assertFalse($signal->aborted());
+            $session->abort();
+            $this->assertTrue($signal->aborted());
+            $aborted = new AssistantMessage([], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), StopReason::Aborted);
+            $selector->push(new ErrorEvent(StopReason::Aborted, $aborted));
+            $main->push(new ErrorEvent(StopReason::Aborted, $aborted));
+            $prompt->await();
+        });
+        $this->assertFalse($session->isStreaming());
     }
 
     // ---- MemoryExtractor -------------------------------------------------------------------
@@ -209,6 +273,10 @@ final class MemoryAutomationTest extends ToolTestCase
         // Missing cursor (e.g. compacted away) falls back to all visible messages.
         $this->assertSame(4, MemoryExtractor::countVisibleMessagesSince($messages, new UserMessage('gone')));
 
+        $this->assertFalse(MemoryExtractor::hasMemoryWritesSince($messages, null, $this->workspace), 'a call alone is not a write');
+        $failed = new ToolResultMessage('tc1', 'write', [], true);
+        $this->assertFalse(MemoryExtractor::hasMemoryWritesSince([$u1, $a1, $failed], null, $this->workspace));
+        $messages = [$u1, $a1, new ToolResultMessage('tc1', 'write', []), $u2, $a2];
         $this->assertTrue(MemoryExtractor::hasMemoryWritesSince($messages, null, $this->workspace));
         $this->assertFalse(MemoryExtractor::hasMemoryWritesSince($messages, $a1, $this->workspace));
     }
@@ -250,6 +318,10 @@ final class MemoryAutomationTest extends ToolTestCase
         $store = SessionManager::create($this->workspace);
         $session = new AgentSession($agent, $this->workspace, $store, Settings::inMemory());
         $session->enableMemoryExtraction();
+        $notices = [];
+        $session->onMemorySaved(static function (string $notice) use (&$notices): void {
+            $notices[] = $notice;
+        });
 
         // Turn 1: main agent didn't write → background extractor writes feedback_style.md.
         Async::run(static fn () => $session->prompt('stop summarizing diffs'));
@@ -257,6 +329,7 @@ final class MemoryAutomationTest extends ToolTestCase
 
         $this->assertSame(3, $call);
         $this->assertFileExists($targetFile);
+        $this->assertSame(['Saved 1 memory'], $notices);
         $this->assertStringContainsString('Skip trailing summaries.', (string) file_get_contents($targetFile));
 
         // Turn 2: main agent writes memory directly → background extractor skips (only calls 4 & 5).
@@ -265,6 +338,186 @@ final class MemoryAutomationTest extends ToolTestCase
 
         $this->assertSame(5, $call);
         $this->assertFileExists($globalDir . '/user_name.md');
+    }
+
+    public function testAcknowledgementsSkipSideQueriesAndOrdinaryPromptsBatchInThrees(): void
+    {
+        MemoryPaths::ensureDir(MemoryPaths::globalDir());
+        file_put_contents(MemoryPaths::globalDir() . '/note.md', "A fact\n");
+        $calls = [];
+        $keys = 0;
+        $stream = static function (Model $model, TranscriptContext $context, SimpleStreamOptions $options) use (&$calls): AssistantMessageEventStream {
+            $calls[] = $options->maxTokens === 256 ? 'recall'
+                : (str_contains(json_encode($context->messages, JSON_THROW_ON_ERROR), 'memory extraction subagent') ? 'extract' : 'main');
+
+            return self::reply(new TextContent('OK'));
+        };
+        $session = $this->memorySession($stream, static function () use (&$keys): string {
+            $keys++;
+
+            return 'k';
+        });
+        $session->enableAutoDream();
+        $session->enableMemoryRecall();
+        foreach (['好', '谢谢！', 'OK.'] as $question) {
+            Async::run(static fn () => $session->prompt($question));
+            Loop::get()->run();
+        }
+        $this->assertSame(['main', 'main', 'main'], $calls);
+        $this->assertSame(3, $keys, 'a closed dream gate must not resolve credentials');
+
+        foreach (['继续', '提交', '为什么这个功能没有生效'] as $question) {
+            Async::run(static fn () => $session->prompt($question));
+            Loop::get()->run();
+        }
+        $this->assertSame(['main' => 6, 'recall' => 3, 'extract' => 1], array_count_values($calls));
+        Async::run(static fn () => $session->prompt('记住以后用中文'));
+        Loop::get()->run();
+        $this->assertSame(2, array_count_values($calls)['extract']);
+    }
+
+    public function testFailedBackgroundCredentialLookupDoesNotFailTheAnswer(): void
+    {
+        $keys = 0;
+        $session = $this->memorySession(static fn () => self::reply(new TextContent('answer')), static function () use (&$keys): string {
+            if (++$keys > 1) {
+                throw new \RuntimeException('unavailable');
+            }
+
+            return 'k';
+        });
+        $session->enableMemoryRecall();
+        $session->enableAutoDream();
+        Async::run(static fn () => $session->prompt('remember my preference'));
+        Loop::get()->run();
+        $this->assertSame('answer', $session->lastAssistantText());
+        $this->assertSame(2, $keys, 'no candidates, no recall key; no eligible sessions, no dream key');
+        $this->assertSame([], $session->memoryTasks());
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['incognito'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['disabled'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['new'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['dispose'])]
+    public function testACancelledWriterAndItsTrailingRunCannotSaveAfterSwitch(string $action): void
+    {
+        $path = MemoryPaths::globalDir() . '/late.md';
+        $held = new AssistantMessageEventStream();
+        $started = new Deferred();
+        $runs = 0;
+        $stream = static function (Model $model, TranscriptContext $context, SimpleStreamOptions $options) use ($started, $held, &$runs): AssistantMessageEventStream {
+            if (str_contains(json_encode($context->messages, JSON_THROW_ON_ERROR), 'memory extraction subagent')) {
+                $runs++;
+                $started->complete($options->signal);
+
+                return $held;
+            }
+
+            return self::reply(new TextContent('done'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(function () use ($session, $action, $started, $held, $path): void {
+            $session->prompt('remember my first preference');
+            $signal = $started->future->await();
+            $session->prompt('remember my second preference');
+            $this->assertSame(['Extraction'], $session->memoryTasks());
+            if ($action === 'incognito') {
+                $session->goIncognito();
+            } elseif ($action === 'disabled') {
+                $session->settings()->setMemoryEnabled(false);
+                $session->syncMemorySettings();
+            } elseif ($action === 'new') {
+                $session->startNew();
+            } else {
+                $session->dispose();
+            }
+            $this->assertTrue($signal->aborted());
+            // Even a provider ignoring cancellation must not be able to write.
+            $late = new AssistantMessage([new ToolCall('late', 'write', ['path' => $path, 'content' => 'late'])], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), StopReason::ToolUse);
+            $held->push(new DoneEvent(StopReason::ToolUse, $late));
+        });
+        Loop::get()->run();
+        $this->assertSame(1, $runs);
+        $this->assertSame([], $session->memoryTasks());
+        $this->assertFileDoesNotExist($path);
+    }
+
+    public function testOverlappingExtractionsCoalesceAndOnlyProcessNewMessages(): void
+    {
+        $seen = [];
+        $stream = static function (Model $model, TranscriptContext $context) use (&$seen): AssistantMessageEventStream {
+            $seen[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+
+            return self::reply(new TextContent('done'));
+        };
+        $extractor = new MemoryExtractor();
+        $model = new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false);
+        $messages = [];
+        foreach (['one', 'two', 'latest preference'] as $text) {
+            $messages[] = new UserMessage($text);
+            $extractor->maybeRun($this->workspace, $model, 'k', $messages, $stream, static fn ($m, $o) => $o, static fn () => null);
+        }
+        Loop::get()->run();
+        $this->assertCount(2, $seen);
+        $this->assertStringNotContainsString('latest preference', $seen[0]);
+        $this->assertStringContainsString('latest preference', $seen[1]);
+        $this->assertStringContainsString('most recent ~2 messages', $seen[1]);
+        $this->assertFalse($extractor->running());
+    }
+
+    #[\PHPUnit\Framework\Attributes\TestWith(['refused'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['limit'])]
+    public function testFailedWritesAndExhaustedTurnsKeepTheCursorAndDoNotNotify(string $mode): void
+    {
+        $model = new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false);
+        $extractor = new MemoryExtractor();
+        $messages = [new UserMessage('save this')];
+        $calls = 0;
+        $notices = [];
+        $stream = static function () use (&$calls, $mode): AssistantMessageEventStream {
+            $calls++;
+            if ($mode === 'refused' && $calls > 1) {
+                return self::reply(new TextContent('done'));
+            }
+
+            return self::reply(new ToolCall("write-$calls", 'write', ['path' => 'outside.md', 'content' => 'denied']));
+        };
+        $params = [$this->workspace, $model, 'k', $messages, $stream, static fn ($m, $o) => $o, static fn () => null, null,
+            static function (array $written) use (&$notices): void {
+                $notices[] = $written;
+            },
+        ];
+        $this->assertTrue($extractor->maybeRun(...$params));
+        Loop::get()->run();
+        $this->assertSame($mode === 'limit' ? MemoryExtractor::MAX_TURNS : 2, $calls);
+        $this->assertSame([], $notices);
+        $this->assertFileDoesNotExist($this->workspace . '/outside.md');
+        $this->assertTrue($extractor->maybeRun(...$params), 'failed output did not advance the cursor');
+        $extractor->cancel();
+        Loop::get()->run();
+    }
+
+    private function memorySession(\Closure $stream, ?\Closure $key = null): AgentSession
+    {
+        $agent = new Agent(new AgentOptions(streamFn: $stream, getApiKey: $key, apiKey: 'k'));
+        $agent->setModel(new Model('test-model', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false));
+        $session = new AgentSession($agent, $this->workspace, SessionManager::create($this->workspace), Settings::inMemory());
+        $session->enableMemoryExtraction();
+
+        return $session;
+    }
+
+    private static function reply(TextContent|ToolCall $block): AssistantMessageEventStream
+    {
+        $stream = new AssistantMessageEventStream();
+        $reason = $block instanceof ToolCall ? StopReason::ToolUse : StopReason::Stop;
+        $msg = new AssistantMessage([$block], Api::AnthropicMessages, 'anthropic', 'test-model', new Usage(), $reason);
+        Async::spawn(static function () use ($stream, $msg, $reason): void {
+            $stream->push(new StartEvent($msg));
+            $stream->push(new DoneEvent($reason, $msg));
+        });
+
+        return $stream;
     }
 
     public function testExtractorKeepsCursorOnFailureAndRespectsSettings(): void

@@ -103,10 +103,12 @@ use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\UsageRecord;
 use Pig\CodingAgent\Extensions\ToolDefinition;
+use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\MemoryExtractor;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryRecall;
+use Pig\CodingAgent\Memory\MemoryWorker;
 use Pig\CodingAgent\ModelChoice;
 use Pig\CodingAgent\ModelResolver;
 use Pig\CodingAgent\Prompt\ContextFile;
@@ -178,18 +180,20 @@ final class AgentSession
     /** Whether a session names itself (`SessionTitle`): off until a mode with a person in it turns it on. */
     private bool $autoSessionName = false;
 
-    /** Whether background memory consolidation (`AutoDream`) runs when gates pass; off until a mode turns it on. */
-    private bool $autoDreamEnabled = false;
-
     private ?AutoDream $autoDream = null;
+    private ?MemoryExtractor $memoryExtractor = null;
+    private ?Closure $memoryNotice = null;
+    private int $memoryTurns = 0;
+    private ?string $memoryInput = null;
 
-    /** Whether query-time relevant memory recall (`MemoryRecall`) runs before a user prompt; off until a mode turns it on. */
     private bool $memoryRecallEnabled = false;
 
-    /** Whether turn-end background memory extraction (`MemoryExtractor`) runs after a prompt settles; off until a mode turns it on. */
-    private bool $memoryExtractionEnabled = false;
+    private ?string $memoryRecallQuery = null;
 
-    private ?MemoryExtractor $memoryExtractor = null;
+    /** @var Future<array<string, array{mtime: int, content: string}>>|null One selector per user prompt. */
+    private ?Future $memoryPrefetch = null;
+
+    private ?AbortController $memoryPrefetchController = null;
 
     /** @var array<string, true> sessions a name has been asked for, so a failure is not asked again each prompt */
     private array $titleAsked = [];
@@ -488,13 +492,17 @@ final class AgentSession
             $context = $previous?->context ?? $turn->context;
             $update = $this->preparePromptUpdate($context->messages, $this->runSystemPromptOptions);
 
-            if ($update === null) {
+            // Never wait for recall. Append after tool results via the normal message events
+            // so the provider context and the stored transcript get the same update exactly once.
+            $memory = $turn->toolResults !== [] && $signal?->aborted() !== true ? $this->takeReadyMemory() : null;
+
+            if ($update === null && $memory === null) {
                 return $previous;
             }
 
             return new AgentLoopTurnUpdate(
                 $previous?->context,
-                [...($previous?->messages ?? []), $update],
+                [...($previous?->messages ?? []), ...array_filter([$update, $memory])],
                 $previous?->model,
                 $previous?->thinkingLevel,
             );
@@ -528,6 +536,13 @@ final class AgentSession
         // model, so each request routes again. A previous hook on the agent is asked first.
         $previousPrepareRequest = $this->agent->prepareRequest;
         $this->agent->prepareRequest = function (PrepareRequestContext $request, ?AbortSignal $signal) use ($previousPrepareRequest): ?AgentLoopTurnUpdate {
+            // Defer the selector only after the user message has been announced. The main
+            // request gets the first chance to start, even on a provider with limited concurrency.
+            if ($this->memoryRecallQuery !== null) {
+                $this->startMemoryPrefetch($this->memoryRecallQuery);
+                $this->memoryRecallQuery = null;
+            }
+
             $failed = $this->failedResponse;
             $this->failedResponse = null;
             $previous = $previousPrepareRequest !== null
@@ -760,6 +775,8 @@ final class AgentSession
 
         $this->scratch = $directory;
         $this->incognito = true;
+        $this->cancelMemoryTasks();
+        $this->loadout?->useMemory(null);
         // Whatever way this process ends — `/quit`, Ctrl+C, a crash the handler catches — not only
         // through `dispose()`.
         register_shutdown_function($this->removeScratch(...));
@@ -871,6 +888,8 @@ final class AgentSession
         // The entry being warmed belongs to the conversation being left, and so does its Codex
         // connection — upstream disposes the session it replaces.
         $this->cacheWarmer?->cancel();
+        $this->cancelMemoryTasks();
+        $this->loadout?->invalidateMemoryCache();
         $this->closeSessionResources();
         $this->store = $store;
         if ($store !== null) {
@@ -912,6 +931,8 @@ final class AgentSession
     public function restore(array $messages): void
     {
         $this->agent->replaceMessages($messages);
+        $this->memoryExtractor?->reset($messages);
+        $this->memoryTurns = 0;
 
         // Upstream restores the recorded loadout when a session opens — its constructor, which a
         // switched or forked session goes through too — only when the tools came from the defaults,
@@ -1078,6 +1099,10 @@ final class AgentSession
             $this->abortRetry();
             $this->abortCompaction();
             $this->abortBash();
+            $this->cancelMemoryTasks();
+            $this->autoDream = null;
+            $this->memoryExtractor = null;
+            $this->memoryNotice = null;
             $this->agent->abort();
             // Emptied without `clearQueue()`'s `queue_update`: nobody is left to redraw a queue for.
             $this->steering = [];
@@ -1117,13 +1142,12 @@ final class AgentSession
      */
     public function enableAutoDream(): void
     {
-        $this->autoDreamEnabled = true;
         $this->autoDream ??= new AutoDream();
     }
 
     /**
-     * Let the session select and inject relevant topic memories (`MemoryRecall`) before a user
-     * prompt is sent. Terminal and RPC (Web) modes turn it on; `-p` does not.
+     * Prefetch relevant topic memories alongside the main request. Terminal and RPC (Web)
+     * modes turn it on; `-p` does not.
      */
     public function enableMemoryRecall(): void
     {
@@ -1137,119 +1161,217 @@ final class AgentSession
      */
     public function enableMemoryExtraction(): void
     {
-        $this->memoryExtractionEnabled = true;
-        $this->memoryExtractor ??= new MemoryExtractor();
+        if ($this->memoryExtractor === null) {
+            $this->memoryExtractor = new MemoryExtractor();
+            $this->memoryExtractor->reset($this->messages());
+        }
     }
 
-    private function recallRelevantMemories(string $query): ?CustomMessage
+    /** @param Closure(string): void $notice */
+    public function onMemorySaved(Closure $notice): void
+    {
+        $this->memoryNotice = $notice;
+    }
+
+    /** @return list<string> */
+    public function memoryTasks(): array
+    {
+        $tasks = [];
+        if ($this->memoryPrefetch?->isComplete() === false) {
+            $tasks[] = 'Recall';
+        }
+        if ($this->memoryExtractor?->running()) {
+            $tasks[] = 'Extraction';
+        }
+        if ($this->autoDream?->running()) {
+            $tasks[] = 'Consolidation';
+        }
+
+        return $tasks;
+    }
+
+    public function cancelMemoryTasks(): void
+    {
+        $this->cancelMemoryPrefetch();
+        $this->memoryExtractor?->reset($this->messages());
+        $this->memoryTurns = 0;
+        $this->memoryInput = null;
+        $this->autoDream?->cancel();
+    }
+
+    /** Switching one automation off must not stop independent work. */
+    public function syncMemorySettings(string $changed = 'memory'): void
+    {
+        if ($changed === 'memory') {
+            $this->cancelMemoryTasks();
+            $cwd = $this->cwd;
+            $active = $this->settings?->memoryEnabled() && !$this->incognito && !MemoryPaths::isDisabledByEnv()
+                && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
+            $this->loadout?->useMemory(
+                $active ? static fn (array $tools): ?string => \Pig\CodingAgent\Memory\MemoryPrompt::build($cwd, $tools) : null,
+            );
+        } elseif ($changed === 'autoExtract') {
+            $this->memoryExtractor?->reset($this->messages());
+            $this->memoryTurns = 0;
+        } elseif ($changed === 'autoRecall' && !$this->settings?->memoryAutoRecall()) {
+            $this->cancelMemoryPrefetch();
+        } elseif ($changed === 'autoDream' && !$this->settings?->autoDreamEnabled()) {
+            $this->autoDream?->cancel();
+        }
+    }
+
+    /** @param list<string> $paths */
+    private function memorySaved(string $verb, array $paths): void
+    {
+        if ($paths === []) {
+            return;
+        }
+        $this->loadout?->invalidateMemoryCache();
+        $count = count(array_filter($paths, static fn (string $path): bool => basename($path) !== 'MEMORY.md' && str_ends_with(strtolower($path), '.md')));
+        if ($count > 0 && $this->memoryNotice !== null) {
+            ($this->memoryNotice)($verb . ' ' . $count . ($count === 1 ? ' memory' : ' memories'));
+        }
+    }
+
+    private function startMemoryPrefetch(string $query): void
     {
         $model = $this->model();
         $settings = $this->settings;
 
-        if (!$this->memoryRecallEnabled || $model === null || $settings === null || $this->incognito
-            || !$settings->memoryEnabled() || !$settings->memoryAutoRecall()
+        if ($model === null || $settings === null || $this->incognito
+            || !$settings->memoryEnabled() || !$settings->memoryAutoRecall() || $this->runAbortRequested
             || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
-            return null;
+            return;
         }
 
-        $store = $this->store;
-        $inner = $this->innerStream;
-        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
-        $key = $this->keyFor($model);
+        $this->memoryPrefetchController = new AbortController();
+        $signal = $this->memoryPrefetchController->signal;
+        $this->memoryPrefetch = Async::spawn(function () use ($query, $model, $signal): array {
+            try {
+                return $signal->aborted() ? [] : $this->selectMemories($query, $model, $signal);
+            } catch (Throwable $error) {
+                Logger::debug('Memory prefetch failed', ['error' => $error->getMessage()]);
 
-        return MemoryRecall::recall(
+                return [];
+            }
+        });
+    }
+
+    /** @return array<string, array{mtime: int, content: string}> */
+    private function selectMemories(string $query, Model $model, AbortSignal $signal): array
+    {
+        return MemoryRecall::select(
             $query,
             $this->cwd,
             $model,
-            $key,
+            null,
             $this->messages(),
-            $stream,
-            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
-            function (string $provider, string $modelId, Usage $usage) use ($store): void {
-                if ($store === null || $this->store !== $store) {
-                    return;
-                }
-
-                $store->appendUsage('memory_recall', $provider, $modelId, $usage);
-                $this->announceAppendedEntry();
-            },
+            $this->innerStream ?? Stream::simple(...),
+            $this->memoryOptions(...),
+            $this->memoryUsageRecorder('memory_recall'),
+            signal: $signal,
         );
     }
 
-    private function maybeExtractMemories(bool $aborted): void
+    /** Resolve credentials only for a request actually being sent, in its own fiber. */
+    private function memoryOptions(Model $model, SimpleStreamOptions $options): SimpleStreamOptions
     {
-        $store = $this->store;
-        $model = $this->model();
-        $settings = $this->settings;
-
-        if ($aborted || !$this->memoryExtractionEnabled || $this->memoryExtractor === null || $store === null || $model === null
-            || $settings === null || $this->incognito || !$settings->memoryEnabled() || !$settings->memoryAutoExtract()
-            || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
-            return;
-        }
-
-        $inner = $this->innerStream;
-        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
+        $options->signal?->throwIfAborted();
         $key = $this->keyFor($model);
+        $options->signal?->throwIfAborted();
 
-        $this->memoryExtractor->maybeRun(
-            $this->cwd,
-            $model,
-            $key,
-            $this->messages(),
-            $stream,
-            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
-            function (string $provider, string $modelId, Usage $usage) use ($store): void {
-                if ($this->store !== $store) {
-                    return;
-                }
-
-                $store->appendUsage('extract_memories', $provider, $modelId, $usage);
-                $this->announceAppendedEntry();
-            },
-            onWritten: function (): void {
-                $this->loadout?->invalidateMemoryCache();
-            },
-        );
+        return $this->buildRequestOptions($model, new SimpleStreamOptions(
+            maxTokens: $options->maxTokens,
+            signal: $options->signal,
+            apiKey: $key,
+            maxRetries: 0,
+        ));
     }
 
-    private function maybeConsolidateMemory(): void
+    private function memoryUsageRecorder(string $kind): Closure
     {
         $store = $this->store;
+
+        return function (string $provider, string $modelId, Usage $usage) use ($store, $kind): void {
+            if ($store !== null && $this->store === $store) {
+                $store->appendUsage($kind, $provider, $modelId, $usage);
+                $this->announceAppendedEntry();
+            }
+        };
+    }
+
+    private function takeReadyMemory(): ?CustomMessage
+    {
+        if (!$this->memoryPrefetch?->isComplete()) {
+            return null;
+        }
+
+        $selected = $this->memoryPrefetch->await();
+        $this->cancelMemoryPrefetch();
+
+        return MemoryRecall::forTranscript($selected, $this->messages(), $this->cwd);
+    }
+
+    private function cancelMemoryPrefetch(): void
+    {
+        if ($this->memoryPrefetch?->isComplete() === false) {
+            $this->memoryPrefetchController?->abort();
+        }
+
+        $this->memoryRecallQuery = null;
+        $this->memoryPrefetch = null;
+        $this->memoryPrefetchController = null;
+    }
+
+    private function scheduleMemoryWork(bool $aborted): void
+    {
+        $query = $this->memoryInput;
+        $this->memoryInput = null;
         $model = $this->model();
         $settings = $this->settings;
-
-        if (!$this->autoDreamEnabled || $this->autoDream === null || $store === null || $model === null
-            || $settings === null || $this->incognito || !$settings->memoryEnabled() || !$settings->autoDreamEnabled()
-            || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+        if ($aborted || $query === null || $this->store === null || $model === null || $settings === null
+            || $this->incognito || !$settings->memoryEnabled() || MemoryPaths::isDisabledByEnv()
+            || \Pig\CodingAgent\Tools\ToolSet::operations() !== null || $this->lastAssistant()?->stopReason !== StopReason::Stop) {
             return;
         }
 
-        $inner = $this->innerStream;
-        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
-        $key = $this->keyFor($model);
+        $stream = $this->innerStream ?? Stream::simple(...);
+        $extractor = $this->memoryExtractor;
+        if ($extractor !== null && $settings->memoryAutoExtract()) {
+            $this->memoryTurns++;
+            $explicit = MemoryExtractor::isExplicit($query);
+            if ($explicit && $this->autoDream?->running()) {
+                $this->autoDream->cancel();
+            }
+            if (!$this->autoDream?->running() && ($this->memoryTurns >= MemoryExtractor::BATCH_TURNS || $explicit)) {
+                $this->memoryTurns = 0;
+                $extractor->maybeRun(
+                    $this->cwd,
+                    $model,
+                    null,
+                    $this->messages(),
+                    $stream,
+                    $this->memoryOptions(...),
+                    $this->memoryUsageRecorder('extract_memories'),
+                    onWritten: fn (array $paths) => $this->memorySaved('Saved', $paths),
+                );
+            }
+        }
 
-        $this->autoDream->maybeRun(
-            $this->cwd,
-            $model,
-            $key,
-            $store->id,
-            $stream,
-            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
-            function (string $provider, string $modelId, Usage $usage) use ($store): void {
-                if ($this->store !== $store) {
-                    return;
-                }
-
-                $store->appendUsage('auto_dream', $provider, $modelId, $usage);
-                $this->announceAppendedEntry();
-            },
-            minHours: $settings->autoDreamMinHours(),
-            minSessions: $settings->autoDreamMinSessions(),
-            onCompleted: function (): void {
-                $this->loadout?->invalidateMemoryCache();
-            },
-        );
+        if ($this->autoDream !== null && $settings->autoDreamEnabled() && !$extractor?->running()) {
+            $this->autoDream->maybeRun(
+                $this->cwd,
+                $model,
+                null,
+                $this->store->id,
+                $stream,
+                $this->memoryOptions(...),
+                $this->memoryUsageRecorder('auto_dream'),
+                minHours: $settings->autoDreamMinHours(),
+                minSessions: $settings->autoDreamMinSessions(),
+                onCompleted: fn (array $paths) => $this->memorySaved('Improved', $paths),
+            );
+        }
     }
 
     /**
@@ -1274,10 +1396,13 @@ final class AgentSession
 
         $this->titleAsked[$store->id] = true;
         $inner = $this->innerStream;
-        $key = $this->keyFor($model);
 
-        Async::spawn(function () use ($store, $model, $key, $excerpt, $inner): void {
+        Async::spawn(function () use ($store, $model, $excerpt, $inner): void {
             try {
+                if ($this->store !== $store) {
+                    return;
+                }
+                $key = $this->keyFor($model);
                 $context = Transcript::normalizeContext(new Context([new UserMessage(SessionTitle::prompt($excerpt))]));
                 // The session's headers, timeouts and transport, as a turn's request has them.
                 $options = $this->buildRequestOptions($model, new SimpleStreamOptions(maxTokens: 1000, apiKey: $key, maxRetries: 0));
@@ -1441,7 +1566,11 @@ final class AgentSession
         // redrawing the "3 messages waiting" line sees three, not four.
         if ($event instanceof MessageStartEvent && $event->message instanceof UserMessage) {
             $this->overflowRecoveryAttempted = false;
-            $this->dequeue($this->queuedAs[$event->message] ?? self::textOf($event->message));
+            $input = $this->queuedAs[$event->message] ?? self::textOf($event->message);
+            if (isset($this->queuedAs[$event->message]) && !MemoryRecall::isAcknowledgement($input)) {
+                $this->memoryInput = $input;
+            }
+            $this->dequeue($input);
         }
 
         if ($event instanceof MessageEndEvent
@@ -1458,6 +1587,14 @@ final class AgentSession
 
             if ($event->message instanceof ToolResultMessage) {
                 $this->toolProgress->clear();
+                if (!$event->message->isError && in_array($event->message->toolName, ['write', 'edit'], true)
+                    && MemoryWorker::writtenPaths([$this->lastAssistant(), $event->message], $this->cwd) !== []) {
+                    // Do not let a direct save in an earlier, batched turn suppress later work.
+                    $this->loadout?->invalidateMemoryCache();
+                    $this->memoryExtractor?->reset($this->messages());
+                    $this->memoryTurns = 0;
+                    $this->memoryInput = null;
+                }
             }
         }
 
@@ -2912,7 +3049,16 @@ final class AgentSession
             $onStarted();
         }
 
-        $this->runAgentPrompt(fn () => $this->agent->prompt($messages), resetAbort: false);
+        $this->runAgentPrompt(function () use ($messages, $trigger): void {
+            if ($trigger['messageType'] === 'user' && !MemoryRecall::isAcknowledgement($trigger['prompt'])) {
+                $this->memoryInput = $trigger['prompt'];
+                if ($this->memoryRecallEnabled) {
+                    $this->memoryRecallQuery = $trigger['prompt'];
+                }
+            }
+
+            $this->agent->prompt($messages);
+        }, resetAbort: false);
     }
 
     /**
@@ -2937,6 +3083,7 @@ final class AgentSession
 
         // The handlers get the prompt options to change — upstream's `systemPromptOptions` — and
         // what they leave is this run's (`$runSystemPromptOptions`).
+        $this->loadout?->refreshMemory();
         $options = new SystemPromptOptions();
         $handlerMessages = $this->extensionRunner?->emitBeforeAgentStart($trigger, $options, $this->renderSystemPrompt(...)) ?? [];
 
@@ -2958,14 +3105,6 @@ final class AgentSession
         // Each handler's message, stamped now, as upstream builds them.
         foreach ($handlerMessages as $message) {
             $messages[] = new CustomMessage($message->customType, $message->content, $message->display, $message->details);
-        }
-
-        if ($trigger['messageType'] === 'user') {
-            $recalled = $this->recallRelevantMemories($trigger['prompt']);
-
-            if ($recalled !== null) {
-                $messages[] = $recalled;
-            }
         }
 
         // Upstream's `updateMessage`, put in front (`messages.unshift(updateMessage)`): the prompt
@@ -3562,6 +3701,7 @@ final class AgentSession
         // Upstream's escape handler calls `abortCompaction()` itself, beside `abort()`.
         $this->abortRetry();
         $this->abortCompaction();
+        $this->cancelMemoryPrefetch();
         $this->agent->abort();
 
         return $this->idleFuture();
@@ -4451,6 +4591,7 @@ final class AgentSession
             }
 
             $this->failedResponse = null;
+            $this->cancelMemoryPrefetch();
             $this->runSystemPromptOptions = null;
             $this->flushBash();
             $this->flushPendingHookMessages();
@@ -5339,8 +5480,11 @@ final class AgentSession
         }
 
         $this->nameItself();
-        $this->maybeExtractMemories($aborted);
-        $this->maybeConsolidateMemory();
+        try {
+            $this->scheduleMemoryWork($aborted);
+        } catch (Throwable $error) {
+            Logger::debug('Memory scheduling failed', ['error' => $error->getMessage()]);
+        }
 
         $deferred = $this->deferredSettledActions;
         $this->deferredSettledActions = [];

@@ -327,6 +327,23 @@ final class ToolLoadout
         $this->memoryCache = null;
     }
 
+    /** Rebuild invalidated indexes at a prompt boundary, not in the middle of a tool loop. */
+    public function refreshMemory(): void
+    {
+        if ($this->memory === null || $this->memoryCache !== null || !isset($this->sections['memory'])) {
+            return;
+        }
+
+        // Only the files changed. Do not rebuild tools, extensions or project context here.
+        $declared = array_values(array_diff($this->promptOptions['selectedTools'], $this->promptOptions['hiddenTools']));
+        $memory = $this->resolveMemory($declared);
+        if ($memory === null || $memory === '') {
+            unset($this->sections['memory']);
+        } else {
+            $this->sections['memory'] = $memory;
+        }
+    }
+
     private function reapply(): void
     {
         if ($this->registered !== null) {

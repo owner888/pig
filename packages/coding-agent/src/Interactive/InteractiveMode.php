@@ -51,8 +51,9 @@ use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
 use Pig\CodingAgent\Memory\AutoDream;
+use Pig\CodingAgent\Memory\DreamLock;
 use Pig\CodingAgent\Memory\MemoryPaths;
-use Pig\CodingAgent\Memory\MemoryPrompt;
+use Pig\CodingAgent\Memory\MemoryStore;
 use Pig\CodingAgent\ProjectTrust;
 use Pig\CodingAgent\TrustChoice;
 use Pig\CodingAgent\Doctor\Doctor;
@@ -684,6 +685,7 @@ final class InteractiveMode
         $this->session->enableMemoryRecall();
         $this->session->enableMemoryExtraction();
         $this->session->enableAutoDream();
+        $this->session->onMemorySaved($this->ui->notify(...));
         $this->showTitle();
     }
 
@@ -2164,7 +2166,7 @@ final class InteractiveMode
      *
      * @param Closure(string): void $onFailed
      */
-    private function externalEditor(string $text, Closure $onFailed): ?string
+    private function externalEditor(string $text, Closure $onFailed, ?string $memoryFile = null): ?string
     {
         $command = $this->resolveExternalEditorCommand();
 
@@ -2174,9 +2176,9 @@ final class InteractiveMode
             return null;
         }
 
-        $file = sys_get_temp_dir() . '/pig-editor-' . bin2hex(random_bytes(4)) . '.md';
+        $file = $memoryFile ?? sys_get_temp_dir() . '/pig-editor-' . bin2hex(random_bytes(4)) . '.md';
 
-        if (file_put_contents($file, $text) === false) {
+        if ($memoryFile === null && file_put_contents($file, $text) === false) {
             $this->sayError("Could not write {$file}");
 
             return null;
@@ -2209,6 +2211,10 @@ final class InteractiveMode
                 return null;
             }
 
+            if ($memoryFile !== null) {
+                return null; // The editor saved the real file in place.
+            }
+
             $edited = file_get_contents($file);
 
             if ($edited === false) {
@@ -2226,8 +2232,8 @@ final class InteractiveMode
             // that grew a blank line each time it was edited would be a nuisance.
             return preg_replace('/\n$/', '', $edited);
         } finally {
-            // Before the TUI comes back, so a failure to delete is not drawn over.
-            if (is_file($file)) {
+            // Only the prompt draft is temporary; never unlink a memory file.
+            if ($memoryFile === null && is_file($file)) {
                 unlink($file);
             }
 
@@ -2914,6 +2920,7 @@ final class InteractiveMode
         ['reload', 'Reload extensions, skills, commands, tools, and context files'],
         ['tools', 'What the model can call, built-in and loaded'],
         ['system-prompt', 'The system prompt, tools and skills the model is given, in full'],
+        ['memory', 'Manage memory files and background work'],
         ['dream', 'Consolidate and prune persistent memories'],
         ['doctor', 'Inspect system health, PHP runtime, binaries, and auth tokens'],
         ['bug', 'Report a bug to the pig developers (/bug [what went wrong])'],
@@ -3026,6 +3033,7 @@ final class InteractiveMode
             'debug' => $this->writeDebugLog(),
             'tools' => $this->say($this->toolList()),
             'system-prompt' => $this->sayThemed($this->systemPromptReport()),
+            'memory' => $this->showMemory(),
             'dream' => $this->handleDreamCommand(),
             'doctor' => $this->say($this->doctorReport()),
             'bug' => $this->reportBug(trim(substr($text, strlen($name) + 1))),
@@ -8538,8 +8546,7 @@ final class InteractiveMode
             'showTerminalProgress' => $this->settings->setShowTerminalProgress($value === 'true'),
             'tokenSpeed' => $this->useTokenSpeed($value === 'true'),
             'autoSessionName' => $this->settings->setAutoSessionNameEnabled($value === 'true'),
-            'memory' => $this->useMemory($value === 'true'),
-            'autoDream' => $this->settings->setAutoDreamEnabled($value === 'true'),
+            'memory', 'autoRecall', 'autoExtract', 'autoDream' => $this->applyMemorySetting($id, $value === 'true'),
             'fullscreenExitOutput' => $this->settings->setFullscreenExitOutput($value),
             'fullscreenScrollbar' => $this->useFullscreenScrollbar($value),
             'fullscreenCopyOnSelect' => $this->useFullscreenCopyOnSelect($value === 'true'),
@@ -8555,14 +8562,85 @@ final class InteractiveMode
         $this->setupAutocompleteProvider();
     }
 
-    private function useMemory(bool $enabled): void
+    private function applyMemorySetting(string $id, bool $enabled): void
     {
-        $this->settings->setMemoryEnabled($enabled);
-        $cwd = $this->session->cwd();
-        $active = $enabled && !$this->session->isIncognito() && !MemoryPaths::isDisabledByEnv() && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
-        $this->session->loadout()?->useMemory(
-            $active ? static fn (array $tools): ?string => MemoryPrompt::build($cwd, $tools) : null,
-        );
+        match ($id) {
+            'memory' => $this->settings->setMemoryEnabled($enabled),
+            'autoRecall' => $this->settings->setMemoryAutoRecall($enabled),
+            'autoExtract' => $this->settings->setMemoryAutoExtract($enabled),
+            'autoDream' => $this->settings->setAutoDreamEnabled($enabled),
+        };
+        $this->session->syncMemorySettings($id);
+    }
+
+    private function showMemory(string $selected = 'memory'): void
+    {
+        if ($this->session->isIncognito() || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+            $this->sayWarning('Persistent memory is unavailable in this session.');
+
+            return;
+        }
+
+        $enabled = $this->settings->memoryEnabled();
+        $rows = [new SettingItem('memory', 'Memory', $enabled ? 'on' : 'off', values: ['on', 'off'])];
+        $files = [];
+        if ($enabled) {
+            $rows[] = new SettingItem('autoRecall', 'Automatic recall', $this->settings->memoryAutoRecall() ? 'on' : 'off', 'Prefetch relevant topics without waiting for them', ['on', 'off']);
+            $rows[] = new SettingItem('autoExtract', 'Background extraction', $this->settings->memoryAutoExtract() ? 'on' : 'off', 'Save durable preferences missed by the main agent', ['on', 'off']);
+            $rows[] = new SettingItem('autoDream', 'Auto-dream', $this->settings->autoDreamEnabled() ? 'on' : 'off', 'Periodically consolidate saved topics', ['on', 'off']);
+
+            $project = MemoryPaths::projectDir($this->cwd);
+            $global = MemoryPaths::globalDir();
+            foreach (['Global' => $global, 'Project' => $project] as $scope => $dir) {
+                if ($dir === null) {
+                    continue;
+                }
+                $topics = MemoryStore::topicFiles($dir);
+                $files[$scope] = [MemoryStore::ENTRYPOINT_NAME => MemoryPaths::entrypoint($dir), ...$topics];
+                $count = count($topics);
+                $rows[] = new SettingItem($scope, "$scope memory", "$count " . ($count === 1 ? 'topic' : 'topics'), $dir, ['open']);
+            }
+            $last = DreamLock::readLastConsolidatedAt($project ?? $global);
+            $running = $this->session->memoryTasks();
+            $rows[] = new SettingItem('dream', 'Last consolidation', $last === 0 ? '-' : date('Y-m-d H:i', $last), 'Enter to run /dream now', ['run']);
+            $rows[] = new SettingItem('tasks', 'Background tasks', $running === [] ? '-' : implode(', ', $running), 'Enter to cancel memory tasks without stopping the main answer', $running === [] ? [] : ['cancel']);
+        }
+
+        $list = new SettingsList($rows, 8, Themes::getSettingsListTheme());
+        $list->selectItem($selected);
+        $list->setCloseHandler($this->closePicker(...));
+        $list->setChangeHandler(function (string $id, string $value) use ($files): void {
+            if (isset($files[$id])) {
+                $this->showListPicker("$id memory — open in editor", array_keys($files[$id]), function (string $name) use ($files, $id): void {
+                    $path = $files[$id][$name];
+                    Async::spawn(function () use ($path): void {
+                        if (!$this->settings->memoryEnabled() || $this->session->isIncognito() || !MemoryPaths::isWithinMemoryDir($path, $this->cwd)) {
+                            $this->sayWarning('This memory file is no longer available.');
+
+                            return;
+                        }
+                        MemoryPaths::ensureDir(dirname($path));
+                        $this->externalEditor('', $this->sayError(...), $path);
+                        $this->session->loadout()?->invalidateMemoryCache();
+                    });
+                });
+
+                return;
+            }
+            if ($id === 'dream') {
+                $this->closePicker();
+                $this->handleDreamCommand();
+
+                return;
+            }
+            if ($id === 'tasks') {
+                $this->session->cancelMemoryTasks();
+            } else {
+                $this->applyMemorySetting($id, $value === 'on');
+            }
+            $this->showMemory($id);
+        });
+        $this->showOverlay($list);
     }
 
     private function handleDreamCommand(): void
@@ -8581,6 +8659,12 @@ final class InteractiveMode
 
         if (\Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
             $this->sayWarning('Memory consolidation is not available in remote sandboxes.');
+
+            return;
+        }
+
+        if (array_intersect(['Consolidation', 'Extraction'], $this->session->memoryTasks()) !== []) {
+            $this->sayWarning('Memory is being updated. Wait or cancel the task in /memory first.');
 
             return;
         }

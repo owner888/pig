@@ -35,6 +35,7 @@ Extensions, prompt templates, and skills can add commands. The command menu in p
 | `/label [name]` | Name the current point so `/tree` can find it; without a name, clears the label |
 | `/clone` | Duplicate the current session at its current position |
 | `/compact [instructions]` | Compact the current context, optionally with custom instructions |
+| `/memory` | Terminal: turn memory, recall, extraction and auto-dream on or off. Open global or project indexes and topics in your editor, see the last consolidation, run `/dream`, or cancel background memory work without interrupting the answer. Unavailable in private sessions, remote sandboxes or with `PIG_DISABLE_MEMORY=1`. |
 | `/dream` | Consolidate and prune persistent global and project memories |
 | `/import <path>` | Import a JSONL session into this project's session directory (after confirmation) and resume it |
 
