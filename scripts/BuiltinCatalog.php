@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-26T12:44:18Z';
+    public const string GENERATED_AT = '2026-12-26T18:24:13Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1012,7 +1012,6 @@ final class BuiltinCatalog
         'openrouter/morph/reflex' => ['Morph: Reflex', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 65_536, ['text', 'image'], 0.042, 0.0, 0.002, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/nace-ai/drex-max-v2' => ['Nace.AI: Drex Max v2', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 262_144, ['text', 'image'], 0.06, 0.0, 0.06, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/nvidia/nemotron-3.5-decision-8b' => ['NVIDIA: Nemotron 3.5 Decision 8B', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 131_072, ['text'], 0.042, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
-        'openrouter/nvidia/nemotron-3.5-decision-8b:free' => ['NVIDIA: Nemotron 3.5 Decision 8B (free)', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 131_072, ['text'], 0.0, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/openai/gpt-6-luna-decisions' => ['OpenAI: GPT-6 Luna Decisions', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 1_050_000, ['text', 'image'], 0.1, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/parallel/decisions-fast' => ['Parallel: Decisions Fast', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 32_000, ['text'], 0.0, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
         'openrouter/perplexity/guardian-1-decider' => ['Perplexity: Guardian 1 Decider', ClassifierApi::TypesafeSystemOne, 'https://openrouter.ai/api/v1', 262_144, ['text', 'image'], 0.02, 0.0, 0.0, 0.0, 'compat' => ['imageInput' => 'state-image-urls', 'sendImageOptInHeader' => false]],
@@ -1960,7 +1959,7 @@ final class BuiltinCatalog
         'aion-labs/aion-3.5' => ['AionLabs: Aion 3.5', Api::OpenAiCompletions, 262_144, 32_768, true, false, 3.0, 6.0, 0.75, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'aion-labs/aion-3.5-mini' => ['AionLabs: Aion 3.5 Mini', Api::OpenAiCompletions, 262_144, 32_768, true, false, 0.7, 1.4, 0.18, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'amazon/ergo-1.0' => ['Amazon Ergo', Api::OpenAiCompletions, 1_048_568, 131_072, true, false, 1.0, 3.0, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null]],
-        'amazon/ergo-1.0:batch' => ['Amazon Ergo (batch)', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.485, 1.466, 0.015, 0.0, 'thinkingLevelMap' => ['off' => null]],
+        'amazon/ergo-1.0:batch' => ['Amazon Ergo (batch)', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.5, 1.286, 0.015, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'amazon/ergo-1.0:tee' => ['Amazon Ergo (TEE)', Api::OpenAiCompletions, 1_048_576, 131_072, true, false, 0.85, 2.65, 0.028475, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'amazon/nova-2-lite-v1' => ['Amazon: Nova 2 Lite', Api::OpenAiCompletions, 1_000_000, 65_535, true, true, 0.33, 2.75, 0.0, 0.0],
         'amazon/nova-lite-v1' => ['Amazon: Nova Lite 1.0', Api::OpenAiCompletions, 300_000, 5_120, false, true, 0.06, 0.24, 0.0, 0.0],
@@ -2108,7 +2107,7 @@ final class BuiltinCatalog
         'minimax/minimax-m2.5' => ['MiniMax: MiniMax M2.5', Api::OpenAiCompletions, 65_536, 58_982, true, false, 0.3, 1.2, 0.06, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'minimax/minimax-m2.7' => ['MiniMax: MiniMax M2.7', Api::OpenAiCompletions, 196_608, 131_072, true, false, 0.6, 1.8, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null]],
         'minimax/minimax-m3' => ['MiniMax: MiniMax M3', Api::OpenAiCompletions, 524_288, 512_000, true, true, 0.3, 1.2, 0.06, 0.0],
-        'minimax/minimax-m3.1-flash' => ['MiniMax: MiniMax M3.1 Flash', Api::OpenAiCompletions, 1_048_576, 524_288, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
+        'minimax/minimax-m3.1-flash' => ['MiniMax: MiniMax M3.1 Flash', Api::OpenAiCompletions, 1_048_576, 524_288, true, true, 0.075, 0.3, 0.0075, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'minimax/minimax-m3:batch' => ['MiniMax: MiniMax M3 (batch)', Api::OpenAiCompletions, 524_288, 512_000, true, true, 0.224, 0.88, 0.0448, 0.0],
         'minimax/minimax-m4' => ['MiniMax: MiniMax M4', Api::OpenAiCompletions, 1_000_000, 524_288, true, true, 0.8, 3.1, 0.05, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'mistralai/codestral-2508' => ['Mistral: Codestral 2508', Api::OpenAiCompletions, 256_000, 204_800, false, false, 0.3, 0.9, 0.03, 0.0],
@@ -2125,6 +2124,7 @@ final class BuiltinCatalog
         'mistralai/mistral-medium-3-5' => ['Mistral: Mistral Medium 3.5', Api::OpenAiCompletions, 262_144, 209_715, true, true, 1.5, 7.5, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistralai/mistral-medium-3-5:batch' => ['Mistral: Mistral Medium 3.5 (batch)', Api::OpenAiCompletions, 262_144, 209_715, true, true, 0.75, 3.75, 0.0, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistralai/mistral-nemo' => ['Mistral: Mistral Nemo', Api::OpenAiCompletions, 131_072, 16_384, false, false, 0.029, 0.03, 0.0, 0.0],
+        'mistralai/mistral-nemo:tee' => ['Mistral: Mistral Nemo (TEE)', Api::OpenAiCompletions, 131_072, 65_536, false, false, 0.03, 0.03, 0.015, 0.0],
         'mistralai/mistral-small-2603' => ['Mistral: Mistral Small 4', Api::OpenAiCompletions, 262_144, 209_715, true, true, 0.15, 0.6, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistralai/mistral-small-2603:batch' => ['Mistral: Mistral Small 4 (batch)', Api::OpenAiCompletions, 262_144, 209_715, true, true, 0.075, 0.3, 0.0075, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'mistralai/mistral-small-3.1-24b-instruct' => ['Mistral: Mistral Small 3.1 24B', Api::OpenAiCompletions, 128_000, 102_400, false, true, 0.351, 0.555, 0.0, 0.0],
@@ -2136,7 +2136,7 @@ final class BuiltinCatalog
         'moonshotai/kimi-k3' => ['MoonshotAI: Kimi K3', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.192, 15.9, 0.182, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3.1-pro' => ['MoonshotAI: Kimi K3.1 Pro', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.3, 8.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3.1-pro:batch' => ['MoonshotAI: Kimi K3.1 Pro (batch)', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.372, 5.583, 0.1, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'moonshotai/kimi-k3.1-pro:tee' => ['MoonshotAI: Kimi K3.1 Pro (TEE)', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 4.0, 20.0, 0.4, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'moonshotai/kimi-k3.1-pro:tee' => ['MoonshotAI: Kimi K3.1 Pro (TEE)', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 2.0, 10.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3.2-flash' => ['MoonshotAI: Kimi K3.2 Flash', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.3, 1.2, 0.006, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],
         'moonshotai/kimi-k3:batch' => ['MoonshotAI: Kimi K3 (batch)', Api::OpenAiCompletions, 1_048_576, 16_384, true, true, 2.28, 11.4, 0.228, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'moonshotai/kimi-k3:tee' => ['MoonshotAI: Kimi K3 (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.3, 12.0, 0.17411, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
@@ -2260,14 +2260,17 @@ final class BuiltinCatalog
         'qwen/qwen3-235b-a22b-2507' => ['Qwen: Qwen3 235B A22B Instruct 2507', Api::OpenAiCompletions, 262_144, 235_929, false, false, 0.14, 0.8, 0.05, 0.0],
         'qwen/qwen3-30b-a3b' => ['Qwen: Qwen3 30B A3B', Api::OpenAiCompletions, 40_960, 16_384, true, false, 0.12, 0.5, 0.0, 0.0],
         'qwen/qwen3-30b-a3b-instruct-2507' => ['Qwen: Qwen3 30B A3B Instruct 2507', Api::OpenAiCompletions, 262_144, 235_929, false, false, 0.09, 0.3, 0.0, 0.0],
+        'qwen/qwen3-30b-a3b-instruct-2507:tee' => ['Qwen: Qwen3 30B A3B Instruct 2507 (TEE)', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.1, 0.32, 0.05, 0.0],
         'qwen/qwen3-32b' => ['Qwen: Qwen3 32B', Api::OpenAiCompletions, 40_960, 16_384, true, false, 0.08, 0.28, 0.0, 0.0],
         'qwen/qwen3-coder' => ['Qwen: Qwen3 Coder 480B A35B', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.3, 1.0, 0.1, 0.0],
         'qwen/qwen3-coder-30b-a3b-instruct' => ['Qwen: Qwen3 Coder 30B A3B Instruct', Api::OpenAiCompletions, 262_144, 235_929, false, false, 0.15, 0.6, 0.0, 0.0],
         'qwen/qwen3-coder-flash' => ['Qwen: Qwen3 Coder Flash', Api::OpenAiCompletions, 1_000_000, 65_536, false, false, 0.195, 0.975, 0.039, 0.24375, 'tiers' => [[32_000, 0.325, 1.625, 0.065, 0.40625], [128_000, 0.52, 2.6, 0.104, 0.65]]],
         'qwen/qwen3-coder-next' => ['Qwen: Qwen3 Coder Next', Api::OpenAiCompletions, 262_144, 235_929, false, false, 0.12, 0.8, 0.07, 0.0],
+        'qwen/qwen3-coder-next:tee' => ['Qwen: Qwen3 Coder Next (TEE)', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.11, 0.8, 0.0495, 0.0],
         'qwen/qwen3-next-80b-a3b-instruct' => ['Qwen: Qwen3 Next 80B A3B Instruct', Api::OpenAiCompletions, 262_144, 16_384, false, false, 0.09, 1.1, 0.0, 0.0],
         'qwen/qwen3-vl-235b-a22b-instruct' => ['Qwen: Qwen3 VL 235B A22B Instruct', Api::OpenAiCompletions, 262_144, 235_929, false, true, 0.21, 1.9, 0.1, 0.0],
         'qwen/qwen3-vl-30b-a3b-instruct' => ['Qwen: Qwen3 VL 30B A3B Instruct', Api::OpenAiCompletions, 262_144, 16_384, false, true, 0.15, 0.6, 0.0, 0.0],
+        'qwen/qwen3-vl-30b-a3b-instruct:tee' => ['Qwen: Qwen3 VL 30B A3B Instruct (TEE)', Api::OpenAiCompletions, 262_144, 65_536, false, true, 0.17, 0.65, 0.085, 0.0],
         'qwen/qwen3-vl-8b-instruct' => ['Qwen: Qwen3 VL 8B Instruct', Api::OpenAiCompletions, 262_144, 235_929, false, true, 0.25, 0.75, 0.12, 0.0],
         'qwen/qwen3.5-122b-a10b' => ['Qwen: Qwen3.5-122B-A10B', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.26, 2.08, 0.0, 0.0],
         'qwen/qwen3.5-27b' => ['Qwen: Qwen3.5-27B', Api::OpenAiCompletions, 262_144, 81_920, true, true, 0.26, 2.6, 0.0, 0.0],
@@ -2377,7 +2380,7 @@ final class BuiltinCatalog
         '~moonshotai/kimi-latest' => ['MoonshotAI: Kimi Latest', Api::OpenAiCompletions, 1_048_576, 131_072, true, true, 0.192, 15.9, 0.182, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~moonshotai/kimi-latest:tee' => ['MoonshotAI: Kimi Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.3, 12.0, 0.17411, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~moonshotai/kimi-pro-latest' => ['MoonshotAI: Kimi Pro Latest', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.3, 8.0, 0.15, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        '~moonshotai/kimi-pro-latest:tee' => ['MoonshotAI: Kimi Pro Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 4.0, 20.0, 0.4, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        '~moonshotai/kimi-pro-latest:tee' => ['MoonshotAI: Kimi Pro Latest (TEE)', Api::OpenAiCompletions, 1_048_576, 65_535, true, true, 2.0, 10.0, 0.2, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         '~openai/gpt-astra-latest' => ['OpenAI: GPT Astra Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 8.0, 40.0, 0.4, 10.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 16.0, 60.0, 0.8, 20.0]]],
         '~openai/gpt-luna-latest' => ['OpenAI: GPT Luna Latest', Api::OpenAiCompletions, 1_050_000, 128_000, true, true, 0.1, 0.5, 0.01, 0.125, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 0.2, 0.75, 0.02, 0.25]]],
         '~openai/gpt-mini-latest' => ['OpenAI: GPT Mini Latest', Api::OpenAiCompletions, 400_000, 128_000, true, true, 0.75, 4.5, 0.075, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
@@ -2580,7 +2583,6 @@ final class BuiltinCatalog
         'anthropic/claude-opus-4.7-batch' => ['Claude Opus 4.7 (Batch)', 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125],
         'anthropic/claude-opus-4.8' => ['Claude Opus 4.8', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25],
         'anthropic/claude-opus-4.8-batch' => ['Claude Opus 4.8 (Batch)', 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125],
-        'anthropic/claude-opus-4.8-fast' => ['Claude Opus 4.8 (Fast)', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5],
         'anthropic/claude-opus-5' => ['Claude Opus 5', 1_000_000, 128_000, true, true, 5.0, 25.0, 0.5, 6.25],
         'anthropic/claude-opus-5-batch' => ['Claude Opus 5 (Batch)', 1_000_000, 128_000, true, true, 2.5, 12.5, 0.25, 3.125],
         'anthropic/claude-opus-5-fast' => ['Claude Opus 5 (Fast)', 1_000_000, 128_000, true, true, 10.0, 50.0, 1.0, 12.5],

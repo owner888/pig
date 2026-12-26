@@ -200,8 +200,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.485,
-            "output": 1.466,
+            "input": 0.5,
+            "output": 1.286,
             "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
@@ -6223,9 +6223,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.015,
+            "input": 0.075,
+            "output": 0.3,
+            "cacheRead": 0.0075,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6862,6 +6862,32 @@
     },
     {
         "type": "chat",
+        "id": "mistralai/mistral-nemo:tee",
+        "name": "Mistral: Mistral Nemo (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": false,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.03,
+            "output": 0.03,
+            "cacheRead": 0.015,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 131072,
+        "maxTokens": 65536,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "mistralai/mistral-small-2603",
         "name": "Mistral: Mistral Small 4",
         "api": "openai-completions",
@@ -7327,9 +7353,9 @@
             "image"
         ],
         "cost": {
-            "input": 4.0,
-            "output": 20.0,
-            "cacheRead": 0.4,
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -12814,6 +12840,32 @@
     },
     {
         "type": "chat",
+        "id": "qwen/qwen3-30b-a3b-instruct-2507:tee",
+        "name": "Qwen: Qwen3 30B A3B Instruct 2507 (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": false,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.1,
+            "output": 0.32,
+            "cacheRead": 0.05,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144,
+        "maxTokens": 65536,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "qwen/qwen3-32b",
         "name": "Qwen: Qwen3 32B",
         "api": "openai-completions",
@@ -12960,6 +13012,32 @@
     },
     {
         "type": "chat",
+        "id": "qwen/qwen3-coder-next:tee",
+        "name": "Qwen: Qwen3 Coder Next (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": false,
+        "input": [
+            "text"
+        ],
+        "cost": {
+            "input": 0.11,
+            "output": 0.8,
+            "cacheRead": 0.0495,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144,
+        "maxTokens": 65536,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        }
+    },
+    {
+        "type": "chat",
         "id": "qwen/qwen3-next-80b-a3b-instruct",
         "name": "Qwen: Qwen3 Next 80B A3B Instruct",
         "api": "openai-completions",
@@ -13041,6 +13119,43 @@
         },
         "contextWindow": 262144,
         "maxTokens": 16384,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "qwen/qwen3-vl-30b-a3b-instruct:tee",
+        "name": "Qwen: Qwen3 VL 30B A3B Instruct (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": false,
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.17,
+            "output": 0.65,
+            "cacheRead": 0.085,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144,
+        "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -17593,13 +17708,13 @@
             "image"
         ],
         "cost": {
-            "input": 4.0,
-            "output": 20.0,
-            "cacheRead": 0.4,
+            "input": 2.0,
+            "output": 10.0,
+            "cacheRead": 0.2,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "maxTokens": 65535,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -18824,28 +18939,6 @@
         ],
         "cost": {
             "input": 0.042,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 131072,
-        "compat": {
-            "imageInput": "state-image-urls",
-            "sendImageOptInHeader": false
-        }
-    },
-    {
-        "type": "classifier",
-        "id": "nvidia/nemotron-3.5-decision-8b:free",
-        "name": "NVIDIA: Nemotron 3.5 Decision 8B (free)",
-        "api": "typesafe-system-one",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.0,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
