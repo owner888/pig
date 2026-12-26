@@ -38,6 +38,36 @@ final class MemoryIndex
         return $raw;
     }
 
+    /** @return list<string> Diagnostics only. Never follow a path supplied by the index. */
+    public static function issues(string $dir): array
+    {
+        $topics = MemoryStore::topicFiles($dir);
+        $raw = self::read(MemoryPaths::entrypoint($dir));
+        $seen = [];
+        $issues = [];
+        foreach (explode("\n", $raw) as $line => $text) {
+            $name = self::target($text);
+            if ($name === null) {
+                continue;
+            }
+            if (isset($seen[$name])) {
+                $issues[] = 'Duplicate link (line ' . ($line + 1) . '): ' . $name;
+            } elseif (!isset($topics[$name])) {
+                $issues[] = 'Missing topic (line ' . ($line + 1) . '): ' . $name;
+            }
+            $seen[$name] = true;
+        }
+        foreach (array_diff_key($topics, $seen) as $name => $path) {
+            $issues[] = "Unindexed topic: $name";
+        }
+        $limits = MemoryStore::truncateEntrypoint($raw);
+        if ($limits['wasLineTruncated'] || $limits['wasByteTruncated']) {
+            $issues[] = 'Only part of the index fits in the memory prompt.';
+        }
+
+        return $issues;
+    }
+
     /** Replace the whole index only if the snapshot we edited is still current. */
     private static function replace(string $path, string $before, string $after): void
     {

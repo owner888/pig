@@ -3590,6 +3590,19 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('', $this->editorText());
     }
 
+    public function testMemoryIndexCheckIsReadOnlyAndCanRunWithoutExistingTopics(): void
+    {
+        $this->start();
+        $dir = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/MEMORY.md', '- [Old](gone.md)');
+        $this->openMemoryTopic();
+        $this->assertStringContainsString('Missing topic (line 1): gone.md', $this->screen());
+        $this->type('d');
+        $this->assertStringNotContainsString('Delete', $this->screen());
+        $this->assertSame('- [Old](gone.md)', file_get_contents($dir . '/MEMORY.md'));
+    }
+
     public function testMemoryTopicDeletionRequiresConfirmationAndPreservesOtherLinks(): void
     {
         $this->start();

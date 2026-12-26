@@ -110,6 +110,22 @@ final class MemoryTest extends ToolTestCase
         MemoryIndex::deleteTopic($this->cwd, $dir, 'MEMORY.md');
     }
 
+    public function testCheckIndexReportsMissingDuplicateAndUnlinkedTopicsWithoutChangingFiles(): void
+    {
+        $dir = MemoryPaths::globalDir();
+        MemoryPaths::ensureDir($dir);
+        file_put_contents($dir . '/note one.md', 'note');
+        file_put_contents($dir . '/other.md', 'other');
+        $index = "- [First](note%20one.md)\n- [Again](./note one.md)\n- [Gone](gone.md)\n- [External](https://example.invalid/doc.md)\n";
+        file_put_contents($dir . '/MEMORY.md', $index);
+        $this->assertSame([
+            'Duplicate link (line 2): note one.md',
+            'Missing topic (line 3): gone.md',
+            'Unindexed topic: other.md',
+        ], MemoryIndex::issues($dir));
+        $this->assertSame($index, file_get_contents($dir . '/MEMORY.md'));
+    }
+
     public function testEntrypointTruncatesByLinesAndBytesAtNewlineBoundary(): void
     {
         $short = MemoryStore::truncateEntrypoint("- [Role](user_role.md) — senior Go dev\n");

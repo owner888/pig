@@ -8611,8 +8611,13 @@ final class InteractiveMode
         $list->setCloseHandler($this->closePicker(...));
         $list->setChangeHandler(function (string $id, string $value) use ($files): void {
             if (isset($files[$id])) {
-                $this->showListPicker("$id memory — preview", array_keys($files[$id]), function (string $name) use ($files, $id): void {
-                    $this->previewMemory($name, $files[$id][$name], dirname($files[$id][MemoryStore::ENTRYPOINT_NAME]));
+                $this->showListPicker("$id memory — preview", [...array_keys($files[$id]), 'Check index'], function (string $name) use ($files, $id): void {
+                    $index = $files[$id][MemoryStore::ENTRYPOINT_NAME];
+                    if ($name === 'Check index') {
+                        $this->previewMemory($name, $index, dirname($index), check: true);
+                    } else {
+                        $this->previewMemory($name, $files[$id][$name], dirname($index));
+                    }
                 });
 
                 return;
@@ -8641,7 +8646,7 @@ final class InteractiveMode
             && (is_file($path) ? is_readable($path) : basename($path) === MemoryStore::ENTRYPOINT_NAME);
     }
 
-    private function previewMemory(string $name, string $path, string $dir): void
+    private function previewMemory(string $name, string $path, string $dir, bool $check = false): void
     {
         if (!$this->memoryFileAvailable($path)) {
             $this->sayWarning('This memory file is no longer available.');
@@ -8649,7 +8654,18 @@ final class InteractiveMode
             return;
         }
         $limit = MemoryStore::MAX_ENTRYPOINT_BYTES;
-        $body = is_file($path) ? file_get_contents($path, length: $limit + 1) : '';
+        if ($check) {
+            try {
+                $issues = MemoryIndex::issues($dir);
+                $body = $issues === [] ? 'No index issues found.' : implode("\n", $issues);
+            } catch (Throwable $error) {
+                $this->sayError($error->getMessage());
+
+                return;
+            }
+        } else {
+            $body = is_file($path) ? file_get_contents($path, length: $limit + 1) : '';
+        }
         if ($body === false) {
             $this->sayWarning('Cannot read memory file.');
 
@@ -8671,7 +8687,7 @@ final class InteractiveMode
                 $this->externalEditor('', $this->sayError(...), $path);
                 $this->session->loadout()?->invalidateMemoryCache();
             }),
-            $name === MemoryStore::ENTRYPOINT_NAME ? null : function () use ($name, $path, $dir): void {
+            $path === MemoryPaths::entrypoint($dir) ? null : function () use ($name, $path, $dir): void {
                 $this->showListPicker("Delete $name and its index entry?", ['Cancel', 'Delete'], function (string $action) use ($name, $path, $dir): void {
                     if ($action !== 'Delete' || !$this->memoryFileAvailable($path)) {
                         return;
