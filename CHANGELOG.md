@@ -43,7 +43,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.112] - 2026-12-26
 
 ### Added
 
@@ -56,6 +56,7 @@ Every release entry strictly follows upstream pi's format with version date and 
 ### Changed
 
 - Check explicit preferences immediately and checkpoint unfinished batches on clean exit or switch. Resume them on the same saved branch without a shutdown request.
+- Refresh Hugging Face and Vercel AI Gateway pricing and token limits, add the Drex Max v2.5 classifier and remove two unavailable OpenRouter Kimi TEE routes.
 
 ### Fixed
 
