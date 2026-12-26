@@ -43,6 +43,20 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.109] - 2026-12-26
+
+### New Features
+
+- Persistent dual-scope file memory (`global` at `~/.pig/agent/memory/` and `project` at `~/.pig/agent/projects/<slug>/memory/`, shared across linked git worktrees) injected as a cached `<memory>` system prompt section with `MEMORY.md` index caps (200 lines / 25 KB) and stale-memory freshness reminders on `read`.
+
+### Added
+
+- Added the `memory.enabled` setting (default `true`), the *Memory* toggle in `/settings`, and `PIG_DISABLE_MEMORY=1` to disable persistent memory globally or per project (also disabled automatically in `--incognito` sessions and remote sandboxes).
+
+### Changed
+
+- Refresh the built-in model catalogue for current availability, limits, and pricing.
+
 ## [2.0.108] - 2026-12-24
 
 ### Changed

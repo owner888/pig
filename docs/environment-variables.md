@@ -91,6 +91,7 @@ These variables are read by pig itself:
 |----------|-------------|
 | `PIG_CODING_AGENT_DIR` | Override the agent directory; default is `~/.pig/agent`. A leading `~` is expanded; overridden by `--agent-dir` |
 | `PIG_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir`, and overrides the `sessionDir` setting |
+| `PIG_DISABLE_MEMORY` | `1`, `true`, or `yes` disables persistent memory (`memory.enabled`) for this run |
 | `PI_CODING_AGENT_DIR`, `PI_HOME` | Where pi's own directory is (default `~/.pi/agent`), whose `auth.json` and sessions pig shares |
 | `PIG_PACKAGE_DIR` | Override the package directory (where `CHANGELOG.md` is read), useful for Nix/Guix store paths |
 | `PIG_OFFLINE` | `1`, `true`, or `yes` disables startup network activity, including model catalog refreshes and package installs, and refuses `/bug` uploads; `--offline` sets it |

@@ -15,6 +15,8 @@ use Pig\Ai\TextContent;
 use Pig\Ai\Tool;
 use Pig\Async\AbortSignal;
 use Pig\Async\Async;
+use Pig\CodingAgent\Memory\MemoryPaths;
+use Pig\CodingAgent\Memory\MemoryStore;
 use Pig\CodingAgent\Utils\ImageProcess;
 
 /**
@@ -200,6 +202,18 @@ final class ReadTool implements AgentTool, ReplayableTool
         $text = $notice === null
             ? $truncation->content
             : ($truncation->content === '' ? "[{$notice}]" : $truncation->content . "\n\n[{$notice}]");
+
+        if ($this->operations instanceof LocalReadOperations && MemoryPaths::isMemoryTopicFile($absolute, $this->cwd)) {
+            $mtime = filemtime($absolute);
+
+            if ($mtime !== false) {
+                $note = MemoryStore::freshnessNote($mtime);
+
+                if ($note !== '') {
+                    $text = $note . $text;
+                }
+            }
+        }
 
         // `truncation` only when something was actually cut, which is upstream's shape: a read
         // that fitted has no details there either. `notice` is pig's own key, and it is set in

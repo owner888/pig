@@ -1449,6 +1449,20 @@ final class Settings
         $this->set('autoSessionName.enabled', $enabled);
     }
 
+    /**
+     * pig's own: persistent global and project memory (`Memory\MemoryPrompt`), on unless
+     * `memory.enabled` is false.
+     */
+    public function memoryEnabled(): bool
+    {
+        return $this->get('memory.enabled') !== false;
+    }
+
+    public function setMemoryEnabled(bool $enabled): void
+    {
+        $this->set('memory.enabled', $enabled);
+    }
+
     /** Upstream's `getShowTerminalProgress()`: OSC 9;4 progress in the terminal's tab while working. */
     public function showTerminalProgress(): bool
     {

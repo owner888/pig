@@ -93,6 +93,18 @@ final class ToolLoadout
     private ?Closure $resultImages = null;
 
     /**
+     * Persistent memory section builder, asked with the declared active tools and cached per
+     * capability key so mid-session tool refreshes keep the `<memory>` section bit-for-bit stable
+     * for prompt caching. Cleared on `reloaded()` or `useMemory()`.
+     *
+     * @var (Closure(list<string>): ?string)|null
+     */
+    private ?Closure $memory = null;
+
+    /** @var array{key: string, value: ?string}|null */
+    private ?array $memoryCache = null;
+
+    /**
      * Whether the run named a tool — `--tools` (by name or pattern, upstream's `allowedTools`) or
      * the resolved `defaultTools` list (upstream's `initialActiveToolNames`). A named tool is
      * active even when it is registered with `defaultActive: false`. Null: nothing was named.
@@ -232,6 +244,7 @@ final class ToolLoadout
         $this->contextFiles = $contextFiles;
         $this->skills = $skills;
         $this->extensionRunner = $extensionRunner;
+        $this->memoryCache = null;
         $this->apply();
     }
 
@@ -293,6 +306,18 @@ final class ToolLoadout
     public function useResultImages(Closure $normalize): void
     {
         $this->resultImages = $normalize;
+        $this->reapply();
+    }
+
+    /**
+     * Set or clear the persistent memory prompt builder. A loadout already applied is applied again.
+     *
+     * @param (Closure(list<string>): ?string)|null $memory
+     */
+    public function useMemory(?Closure $memory): void
+    {
+        $this->memory = $memory;
+        $this->memoryCache = null;
         $this->reapply();
     }
 
@@ -363,7 +388,29 @@ final class ToolLoadout
             $snippets,
             $guidelines,
             $skillReader,
+            $this->resolveMemory($declaredActive),
         );
+    }
+
+    /**
+     * @param list<string> $declaredActive
+     */
+    private function resolveMemory(array $declaredActive): ?string
+    {
+        if ($this->memory === null) {
+            return null;
+        }
+
+        $key = implode(',', array_values(array_intersect(['read', 'write', 'edit', 'grep', 'bash'], $declaredActive)));
+
+        if ($this->memoryCache !== null && $this->memoryCache['key'] === $key) {
+            return $this->memoryCache['value'];
+        }
+
+        $value = ($this->memory)($declaredActive);
+        $this->memoryCache = ['key' => $key, 'value' => $value];
+
+        return $value;
     }
 
     /**

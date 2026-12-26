@@ -33,6 +33,8 @@ use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Prompt\ContextFile;
 use Pig\CodingAgent\Prompt\ContextFiles;
 use Pig\CodingAgent\Prompt\Skill;
+use Pig\CodingAgent\Memory\MemoryPaths;
+use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\Packages\PackageManager;
 use Pig\CodingAgent\Packages\PathMetadata;
 use Pig\CodingAgent\Packages\ResolvedPaths;
@@ -620,6 +622,9 @@ final class CodingAgent
         $loadout->useNamed($named);
         $loadout->useAllowlist($selection === null ? null : $selection->matches(...));
         $loadout->useToolExposure($settings->toolExposure());
+        if ($settings->memoryEnabled() && !$incognito && !MemoryPaths::isDisabledByEnv() && ToolSet::operations() === null) {
+            $loadout->useMemory(static fn (array $activeTools): ?string => MemoryPrompt::build($cwd, $activeTools));
+        }
         $customTools->onChange(static fn () => $loadout->refresh());
         $loadout->apply();
 

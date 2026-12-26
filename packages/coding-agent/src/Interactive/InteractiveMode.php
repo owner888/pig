@@ -50,6 +50,8 @@ use Pig\CodingAgent\CrashLog;
 use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
+use Pig\CodingAgent\Memory\MemoryPaths;
+use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\ProjectTrust;
 use Pig\CodingAgent\TrustChoice;
 use Pig\CodingAgent\Doctor\Doctor;
@@ -8225,6 +8227,13 @@ final class InteractiveMode
             values: ['true', 'false'],
         );
         $rows[] = new SettingItem(
+            'memory',
+            'Memory',
+            $this->settings->memoryEnabled() ? 'true' : 'false',
+            'Load and save persistent global and project memories across conversations',
+            values: ['true', 'false'],
+        );
+        $rows[] = new SettingItem(
             'showTerminalProgress',
             'Terminal progress',
             $this->settings->showTerminalProgress() ? 'true' : 'false',
@@ -8516,6 +8525,7 @@ final class InteractiveMode
             'showTerminalProgress' => $this->settings->setShowTerminalProgress($value === 'true'),
             'tokenSpeed' => $this->useTokenSpeed($value === 'true'),
             'autoSessionName' => $this->settings->setAutoSessionNameEnabled($value === 'true'),
+            'memory' => $this->useMemory($value === 'true'),
             'fullscreenExitOutput' => $this->settings->setFullscreenExitOutput($value),
             'fullscreenScrollbar' => $this->useFullscreenScrollbar($value),
             'fullscreenCopyOnSelect' => $this->useFullscreenCopyOnSelect($value === 'true'),
@@ -8529,6 +8539,16 @@ final class InteractiveMode
     {
         $this->settings->setEnableSkillCommands($enabled);
         $this->setupAutocompleteProvider();
+    }
+
+    private function useMemory(bool $enabled): void
+    {
+        $this->settings->setMemoryEnabled($enabled);
+        $cwd = $this->session->cwd();
+        $active = $enabled && !$this->session->isIncognito() && !MemoryPaths::isDisabledByEnv() && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
+        $this->session->loadout()?->useMemory(
+            $active ? static fn (array $tools): ?string => MemoryPrompt::build($cwd, $tools) : null,
+        );
     }
 
     /** Upstream's `onEditorPaddingXChange`: saved, and on the editor that is up. */

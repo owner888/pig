@@ -47,10 +47,11 @@ final class SystemPrompt
         array $skills = [],
         array $toolSnippets = [],
         array $toolGuidelines = [],
+        ?string $memory = null,
     ): string {
         return Text::getSystemMessageText(new SystemMessage(
             '',
-            self::sections($cwd, $tools, $custom, $append, $contextFiles, $skills, $toolSnippets, $toolGuidelines),
+            self::sections($cwd, $tools, $custom, $append, $contextFiles, $skills, $toolSnippets, $toolGuidelines, memory: $memory),
         ));
     }
 
@@ -89,6 +90,7 @@ final class SystemPrompt
         array $toolSnippets = [],
         array $toolGuidelines = [],
         ?string $skillReader = 'read',
+        ?string $memory = null,
     ): array {
         $contextFiles ??= ContextFiles::load($cwd);
         $promptSections = [];
@@ -120,6 +122,10 @@ final class SystemPrompt
 
         if ($skillsPrompt !== '') {
             $promptSections['skills'] = $skillsPrompt;
+        }
+
+        if ($memory !== null && $memory !== '') {
+            $promptSections['memory'] = $memory;
         }
 
         // Last, because they are facts rather than instructions and the model should not
