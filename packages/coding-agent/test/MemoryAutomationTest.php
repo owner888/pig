@@ -371,6 +371,43 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertCount(4, $calls, 'do not replay a completed batch');
     }
 
+    public function testBatchCheckpointSurvivesTrailingMetadataButNotNewConversationTurns(): void
+    {
+        $calls = [];
+        $stream = static function ($model, $context) use (&$calls) {
+            $calls[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+
+            return self::reply(new TextContent('OK'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(static fn () => $session->prompt('compact layout'));
+        $path = $session->store()->path;
+        $session->dispose();
+
+        $saved = SessionManager::open($path);
+        $saved->appendCustomEntry('example.extension', ['status' => 'closed']);
+        $saved->appendUsage('cache_warm', 'test', 'm', new Usage(1));
+        $saved->setSessionName('Renamed');
+        $next = $this->memorySession($stream);
+        Async::run(static fn () => $next->switchTo($path));
+        $next->dispose();
+        $this->assertCount(1, SessionManager::open($path)->customEntries('pig.memory-batch'));
+
+        $resumed = $this->memorySession($stream);
+        Async::run(static fn () => $resumed->switchTo($path));
+        Async::run(static fn () => $resumed->prompt('more details'));
+        Loop::get()->run();
+        $this->assertCount(3, $calls);
+        $this->assertStringContainsString('most recent ~4 messages', $calls[2]);
+        $resumed->dispose();
+        SessionManager::open($path)->appendCustomEntry('example.extension', ['status' => 'updated']);
+        $again = $this->memorySession($stream);
+        Async::run(static fn () => $again->switchTo($path));
+        Async::run(static fn () => $again->prompt('another question'));
+        Loop::get()->run();
+        $this->assertCount(4, $calls, 'do not cross the completed turn to reuse an old checkpoint');
+    }
+
     public function testFailedExtractionIsCheckpointedEvenAfterTheWorkerStops(): void
     {
         $attempts = [];

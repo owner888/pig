@@ -1185,6 +1185,31 @@ final class AgentSession
             && !MemoryPaths::isDisabledByEnv() && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
     }
 
+    /**
+     * Only walk the metadata tail of the active branch. A later message or context edit
+     * changes the suffix to which the count refers; never replay an older checkpoint.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function memoryBatchCheckpoint(): ?array
+    {
+        $id = $this->store->leaf();
+        while ($id !== null && ($entry = $this->store->entry($id)) !== null) {
+            $message = $entry['message'];
+            if ($message instanceof ContextEdit || SessionManager::isSaid($message)) {
+                break;
+            }
+            if ($message instanceof CustomEntry && $message->customType === self::MEMORY_BATCH
+                && ($message->data['session'] ?? null) === $this->store->id
+                && is_int($message->data['count'] ?? null) && $message->data['count'] > 0) {
+                return $message->data;
+            }
+            $id = $entry['parent'];
+        }
+
+        return null;
+    }
+
     /** Never run a model at shutdown or copy conversation text to a second file. */
     private function saveMemoryBatch(): void
     {
@@ -1201,9 +1226,7 @@ final class AgentSession
             if ($this->memoryExtractor->excludedTopics() !== []) {
                 $batch['excluded'] = $this->memoryExtractor->excludedTopics();
             }
-            $leaf = $this->store->leaf();
-            $last = $leaf === null ? null : $this->store->entry($leaf)['message'];
-            if (!$last instanceof CustomEntry || $last->customType !== self::MEMORY_BATCH || $last->data !== $batch) {
+            if ($this->memoryBatchCheckpoint() !== $batch) {
                 $this->store->appendCustomEntry(self::MEMORY_BATCH, $batch);
             }
         } catch (Throwable $error) {
@@ -1216,13 +1239,11 @@ final class AgentSession
     {
         $this->memoryExtractor?->reset($messages);
         $this->memoryTurns = 0;
-        if (!$this->canResumeMemoryBatch() || ($leaf = $this->store->leaf()) === null) {
+        if (!$this->canResumeMemoryBatch()) {
             return;
         }
-        $entry = $this->store->entry($leaf)['message'];
-        if ($entry instanceof CustomEntry && $entry->customType === self::MEMORY_BATCH
-            && ($entry->data['session'] ?? null) === $this->store->id && is_int($entry->data['count'] ?? null)
-            && $this->memoryExtractor->resumeBatch($messages, $entry->data['count'], $entry->data['excluded'] ?? [])) {
+        $batch = $this->memoryBatchCheckpoint();
+        if ($batch !== null && $this->memoryExtractor->resumeBatch($messages, $batch['count'], $batch['excluded'] ?? [])) {
             // Run on the next eligible prompt, never merely because a file was opened.
             $this->memoryTurns = MemoryExtractor::BATCH_TURNS - 1;
         }
