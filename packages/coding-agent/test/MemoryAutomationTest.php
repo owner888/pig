@@ -373,6 +373,58 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertCount(4, $calls, 'do not replay a completed batch');
     }
 
+    #[\PHPUnit\Framework\Attributes\TestWith(['cancel'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['memory'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['autoExtract'])]
+    #[\PHPUnit\Framework\Attributes\TestWith(['autoRecall'])]
+    public function testOnlyExplicitBatchCancellationOrDisableInvalidatesTheSavedCheckpoint(string $action): void
+    {
+        $requests = [];
+        $stream = static function ($model, $context) use (&$requests) {
+            $json = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            if (str_contains($json, 'memory extraction subagent')) {
+                $requests[] = $json;
+            }
+
+            return self::reply(new TextContent('OK'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(static fn () => $session->prompt('pending question'));
+        $path = $session->store()->path;
+        $session->dispose();
+
+        $next = $this->memorySession($stream);
+        Async::run(static fn () => $next->switchTo($path));
+        $next->store()->appendCustomEntry('extension', ['before' => true]);
+        if ($action === 'cancel') {
+            $next->cancelMemoryTasks();
+            $next->cancelMemoryTasks();
+        } else {
+            foreach ([false, true] as $enabled) {
+                match ($action) {
+                    'memory' => $next->settings()->setMemoryEnabled($enabled),
+                    'autoExtract' => $next->settings()->setMemoryAutoExtract($enabled),
+                    'autoRecall' => $next->settings()->setMemoryAutoRecall($enabled),
+                };
+                $next->syncMemorySettings($action);
+            }
+        }
+        $next->store()->appendCustomEntry('extension', ['after' => true]);
+        $next->dispose();
+        $restored = $this->memorySession($stream);
+        Async::run(static fn () => $restored->switchTo($path));
+        Async::run(static fn () => $restored->prompt('a new question'));
+        Loop::get()->run();
+        $this->assertCount($action === 'autoRecall' ? 1 : 0, $requests);
+        $this->assertCount($action === 'autoRecall' ? 1 : 2, $restored->store()->customEntries('pig.memory-batch'));
+        if ($action !== 'autoRecall') {
+            Async::run(static fn () => $restored->prompt('remember the new detail'));
+            Loop::get()->run();
+            $this->assertCount(1, $requests);
+            $this->assertStringNotContainsString('pending question', $requests[0]);
+        }
+    }
+
     public function testBatchCheckpointSurvivesTrailingMetadataButNotNewConversationTurns(): void
     {
         $calls = [];

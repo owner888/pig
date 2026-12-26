@@ -1055,3 +1055,20 @@ Manual `/dream` travels as a user message. Counting it as user evidence sent the
 instructions and their answer to extraction. `MemoryExtractor::withoutDreams()` projects out
 the exchange for both checkpoint arithmetic and the worker, without changing chat history.
 `MemoryAutomationTest` covers these interactions, including after reopening the saved file.
+
+## An old batch survived deletion, disable or cancellation
+
+A session-local exclusion did not reach another process. `MemoryIndex` records a deletion
+time per path fingerprint under the writer lock. Check these records once the worker owns
+that same lock, against the age of the batch, not the time the worker acquired the lock.
+`ToolLoadout` checks bounded index revisions at the next prompt, not between tool calls.
+
+A cursor in prose was not a privacy boundary: the worker still received the disabled period
+in its prefix. `MemoryExtractor::pendingMessages()` slices before sending and fails closed
+on a missing cursor. Give the worker its own system message. Inspect the actual requests in
+`MemoryAutomationTest`, not just the number in the extraction instruction.
+
+Stopping the worker on shutdown and explicitly cancelling a saved batch used to be the same
+operation. Only the latter must supersede the old checkpoint. A zero count ends the metadata
+walk on this branch. `AgentSession::stopMemoryTasks()` is for lifecycle cleanup; the public
+`cancelMemoryTasks()` also discards the checkpoint.

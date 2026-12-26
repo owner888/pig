@@ -3591,6 +3591,24 @@ final class InteractiveModeTest extends TestCase
         $this->assertSame('hello', $this->editorText());
     }
 
+    public function testMemoryPanelCanCancelABatchBetweenRequests(): void
+    {
+        $this->start(answers: ['done'], store: true);
+        $this->settings->setMemoryAutoExtract(true);
+        $this->type('ordinary question');
+        $this->type(self::ENTER);
+        $this->settle();
+        $this->type('/memory');
+        $this->type(self::ENTER);
+        for ($i = 0; $i < 8; $i++) {
+            $this->type(self::DOWN);
+        }
+        $this->assertStringContainsString('Pending batch', $this->screen());
+        $this->type(self::ENTER);
+        $this->assertFalse($this->session->hasPendingMemoryBatch());
+        $this->assertStringNotContainsString('Pending batch', $this->screen());
+    }
+
     public function testMemoryActivityPanelShowsReasonsWithoutAddingMessages(): void
     {
         $this->start(answers: ['done'], store: true);

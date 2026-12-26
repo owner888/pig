@@ -783,7 +783,7 @@ final class AgentSession
 
         $this->scratch = $directory;
         $this->incognito = true;
-        $this->cancelMemoryTasks();
+        $this->stopMemoryTasks();
         $this->memoryActivity->clear();
         $this->loadout?->useMemory(null);
         // Whatever way this process ends — `/quit`, Ctrl+C, a crash the handler catches — not only
@@ -898,7 +898,7 @@ final class AgentSession
         // connection — upstream disposes the session it replaces.
         $this->cacheWarmer?->cancel();
         $this->saveMemoryBatch();
-        $this->cancelMemoryTasks();
+        $this->stopMemoryTasks();
         $this->memoryActivity->clear();
         $this->loadout?->invalidateMemoryCache();
         $this->closeSessionResources();
@@ -1110,7 +1110,7 @@ final class AgentSession
             $this->abortCompaction();
             $this->abortBash();
             $this->saveMemoryBatch();
-            $this->cancelMemoryTasks();
+            $this->stopMemoryTasks();
             $this->autoDream = null;
             $this->memoryExtractor = null;
             $this->memoryNotice = null;
@@ -1201,8 +1201,9 @@ final class AgentSession
             }
             if ($message instanceof CustomEntry && $message->customType === self::MEMORY_BATCH
                 && ($message->data['session'] ?? null) === $this->store->id
-                && is_int($message->data['count'] ?? null) && $message->data['count'] > 0) {
-                return $message->data;
+                && is_int($message->data['count'] ?? null)) {
+                // A zero checkpoint cancels this branch's older pending batch.
+                return $message->data['count'] > 0 ? $message->data : null;
             }
             $id = $entry['parent'];
         }
@@ -1213,8 +1214,7 @@ final class AgentSession
     /** Never run a model at shutdown or copy conversation text to a second file. */
     private function saveMemoryBatch(): void
     {
-        if (!$this->canResumeMemoryBatch() || $this->isStreaming()
-            || ($this->memoryTurns === 0 && !$this->memoryExtractor->hasUnfinishedBatch())) {
+        if (!$this->canResumeMemoryBatch() || $this->isStreaming() || !$this->hasPendingMemoryBatch()) {
             return;
         }
         try {
@@ -1291,13 +1291,40 @@ final class AgentSession
         $this->loadout?->invalidateMemoryCache();
         $this->cancelMemoryPrefetch();
         $this->autoDream?->cancel();
-        if ($this->memoryExtractor !== null && ($this->memoryTurns > 0 || $this->memoryExtractor->hasUnfinishedBatch()
-            || $this->memoryInput !== null)) {
+        if ($this->memoryExtractor !== null && ($this->hasPendingMemoryBatch() || $this->memoryInput !== null)) {
             $this->memoryExtractor->excludeDeletedTopic($dir . '/' . $name);
         }
     }
 
+    public function hasPendingMemoryBatch(): bool
+    {
+        return $this->memoryTurns > 0 || $this->memoryExtractor?->hasUnfinishedBatch() === true;
+    }
+
+    /** Explicit cancellation is durable; stopping workers on a normal exit is not. */
     public function cancelMemoryTasks(): void
+    {
+        $this->stopMemoryTasks();
+        $this->discardMemoryCheckpoint();
+    }
+
+    private function discardMemoryCheckpoint(): void
+    {
+        if ($this->incognito || $this->store === null || $this->memoryBatchCheckpoint() === null) {
+            return;
+        }
+
+        try {
+            $this->store->appendCustomEntry(self::MEMORY_BATCH, ['session' => $this->store->id, 'count' => 0]);
+        } catch (Throwable $error) {
+            Logger::debug('Could not discard memory checkpoint', ['error' => $error->getMessage()]);
+            if ($this->memoryNotice !== null) {
+                ($this->memoryNotice)('Cancelled in this session only. The saved batch could not be cleared.');
+            }
+        }
+    }
+
+    private function stopMemoryTasks(): void
     {
         $this->queuedDream = null;
         $this->manualDream = null;
@@ -1324,6 +1351,7 @@ final class AgentSession
             $this->memoryInput = null;
             $this->memoryExtractor?->reset($this->messages());
             $this->memoryTurns = 0;
+            $this->discardMemoryCheckpoint();
         } elseif ($changed === 'autoRecall' && !$this->settings?->memoryAutoRecall()) {
             $this->cancelMemoryPrefetch();
         } elseif ($changed === 'autoDream' && !$this->settings?->autoDreamEnabled()) {

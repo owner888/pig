@@ -8622,9 +8622,12 @@ final class InteractiveMode
             }
             $last = DreamLock::readLastConsolidatedAt($project ?? $global);
             $running = $this->session->memoryTasks();
+            if ($this->session->hasPendingMemoryBatch() && !in_array('Extraction', $running, true)) {
+                $running[] = 'Pending batch';
+            }
             $rows[] = new SettingItem('dream', 'Last consolidation', $last === 0 ? '-' : date('Y-m-d H:i', $last), 'Enter to run /dream now', ['run']);
             $rows[] = new SettingItem('results', 'Recent results', 'View', 'Latest outcome per background task and status in this session', ['open']);
-            $rows[] = new SettingItem('tasks', 'Background tasks', $running === [] ? '-' : implode(', ', $running), 'Enter to cancel memory tasks without stopping the main answer', $running === [] ? [] : ['cancel']);
+            $rows[] = new SettingItem('tasks', 'Background tasks', $running === [] ? '-' : implode(', ', $running), 'Enter to cancel tasks and discard the pending batch, not the main answer', $running === [] ? [] : ['cancel']);
         }
 
         $list = new SettingsList($rows, 8, Themes::getSettingsListTheme());
