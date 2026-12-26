@@ -45,6 +45,10 @@ Every release entry strictly follows upstream pi's format with version date and 
 
 ## Unreleased
 
+### Changed
+
+- Check explicit preferences immediately and checkpoint unfinished batches on clean exit or switch. Resume them on the same saved branch without a shutdown request.
+
 ### Fixed
 
 - Describe memory and auto-dream settings in the editor schema, including defaults and positive thresholds.

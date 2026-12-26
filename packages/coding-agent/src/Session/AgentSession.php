@@ -186,6 +186,7 @@ final class AgentSession
     private ?UserMessage $manualDream = null;
     private ?MemoryExtractor $memoryExtractor = null;
     private ?Closure $memoryNotice = null;
+    private const string MEMORY_BATCH = 'pig.memory-batch';
     private int $memoryTurns = 0;
     private ?string $memoryInput = null;
 
@@ -891,6 +892,7 @@ final class AgentSession
         // The entry being warmed belongs to the conversation being left, and so does its Codex
         // connection — upstream disposes the session it replaces.
         $this->cacheWarmer?->cancel();
+        $this->saveMemoryBatch();
         $this->cancelMemoryTasks();
         $this->loadout?->invalidateMemoryCache();
         $this->closeSessionResources();
@@ -934,8 +936,7 @@ final class AgentSession
     public function restore(array $messages): void
     {
         $this->agent->replaceMessages($messages);
-        $this->memoryExtractor?->reset($messages);
-        $this->memoryTurns = 0;
+        $this->restoreMemoryBatch($messages);
 
         // Upstream restores the recorded loadout when a session opens — its constructor, which a
         // switched or forked session goes through too — only when the tools came from the defaults,
@@ -1102,6 +1103,7 @@ final class AgentSession
             $this->abortRetry();
             $this->abortCompaction();
             $this->abortBash();
+            $this->saveMemoryBatch();
             $this->cancelMemoryTasks();
             $this->autoDream = null;
             $this->memoryExtractor = null;
@@ -1166,7 +1168,53 @@ final class AgentSession
     {
         if ($this->memoryExtractor === null) {
             $this->memoryExtractor = new MemoryExtractor();
-            $this->memoryExtractor->reset($this->messages());
+            $this->restoreMemoryBatch($this->messages());
+        }
+    }
+
+    private function canResumeMemoryBatch(): bool
+    {
+        return $this->memoryExtractor !== null && $this->store !== null && !$this->incognito
+            && $this->settings?->memoryEnabled() && $this->settings->memoryAutoExtract()
+            && !MemoryPaths::isDisabledByEnv() && \Pig\CodingAgent\Tools\ToolSet::operations() === null;
+    }
+
+    /** Never run a model at shutdown or copy conversation text to a second file. */
+    private function saveMemoryBatch(): void
+    {
+        if (!$this->canResumeMemoryBatch() || $this->isStreaming()
+            || ($this->memoryTurns === 0 && !$this->memoryExtractor->running())) {
+            return;
+        }
+        try {
+            $leaf = $this->store->leaf();
+            $last = $leaf === null ? null : $this->store->entry($leaf)['message'];
+            if ($last instanceof CustomEntry && $last->customType === self::MEMORY_BATCH) {
+                return;
+            }
+            $count = $this->memoryExtractor->pendingCount($this->messages());
+            if ($count > 0) {
+                $this->store->appendCustomEntry(self::MEMORY_BATCH, ['session' => $this->store->id, 'count' => $count]);
+            }
+        } catch (Throwable $error) {
+            Logger::debug('Could not checkpoint memory batch', ['error' => $error->getMessage()]);
+        }
+    }
+
+    /** @param list<mixed> $messages */
+    private function restoreMemoryBatch(array $messages): void
+    {
+        $this->memoryExtractor?->reset($messages);
+        $this->memoryTurns = 0;
+        if (!$this->canResumeMemoryBatch() || ($leaf = $this->store->leaf()) === null) {
+            return;
+        }
+        $entry = $this->store->entry($leaf)['message'];
+        if ($entry instanceof CustomEntry && $entry->customType === self::MEMORY_BATCH
+            && ($entry->data['session'] ?? null) === $this->store->id && is_int($entry->data['count'] ?? null)
+            && $this->memoryExtractor->resumeBatch($messages, $entry->data['count'])) {
+            // Run on the next eligible prompt, never merely because a file was opened.
+            $this->memoryTurns = MemoryExtractor::BATCH_TURNS - 1;
         }
     }
 

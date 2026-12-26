@@ -340,6 +340,37 @@ final class MemoryAutomationTest extends ToolTestCase
         $this->assertFileExists($globalDir . '/user_name.md');
     }
 
+    public function testShortSavedSessionResumesOnlyItsUnfinishedBatchWithoutCallingAModelAtExit(): void
+    {
+        $calls = [];
+        $stream = static function ($model, $context) use (&$calls) {
+            $calls[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+
+            return self::reply(new TextContent('OK'));
+        };
+        $session = $this->memorySession($stream);
+        Async::run(static fn () => $session->prompt('compact layout'));
+        $path = $session->store()->path;
+        $session->dispose();
+        Loop::get()->run();
+        $this->assertCount(1, $calls);
+        $next = $this->memorySession($stream);
+        Async::run(static fn () => $next->switchTo($path));
+        $this->assertCount(1, $calls);
+        Async::run(static fn () => $next->prompt('more details'));
+        Loop::get()->run();
+        $this->assertCount(3, $calls);
+        $this->assertStringContainsString('most recent ~4 messages', $calls[2]);
+        $this->assertTrue(MemoryExtractor::isExplicit('我偏好紧凑布局'));
+        $this->assertTrue(MemoryExtractor::isExplicit('I prefer compact layouts'));
+        $next->dispose();
+        $again = $this->memorySession($stream);
+        Async::run(static fn () => $again->switchTo($path));
+        Async::run(static fn () => $again->prompt('another ordinary question'));
+        Loop::get()->run();
+        $this->assertCount(4, $calls, 'do not replay a completed batch');
+    }
+
     public function testDirectSaveDoesNotDiscardTheFirstTwoTurnsOfABatch(): void
     {
         $calls = [];

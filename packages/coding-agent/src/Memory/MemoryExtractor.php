@@ -34,7 +34,7 @@ final class MemoryExtractor
     /** Direct memory requests and explicit corrections bypass ordinary batching. */
     public static function isExplicit(string $query): bool
     {
-        return preg_match('/记住|记一下|记下来|记到|记入|存入记忆|保存.*记忆|忘掉|忘记|删除.*记忆|以后|下次|不要再|\\b(?:remember|forget|always|never|stop|from now on|next time)\\b/iu', $query) === 1;
+        return preg_match('/我(?:通常|平时|一直|主要|偏好|更喜欢|习惯)|\bI (?:prefer|usually|mostly)\b|记住|记一下|记下来|记到|记入|存入记忆|保存.*记忆|忘掉|忘记|删除.*记忆|以后|下次|不要再|\\b(?:remember|forget|always|never|stop|from now on|next time)\\b/iu', $query) === 1;
     }
 
     /** Last model-visible message processed (UserMessage|AssistantMessage). */
@@ -129,6 +129,25 @@ final class MemoryExtractor
         }
 
         return $kept;
+    }
+
+    /** @param list<mixed> $messages */
+    public function pendingCount(array $messages): int
+    {
+        return self::countVisibleMessagesSince($messages, $this->lastCursor);
+    }
+
+    /** Only rewind a known unfinished suffix of this same saved branch. */
+    public function resumeBatch(array $messages, int $count): bool
+    {
+        $visible = self::visibleMessages($messages);
+        $at = count($visible) - $count;
+        if ($count <= 0 || $at < 0) {
+            return false;
+        }
+        $this->lastCursor = $at === 0 ? null : $visible[$at - 1];
+
+        return true;
     }
 
     /** Start from the live branch, never re-extract a resumed or previously disabled period. */
