@@ -173,10 +173,7 @@ final class AutoDream
         return true;
     }
 
-    /**
-     * Build the consolidation prompt for manual `/dream`, stamping the lock optimistically just as
-     * Claude Code's `recordConsolidation()` does.
-     */
+    /** Unlike Claude Code, only count a manual run once the session reports success. */
     public static function buildManualPrompt(string $cwd, ?string $currentSessionId = null, ?string $home = null): string
     {
         $globalDir = MemoryPaths::globalDir($home);
@@ -185,8 +182,6 @@ final class AutoDream
         $lastAt = DreamLock::readLastConsolidatedAt($lockDir);
         $transcriptDir = JsonlSessionStore::directory($cwd, $home);
         $sessionIds = DreamLock::listSessionsTouchedSince($transcriptDir, $lastAt, $currentSessionId);
-
-        DreamLock::recordConsolidation($lockDir);
 
         return MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds, readOnlyBash: false);
     }

@@ -105,6 +105,7 @@ use Pig\CodingAgent\Extensions\UsageRecord;
 use Pig\CodingAgent\Extensions\ToolDefinition;
 use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Memory\AutoDream;
+use Pig\CodingAgent\Memory\DreamLock;
 use Pig\CodingAgent\Memory\MemoryExtractor;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryRecall;
@@ -181,6 +182,8 @@ final class AgentSession
     private bool $autoSessionName = false;
 
     private ?AutoDream $autoDream = null;
+    private ?string $queuedDream = null;
+    private ?UserMessage $manualDream = null;
     private ?MemoryExtractor $memoryExtractor = null;
     private ?Closure $memoryNotice = null;
     private int $memoryTurns = 0;
@@ -1190,8 +1193,16 @@ final class AgentSession
         return $tasks;
     }
 
+    /** The prompt can be steered, cleared or rejected before a user message is delivered. */
+    public function manualDreamPrompt(): string
+    {
+        return $this->queuedDream = AutoDream::buildManualPrompt($this->cwd, $this->sessionId());
+    }
+
     public function cancelMemoryTasks(): void
     {
+        $this->queuedDream = null;
+        $this->manualDream = null;
         $this->cancelMemoryPrefetch();
         $this->memoryExtractor?->reset($this->messages());
         $this->memoryTurns = 0;
@@ -1325,13 +1336,34 @@ final class AgentSession
 
     private function scheduleMemoryWork(bool $aborted): void
     {
+        $dream = $this->manualDream;
+        $this->manualDream = null;
         $query = $this->memoryInput;
         $this->memoryInput = null;
         $model = $this->model();
         $settings = $this->settings;
-        if ($aborted || $query === null || $this->store === null || $model === null || $settings === null
+        if ($aborted || $model === null || $settings === null
             || $this->incognito || !$settings->memoryEnabled() || MemoryPaths::isDisabledByEnv()
             || \Pig\CodingAgent\Tools\ToolSet::operations() !== null || $this->lastAssistant()?->stopReason !== StopReason::Stop) {
+            return;
+        }
+
+        if ($dream !== null) {
+            $messages = $this->messages();
+            $start = array_search($dream, $messages, true);
+            if ($start !== false) {
+                foreach (array_slice($messages, $start + 1) as $message) {
+                    if ($message instanceof ToolResultMessage && $message->isError) {
+                        return;
+                    }
+                }
+                DreamLock::recordConsolidation(MemoryPaths::projectDir($this->cwd) ?? MemoryPaths::globalDir());
+                $this->loadout?->invalidateMemoryCache();
+            }
+
+            return;
+        }
+        if ($query === null || $this->store === null) {
             return;
         }
 
@@ -1567,7 +1599,10 @@ final class AgentSession
         if ($event instanceof MessageStartEvent && $event->message instanceof UserMessage) {
             $this->overflowRecoveryAttempted = false;
             $input = $this->queuedAs[$event->message] ?? self::textOf($event->message);
-            if (isset($this->queuedAs[$event->message]) && !MemoryRecall::isAcknowledgement($input)) {
+            if ($input === $this->queuedDream) {
+                $this->manualDream = $event->message;
+                $this->queuedDream = null;
+            } elseif (isset($this->queuedAs[$event->message]) && !MemoryRecall::isAcknowledgement($input)) {
                 $this->memoryInput = $input;
             }
             $this->dequeue($input);
@@ -3050,7 +3085,8 @@ final class AgentSession
         }
 
         $this->runAgentPrompt(function () use ($messages, $trigger): void {
-            if ($trigger['messageType'] === 'user' && !MemoryRecall::isAcknowledgement($trigger['prompt'])) {
+            if ($trigger['messageType'] === 'user' && $trigger['prompt'] !== $this->queuedDream
+                && !MemoryRecall::isAcknowledgement($trigger['prompt'])) {
                 $this->memoryInput = $trigger['prompt'];
                 if ($this->memoryRecallEnabled) {
                     $this->memoryRecallQuery = $trigger['prompt'];
@@ -3677,6 +3713,7 @@ final class AgentSession
     public function clearQueue(): array
     {
         $queued = $this->queued();
+        $this->queuedDream = null;
         $this->steering = [];
         $this->followUps = [];
         $this->agent->clearAllQueues();

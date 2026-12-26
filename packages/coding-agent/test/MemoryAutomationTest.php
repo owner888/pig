@@ -497,6 +497,19 @@ final class MemoryAutomationTest extends ToolTestCase
         Loop::get()->run();
     }
 
+    public function testOnlySuccessfulManualConsolidationAdvancesTheTimeGate(): void
+    {
+        $dir = MemoryPaths::projectDir($this->workspace);
+        $calls = 0;
+        $session = $this->memorySession(static function () use (&$calls): AssistantMessageEventStream {
+            return self::reply(++$calls === 1 ? new ToolCall('bad', 'missing', []) : new TextContent('done'));
+        });
+        Async::run(static fn () => $session->prompt($session->manualDreamPrompt()));
+        $this->assertSame(0, \Pig\CodingAgent\Memory\DreamLock::readLastConsolidatedAt($dir));
+        Async::run(static fn () => $session->prompt($session->manualDreamPrompt()));
+        $this->assertGreaterThan(0, \Pig\CodingAgent\Memory\DreamLock::readLastConsolidatedAt($dir));
+    }
+
     private function memorySession(\Closure $stream, ?\Closure $key = null): AgentSession
     {
         $agent = new Agent(new AgentOptions(streamFn: $stream, getApiKey: $key, apiKey: 'k'));

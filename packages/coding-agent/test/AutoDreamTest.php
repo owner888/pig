@@ -384,7 +384,7 @@ final class AutoDreamTest extends ToolTestCase
         $this->assertSame(0, $calls);
     }
 
-    public function testManualDreamPromptOmitsReadOnlyBashConstraintAndStampsLock(): void
+    public function testManualDreamPromptDoesNotStampTheLock(): void
     {
         $lockDir = MemoryPaths::projectDir($this->workspace);
         $this->assertNotNull($lockDir);
@@ -392,7 +392,7 @@ final class AutoDreamTest extends ToolTestCase
         $prompt = AutoDream::buildManualPrompt($this->workspace, 'cur-session');
         $this->assertStringContainsString('# Dream: Memory Consolidation', $prompt);
         $this->assertStringNotContainsString('Tool constraints for this run', $prompt);
-        $this->assertGreaterThan(0, DreamLock::readLastConsolidatedAt($lockDir));
+        $this->assertSame(0, DreamLock::readLastConsolidatedAt($lockDir));
     }
 
     public function testSettingsDefaultsAndOverridesForAutoDream(): void

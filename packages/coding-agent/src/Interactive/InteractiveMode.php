@@ -50,7 +50,6 @@ use Pig\CodingAgent\CrashLog;
 use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
-use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\DreamLock;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryStore;
@@ -8669,7 +8668,7 @@ final class InteractiveMode
             return;
         }
 
-        $prompt = AutoDream::buildManualPrompt($this->session->cwd(), $this->session->sessionId());
+        $prompt = $this->session->manualDreamPrompt();
 
         if ($this->session->isStreaming()) {
             $this->session->steer($prompt);

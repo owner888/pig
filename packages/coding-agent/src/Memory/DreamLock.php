@@ -125,7 +125,7 @@ final class DreamLock
     }
 
     /**
-     * Stamp the lock file optimistically when the user runs manual `/dream`.
+     * Record a completed manual `/dream`.
      */
     public static function recordConsolidation(string $lockDir, ?int $pid = null): void
     {
