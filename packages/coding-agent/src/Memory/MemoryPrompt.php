@@ -139,6 +139,7 @@ PROMPT;
         ?string $projectDir,
         string $transcriptDir,
         array $sessionIds = [],
+        bool $readOnlyBash = true,
     ): string {
         $dirBlock = $projectDir !== null
             ? "Memory directories:\n- Global personal memory: `{$globalDir}`\n- Project memory: `{$projectDir}`\n" . self::DIRS_EXIST_GUIDANCE
@@ -148,15 +149,21 @@ PROMPT;
             ? "\n- Promoting cross-project user preferences or habits mistakenly saved in project memory up to global memory (and vice versa if a global memory is purely project-specific)"
             : '';
 
-        $extra = '';
+        $extraParts = [];
+
+        if ($readOnlyBash) {
+            $extraParts[] = '**Tool constraints for this run:** bash is restricted to read-only commands (`ls`, `find`, `grep`, `cat`, `stat`, `wc`, `head`, `tail`, and similar). Anything that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.';
+        }
 
         if ($sessionIds !== []) {
             $list = implode("\n", array_map(static fn (string $id): string => "- {$id}", $sessionIds));
             $count = count($sessionIds);
-            $extra = "\n\n## Additional context\n\n"
-                . '**Tool constraints for this run:** bash is restricted to read-only commands (`ls`, `find`, `grep`, `cat`, `stat`, `wc`, `head`, `tail`, and similar). Anything that writes, redirects to a file, or modifies state will be denied. Plan your exploration with this in mind — no need to probe.'
-                . "\n\nSessions since last consolidation ({$count}):\n{$list}";
+            $extraParts[] = "Sessions since last consolidation ({$count}):\n{$list}";
         }
+
+        $extra = $extraParts !== []
+            ? "\n\n## Additional context\n\n" . implode("\n\n", $extraParts)
+            : '';
 
         $entrypoint = MemoryStore::ENTRYPOINT_NAME;
         $maxLines = MemoryStore::MAX_ENTRYPOINT_LINES;

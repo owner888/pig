@@ -103,6 +103,10 @@ use Pig\CodingAgent\Extensions\ExtensionError;
 use Pig\CodingAgent\Extensions\ExtensionRunner;
 use Pig\CodingAgent\Extensions\UsageRecord;
 use Pig\CodingAgent\Extensions\ToolDefinition;
+use Pig\CodingAgent\Memory\AutoDream;
+use Pig\CodingAgent\Memory\MemoryExtractor;
+use Pig\CodingAgent\Memory\MemoryPaths;
+use Pig\CodingAgent\Memory\MemoryRecall;
 use Pig\CodingAgent\ModelChoice;
 use Pig\CodingAgent\ModelResolver;
 use Pig\CodingAgent\Prompt\ContextFile;
@@ -173,6 +177,19 @@ final class AgentSession
 
     /** Whether a session names itself (`SessionTitle`): off until a mode with a person in it turns it on. */
     private bool $autoSessionName = false;
+
+    /** Whether background memory consolidation (`AutoDream`) runs when gates pass; off until a mode turns it on. */
+    private bool $autoDreamEnabled = false;
+
+    private ?AutoDream $autoDream = null;
+
+    /** Whether query-time relevant memory recall (`MemoryRecall`) runs before a user prompt; off until a mode turns it on. */
+    private bool $memoryRecallEnabled = false;
+
+    /** Whether turn-end background memory extraction (`MemoryExtractor`) runs after a prompt settles; off until a mode turns it on. */
+    private bool $memoryExtractionEnabled = false;
+
+    private ?MemoryExtractor $memoryExtractor = null;
 
     /** @var array<string, true> sessions a name has been asked for, so a failure is not asked again each prompt */
     private array $titleAsked = [];
@@ -1091,6 +1108,148 @@ final class AgentSession
     public function enableAutoSessionName(): void
     {
         $this->autoSessionName = true;
+    }
+
+    /**
+     * Let the session consolidate and prune persistent memories in the background (`AutoDream`)
+     * once enough time and sessions have passed since the last consolidation. Terminal and RPC
+     * (Web) modes turn it on; `-p` does not.
+     */
+    public function enableAutoDream(): void
+    {
+        $this->autoDreamEnabled = true;
+        $this->autoDream ??= new AutoDream();
+    }
+
+    /**
+     * Let the session select and inject relevant topic memories (`MemoryRecall`) before a user
+     * prompt is sent. Terminal and RPC (Web) modes turn it on; `-p` does not.
+     */
+    public function enableMemoryRecall(): void
+    {
+        $this->memoryRecallEnabled = true;
+    }
+
+    /**
+     * Let the session extract durable memories in the background (`MemoryExtractor`) after a
+     * prompt settles when the main agent did not write to memory itself. Terminal and RPC (Web)
+     * modes turn it on; `-p` does not.
+     */
+    public function enableMemoryExtraction(): void
+    {
+        $this->memoryExtractionEnabled = true;
+        $this->memoryExtractor ??= new MemoryExtractor();
+    }
+
+    private function recallRelevantMemories(string $query): ?CustomMessage
+    {
+        $model = $this->model();
+        $settings = $this->settings;
+
+        if (!$this->memoryRecallEnabled || $model === null || $settings === null || $this->incognito
+            || !$settings->memoryEnabled() || !$settings->memoryAutoRecall()
+            || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+            return null;
+        }
+
+        $store = $this->store;
+        $inner = $this->innerStream;
+        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
+        $key = $this->keyFor($model);
+
+        return MemoryRecall::recall(
+            $query,
+            $this->cwd,
+            $model,
+            $key,
+            $this->messages(),
+            $stream,
+            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
+            function (string $provider, string $modelId, Usage $usage) use ($store): void {
+                if ($store === null || $this->store !== $store) {
+                    return;
+                }
+
+                $store->appendUsage('memory_recall', $provider, $modelId, $usage);
+                $this->announceAppendedEntry();
+            },
+        );
+    }
+
+    private function maybeExtractMemories(bool $aborted): void
+    {
+        $store = $this->store;
+        $model = $this->model();
+        $settings = $this->settings;
+
+        if ($aborted || !$this->memoryExtractionEnabled || $this->memoryExtractor === null || $store === null || $model === null
+            || $settings === null || $this->incognito || !$settings->memoryEnabled() || !$settings->memoryAutoExtract()
+            || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+            return;
+        }
+
+        $inner = $this->innerStream;
+        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
+        $key = $this->keyFor($model);
+
+        $this->memoryExtractor->maybeRun(
+            $this->cwd,
+            $model,
+            $key,
+            $this->messages(),
+            $stream,
+            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
+            function (string $provider, string $modelId, Usage $usage) use ($store): void {
+                if ($this->store !== $store) {
+                    return;
+                }
+
+                $store->appendUsage('extract_memories', $provider, $modelId, $usage);
+                $this->announceAppendedEntry();
+            },
+            onWritten: function (): void {
+                $this->loadout?->invalidateMemoryCache();
+            },
+        );
+    }
+
+    private function maybeConsolidateMemory(): void
+    {
+        $store = $this->store;
+        $model = $this->model();
+        $settings = $this->settings;
+
+        if (!$this->autoDreamEnabled || $this->autoDream === null || $store === null || $model === null
+            || $settings === null || $this->incognito || !$settings->memoryEnabled() || !$settings->autoDreamEnabled()
+            || MemoryPaths::isDisabledByEnv() || \Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+            return;
+        }
+
+        $inner = $this->innerStream;
+        $stream = $inner ?? static fn (Model $m, \Pig\Ai\TranscriptContext $c, SimpleStreamOptions $o): \Pig\Ai\Utils\AssistantMessageEventStream => Stream::simple($m, $c, $o);
+        $key = $this->keyFor($model);
+
+        $this->autoDream->maybeRun(
+            $this->cwd,
+            $model,
+            $key,
+            $store->id,
+            $stream,
+            fn (Model $m, SimpleStreamOptions $o): SimpleStreamOptions => $this->buildRequestOptions($m, $o),
+            function (string $provider, string $modelId, Usage $usage) use ($store): void {
+                if ($this->store !== $store) {
+                    return;
+                }
+
+                $store->appendUsage('auto_dream', $provider, $modelId, $usage);
+                $this->announceAppendedEntry();
+            },
+            minHours: $settings->autoDreamMinHours(),
+            minSessions: $settings->autoDreamMinSessions(),
+            onCompleted: function (): void {
+                $this->loadout?->invalidateMemoryCache();
+            },
+        );
     }
 
     /**
@@ -2799,6 +2958,14 @@ final class AgentSession
         // Each handler's message, stamped now, as upstream builds them.
         foreach ($handlerMessages as $message) {
             $messages[] = new CustomMessage($message->customType, $message->content, $message->display, $message->details);
+        }
+
+        if ($trigger['messageType'] === 'user') {
+            $recalled = $this->recallRelevantMemories($trigger['prompt']);
+
+            if ($recalled !== null) {
+                $messages[] = $recalled;
+            }
         }
 
         // Upstream's `updateMessage`, put in front (`messages.unshift(updateMessage)`): the prompt
@@ -5172,6 +5339,8 @@ final class AgentSession
         }
 
         $this->nameItself();
+        $this->maybeExtractMemories($aborted);
+        $this->maybeConsolidateMemory();
 
         $deferred = $this->deferredSettledActions;
         $this->deferredSettledActions = [];

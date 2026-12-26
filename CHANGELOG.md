@@ -43,6 +43,18 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.110] - 2026-12-26
+
+### New Features
+
+- Query-time relevant memory recall (`MemoryRecall`): before each user turn, selects up to 5 relevant topic memory files across global and project memory directories and injects them as hidden `<system-reminder>` messages with staleness headers, session-level deduplication, and byte caps (`memory.autoRecall`, on by default).
+- Turn-end background memory extraction (`MemoryExtractor`): after a prompt settles without direct memory writes by the main agent, runs a cache-friendly forked subagent restricted to memory directories to save missed durable memories (`memory.autoExtract`, on by default).
+- Background memory consolidation and semantic pruning (`AutoDream`) plus manual `/dream`: after 24 hours and 5 sessions (configurable via `autoDream.enabled`, `autoDream.minHours`, `autoDream.minSessions`), acquires a PID lock and consolidates, merges, and prunes stale or contradicted memories in the background.
+
+### Added
+
+- Added the `/dream` slash command and the *Auto-dream* toggle in `/settings`, along with `memory.autoRecall`, `memory.autoExtract`, `autoDream.enabled`, `autoDream.minHours`, and `autoDream.minSessions` settings.
+
 ## [2.0.109] - 2026-12-26
 
 ### New Features

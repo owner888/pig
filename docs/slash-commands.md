@@ -35,6 +35,7 @@ Extensions, prompt templates, and skills can add commands. The command menu in p
 | `/label [name]` | Name the current point so `/tree` can find it; without a name, clears the label |
 | `/clone` | Duplicate the current session at its current position |
 | `/compact [instructions]` | Compact the current context, optionally with custom instructions |
+| `/dream` | Consolidate and prune persistent global and project memories |
 | `/import <path>` | Import a JSONL session into this project's session directory (after confirmation) and resume it |
 
 ## Export and share

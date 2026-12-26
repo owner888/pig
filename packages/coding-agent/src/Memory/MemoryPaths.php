@@ -102,6 +102,41 @@ final class MemoryPaths
     }
 
     /**
+     * Whether `$absolutePath` resolves inside either memory directory (including `MEMORY.md` and
+     * not-yet-created files). Resolves the deepest existing ancestor via `realpath()` so symlinks
+     * inside a memory directory cannot escape outside it.
+     */
+    public static function isWithinMemoryDir(string $absolutePath, string $cwd, ?string $home = null): bool
+    {
+        if (str_contains($absolutePath, "\0")) {
+            return false;
+        }
+
+        $resolved = self::resolveDeepestExisting($absolutePath);
+
+        if ($resolved === '') {
+            return false;
+        }
+
+        $dirs = [self::globalDir($home)];
+        $projectDir = self::projectDir($cwd, $home);
+
+        if ($projectDir !== null) {
+            $dirs[] = $projectDir;
+        }
+
+        foreach ($dirs as $dir) {
+            $base = self::resolveDeepestExisting($dir);
+
+            if ($base !== '' && ($resolved === $base || str_starts_with($resolved, rtrim($base, '/') . '/'))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Whether `$absolutePath` is a topic `.md` file inside either memory directory (excluding the
      * `MEMORY.md` index itself). Used by `ReadTool` to prepend a freshness reminder on stale reads.
      */
@@ -115,28 +150,7 @@ final class MemoryPaths
             return false;
         }
 
-        $normalized = self::canonical($absolutePath);
-
-        if ($normalized === '') {
-            return false;
-        }
-
-        $dirs = [self::globalDir($home)];
-        $projectDir = self::projectDir($cwd, $home);
-
-        if ($projectDir !== null) {
-            $dirs[] = $projectDir;
-        }
-
-        foreach ($dirs as $dir) {
-            $base = self::canonical($dir);
-
-            if ($base !== '' && str_starts_with($normalized, rtrim($base, '/') . '/')) {
-                return true;
-            }
-        }
-
-        return false;
+        return self::isWithinMemoryDir($absolutePath, $cwd, $home);
     }
 
     /**
@@ -184,6 +198,76 @@ final class MemoryPaths
                 return null;
             }
         }
+    }
+
+    /**
+     * Normalize `..` segments and resolve symlinks on the deepest existing ancestor so non-existent
+     * target files still get canonical containment checks.
+     */
+    private static function resolveDeepestExisting(string $path): string
+    {
+        $normalized = self::normalizeSegments($path);
+
+        if ($normalized === '') {
+            return '';
+        }
+
+        $tail = [];
+        $current = $normalized;
+
+        while (true) {
+            if (is_link($current) && !file_exists($current)) {
+                // Dangling symlink: reject to prevent writing through it outside memory dirs.
+                return '';
+            }
+
+            if (file_exists($current)) {
+                $real = realpath($current);
+
+                if ($real === false) {
+                    return '';
+                }
+
+                $real = str_replace('\\', '/', rtrim($real, '/\\'));
+
+                return $tail === [] ? $real : $real . '/' . implode('/', array_reverse($tail));
+            }
+
+            $parent = dirname($current);
+
+            if ($parent === $current) {
+                return $normalized;
+            }
+
+            $tail[] = basename($current);
+            $current = $parent;
+        }
+    }
+
+    private static function normalizeSegments(string $path): string
+    {
+        $path = str_replace('\\', '/', $path);
+        $isAbsolute = str_starts_with($path, '/');
+        $parts = explode('/', $path);
+        $stack = [];
+
+        foreach ($parts as $part) {
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+
+            if ($part === '..') {
+                if ($stack !== []) {
+                    array_pop($stack);
+                }
+
+                continue;
+            }
+
+            $stack[] = $part;
+        }
+
+        return ($isAbsolute ? '/' : '') . implode('/', $stack);
     }
 
     private static function canonical(string $path): string

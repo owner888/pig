@@ -1,0 +1,379 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pig\CodingAgent\Memory;
+
+use Closure;
+use Pig\Ai\AssistantMessage;
+use Pig\Ai\Context;
+use Pig\Ai\Model;
+use Pig\Ai\SimpleStreamOptions;
+use Pig\Ai\StopReason;
+use Pig\Ai\SystemMessage;
+use Pig\Ai\TextContent;
+use Pig\Ai\ToolCall;
+use Pig\Ai\TranscriptContext;
+use Pig\Ai\Usage;
+use Pig\Ai\UserMessage;
+use Pig\Ai\Utils\Transcript;
+use Pig\CodingAgent\Logger;
+use Pig\CodingAgent\Session\CustomMessage;
+use Pig\CodingAgent\Tools\Paths;
+use Throwable;
+
+/**
+ * Query-time relevant memory recall, ported from Claude Code's `findRelevantMemories.ts` and
+ * `attachments.ts`.
+ *
+ * Scans topic `.md` frontmatter headers across global and project memory directories, asks a
+ * lightweight side query to select up to 5 clearly relevant memories for the user's prompt, reads
+ * them with line/byte caps and staleness headers, and returns a hidden `CustomMessage` wrapped in
+ * `<system-reminder>` tags.
+ *
+ * Already-surfaced paths and cumulative bytes are derived from the active transcript so context
+ * compaction resets them automatically.
+ */
+final class MemoryRecall
+{
+    public const string CUSTOM_TYPE = 'relevant_memories';
+
+    public const int MAX_SELECTED = 5;
+
+    public const int MAX_FILE_LINES = 200;
+
+    public const int MAX_FILE_BYTES = 16_384;
+
+    /** Cumulative recalled memory bytes per active transcript before throttling. */
+    public const int MAX_SESSION_BYTES = 64_000;
+
+    /**
+     * Collect already-surfaced memory paths (from prior `relevant_memories` messages and direct
+     * `read` tool calls) and cumulative recalled bytes from the active transcript.
+     *
+     * @param list<mixed> $messages
+     * @return array{paths: array<string, true>, totalBytes: int}
+     */
+    public static function collectSurfaced(array $messages, string $cwd): array
+    {
+        $paths = [];
+        $totalBytes = 0;
+
+        foreach ($messages as $message) {
+            if ($message instanceof CustomMessage && $message->customType === self::CUSTOM_TYPE && is_array($message->details)) {
+                $recalled = $message->details['paths'] ?? [];
+
+                if (is_array($recalled)) {
+                    foreach ($recalled as $path) {
+                        if (is_string($path) && $path !== '') {
+                            $paths[$path] = true;
+                        }
+                    }
+                }
+
+                $bytes = $message->details['totalBytes'] ?? 0;
+
+                if (is_int($bytes) && $bytes > 0) {
+                    $totalBytes += $bytes;
+                }
+
+                continue;
+            }
+
+            if ($message instanceof AssistantMessage) {
+                foreach ($message->content as $block) {
+                    if ($block instanceof ToolCall && $block->name === 'read') {
+                        $raw = $block->arguments['path'] ?? null;
+
+                        if (is_string($raw) && $raw !== '') {
+                            $resolved = str_replace('\\', '/', Paths::resolveForRead($raw, $cwd));
+                            $paths[$resolved] = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return ['paths' => $paths, 'totalBytes' => $totalBytes];
+    }
+
+    /**
+     * Distinct tool names invoked recently in the conversation, so the selector avoids surfacing
+     * reference docs for tools already in active use while keeping warnings/gotchas.
+     *
+     * @param list<mixed> $messages
+     * @return list<string>
+     */
+    public static function recentTools(array $messages, int $limit = 10): array
+    {
+        $seen = [];
+
+        for ($i = count($messages) - 1; $i >= 0 && count($seen) < $limit; $i--) {
+            $message = $messages[$i];
+
+            if (!$message instanceof AssistantMessage) {
+                continue;
+            }
+
+            foreach ($message->content as $block) {
+                if ($block instanceof ToolCall && !isset($seen[$block->name])) {
+                    $seen[$block->name] = true;
+
+                    if (count($seen) >= $limit) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        return array_keys($seen);
+    }
+
+    /**
+     * Select and load relevant topic memories for `$query`. Returns null when no candidate files
+     * exist, the session byte budget is full, the selector picks nothing, or the side query fails.
+     *
+     * @param list<mixed> $messages
+     * @param Closure(Model, TranscriptContext, SimpleStreamOptions): \Pig\Ai\Utils\AssistantMessageEventStream $stream
+     * @param Closure(Model, SimpleStreamOptions): SimpleStreamOptions $buildOptions
+     * @param Closure(string, string, Usage): void $recordUsage
+     */
+    public static function recall(
+        string $query,
+        string $cwd,
+        Model $model,
+        ?string $apiKey,
+        array $messages,
+        Closure $stream,
+        Closure $buildOptions,
+        Closure $recordUsage,
+        ?string $home = null,
+        ?int $now = null,
+    ): ?CustomMessage {
+        if (trim($query) === '') {
+            return null;
+        }
+
+        $surfaced = self::collectSurfaced($messages, $cwd);
+
+        if ($surfaced['totalBytes'] >= self::MAX_SESSION_BYTES) {
+            return null;
+        }
+
+        $candidates = self::scanCandidates($cwd, $surfaced['paths'], $home);
+
+        if ($candidates === []) {
+            return null;
+        }
+
+        $manifest = MemoryStore::formatManifest($candidates);
+        $recent = self::recentTools($messages);
+        $systemPrompt = MemoryPrompt::buildRecallSystemPrompt()
+            . "\n\nRespond with ONLY a valid JSON object matching this exact schema (no prose, no markdown fences):\n"
+            . '{"selected_memories": ["filename1", "filename2"]}';
+        $userPrompt = MemoryPrompt::buildRecallUserMessage($query, $manifest, $recent);
+
+        try {
+            $context = Transcript::normalizeContext(new Context([
+                new SystemMessage($systemPrompt),
+                new UserMessage($userPrompt),
+            ]));
+            $options = $buildOptions($model, new SimpleStreamOptions(maxTokens: 256, apiKey: $apiKey, maxRetries: 0));
+            $response = $stream($model, $context, $options);
+
+            foreach ($response as $ignored) {
+                // Consume until completion.
+            }
+
+            $reply = $response->result()->await();
+
+            if (!$reply instanceof AssistantMessage || $reply->stopReason === StopReason::Error || $reply->stopReason === StopReason::Aborted) {
+                return null;
+            }
+
+            if ($reply->usage->totalTokens > 0 || $reply->usage->input > 0 || $reply->usage->output > 0) {
+                $recordUsage($reply->provider, $reply->responseModel ?? $reply->model, $reply->usage);
+            }
+
+            $text = '';
+            foreach ($reply->content as $part) {
+                if ($part instanceof TextContent) {
+                    $text .= $part->text;
+                }
+            }
+
+            $selectedFilenames = self::parseSelectedFilenames($text);
+        } catch (Throwable $error) {
+            Logger::debug('MemoryRecall side query failed', ['error' => $error->getMessage()]);
+
+            return null;
+        }
+
+        if ($selectedFilenames === []) {
+            return null;
+        }
+
+        $byFilename = [];
+        foreach ($candidates as $candidate) {
+            $byFilename[$candidate['filename']] = $candidate;
+        }
+
+        $blocks = [];
+        $paths = [];
+        $bytes = 0;
+        $remainingBudget = self::MAX_SESSION_BYTES - $surfaced['totalBytes'];
+
+        foreach ($selectedFilenames as $filename) {
+            if (!isset($byFilename[$filename]) || count($paths) >= self::MAX_SELECTED) {
+                continue;
+            }
+
+            $item = $byFilename[$filename];
+
+            if (in_array($item['path'], $paths, true)) {
+                continue;
+            }
+
+            $content = self::readBounded($item['path']);
+
+            if ($content === null) {
+                continue;
+            }
+
+            $itemBytes = strlen($content);
+
+            if ($bytes > 0 && ($bytes + $itemBytes) > $remainingBudget) {
+                break;
+            }
+
+            $header = self::memoryHeader($item['path'], $item['mtime'], $now);
+            $blocks[] = "<system-reminder>\n{$header}\n\n{$content}\n</system-reminder>";
+            $paths[] = $item['path'];
+            $bytes += $itemBytes;
+        }
+
+        if ($blocks === []) {
+            return null;
+        }
+
+        return new CustomMessage(
+            self::CUSTOM_TYPE,
+            [new TextContent(implode("\n\n", $blocks))],
+            display: false,
+            details: ['paths' => $paths, 'totalBytes' => $bytes],
+        );
+    }
+
+    /** Frozen header for a surfaced memory block, matching Claude Code's `memoryHeader()`. */
+    public static function memoryHeader(string $path, int $mtime, ?int $now = null): string
+    {
+        $staleness = MemoryStore::freshnessText($mtime, $now);
+
+        return $staleness !== ''
+            ? "{$staleness}\n\nMemory: {$path}:"
+            : 'Memory (saved ' . MemoryStore::ageText($mtime, $now) . "): {$path}:";
+    }
+
+    /**
+     * Parse `{"selected_memories": [...]}` from the model's response, tolerating code fences.
+     *
+     * @return list<string>
+     */
+    public static function parseSelectedFilenames(string $raw): array
+    {
+        $trimmed = trim($raw);
+
+        if ($trimmed === '') {
+            return [];
+        }
+
+        if (preg_match('/```(?:json)?\s*(\{.*?\})\s*```/s', $trimmed, $match) === 1) {
+            $trimmed = $match[1];
+        } else {
+            $start = strpos($trimmed, '{');
+            $end = strrpos($trimmed, '}');
+
+            if ($start !== false && $end !== false && $end > $start) {
+                $trimmed = substr($trimmed, $start, $end - $start + 1);
+            }
+        }
+
+        $decoded = json_decode($trimmed, true);
+
+        if (!is_array($decoded) || !isset($decoded['selected_memories']) || !is_array($decoded['selected_memories'])) {
+            return [];
+        }
+
+        $result = [];
+
+        foreach ($decoded['selected_memories'] as $item) {
+            if (is_string($item) && trim($item) !== '') {
+                $result[] = trim($item);
+            }
+        }
+
+        return array_slice(array_values(array_unique($result)), 0, self::MAX_SELECTED);
+    }
+
+    /**
+     * @param array<string, true> $alreadySurfaced
+     * @return list<array{filename: string, path: string, mtime: int, description: ?string, type: ?string}>
+     */
+    private static function scanCandidates(string $cwd, array $alreadySurfaced, ?string $home): array
+    {
+        $globalDir = MemoryPaths::globalDir($home);
+        $projectDir = MemoryPaths::projectDir($cwd, $home);
+
+        $all = $projectDir !== null
+            ? [...MemoryStore::scanFiles($globalDir, 'global'), ...MemoryStore::scanFiles($projectDir, 'project')]
+            : MemoryStore::scanFiles($globalDir);
+
+        usort($all, static fn (array $a, array $b): int => $b['mtime'] <=> $a['mtime']);
+
+        $filtered = array_values(array_filter(
+            $all,
+            static fn (array $file): bool => !isset($alreadySurfaced[$file['path']]),
+        ));
+
+        return array_slice($filtered, 0, MemoryStore::MAX_MEMORY_FILES);
+    }
+
+    private static function readBounded(string $filePath): ?string
+    {
+        if (!is_file($filePath) || !is_readable($filePath)) {
+            return null;
+        }
+
+        $raw = file_get_contents($filePath);
+
+        if ($raw === false) {
+            return null;
+        }
+
+        $trimmed = trim($raw);
+
+        if ($trimmed === '') {
+            return null;
+        }
+
+        $lines = explode("\n", $trimmed);
+        $truncatedByLines = count($lines) > self::MAX_FILE_LINES;
+        $content = $truncatedByLines ? implode("\n", array_slice($lines, 0, self::MAX_FILE_LINES)) : $trimmed;
+        $truncatedByBytes = strlen($content) > self::MAX_FILE_BYTES;
+
+        if ($truncatedByBytes) {
+            $slice = substr($content, 0, self::MAX_FILE_BYTES);
+            $cutAt = strrpos($slice, "\n");
+            $content = $cutAt !== false && $cutAt > 0 ? substr($slice, 0, $cutAt) : $slice;
+        }
+
+        if ($truncatedByLines || $truncatedByBytes) {
+            $reason = $truncatedByBytes
+                ? self::MAX_FILE_BYTES . ' byte limit'
+                : 'first ' . self::MAX_FILE_LINES . ' lines';
+            $content .= "\n\n> This memory file was truncated ({$reason}). Use the read tool to view the complete file at: {$filePath}";
+        }
+
+        return $content;
+    }
+}

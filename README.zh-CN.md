@@ -368,7 +368,7 @@ Logger::timeEnd('benchmark');
 | `~/.pig/agent/prompts/` | 提示模板：`review.md` 即 `/review`，支持 `$1`、`$@`、`${1:-默认值}`、`${@:2}` 等替换。 |
 | `~/.pig/agent/skills/`、`~/.agents/skills/` | 技能（含 `SKILL.md` 的文件夹）；受信任项目的 `.pig/skills` 以及直到仓库根目录的各级 `.agents/skills` 也会读取。 |
 | `~/.pig/agent/SYSTEM.md`、`APPEND_SYSTEM.md` | 替换或追加系统提示（受信任项目 `.pig/` 下的同名文件优先）；`--system-prompt` / `--append-system-prompt` 只对本次运行生效。 |
-| `~/.pig/agent/memory/`、`~/.pig/agent/projects/<slug>/memory/` | 持久化文件记忆（全局跨项目与单项目双作用域，同一 Git 仓库的 linked worktree 共用项目记忆）；每个目录维护 `MEMORY.md` 索引（上限 200 行 / 25 KB）与主题 `.md` 文件。可通过 `memory.enabled: false`、`/settings` 里的 *Memory* 开关或 `PIG_DISABLE_MEMORY=1` 关闭。 |
+| `~/.pig/agent/memory/`、`~/.pig/agent/projects/<slug>/memory/` | 持久化文件记忆（全局跨项目与单项目双作用域，同一 Git 仓库的 linked worktree 共用项目记忆）；每个目录维护 `MEMORY.md` 索引（上限 200 行 / 25 KB）与主题 `.md` 文件。支持每轮自动相关性召回（`memory.autoRecall`）、回合结束后后台自动提取兜底（`memory.autoExtract`）与定期整理剪枝（`autoDream`，默认满 24 小时且累计 5 个会话，也可手动 `/dream`）。可通过 `memory.enabled: false`、`/settings` 或 `PIG_DISABLE_MEMORY=1` 关闭。 |
 | `~/.pig/agent/sessions/` | 遵循标准 `.jsonl` 格式的持久化会话树日志。 |
 
 **提示缓存预热。** 工具运行时间超过提供商的缓存寿命（Anthropic 为五分钟）时，pig 会在缓存条目过期前，以 1 个 token 的上限重发上一次请求——只在预计能省下至少 $0.05 时才发——让下一次请求从缓存读取提示，而不是再付一次写入的全价。每次预热都记在会话文件里，计入 `/session` 的花费。全局 `settings.json` 的 `cacheWarming`（或 `/settings` 里的 *Cache warming* 一行）默认 `streaming`（agent 运行期间），可设为 `idle`（两次运行之间也预热，最多 30 分钟）或 `off`。扩展可以通过 `cache_warming_decision` 事件否决或强制每一次预热。`-p` 从不预热。

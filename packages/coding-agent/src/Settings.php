@@ -1463,6 +1463,62 @@ final class Settings
         $this->set('memory.enabled', $enabled);
     }
 
+    /**
+     * pig's own: query-time relevant memory selection (`Memory\MemoryRecall`), on unless
+     * `memory.autoRecall` is false.
+     */
+    public function memoryAutoRecall(): bool
+    {
+        return $this->get('memory.autoRecall') !== false;
+    }
+
+    public function setMemoryAutoRecall(bool $enabled): void
+    {
+        $this->set('memory.autoRecall', $enabled);
+    }
+
+    /**
+     * pig's own: turn-end background memory extraction (`Memory\MemoryExtractor`), on unless
+     * `memory.autoExtract` is false.
+     */
+    public function memoryAutoExtract(): bool
+    {
+        return $this->get('memory.autoExtract') !== false;
+    }
+
+    public function setMemoryAutoExtract(bool $enabled): void
+    {
+        $this->set('memory.autoExtract', $enabled);
+    }
+
+    /**
+     * pig's own: background memory consolidation (`Memory\AutoDream`), on unless
+     * `autoDream.enabled` is false.
+     */
+    public function autoDreamEnabled(): bool
+    {
+        return $this->get('autoDream.enabled') !== false;
+    }
+
+    public function setAutoDreamEnabled(bool $enabled): void
+    {
+        $this->set('autoDream.enabled', $enabled);
+    }
+
+    public function autoDreamMinHours(): int
+    {
+        $raw = $this->get('autoDream.minHours');
+
+        return is_int($raw) && $raw > 0 ? $raw : \Pig\CodingAgent\Memory\AutoDream::DEFAULT_MIN_HOURS;
+    }
+
+    public function autoDreamMinSessions(): int
+    {
+        $raw = $this->get('autoDream.minSessions');
+
+        return is_int($raw) && $raw > 0 ? $raw : \Pig\CodingAgent\Memory\AutoDream::DEFAULT_MIN_SESSIONS;
+    }
+
     /** Upstream's `getShowTerminalProgress()`: OSC 9;4 progress in the terminal's tab while working. */
     public function showTerminalProgress(): bool
     {

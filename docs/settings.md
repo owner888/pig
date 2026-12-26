@@ -71,6 +71,11 @@ CLI tool options override this setting for one invocation. See [Command Line](/d
 | `sandbox` | object | `{"image": "pig-sandbox", "workspaces": "workspaces"}` | Where the Docker accounts of `pig web` work: `image` (built from `docker/sandbox` in pig's package, never pulled by pig), `workspaces` (the directory the accounts' directories go in; relative to `~/.pig/agent`) and `docker` (the command), `ssh`, the command SSH accounts connect with (2.0.1), and `extensions`, the extensions Docker and SSH accounts' conversations load (default `["pig-schedule", "pig-tool-search"]`). Global setting only. See [Several Accounts, Docker & SSH](/docs/latest/web). |
 | `autoSessionName.enabled` | boolean | `true` | Name a session after its first prompt: the session's model is asked once, in the background, for a short title in the language you write in. Never replaces a name given with `/name`; not in `-p`. |
 | `memory.enabled` | boolean | `true` | Load and save persistent file-based memories across conversations (`~/.pig/agent/memory/` for global personal memory and `~/.pig/agent/projects/<slug>/memory/` for project memory, shared across linked git worktrees). Disabled automatically in `--incognito` sessions and remote sandboxes; `PIG_DISABLE_MEMORY=1` overrides this setting. |
+| `memory.autoRecall` | boolean | `true` | Select and inject up to 5 relevant topic memory files per user turn before the model answers (with freshness reminders and session-level deduplication; not in `-p` or `--incognito`). |
+| `memory.autoExtract` | boolean | `true` | Extract durable memories in the background after a prompt settles when the main agent did not write to memory itself (forked subagent restricted to memory directories; not in `-p` or `--incognito`). |
+| `autoDream.enabled` | boolean | `true` | Consolidate and prune persistent memories in the background once enough time and sessions have elapsed since the last consolidation (uses read-only bash and writes only inside memory directories; not in `-p` or `--incognito`). |
+| `autoDream.minHours` | number | `24` | Minimum hours since the last consolidation before `autoDream` runs again. |
+| `autoDream.minSessions` | number | `5` | Minimum other sessions touched since the last consolidation before `autoDream` runs again. |
 
 ### Compaction
 

@@ -255,6 +255,9 @@ final class RpcMode
         $this->session->subscribe($this->onAgentEvent(...));
         $this->session->enableCacheWarming();
         $this->session->enableAutoSessionName();
+        $this->session->enableMemoryRecall();
+        $this->session->enableMemoryExtraction();
+        $this->session->enableAutoDream();
 
         $this->session->setMode('rpc');
         $this->session->onShutdownRequest(function (): void {

@@ -321,6 +321,12 @@ final class ToolLoadout
         $this->reapply();
     }
 
+    /** Clear the cached `<memory>` section so the next `apply()`/`reload()` reads updated indexes. */
+    public function invalidateMemoryCache(): void
+    {
+        $this->memoryCache = null;
+    }
+
     private function reapply(): void
     {
         if ($this->registered !== null) {

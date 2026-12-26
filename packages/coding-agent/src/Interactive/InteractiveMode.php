@@ -50,6 +50,7 @@ use Pig\CodingAgent\CrashLog;
 use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
+use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\ProjectTrust;
@@ -680,6 +681,9 @@ final class InteractiveMode
         $this->session->subscribe($this->onEvent(...));
         $this->session->enableCacheWarming();
         $this->session->enableAutoSessionName();
+        $this->session->enableMemoryRecall();
+        $this->session->enableMemoryExtraction();
+        $this->session->enableAutoDream();
         $this->showTitle();
     }
 
@@ -2910,6 +2914,7 @@ final class InteractiveMode
         ['reload', 'Reload extensions, skills, commands, tools, and context files'],
         ['tools', 'What the model can call, built-in and loaded'],
         ['system-prompt', 'The system prompt, tools and skills the model is given, in full'],
+        ['dream', 'Consolidate and prune persistent memories'],
         ['doctor', 'Inspect system health, PHP runtime, binaries, and auth tokens'],
         ['bug', 'Report a bug to the pig developers (/bug [what went wrong])'],
         ['trust', 'Decide whether this project\'s .pig/ extensions may load'],
@@ -3021,6 +3026,7 @@ final class InteractiveMode
             'debug' => $this->writeDebugLog(),
             'tools' => $this->say($this->toolList()),
             'system-prompt' => $this->sayThemed($this->systemPromptReport()),
+            'dream' => $this->handleDreamCommand(),
             'doctor' => $this->say($this->doctorReport()),
             'bug' => $this->reportBug(trim(substr($text, strlen($name) + 1))),
             'trust' => $this->showTrust(),
@@ -8234,6 +8240,13 @@ final class InteractiveMode
             values: ['true', 'false'],
         );
         $rows[] = new SettingItem(
+            'autoDream',
+            'Auto-dream',
+            $this->settings->autoDreamEnabled() ? 'true' : 'false',
+            'Consolidate and prune persistent memories in the background after enough time and sessions',
+            values: ['true', 'false'],
+        );
+        $rows[] = new SettingItem(
             'showTerminalProgress',
             'Terminal progress',
             $this->settings->showTerminalProgress() ? 'true' : 'false',
@@ -8526,6 +8539,7 @@ final class InteractiveMode
             'tokenSpeed' => $this->useTokenSpeed($value === 'true'),
             'autoSessionName' => $this->settings->setAutoSessionNameEnabled($value === 'true'),
             'memory' => $this->useMemory($value === 'true'),
+            'autoDream' => $this->settings->setAutoDreamEnabled($value === 'true'),
             'fullscreenExitOutput' => $this->settings->setFullscreenExitOutput($value),
             'fullscreenScrollbar' => $this->useFullscreenScrollbar($value),
             'fullscreenCopyOnSelect' => $this->useFullscreenCopyOnSelect($value === 'true'),
@@ -8549,6 +8563,39 @@ final class InteractiveMode
         $this->session->loadout()?->useMemory(
             $active ? static fn (array $tools): ?string => MemoryPrompt::build($cwd, $tools) : null,
         );
+    }
+
+    private function handleDreamCommand(): void
+    {
+        if (!$this->settings->memoryEnabled() || MemoryPaths::isDisabledByEnv()) {
+            $this->sayWarning('Persistent memory is disabled (enable it in /settings or unset PIG_DISABLE_MEMORY).');
+
+            return;
+        }
+
+        if ($this->session->isIncognito()) {
+            $this->sayWarning('Memory consolidation is disabled in incognito sessions.');
+
+            return;
+        }
+
+        if (\Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
+            $this->sayWarning('Memory consolidation is not available in remote sandboxes.');
+
+            return;
+        }
+
+        $prompt = AutoDream::buildManualPrompt($this->session->cwd(), $this->session->sessionId());
+
+        if ($this->session->isStreaming()) {
+            $this->session->steer($prompt);
+            $this->showQueue();
+            $this->tui->requestRender();
+
+            return;
+        }
+
+        $this->send($prompt);
     }
 
     /** Upstream's `onEditorPaddingXChange`: saved, and on the editor that is up. */
