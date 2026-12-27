@@ -16,7 +16,8 @@ import { WebToolExecutionRenderer } from "./components/WebToolExecutionRenderer.
 import { EmptyState } from "./components/EmptyState.js";
 import { openImageLightbox } from "./components/ImageLightbox.js";
 import { openFileViewer } from "./components/FileViewer.js";
-import { SlashAutocomplete } from "./components/SlashAutocomplete.js";
+import { COMMANDS, SlashAutocomplete } from "./components/SlashAutocomplete.js";
+import { pickBranch, showMemory } from "./components/SessionCommands.js";
 import { primeAttention, notifyAway, onPushOpen } from "./attention.js";
 import { onScreenKeyboard, watchKeyboard } from "./keyboard.js";
 import { away, catchUp, overCap, DRAWS_MESSAGES } from "./catchup.js";
@@ -286,7 +287,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       rpc(command, timeoutMs = 30000, onId = null) {
         return new Promise((resolve, reject) => {
           if (!this.bound) { reject(new Error("no active session")); return; }
-          const id = "ui-" + (++this.nextId);
+          // Responses fan out to all browsers on this child, including after a branch switch.
+          const id = `ui-${pageId}-${this.id}-${++this.nextId}`;
           if (typeof onId === "function") onId(id);
           // timeoutMs <= 0 means "wait as long as it takes": a `!command` has no deadline.
           const timer = timeoutMs > 0 ? setTimeout(() => {
@@ -351,6 +353,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
             this.pending.delete(evt.id); clearTimeout(p.timer);
             if (evt.success) p.resolve(evt.data ?? null);
             else p.reject(Object.assign(new Error(evt.error || `${evt.command} refused`), { refused: true }));
+          } else if (evt.success && ["fork", "clone", "navigate_tree"].includes(evt.command)
+              && !evt.data?.cancelled && !evt.data?.aborted) {
+            // Another browser bound to this child made the move. Only its editor gets the draft.
+            this.refreshBranch();
           } else if (!evt.success) {
             // An asynchronous failure (e.g. prompt threw in child process) or mismatched ID:
             // render the error banner so failures never disappear in silence.
@@ -547,19 +553,33 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           const block = document.createElement("div");
           block.className = "msg-block msg-warning msg-stopped";
           block.innerHTML = `${escapeHtml(t("stopped_mid_run"))} <button class="modal-btn primary">${escapeHtml(t("continue_run"))}</button>`;
-          block.querySelector("button").addEventListener("click", async () => {
-            block.remove();
-            this.state.isStoppedMidRun = false;
-            try {
-              const { outcome } = await this.rpc({ type: "continue" });
-              if (outcome === "finished") this.render(() => appendNoticeMessage(t("continue_finished")));
-            } catch (err) {
-              this.render(() => appendErrorMessage(err.message || t("send_failed")));
-            }
-          });
+          block.querySelector("button").addEventListener("click", () => this.continueRun());
           chatScroll.appendChild(block);
           scrollToBottomIfNeeded();
         });
+      }
+
+      async continueRun() {
+        try {
+          const { outcome } = await this.rpc({ type: "continue" });
+          this.scroller.querySelector(".msg-stopped")?.remove();
+          if (this.state) this.state.isStoppedMidRun = false;
+          if (outcome === "finished") this.render(() => appendNoticeMessage(t("continue_finished")));
+        } catch (err) {
+          this.render(() => appendErrorMessage(err.message || t("send_failed")));
+        }
+      }
+
+      async refreshBranch() {
+        // A pending page and its image references still belong to the previous branch.
+        await Promise.all([this.refreshingState, this.loadingMessages]);
+        this.userScrolledUp = false;
+        this.lastScrollTop = 0;
+        this.opening = null;
+        this.unsent = null;
+        await this.refreshState();
+        await this.loadMessages();
+        refreshSidebar();
       }
 
       loadMessages() {
@@ -744,7 +764,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     // `floating`: the menu opens below the select at a fixed position, for a select inside a
     // dialog, whose scrolling body would otherwise clip a menu hung off the select.
     function enhanceSelect(select, { floating = false, ...sheet } = {}) {
-      if (attachSelectSheet(select, sheet)) return;
+      const openSheet = attachSelectSheet(select, sheet);
+      if (openSheet) return openSheet;
 
       const wrap = document.createElement("div");
       wrap.className = "select-wrap";
@@ -848,6 +869,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       });
 
       select.addEventListener("blur", () => setTimeout(close, 0));
+      return () => { select.focus(); open(); };
     }
 
     document.addEventListener("mousedown", (e) => {
@@ -860,8 +882,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     }, true);
 
     enhanceSelect(providerSelect, { search: "search_provider", refresh: refreshCachedAgentModels });
-    enhanceSelect(modelSelect, { search: "search_model", refresh: refreshCachedAgentModels });
-    enhanceSelect(thinkingSelect);
+    const openModelPicker = enhanceSelect(modelSelect, { search: "search_model", refresh: refreshCachedAgentModels });
+    const openThinkingPicker = enhanceSelect(thinkingSelect);
     enhanceSelect(serviceTierSelect);
 
     const SERVICE_TIERS = ["default", "fast", "ultrafast", "priority", "flex"];
@@ -2124,7 +2146,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
      * offered with its parameters, the ones registered and not offered, and the skills, each with
      * whether its description is in the prompt (the terminal's `/system-prompt`).
      */
-    function showSystemPrompt(data) {
+    function showSystemPrompt(data, section) {
       const prompt = typeof data?.systemPrompt === "string" ? data.systemPrompt : "";
       const tools = Array.isArray(data?.tools) ? data.tools : [];
       const skills = Array.isArray(data?.skills) ? data.skills : [];
@@ -2145,6 +2167,19 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       const toolRows = offered.map((tool) => `<li style="margin-bottom:8px;"><code>${escapeHtml(tool.name)}</code> — ${escapeHtml(tool.description || "")}${parameters(tool.parameters)}</li>`).join("");
       const skillRows = skills.map((skill) => `<li style="margin-bottom:6px;"><code>${escapeHtml(skill.name)}</code>${skill.inPrompt ? "" : " " + dim(escapeHtml(t("system_prompt_not_in_prompt")))} — ${escapeHtml(skill.description || "")}<div>${dim(escapeHtml(skill.path || ""))}</div></li>`).join("");
 
+      const toolSection = `
+            ${heading(t("system_prompt_tools"), offered.length)}
+            ${offered.length ? `<ul style="margin:0 0 0 18px; padding:0;">${toolRows}</ul>` : dim(escapeHtml(t("system_prompt_no_tools")))}
+            ${held.length ? `<div>${dim(escapeHtml(t("system_prompt_not_offered")) + " " + held.map((tool) => escapeHtml(tool.name)).join(", "))}</div>` : ""}`;
+      const skillSection = `
+            ${heading(t("system_prompt_skills"), skills.length)}
+            ${skills.length ? `<ul style="margin:0 0 0 18px; padding:0;">${skillRows}</ul>` : dim(escapeHtml(t("system_prompt_no_skills")))}`;
+      if (section === "tools" || section === "skills") {
+        openModal({ title: section === "tools" ? t("system_prompt_tools") : t("system_prompt_skills"),
+          hideFooter: true, width: "min(760px, 94vw)", bodyHtml: section === "tools" ? toolSection : skillSection });
+        return;
+      }
+
       openModal({
         title: t("system_prompt_title"),
         width: "min(760px, 94vw)",
@@ -2154,11 +2189,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           <div style="display:flex; flex-direction:column; gap:10px; font-size:var(--text-base);">
             ${heading(t("system_prompt_section"), t("system_prompt_chars", { count: prompt.length.toLocaleString() }))}
             <pre style="white-space:pre-wrap; word-break:break-word; margin:0; padding:10px 12px; font-size:var(--text-sm); background:var(--color-background); border:1px solid var(--color-divider); border-radius:var(--radius-md);">${prompt === "" ? escapeHtml(t("system_prompt_empty")) : escapeHtml(prompt)}</pre>
-            ${heading(t("system_prompt_tools"), offered.length)}
-            ${offered.length ? `<ul style="margin:0 0 0 18px; padding:0;">${toolRows}</ul>` : dim(escapeHtml(t("system_prompt_no_tools")))}
-            ${held.length ? `<div>${dim(escapeHtml(t("system_prompt_not_offered")) + " " + held.map((tool) => escapeHtml(tool.name)).join(", "))}</div>` : ""}
-            ${heading(t("system_prompt_skills"), skills.length)}
-            ${skills.length ? `<ul style="margin:0 0 0 18px; padding:0;">${skillRows}</ul>` : dim(escapeHtml(t("system_prompt_no_skills")))}
+            ${toolSection}${skillSection}
           </div>
         `,
         onOpen: (modalEl) => {
@@ -2277,6 +2308,17 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       const text = [...filesToSend.map((f) => f.path), typed].filter((line) => line !== "").join("\n");
 
       if (!text && imgsToSend.length === 0) return;
+      const head = typed.startsWith("/") ? typed.split(/\s+/, 1)[0] : "";
+      const builtin = head && COMMANDS.find(cmd => cmd.name === head.slice(1));
+      const args = builtin ? typed.slice(head.length).trim() : "";
+      if (builtin && (imgsToSend.length || filesToSend.length)) {
+        appendErrorMessage(t("slash_attachments"));
+        return;
+      }
+      if (builtin && args && ["new", "session", "help", "tools", "skills", "system-prompt", "changelog", "reload", "doctor", "tree", "fork", "clone", "continue", "memory", "dream"].includes(builtin.name)) {
+        appendErrorMessage(t("slash_no_args", { command: head }));
+        return;
+      }
       // A fast wake reconnect has no banner. Leave the draft and attachments in
       // place until there is a socket to send them on. /doctor also works offline.
       const rebinding = active?.messagesLoaded && !active.bound && !active.ended;
@@ -2313,15 +2355,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       // ---- the slash commands the page answers itself -------------------------------------
       // Each is an rpc command to the active tab's child (`RpcMode`'s `doctor`, `bug`, `diff`,
       // `export_markdown`): the child owns the session, so the child answers about it.
-      // `/system-prompt`: what the model is given, in a dialog rather than in the conversation —
-      // it is read and closed, and thousands of characters of prompt in the transcript would be
-      // in the way of everything after it.
-      if (text === "/system-prompt") {
-        try {
-          showSystemPrompt(await active.rpc({ type: "get_system_prompt" }));
-        } catch (err) { appendErrorMessage(err.message); }
-        return;
-      }
 
       if (text === "/doctor") {
         appendUserMessage(text);
@@ -2348,11 +2381,11 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       }
 
       // A command an extension's panel answers in this page — `/accounts` opens Antigravity's.
-      if (panels.openForCommand(text)) return;
+      if (!builtin && panels.openForCommand(text)) return;
 
-      if (text === "/bug" || text.startsWith("/bug ")) {
+      if (head === "/bug") {
         appendUserMessage(text);
-        const hint = text.slice(4).trim();
+        const hint = args;
         const includeTranscript = confirm(t("bug_include_transcript"));
         try {
           const data = await active.rpc({ type: "bug", hint, includeTranscript });
@@ -2366,9 +2399,9 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         return;
       }
 
-      if (text === "/export" || text.startsWith("/export ")) {
+      if (head === "/export") {
         appendUserMessage(text);
-        const sub = text.slice(7).trim();
+        const sub = args;
         const asPr = sub === "pr" || sub.startsWith("pr ");
         const asMd = asPr || sub === "md" || sub === "markdown";
         const loading = document.createElement("div");
@@ -2402,9 +2435,9 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         return;
       }
 
-      if (text === "/service-tier" || text.startsWith("/service-tier ")) {
+      if (head === "/service-tier") {
         appendUserMessage(text);
-        const arg = text.slice(13).trim().toLowerCase();
+        const arg = args.toLowerCase();
         try {
           if (!arg) {
             const current = active.state?.serviceTier || serviceTierSelect.value || "default";
@@ -2425,10 +2458,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         return;
       }
 
-      if (text === "/diff" || text.startsWith("/diff ")) {
+      if (head === "/diff") {
         appendUserMessage(text);
         try {
-          const data = await active.rpc({ type: "diff", args: text.slice(5).trim() });
+          const data = await tab.rpc({ type: "diff", args });
           if (data.diff) {
             const card = document.createElement("div");
             card.className = "tool-card";
@@ -2468,6 +2501,136 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           appendErrorMessage(t("agent_unreachable"));
           return;
         }
+      }
+
+      if (builtin) {
+        // A command in the Web list is never a prompt, including a refusal or a typo in its arguments.
+        const notice = message => tab.render(() => appendNoticeMessage(message));
+        try {
+          switch (builtin.name) {
+            case "reload":
+              await tab.rpc({ type: "reload" });
+              // A bind already in flight may still be reading the old runner's commands.
+              await Promise.all([tab.loadingCommands, tab.loadingResources, tab.refreshingState]);
+              await Promise.all([tab.loadCommands(), tab.loadResources(), tab.refreshState()]);
+              notice(t("session_reloaded"));
+              break;
+            case "continue":
+              await tab.continueRun();
+              break;
+            case "memory": {
+              const state = await tab.rpc({ type: "memory" });
+              if (tab === active) showMemory(tab, state);
+              break;
+            }
+            case "dream":
+              await tab.rpc({ type: "dream", streamingBehavior: followUp ? "followUp" : "steer" }, 0);
+              break;
+            case "tree":
+            case "fork":
+            case "clone": {
+              if (tab.isRunning || tab.compaction || tab.bashRunning) throw new Error(t("command_running"));
+              let command = { type: "clone" };
+              if (builtin.name !== "clone") {
+                const outline = await tab.rpc({ type: "get_tree", outline: true });
+                if (tab !== active) return;
+                command = await pickBranch(builtin.name, outline);
+                if (!command) return;
+              }
+              if (tab.isRunning || tab.compaction || tab.bashRunning) throw new Error(t("command_running"));
+              const result = await tab.rpc(command, 0);
+              if (result.cancelled || result.aborted) {
+                notice(t("branch_cancelled"));
+                return;
+              }
+              await tab.refreshBranch();
+              const draft = result.editorText ?? result.text;
+              if (draft) prependDraft(tab, [draft]);
+              if (builtin.name !== "tree") notice(t("branch_copied"));
+              break;
+            }
+            case "new":
+              await startNewSession(tab.cwd, tab.incognito, tab.custom);
+              break;
+            case "compact":
+              if (tab.isRunning || tab.compaction) throw new Error(t("command_running"));
+              // compaction_start/end already draw progress and the summary. Stop sends abort.
+              tab.render(() => setRunningState(true));
+              try {
+                await tab.rpc({ type: "compact", customInstructions: args }, 0);
+              } finally {
+                await tab.refreshState();
+              }
+              break;
+            case "name":
+              if (args) {
+                await tab.rpc({ type: "set_session_name", name: args });
+                refreshSidebar();
+              }
+              await tab.refreshState();
+              notice(tab.state?.sessionName || t("slash_unnamed"));
+              break;
+            case "session": {
+              const stats = await tab.rpc({ type: "get_session_stats" });
+              notice(t("slash_session", { messages: stats.totalMessages, tools: stats.toolCalls,
+                tokens: stats.tokens.total.toLocaleString(), cost: stats.cost.toFixed(4) }));
+              break;
+            }
+            case "model":
+            case "thinking": {
+              const model = builtin.name === "model";
+              const select = model ? modelSelect : thinkingSelect;
+              if (tab.isRunning || tab.compaction) throw new Error(t("command_running"));
+              if (select.disabled || select.hidden) throw new Error(t("slash_unavailable", { command: head }));
+              if (!args) {
+                if (model) openModelPicker(); else openThinkingPicker();
+                break;
+              }
+              if (model) {
+                await tab.rpc({ type: "set_model", modelId: args });
+              } else {
+                const { levels } = await tab.rpc({ type: "get_available_thinking_levels" });
+                if (!levels.includes(args)) throw new Error(`/thinking ${levels.join(" | ")}`);
+                await tab.rpc({ type: "set_thinking_level", level: args });
+              }
+              await tab.refreshState();
+              break;
+            }
+            case "theme":
+              if (!args) openThemeModal();
+              else if (hasTheme(args)) applyTheme(args);
+              else throw new Error(t("slash_unknown_theme", { name: args }));
+              break;
+            case "skills":
+            case "tools":
+            case "system-prompt": {
+              const report = await tab.rpc({ type: "get_system_prompt" });
+              if (tab === active) showSystemPrompt(report, builtin.name);
+              break;
+            }
+            case "changelog": {
+              const { markdown } = await tab.rpc({ type: "get_changelog" });
+              if (tab === active) openModal({ title: head, hideFooter: true, width: "min(760px, 94vw)",
+                bodyHtml: `<pre style="white-space:pre-wrap; overflow-wrap:anywhere">${escapeHtml(markdown || t("slash_no_changes"))}</pre>` });
+              break;
+            }
+            case "help": {
+              const rows = [...COMMANDS, ...slashAutocomplete.extraCommands].map(cmd =>
+                `<li><code>/${escapeHtml(cmd.name)}</code> — ${escapeHtml(slashAutocomplete.describe(cmd))}</li>`);
+              openModal({ title: head, hideFooter: true, width: "min(760px, 94vw)",
+                bodyHtml: commandHudModal.querySelector(".hud-grid").outerHTML + `<ul>${rows.join("")}</ul>` });
+              break;
+            }
+            case "commit":
+              notice((await tab.rpc({ type: "commit", message: args }, 0)).message);
+              break;
+            default:
+              throw new Error(t("slash_unavailable", { command: head }));
+          }
+        } catch (err) {
+          tab.render(() => appendErrorMessage(err.message));
+        }
+        return;
       }
 
       const wasRunning = tab.isRunning;
@@ -2552,8 +2715,11 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       let queued;
       try { queued = await tab.rpc({ type: "clear_queue" }); } catch (err) { return; }
       const texts = [...(queued.steering || []), ...(queued.followUp || [])];
-      if (texts.length === 0) return;
-      // Into the input of the tab they were queued in, even if another is on screen by now.
+      if (texts.length) prependDraft(tab, texts);
+    }
+
+    function prependDraft(tab, texts) {
+      // Into the originating tab's draft, even if another is on screen by now.
       if (tab !== active) {
         tab.draft.text = [...texts, tab.draft.text].filter((x) => x.trim() !== "").join("\n\n");
         return;

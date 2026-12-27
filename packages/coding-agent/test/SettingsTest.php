@@ -315,6 +315,25 @@ final class SettingsTest extends TestCase
 
     // ---- the project's word ----------------------------------------------------------------
 
+    public function testReloadReadsTheOriginalScopesAndKeepsTheLastValidSettingsOnError(): void
+    {
+        $settings = Settings::load($this->cwd, $this->home, projectTrusted: false);
+        $this->writeGlobal(['packages' => ['added']]);
+        $this->writeProject(['packages' => ['untrusted']]);
+        $settings->reload();
+        $this->assertSame(['added'], $settings->packages());
+        $this->assertSame([], $settings->packages('project'));
+
+        file_put_contents($this->home . '/settings.json', '{');
+        try {
+            $settings->reload();
+            $this->fail('Invalid settings must not silently drop the active packages.');
+        } catch (\RuntimeException $error) {
+            $this->assertStringContainsString('not valid JSON', $error->getMessage());
+        }
+        $this->assertSame(['added'], $settings->packages());
+    }
+
     public function testTheProjectWinsOverThePerson(): void
     {
         $this->writeGlobal(['theme' => 'light']);

@@ -252,6 +252,24 @@ final class Settings
         return new self(null, $global, $project, projectTrusted: $this->projectTrusted);
     }
 
+    /** Re-read the same scopes before resolving packages, without changing project trust. */
+    public function reload(): void
+    {
+        if ($this->path === null || $this->projectPath === null) {
+            return;
+        }
+
+        $fresh = self::load(dirname($this->projectPath, 2), dirname($this->path), $this->projectTrusted);
+        if ($fresh->problems !== []) {
+            throw new \RuntimeException(implode("\n", $fresh->problems));
+        }
+
+        $this->global = $fresh->global;
+        $this->project = $fresh->project;
+        $this->merged = $fresh->merged;
+        $this->problems = [];
+    }
+
     /** @return list<string> */
     public function problems(): array
     {

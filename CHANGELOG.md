@@ -43,6 +43,22 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.113] - 2026-12-27
+
+### Added
+
+- Added `/tree`, `/fork`, `/clone` and `/continue` to Web so a saved conversation can branch or resume without switching to the terminal. `/memory` manages native memory files and background work; `/dream` runs consolidation as a normal turn.
+
+### Changed
+
+- Refreshed the built-in model catalogue for current availability, pricing and token limits.
+
+### Fixed
+
+- Fixed reopening a session after a Web fork or clone: the original file no longer routes to the copy's process.
+- Fixed `/reload` in `pig web`: the current conversation reloads its extensions, tools and context instead of sending the command to the model. Reload also picks up package changes made in another process.
+- Fixed twelve other Web suggestions that went to the model as text, including `/compact`, `/model` and `/new`. `/commit` now shows the folder, file status and message for confirmation before staging changes in Web.
+
 ## [2.0.112] - 2026-12-26
 
 ### Added

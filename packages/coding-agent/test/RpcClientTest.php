@@ -597,6 +597,50 @@ final class RpcClientTest extends TestCase
         $this->assertSame(array_replace($expected, ['path' => $prompt]), $commands['fixture-prompt']['sourceInfo']);
     }
 
+    public function testWebReloadReplacesCommandsInTheSameConversation(): void
+    {
+        $home = $this->home . '/.pig';
+        mkdir($home . '/extensions');
+        $path = $home . '/extensions/before.php';
+        file_put_contents($path, <<<'EXT'
+        <?php
+        return static function ($pig): void {
+            $pig->registerCommand('before', ['handler' => static fn () => null]);
+        };
+        EXT);
+        $client = $this->client(['--no-approve'], withExtensions: true);
+        Async::run(function () use ($client, $home, $path): void {
+            $client->start();
+            try {
+                $id = $client->getState()['sessionId'];
+                $this->assertContains('before', array_column($client->getCommands(), 'name'));
+
+                unlink($path);
+                $package = $this->root . '/package';
+                mkdir($package . '/prompts', 0755, true);
+                file_put_contents($package . '/prompts/after.md', 'A new prompt.');
+                file_put_contents($home . '/settings.json', json_encode(['packages' => [$package]], JSON_THROW_ON_ERROR));
+
+                $reply = new \Pig\Async\Deferred();
+                $client->onEvent(static function (array $event) use ($reply): void {
+                    if (($event['id'] ?? null) === 'web-reload' && $event['type'] === 'response') {
+                        $reply->complete($event);
+                    }
+                });
+                $client->relay(['type' => 'reload', 'id' => 'web-reload']);
+                $response = $reply->future->await();
+                $this->assertTrue($response['success'], $response['error'] ?? '');
+                $commands = array_column($client->getCommands(), 'name');
+                $this->assertNotContains('before', $commands);
+                $this->assertContains('after', $commands);
+                $this->assertSame($id, $client->getState()['sessionId']);
+                $this->assertSame([], $client->getMessages());
+            } finally {
+                $client->stop();
+            }
+        });
+    }
+
     public function testRpcCommandReloadKeepsTheStartupResourceRestrictions(): void
     {
         mkdir($this->home . '/.pig/extensions', 0o755, true);

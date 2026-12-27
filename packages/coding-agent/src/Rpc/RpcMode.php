@@ -12,7 +12,9 @@ use Pig\Agent\ToolExecutionStartEvent;
 use Pig\Agent\ToolExecutionUpdateEvent;
 use Pig\Agent\ToolExecutionEndEvent;
 use Pig\CodingAgent\ToolExecutionRenderer;
+use Pig\Ai\AssistantMessage;
 use Pig\Ai\ImageContent;
+use Pig\Ai\TextContent;
 use Pig\Ai\Models;
 use Pig\Ai\ToolResultMessage;
 use Pig\Ai\UserMessage;
@@ -20,6 +22,9 @@ use Pig\Ai\Utils\JsJson;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Auth;
+use Pig\CodingAgent\Changelog;
+use Pig\CodingAgent\GitCommit;
+use Pig\CodingAgent\Memory\MemoryControls;
 use Pig\CodingAgent\ModelRefresh;
 use Pig\CodingAgent\Extensions\CustomToolSet;
 use Pig\CodingAgent\Export\HtmlExport;
@@ -37,7 +42,9 @@ use Pig\CodingAgent\Prompt\PromptTemplate;
 use Pig\CodingAgent\Prompt\Skill;
 use JsonException;
 use Pig\CodingAgent\Session\AgentSession;
+use Pig\CodingAgent\Session\BranchSummaryEntry;
 use Pig\CodingAgent\Session\CompactionEndEvent;
+use Pig\CodingAgent\Session\CompactionEntry;
 use Pig\CodingAgent\Session\SessionCodec;
 use Pig\CodingAgent\Session\SessionEntries;
 use Pig\CodingAgent\Session\SessionSwitch;
@@ -294,7 +301,12 @@ final class RpcMode
         );
     }
 
-    private function reloadExtensions(): void
+    private function memory(): MemoryControls
+    {
+        return new MemoryControls($this->session, $this->settings ?? throw new \LogicException('No session settings.'));
+    }
+
+    private function reloadExtensions(): string
     {
         if (!$this->session->isIdle() || $this->session->isCompacting()) {
             throw new \LogicException('Wait for the current response or compaction to finish before reloading.');
@@ -317,6 +329,8 @@ final class RpcMode
         }
         $this->extensionRunner->emit(new SessionStartEvent('reload'));
         $this->session->discoverResources('reload');
+
+        return self::NO_DATA;
     }
 
     /**
@@ -462,8 +476,8 @@ final class RpcMode
         $type = (string) ($command['type'] ?? '');
 
         // `prompt` answers from inside the turn, once — see `prompt()`.
-        if ($type === 'prompt') {
-            Async::spawn(fn () => $this->prompt($command, $id));
+        if ($type === 'prompt' || $type === 'dream') {
+            Async::spawn(fn () => $this->prompt($command, $id, $type));
 
             return;
         }
@@ -560,7 +574,7 @@ final class RpcMode
             'clone' => $this->cloneSession(),
             'get_fork_messages' => ['messages' => $this->session->userMessagesForForking()],
             'get_entries' => $this->entries($command),
-            'get_tree' => $this->tree(),
+            'get_tree' => ($command['outline'] ?? false) === true ? $this->treeOutline() : $this->tree(),
             'get_last_assistant_text' => ['text' => $this->session->lastAssistantText()],
             'set_session_name' => $this->setSessionName($command),
 
@@ -568,6 +582,9 @@ final class RpcMode
             'get_conversation_index' => $this->history()->index($command),
             'get_image' => $this->image($command),
 
+            // Web's /reload uses the same action as an extension command's ctx.reload().
+            'reload' => $this->reloadExtensions(),
+            'memory' => $this->memory()->handle($command, $this->ui),
             'get_commands' => ['commands' => $this->session->commandInfos()],
             'get_loaded_resources' => $this->loadedResources(),
 
@@ -584,6 +601,8 @@ final class RpcMode
             // made into a command, and `/diff --staged` is `{type: "diff", args: "--staged"}`.
             'doctor' => $this->doctor(),
             'diff' => $this->diff($command),
+            'commit' => $this->commit($command),
+            'get_changelog' => ['markdown' => Changelog::join(Changelog::parse())],
             'bug' => $this->bug($command),
             'export_markdown' => $this->exportMarkdown($command),
             'translate' => $this->translate($command),
@@ -657,7 +676,7 @@ final class RpcMode
      *
      * @param array<string, mixed> $command
      */
-    private function prompt(array $command, ?string $id): void
+    private function prompt(array $command, ?string $id, string $type): void
     {
         $accepted = false;
 
@@ -680,24 +699,24 @@ final class RpcMode
             }
 
             $this->session->prompt(
-                self::text($command, 'message'),
-                self::images($command),
+                $type === 'dream' ? $this->memory()->dreamPrompt() : self::text($command, 'message'),
+                $type === 'dream' ? [] : self::images($command),
                 'rpc',
                 $behavior,
-                function (string $disposition) use (&$accepted, $id): void {
+                function (string $disposition) use (&$accepted, $id, $type): void {
                     $accepted = true;
-                    $this->respond($id, 'prompt', ['disposition' => $disposition]);
+                    $this->respond($id, $type, ['disposition' => $disposition]);
                 },
                 $requestId,
             );
         } catch (Throwable $error) {
             if (!$accepted) {
-                $this->refuse($id, 'prompt', $error->getMessage());
+                $this->refuse($id, $type, $error->getMessage());
 
                 return;
             }
 
-            fwrite($this->err, "prompt {$id}: {$error->getMessage()}\n");
+            fwrite($this->err, "{$type} {$id}: {$error->getMessage()}\n");
         }
     }
 
@@ -1309,6 +1328,62 @@ final class RpcMode
     }
 
     /**
+     * Web's branch picker: don't send the full tree's base64 images, tool output or
+     * hundreds of nested children. A hidden entry passes on its nearest visible parent.
+     *
+     * @return array{rows: list<array<string,mixed>>, leafId: ?string}
+     */
+    private function treeOutline(): array
+    {
+        $store = $this->session->store();
+        $rows = [];
+        $visible = [];
+        foreach ($store?->entries() ?? [] as $entry) {
+            $id = $entry->id;
+            $parent = $entry->parentId === null ? null : ($visible[$entry->parentId] ?? null);
+            $visible[$id] = $parent;
+            $label = $store->labelOf($id);
+            $message = $entry->message;
+            $role = match (true) {
+                $message instanceof UserMessage => 'user',
+                $message instanceof AssistantMessage => 'assistant',
+                $message instanceof CompactionEntry => 'compaction',
+                $message instanceof BranchSummaryEntry => 'summary',
+                default => null,
+            };
+            if ($role === null && $label === null) {
+                continue;
+            }
+
+            $text = '';
+            if ($message instanceof UserMessage || $message instanceof AssistantMessage) {
+                foreach ($message->content as $part) {
+                    if ($part instanceof TextContent && trim($part->text) !== '') {
+                        $text = $part->text;
+                        break;
+                    }
+                }
+                if ($role === 'assistant' && $text === '' && $label === null) {
+                    continue;
+                }
+            } elseif ($message instanceof CompactionEntry || $message instanceof BranchSummaryEntry) {
+                $text = $message->summary;
+            }
+            $visible[$id] = $id;
+            $rows[] = [
+                'id' => $id,
+                'parentId' => $parent,
+                'label' => $label,
+                'role' => $role,
+                'text' => mb_substr(trim($text), 0, 180, 'UTF-8'),
+            ];
+        }
+
+        $leaf = $store?->leaf();
+        return ['rows' => $rows, 'leafId' => $leaf === null ? null : ($visible[$leaf] ?? null)];
+    }
+
+    /**
      * Upstream's `get_tree`: `{entry, children, label?}` nodes, roots first, and the leaf.
      *
      * @return array{tree: list<array<string, mixed>>, leafId: string|null}
@@ -1556,6 +1631,39 @@ final class RpcMode
                 'session' => $report->session,
             ],
         ];
+    }
+
+    /** @param array<string, mixed> $command  @return array{committed: bool, message: string} */
+    private function commit(array $command): array
+    {
+        if (!$this->session->isIdle() || $this->session->isBashRunning() || $this->ui->isWaiting()) {
+            throw new \RuntimeException('Wait for the current operation to finish before committing.');
+        }
+
+        $cwd = $this->session->cwd();
+        $status = GitCommit::status($cwd);
+        if ($status === '') {
+            return ['committed' => false, 'message' => 'Nothing to commit (working tree clean).'];
+        }
+        $message = array_key_exists('message', $command) ? trim(self::text($command, 'message')) : '';
+        if ($message === '') {
+            $this->ui->notify('Reviewing changes to generate commit message…');
+            $message = GitCommit::generate($this->session, $status);
+        }
+
+        // A browser can have several conversations open. Name the checkout and show the
+        // scope of `git add -A` even when the person supplied the message.
+        if (!$this->ui->confirm("Stage all changes and commit in {$cwd}?", "{$message}\n\n{$status}")) {
+            return ['committed' => false, 'message' => 'Commit cancelled.'];
+        }
+        if (
+            !$this->session->isIdle() || $this->session->isBashRunning()
+            || $this->session->cwd() !== $cwd || GitCommit::status($cwd) !== $status
+        ) {
+            throw new \RuntimeException('The session or working tree changed. Review the changes and try again.');
+        }
+
+        return ['committed' => true, 'message' => GitCommit::execute($cwd, $message)];
     }
 
     /** @param array<string, mixed> $command  @return array<string, mixed> */

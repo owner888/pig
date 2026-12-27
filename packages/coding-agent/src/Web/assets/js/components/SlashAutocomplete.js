@@ -3,10 +3,16 @@ import { currentLocale } from "../i18n.js";
 
 /**
  * Filtered command list optimized for the Web UI.
- * Pure TUI-only commands (`web`, `hotkeys`, `exit`, `quit`, `tree`, `label`, `resume`, `copy`, `login`, `logout`)
+ * Pure TUI-only commands (`web`, `hotkeys`, `exit`, `quit`, `label`, `resume`, `copy`, `login`, `logout`)
  * are excluded to keep the list focused, safe, and actionable in a browser.
  */
-const COMMANDS = [
+export const COMMANDS = [
+  { name: "memory", descZh: "管理记忆、索引和后台任务", descEn: "Manage memory, indexes and background tasks" },
+  { name: "dream", descZh: "让模型整理全局和项目记忆", descEn: "Ask the model to consolidate global and project memory" },
+  { name: "tree", descZh: "浏览会话树并切换分支", descEn: "Browse the conversation tree and switch branches" },
+  { name: "fork", descZh: "从一条历史提问前分叉，原问题放回输入框", descEn: "Fork before an earlier question and edit it" },
+  { name: "clone", descZh: "复制当前分支到独立会话", descEn: "Copy this branch into a new conversation" },
+  { name: "continue", descZh: "继续中断的任务", descEn: "Resume an interrupted run" },
   {
     name: "compact",
     descZh: "压缩会话历史，释放上下文空间",
@@ -24,8 +30,8 @@ const COMMANDS = [
   },
   {
     name: "model",
-    descZh: "切换当前大模型，或查看当前模型 (/model [名称])",
-    descEn: "Switch models, or say which one (/model [name])",
+    descZh: "选择模型或指定模型 ID (/model [provider/id])",
+    descEn: "Choose a model or switch by ID (/model [provider/id])",
   },
   {
     name: "thinking",
@@ -44,8 +50,8 @@ const COMMANDS = [
   },
   {
     name: "commit",
-    descZh: "智能审查代码变更并生成规范化 Git 提交",
-    descEn: "Review changes and commit with Conventional Commits message",
+    descZh: "确认后暂存并提交全部变更；省略说明时由模型生成 (/commit [说明])",
+    descEn: "Confirm and commit all changes. Omit the message to generate it (/commit [message])",
   },
   {
     name: "session",
@@ -94,8 +100,8 @@ const COMMANDS = [
   },
   {
     name: "new",
-    descZh: "开启全新空白会话",
-    descEn: "Start a fresh new conversation",
+    descZh: "在当前目录新开会话标签页",
+    descEn: "Open a fresh conversation tab in this directory",
   },
   {
     name: "help",

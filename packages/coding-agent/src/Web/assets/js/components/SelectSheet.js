@@ -25,12 +25,13 @@ export function attachSelectSheet(select, { title, search, refresh } = {}) {
   select.setAttribute("aria-hidden", "true");
   select.before(wrap);
   wrap.append(select, trigger);
-  trigger.addEventListener("click", () => {
+  const open = () => {
     if (select.disabled || select.hidden) return;
     refresh?.();
     showChoices(select, trigger, title || select.title, search);
-  });
-  return true;
+  };
+  trigger.addEventListener("click", open);
+  return open;
 }
 
 function showChoices(select, trigger, title, search) {

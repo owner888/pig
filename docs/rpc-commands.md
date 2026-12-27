@@ -893,6 +893,12 @@ These commands back the [Web UI](/docs/latest/web), which runs each conversation
 | Command | Fields | Response `data` |
 |---|---|---|
 | `doctor` | none | `{plain, report: {php, binaries, auth, proxy, session}}`, the `/doctor` report as text and as data |
+| `reload` | none | No `data`. Reload the idle conversation’s resources in place. Refused during a turn or compaction. Fetch `get_commands` and `get_loaded_resources` again after success. |
+| `get_tree` (Web option) | `outline: true` | `{rows, leafId}`: flat, short previews with `id`, `parentId`, `label`, `role` and `text`. Omits images and tool payloads. Without the option the nested tree is unchanged. |
+| `memory` | `action` (default `status`) | Lists settings, scoped file names and activity. `set` requires `setting` (`memory`, `autoRecall`, `autoExtract`, `autoDream`) and boolean `enabled`. `cancel` stops background work and discards the pending batch. `check` takes `scope` (`global` or `project`); `preview`, `edit` and `delete` also take `name` from that scope's file list. Edit and delete use an extension UI dialogue. |
+| `dream` | optional `streamingBehavior`, `requestId` | Same disposition and events as `prompt`, using the native memory consolidation prompt. Requires enabled memory and uses a model turn. |
+| `get_changelog` | none | `{markdown}`: pig's versioned release notes. |
+| `commit` | optional `message` | `{committed, message}`. Without a message, the model drafts one from the changes. Answer the `extension_ui_request` confirmation to stage all changes and commit. No push. |
 | `diff` | `args` (optional, e.g. `"--staged"`) | `{diff}`, the output of `git diff` in the session's directory; fails outside a git repository |
 | `bug` | `hint`, `includeTranscript` (optional) | `{path, issueUrl, report}`: the report written under `~/.pig/agent/bug-reports/` and a prefilled GitHub issue link. Unlike interactive `/bug`, nothing is uploaded |
 | `export_markdown` | `format`: `"md"` (default) or `"pr"` | `{format, markdown}`: the session as Markdown, or a pull-request description written by the model (`pr` costs a model call) |

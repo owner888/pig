@@ -551,6 +551,25 @@ final class WebModeTest extends TestCase
         });
     }
 
+    public function testAfterForkTheOriginalFileNoLongerBindsToTheCopy(): void
+    {
+        $pool = new \Pig\CodingAgent\Web\SessionPool(
+            fn () => new RpcClient(cwd: $this->cwd, binary: self::FAKE),
+            static fn () => null,
+        );
+        Async::run(function () use ($pool): void {
+            try {
+                $tab = $pool->bind(1, $this->cwd, 'original.jsonl', 'a');
+                $pool->remember($tab, '/sessions/copy.jsonl');
+                $this->assertNull($pool->find($this->cwd, 'original.jsonl'));
+                $this->assertSame($tab, $pool->find($this->cwd, 'copy.jsonl'));
+                $this->assertNotSame($tab, $pool->bind(2, $this->cwd, 'original.jsonl', 'b'));
+            } finally {
+                $pool->shutdown();
+            }
+        });
+    }
+
     public function testTwoTabsOnOneFileShareTheChildAndBothHearIt(): void
     {
         $port = 28093;

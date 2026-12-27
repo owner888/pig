@@ -1168,3 +1168,21 @@ the active `compaction_start` status from `get_state` if the live event was miss
 the session already knows whether it is preparing a prompt or cleaning up after a
 successful reply. Keep network/retry notices separate and never let one tab clear
 another tab’s status. Regression: `WebMessageBlocksTest::testCompactionStatusSeparatesTheFinishedReplyFromTheSummaryAndFollowsTheTab`.
+
+## Slash completion is not dispatch
+
+`/reload` completed in the browser but became a model prompt. `SlashAutocomplete` only
+edits the input; RPC's extension context action is not a wire command. `submitMessage`
+must send `reload` to the originating tab, return on failure too, and refresh that tab's
+commands and resources after the reply. `ReloadPlan` must re-read settings before resolving
+packages: the package panel writes them from another process. Test both ends with
+`WebKeyboardTest` and `RpcClientTest::testWebReloadReplacesCommandsInTheSameConversation`.
+
+## A fork left two file names pointing to the same child
+
+`SessionPool::remember()` added the new file on `get_state` without retiring the old one.
+Reopening the original through the sidebar could attach to the copy. Keep the anonymous
+reconnect key, replace the file key, and reload the tab's state before fetching its new
+history and image references. Other browsers sharing that child redraw too; only the
+originator receives the draft. Scope RPC ids to the page and tab because responses fan
+out. Test: `WebModeTest::testAfterForkTheOriginalFileNoLongerBindsToTheCopy`.

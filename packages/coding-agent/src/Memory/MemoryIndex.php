@@ -147,6 +147,37 @@ final class MemoryIndex
         }
     }
 
+    /** Only an index or an existing, discovered Markdown topic in the selected scope. */
+    public static function file(string $cwd, string $dir, string $name): string
+    {
+        if (!in_array($dir, [MemoryPaths::globalDir(), MemoryPaths::projectDir($cwd)], true)) {
+            throw new RuntimeException('Unknown memory scope.');
+        }
+        $path = $name === MemoryStore::ENTRYPOINT_NAME
+            ? MemoryPaths::entrypoint($dir)
+            : (MemoryStore::topicFiles($dir)[$name] ?? null);
+        if ($path === null || is_link($path) || !MemoryPaths::isWithinMemoryDir($path, $cwd)
+            || (file_exists($path) && (!is_file($path) || !is_readable($path)))) {
+            throw new RuntimeException('This memory file is no longer available.');
+        }
+        return $path;
+    }
+
+    public static function save(string $cwd, string $dir, string $name, string $before, string $after): void
+    {
+        $lock = MemoryStore::openWriterLock();
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                throw new RuntimeException('Memory is being updated. Try again later.');
+            }
+            $path = self::file($cwd, $dir, $name);
+            MemoryPaths::ensureDir(dirname($path));
+            self::replace($path, $before, $after);
+        } finally {
+            fclose($lock);
+        }
+    }
+
     public static function deleteTopic(string $cwd, string $dir, string $name): void
     {
         if (!in_array($dir, [MemoryPaths::globalDir(), MemoryPaths::projectDir($cwd)], true)) {

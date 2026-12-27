@@ -50,6 +50,8 @@ final readonly class ReloadPlan
         $packages = $this->resolvePackages ? null : $this->initialPackages;
         $packageWarning = null;
         if ($this->resolvePackages) {
+            // The Web package panel and `pig install` write settings in another process.
+            $this->settings->reload();
             try {
                 $packages = (new PackageManager($this->cwd, $this->settings))->resolve(static fn (): string => 'skip');
             } catch (PackageError $error) {

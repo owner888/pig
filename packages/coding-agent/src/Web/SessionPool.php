@@ -178,6 +178,18 @@ final class SessionPool
         }
 
         $key = self::key($managed->cwd, $sessionFile);
+        // A fork or clone moves this child. A fresh bind to the original file must not
+        // reach its copy. Keep the tab's anonymous key for reconnects before first save.
+        if ($managed->sessionFile !== null) {
+            $previous = self::key($managed->cwd, $managed->sessionFile);
+            if ($previous !== $key) {
+                unset($managed->keys[$previous]);
+                if (($this->byKey[$previous] ?? null) === $managed) {
+                    unset($this->byKey[$previous]);
+                }
+            }
+        }
+        $managed->sessionFile = $sessionFile;
         $managed->keys[$key] = true;
         $this->byKey[$key] = $managed;
     }

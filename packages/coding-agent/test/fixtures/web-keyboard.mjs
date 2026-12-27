@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 const { onScreenKeyboard, watchKeyboard } = await import(`${process.argv[2]}/js/keyboard.js`);
 globalThis.localStorage = { getItem: () => null };
-const { SlashAutocomplete } = await import(`${process.argv[2]}/js/components/SlashAutocomplete.js`);
+const { SlashAutocomplete, COMMANDS } = await import(`${process.argv[2]}/js/components/SlashAutocomplete.js`);
 
 function screen({ touch, width, innerHeight, viewport, webkit = false }) {
   return {
@@ -155,5 +155,111 @@ enter(page.input, { key: "Escape", repeat: true });
 assert.equal(aborts, 0, "holding Escape to close the suggestions cannot abort the turn");
 enter(page.input, { key: "Escape" });
 assert.equal(aborts, 1, "a fresh Escape still aborts the turn");
+
+const { branchRows } = await import(`${process.argv[2]}/js/components/SessionCommands.js`);
+const rows = [
+  { id: "a", parentId: null }, { id: "b", parentId: "a" }, { id: "c", parentId: "a" }, { id: "d", parentId: "b" },
+];
+assert.deepEqual(branchRows({ rows, leafId: "c" }).map(({ id, depth, current }) => [id, depth, current]), [
+  ["a", 0, false], ["b", 1, false], ["d", 1, false], ["c", 1, true],
+]);
+
+// Exercise submission, not just completion. Every suggested built-in needs a real effect.
+const submit = new Function("active", "promptInput", "COMMANDS", "calls", "pendingImages", `
+  const pendingFiles = [], network = { canSendInput: () => true, diagnostics: () => "" };
+  const slashAutocomplete = { close() {}, extraCommands: [], describe: cmd => cmd.descEn };
+  const modelSelect = {}, thinkingSelect = {}, commandHudModal = { querySelector: () => ({ outerHTML: "shortcuts" }) };
+  const document = { createElement: () => ({ querySelector: () => ({}), remove() {} }) };
+  const chatScroll = { appendChild() {} }, noop = () => {};
+  const primeAttention = noop, renderPendingImages = noop, rememberPrompt = noop, storeHistory = noop;
+  const appendUserMessage = noop, scrollToBottomIfNeeded = noop, refreshSidebar = noop, confirm = () => false;
+  const startNewSession = (...options) => calls.push(["new", ...options]);
+  const pickBranch = name => name === "fork" ? { type: "fork", entryId: "a" } : { type: "navigate_tree", targetId: "b" };
+  const showMemory = () => calls.push("memory-panel");
+  const prependDraft = (tab, texts) => calls.push(texts);
+  const openModelPicker = () => calls.push("model-picker"), openThinkingPicker = () => calls.push("thinking-picker");
+  const openThemeModal = () => calls.push("theme-picker"), hasTheme = name => name === "light";
+  const appendNoticeMessage = msg => calls.push(msg), appendErrorMessage = error => calls.push({ error });
+  const openModal = ({ bodyHtml }) => calls.push(bodyHtml), escapeHtml = s => String(s).replaceAll("<", "&lt;");
+  const applyTheme = appendNoticeMessage, setRunningState = appendNoticeMessage, t = key => key;
+  ${app.slice(app.indexOf("    function showSystemPrompt("), app.indexOf("    /** The built-in tools a custom session"))}
+  ${app.slice(app.indexOf("    async function submitMessage("), app.indexOf("    // ---- the queue,"))}
+  return submitMessage();
+`);
+async function run(value, { busy = false, images = [] } = {}) {
+  const calls = [];
+  const tab = {
+    bound: true, cwd: "/test", incognito: true, custom: { tools: ["read"] },
+    render: draw => draw(),
+    async rpc(command) {
+      calls.push(command);
+      if (busy) throw new Error("busy");
+      switch (command.type) {
+        case "get_session_stats": return { totalMessages: 3, toolCalls: 1, tokens: { total: 42 }, cost: 0.01 };
+        case "get_system_prompt": return { systemPrompt: "private prompt",
+          tools: [{ name: "test-tool", active: true }, { name: "inactive-tool", active: false }],
+          skills: [{ name: "test-skill", path: "/skills/test" }] };
+        case "get_available_thinking_levels": return { levels: ["off", "high"] };
+        case "get_changelog": return { markdown: "# v1 <unsafe>" };
+        case "commit": return { message: "cancelled" };
+        case "fork": return { cancelled: false, text: "earlier question" };
+        case "navigate_tree": return { cancelled: false, editorText: "edit me" };
+        default: return {};
+      }
+    },
+    continueRun() { return this.rpc({ type: "continue" }); },
+    refreshBranch() { calls.push("branch"); },
+    loadCommands() { calls.push("commands"); },
+    loadResources() { calls.push("resources"); },
+    refreshState() { this.state = { sessionName: "Example" }; calls.push("state"); },
+  };
+  await submit(tab, { value, style: {} }, COMMANDS, calls, images);
+  return calls;
+}
+
+const examples = {
+  memory: ["", "memory"], dream: ["", "dream"], continue: ["", "continue"],
+  fork: ["", "fork"], clone: ["", "clone"], tree: ["", "navigate_tree"],
+  compact: [" focus", "compact"], export: ["", "export_html"], name: [" Example", "set_session_name"],
+  model: [" agent/model", "set_model"], thinking: [" high", "set_thinking_level"],
+  "service-tier": [" fast", "set_service_tier"], diff: [" --staged", "diff"], commit: [" fix: a", "commit"],
+  session: ["", "get_session_stats"], doctor: ["", "doctor"], theme: [" light", "light"],
+  skills: ["", "get_system_prompt"], tools: ["", "get_system_prompt"], "system-prompt": ["", "get_system_prompt"],
+  changelog: ["", "get_changelog"], reload: [" ", "reload"], bug: ["", "bug"], new: ["", "new"], help: ["", "shortcuts"],
+};
+assert.deepEqual(COMMANDS.map(cmd => cmd.name).sort(), Object.keys(examples).sort());
+for (const [name, [args, effect]] of Object.entries(examples)) {
+  const calls = await run(`/${name}${args}`);
+  assert.ok(!calls.some(call => call?.type === "prompt" || call?.error), JSON.stringify({ name, calls }));
+  assert.ok(calls.some(call => call?.type === effect || call?.[0] === effect ||
+    (typeof call === "string" && call.includes(effect))), JSON.stringify({ name, calls }));
+}
+assert.deepEqual(await run("/reload "), [{ type: "reload" }, "commands", "resources", "state", "session_reloaded"]);
+assert.deepEqual(await run("/reload", { busy: true }), [{ type: "reload" }, { error: "busy" }]);
+assert.deepEqual(await run("/new"), [["new", "/test", true, { tools: ["read"] }]]);
+assert.deepEqual(await run("/compact  focus"), [true, { type: "compact", customInstructions: "focus" }, "state"]);
+assert.deepEqual(await run("/model"), ["model-picker"]);
+assert.deepEqual(await run("/tree"), [{ type: "get_tree", outline: true }, { type: "navigate_tree", targetId: "b" }, "branch", ["edit me"]]);
+assert.deepEqual(await run("/fork"), [{ type: "get_tree", outline: true }, { type: "fork", entryId: "a" }, "branch", ["earlier question"], "branch_copied"]);
+assert.deepEqual(await run("/clone"), [{ type: "clone" }, "branch", "branch_copied"]);
+assert.deepEqual(await run("/memory"), [{ type: "memory" }, "memory-panel"]);
+assert.deepEqual(await run("/dream"), [{ type: "dream", streamingBehavior: "steer" }]);
+assert.deepEqual(await run("/dream extra"), [{ error: "slash_no_args" }]);
+assert.deepEqual(await run("/thinking"), ["thinking-picker"]);
+assert.deepEqual(await run("/theme"), ["theme-picker"]);
+assert.deepEqual(await run("/name"), ["state", "Example"]);
+assert.deepEqual(await run("/new invalid"), [{ error: "slash_no_args" }]);
+assert.deepEqual(await run("/commit", { images: [{}] }), [{ error: "slash_attachments" }]);
+assert.deepEqual(await run("/theme absent"), [{ error: "slash_unknown_theme" }]);
+assert.deepEqual(await run("/thinking invalid"), [{ type: "get_available_thinking_levels" }, { error: "/thinking off | high" }]);
+assert.deepEqual((await run("/commit fix: test"))[0], { type: "commit", message: "fix: test" });
+assert.match((await run("/changelog"))[1], /&lt;unsafe>/);
+const tools = (await run("/tools"))[1], skills = (await run("/skills"))[1];
+assert.match(tools, /test-tool/);
+assert.match(tools, /inactive-tool/);
+assert.doesNotMatch(tools, /test-skill|private prompt/);
+assert.match(skills, /test-skill/);
+assert.doesNotMatch(skills, /test-tool|private prompt/);
+assert.match((await run("/system-prompt"))[1], /private prompt/);
 
 console.log("Web keyboard: passed");

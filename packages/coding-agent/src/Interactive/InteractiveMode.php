@@ -51,6 +51,7 @@ use Pig\CodingAgent\CustomModels;
 use Pig\CodingAgent\GitUntracked;
 use Pig\CodingAgent\Keybindings;
 use Pig\CodingAgent\Memory\DreamLock;
+use Pig\CodingAgent\Memory\MemoryControls;
 use Pig\CodingAgent\Memory\MemoryIndex;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryStore;
@@ -58,6 +59,7 @@ use Pig\CodingAgent\ProjectTrust;
 use Pig\CodingAgent\TrustChoice;
 use Pig\CodingAgent\Doctor\Doctor;
 use Pig\CodingAgent\Changelog;
+use Pig\CodingAgent\GitCommit;
 use Pig\CodingAgent\Cli\UpdateCheck;
 use Pig\CodingAgent\Cli\AuthLogin;
 use Pig\CodingAgent\Config;
@@ -5883,109 +5885,45 @@ final class InteractiveMode
     private function handleCommitCommand(string $args): void
     {
         $cwd = $this->session->cwd();
-        [$statusCode, $statusOut] = Process::run(['git', 'status', '--porcelain'], cwd: $cwd);
-        if ($statusCode !== 0) {
-            $this->sayError('Not a git repository.');
-
-            return;
-        }
-
-        if (trim($statusOut) === '') {
-            $this->say('Nothing to commit (working tree clean).');
-
-            return;
-        }
-
-        $msg = trim($args);
-
-        if ($msg !== '') {
-            $this->executeGitCommit($cwd, $msg);
-
-            return;
-        }
-
-        Async::spawn(function () use ($cwd): void {
-            $this->generateAndCommit($cwd);
-        });
-    }
-
-    private function generateAndCommit(string $cwd): void
-    {
-        [, $diff] = Process::run(['git', 'diff', 'HEAD'], cwd: $cwd);
-        if (trim($diff) === '') {
-            [, $diff] = Process::run(['git', 'diff'], cwd: $cwd);
-        }
-        if (trim($diff) === '') {
-            [, $diff] = Process::run(['git', 'status', '-s'], cwd: $cwd);
-        }
-
-        if (strlen($diff) > 20000) {
-            $diff = substr($diff, 0, 20000) . "\n... [diff truncated]";
-        }
-
-        $prompt = "Based on the following git changes, write a concise, precise git commit message following Conventional Commits format (e.g. 'feat(core): add feature' or 'fix(auth): fix token bug').\n"
-            . "Output ONLY the commit message itself on 1-2 lines, with no quotes, no markdown fences, no extra explanations:\n\n"
-            . $diff;
-
-        $this->say('Reviewing changes to generate commit message…');
-
         try {
-            $model = $this->session->model();
-            if ($model === null) {
-                $this->sayError('No model selected to generate commit message.');
-
-                return;
-            }
-
-            $stream = \Pig\Ai\Stream::simple(
-                $model,
-                new \Pig\Ai\Context([new \Pig\Ai\UserMessage($prompt)], systemPrompt: 'You are an expert software developer writing clean Conventional Commits git messages.'),
-                new \Pig\Ai\SimpleStreamOptions(temperature: 0.2, apiKey: $this->session->keyFor($model)),
-            );
-
-            $assistantMsg = $stream->result()->await();
-            $generated = '';
-            foreach ($assistantMsg->content as $c) {
-                if ($c instanceof \Pig\Ai\TextContent) {
-                    $generated .= $c->text;
-                }
-            }
-            $generated = trim((string) preg_replace('/^```[a-z]*\n|```$/i', '', trim($generated)));
-
-            if ($generated === '') {
-                $this->sayError('Failed to generate commit message.');
-
-                return;
-            }
-
-            $confirmed = $this->ui->confirm('Commit with message?', $generated);
-            if ($confirmed) {
-                $this->executeGitCommit($cwd, $generated);
-            } else {
-                $this->say('Commit cancelled.');
-            }
-        } catch (Throwable $e) {
-            $this->sayError('Commit generation failed: ' . $e->getMessage());
+            $status = GitCommit::status($cwd);
+        } catch (Throwable $error) {
+            $this->sayError($error->getMessage());
+            return;
         }
+        if ($status === '') {
+            $this->say('Nothing to commit (working tree clean).');
+            return;
+        }
+        if ($args !== '') {
+            $this->executeGitCommit($cwd, $args);
+            return;
+        }
+
+        Async::spawn(function () use ($cwd, $status): void {
+            $this->say('Reviewing changes to generate commit message…');
+            try {
+                $generated = GitCommit::generate($this->session, $status);
+                if ($this->ui->confirm('Commit with message?', $generated)) {
+                    $this->executeGitCommit($cwd, $generated);
+                } else {
+                    $this->say('Commit cancelled.');
+                }
+            } catch (Throwable $error) {
+                $this->sayError('Commit generation failed: ' . $error->getMessage());
+            }
+        });
     }
 
     private function executeGitCommit(string $cwd, string $message): void
     {
-        [$addCode, , $addErr] = Process::run(['git', 'add', '-A'], cwd: $cwd);
-        if ($addCode !== 0) {
-            $this->sayError('git add failed: ' . ($addErr ?: 'Unknown error'));
-
+        try {
+            $committed = GitCommit::execute($cwd, $message);
+        } catch (Throwable $error) {
+            $this->sayError($error->getMessage());
             return;
         }
 
-        [$commitCode, $commitOut, $commitErr] = Process::run(['git', 'commit', '-m', $message], cwd: $cwd);
-        if ($commitCode !== 0) {
-            $this->sayError('git commit failed: ' . ($commitErr ?: $commitOut));
-
-            return;
-        }
-
-        $committed = trim($commitOut);
         $this->sayThemed(static fn (): string => Themes::theme()->fg('accent', '✓ Committed: ') . Themes::theme()->fg('dim', $committed));
         $this->footer->invalidate();
         $this->tui->requestRender();
@@ -8584,13 +8522,7 @@ final class InteractiveMode
 
     private function applyMemorySetting(string $id, bool $enabled): void
     {
-        match ($id) {
-            'memory' => $this->settings->setMemoryEnabled($enabled),
-            'autoRecall' => $this->settings->setMemoryAutoRecall($enabled),
-            'autoExtract' => $this->settings->setMemoryAutoExtract($enabled),
-            'autoDream' => $this->settings->setAutoDreamEnabled($enabled),
-        };
-        $this->session->syncMemorySettings($id);
+        (new MemoryControls($this->session, $this->settings))->set($id, $enabled);
     }
 
     private function showMemory(string $selected = 'memory'): void
@@ -8621,10 +8553,7 @@ final class InteractiveMode
                 $rows[] = new SettingItem($scope, "$scope memory", "$count " . ($count === 1 ? 'topic' : 'topics'), $dir, ['open']);
             }
             $last = DreamLock::readLastConsolidatedAt($project ?? $global);
-            $running = $this->session->memoryTasks();
-            if ($this->session->hasPendingMemoryBatch() && !in_array('Extraction', $running, true)) {
-                $running[] = 'Pending batch';
-            }
+            $running = (new MemoryControls($this->session, $this->settings))->tasks();
             $rows[] = new SettingItem('dream', 'Last consolidation', $last === 0 ? '-' : date('Y-m-d H:i', $last), 'Enter to run /dream now', ['run']);
             $rows[] = new SettingItem('results', 'Recent results', 'View', 'Latest outcome per background task and status in this session', ['open']);
             $rows[] = new SettingItem('tasks', 'Background tasks', $running === [] ? '-' : implode(', ', $running), 'Enter to cancel tasks and discard the pending batch, not the main answer', $running === [] ? [] : ['cancel']);
@@ -8740,31 +8669,12 @@ final class InteractiveMode
 
     private function handleDreamCommand(): void
     {
-        if (!$this->settings->memoryEnabled() || MemoryPaths::isDisabledByEnv()) {
-            $this->sayWarning('Persistent memory is disabled (enable it in /settings or unset PIG_DISABLE_MEMORY).');
-
+        try {
+            $prompt = (new MemoryControls($this->session, $this->settings))->dreamPrompt();
+        } catch (\RuntimeException $error) {
+            $this->sayWarning($error->getMessage());
             return;
         }
-
-        if ($this->session->isIncognito()) {
-            $this->sayWarning('Memory consolidation is disabled in incognito sessions.');
-
-            return;
-        }
-
-        if (\Pig\CodingAgent\Tools\ToolSet::operations() !== null) {
-            $this->sayWarning('Memory consolidation is not available in remote sandboxes.');
-
-            return;
-        }
-
-        if (array_intersect(['Consolidation', 'Extraction'], $this->session->memoryTasks()) !== []) {
-            $this->sayWarning('Memory is being updated. Wait or cancel the task in /memory first.');
-
-            return;
-        }
-
-        $prompt = $this->session->manualDreamPrompt();
 
         if ($this->session->isStreaming()) {
             $this->session->steer($prompt);

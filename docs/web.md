@@ -16,7 +16,7 @@ Whether you prefer a graphical chat workspace in your desktop browser or need re
 - **Background Daemon Support (`pig web start -d`)**: Detaches cleanly via double-forking and `posix_setsid()`, keeping the web interface accessible even after closing the terminal or logging out of SSH.
 - **Responsive & Mobile Ready**: Seamlessly adapts to desktop monitors, tablets, and phones, automatically switching to a native slide-out hamburger drawer on mobile viewports.
 - **Native Bilingual Multi-language Support (中 / EN)**: Built-in internationalization architecture with automatic browser language detection and instant zero-refresh language toggling in the top header.
-- **Full Terminal Feature Parity**: Supports built-in slash commands (`/model`, `/tree`, `/name`, `/compact`, `/doctor`, etc.), model thinking block folding, image attachments, and thumbnail previews.
+- **Browser controls**: Use supported slash commands, fold thinking blocks and attach images. The browser and terminal have different shortcuts and commands.
 
 ---
 
@@ -131,10 +131,24 @@ If automatic compaction follows a finished answer, the conversation shows **Repl
 - **Hold `⌘` for Shortcuts HUD**: Similar to Blink Shell / iPadOS, holding the `⌘` (Command) key on its own for ~0.85s fades in a centered frosted-glass shortcut cheat sheet, which disappears the moment `⌘` is released.
 
 ### 5. Slash Commands
-Type `/` in the input field to trigger command autocompletion:
-- `/model [name]`: Switch the model
-- `/name [title]`: Rename the session
-- `/compact`: Compact long context
+Type `/` for suggestions or `/help` for commands and keyboard shortcuts. Built-in Web commands run in the page or the conversation's RPC process. The terminal has additional commands: unknown text may be sent to the model.
+
+- `/new`: Open a fresh tab in the current folder, keeping private mode and custom tool and extension choices. The original tab stays open.
+- `/continue`: Resume an interrupted run. A finished answer is not repeated.
+- `/tree`: Search this conversation's branches. Select an answer to continue from it, or a question to put its text back in the input. The optional summary of the branch you leave uses the model. Other branches remain in the file.
+- `/fork` and `/clone`: Switch this tab to a separate conversation, leaving the original in history. Fork starts **before** the selected question and returns it as an unsent draft. Clone copies the current branch through its latest entry. Other browsers watching the same live conversation follow the switch.
+- `/memory`: Toggle memory, recall, extraction or auto-dream. Inspect recent activity, cancel background work and discard its pending batch, check indexes, preview global or project topics, edit complete UTF-8 previews (up to 25 KB), or confirm deletion of a topic and its index links. These controls do not send a prompt.
+- `/dream`: Ask the model to consolidate persistent memories in a normal, billable turn. Both memory commands are unavailable in private sessions, remote sandboxes and when `PIG_DISABLE_MEMORY=1`.
+- `/name [title]`: Show the conversation name or set it. `/session` shows messages, tool calls, tokens and cost.
+- `/model [provider/id]` and `/thinking [level]`: Open the corresponding selector, or switch directly with an ID or supported level. `/service-tier [tier]` shows or sets the service tier.
+- `/theme [name]`: Open the theme picker or apply a theme to the page.
+- `/skills` and `/tools`: Inspect the conversation's loaded skills or tools. `/changelog` shows release notes.
+- `/compact [focus]`: Ask the model to summarize the conversation, optionally with a focus. This costs a model call when there is enough to compact.
+- `/diff [--staged]`: Inspect the working tree or staged changes. `/commit [message]` shows the folder, file status and message **before** staging all changes and committing. Without a message, pig first sends a diff or status excerpt to the model to draft one. Cancel to leave the index untouched. No push.
+- `/export [md|pr]`: Export HTML by default, Markdown with `md`, or a model-written pull request description with `pr`. `/bug [description]` prepares a bug report.
+
+- `/reload`: When the conversation is idle, reload its extensions, tools, skills, prompt templates and context files, then refresh its command list. This does not send a prompt, restart the server or reload other conversations.
+- `/system-prompt`: Inspect the prompt, tools and skills for the next request.
 - `/doctor`: Run system diagnostics. The WebSocket section shows the last 12 connection and visibility events with local times, even when the agent is unreachable. This history stays in page memory and resets on reload. Code 4001 means pig closed a silent connection after a heartbeat timeout. Code 1006 means the browser received no close frame; it does not identify which end lost the connection.
 - `/accounts`: Open **Provider accounts** (also in the header's `⋯` menu). This administrator-only panel lists stable OAuth accounts grouped by model provider, their active state and token expiry. Select or remove a named account explicitly; changes are refused while a tracked Web session is running. It is separate from Web user accounts. Use the terminal or terminal drawer for `/accounts add <provider>` to add an OAuth account; no automatic switching.
 

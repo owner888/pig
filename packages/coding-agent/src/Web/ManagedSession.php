@@ -63,7 +63,7 @@ final class ManagedSession
 
     public function __construct(
         public readonly string $cwd,
-        public readonly ?string $sessionFile,
+        public ?string $sessionFile,
         public readonly RpcClient $client,
         /** A private session's child (`--incognito`). */
         public readonly bool $incognito = false,

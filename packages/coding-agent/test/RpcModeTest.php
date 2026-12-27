@@ -727,6 +727,46 @@ final class RpcModeTest extends TestCase
         $this->assertNull($this->data(['type' => 'get_state'])['footer']['tokenSpeed']);
     }
 
+    public function testWebChangelogReadsTheReleaseNotesWithoutStartingATurn(): void
+    {
+        $this->start();
+        $this->assertSame(
+            \Pig\CodingAgent\Changelog::join(\Pig\CodingAgent\Changelog::parse()),
+            $this->data(['type' => 'get_changelog'])['markdown'],
+        );
+        $this->assertSame(0, $this->data(['type' => 'get_state'])['messageCount']);
+    }
+
+    public function testWebCommitWaitsForConfirmationBeforeStagingAnything(): void
+    {
+        $this->start();
+        [$code] = ToolSet::run(['git', 'init', '-q'], $this->cwd);
+        if ($code !== 0) {
+            self::markTestSkipped('Needs git init.');
+        }
+        $clean = $this->data(['type' => 'commit']);
+        $this->assertFalse($clean['committed']);
+        $this->assertStringContainsString('clean', $clean['message']);
+
+        file_put_contents($this->cwd . '/example.txt', 'untracked');
+        $commit = ['type' => 'commit', 'message' => 'test: a message', 'id' => 'review'];
+        $this->send($commit);
+        $question = $this->of('extension_ui_request')[0];
+        $this->assertSame('confirm', $question['method']);
+        $this->assertStringContainsString($this->cwd, $question['title']);
+        $this->assertStringContainsString('example.txt', $question['message']);
+        $this->assertStringContainsString('test: a message', $question['message']);
+        $this->send(['type' => 'extension_ui_response', 'id' => $question['id'], 'confirmed' => false]);
+        $this->assertFalse($this->of('response')[0]['data']['committed']);
+
+        $this->send($commit);
+        $question = $this->of('extension_ui_request')[0];
+        file_put_contents($this->cwd . '/later.txt', 'not reviewed');
+        $this->send(['type' => 'extension_ui_response', 'id' => $question['id'], 'confirmed' => true]);
+        $this->assertStringContainsString('working tree changed', $this->of('response')[0]['error']);
+        $this->assertSame('', ToolSet::run(['git', 'ls-files'], $this->cwd)[1]);
+    }
+
     public function testGetSessionStatsCountsWhatHappened(): void
     {
         $this->start(answers: ['hello']);
@@ -1053,6 +1093,10 @@ final class RpcModeTest extends TestCase
         $this->start(answers: ['hello', 'later']);
         $this->send(['id' => 'p1', 'type' => 'prompt', 'message' => 'hi']);
         $this->assertSame('started', $this->of('response')[0]['data']['disposition']);
+
+        $reload = $this->response(['type' => 'reload']);
+        $this->assertFalse($reload['success']);
+        $this->assertStringContainsString('current response', $reload['error']);
 
         // Busy and nothing said about what to do with it: one failure, and only one — pig used
         // to send a success and then the failure for the same id.
@@ -1792,6 +1836,75 @@ final class RpcModeTest extends TestCase
         $lost = $this->response(['type' => 'get_entries', 'since' => 'nope0000']);
         $this->assertFalse($lost['success']);
         $this->assertSame('Entry not found: nope0000', $lost['error']);
+    }
+
+    public function testWebTreeOutlineKeepsOtherBranchesAndSkipsPayloads(): void
+    {
+        $this->start(answers: ['first', 'abandoned', 'active'], store: true);
+        $this->send(['type' => 'prompt', 'message' => 'root']);
+        $this->send(['type' => 'prompt', 'message' => str_repeat('字', 300)]);
+        $tree = ['type' => 'get_tree', 'outline' => true];
+        $rows = $this->data($tree)['rows'];
+        $this->assertCount(4, $rows);
+        $this->assertSame(180, mb_strlen($rows[2]['text']));
+        $this->assertNull($rows[0]['parentId']);
+        $this->data(['type' => 'navigate_tree', 'targetId' => $rows[1]['id']]);
+        $this->send(['type' => 'prompt', 'message' => 'sibling']);
+        $updated = $this->data($tree);
+        $this->assertSame('abandoned', $updated['rows'][3]['text']);
+        $this->assertSame($rows[1]['id'], $updated['rows'][4]['parentId']);
+        $this->assertSame($updated['rows'][5]['id'], $updated['leafId']);
+        $this->assertArrayNotHasKey('message', $updated['rows'][0]);
+    }
+
+    public function testWebMemoryOnlyReadsDiscoveredFilesAndRechecksTheSnapshot(): void
+    {
+        $this->start(settings: Settings::inMemory());
+        $global = \Pig\CodingAgent\Memory\MemoryPaths::globalDir();
+        $project = \Pig\CodingAgent\Memory\MemoryPaths::projectDir($this->cwd);
+        foreach ([$global => 'global', $project => 'project'] as $dir => $scope) {
+            \Pig\CodingAgent\Memory\MemoryPaths::ensureDir($dir);
+            file_put_contents("$dir/topic.md", $scope);
+        }
+        $memory = ['type' => 'memory'];
+        $file = $memory + ['scope' => 'project', 'name' => 'topic.md'];
+        $this->assertSame(['MEMORY.md', 'topic.md'], $this->data($memory)['files']['global']);
+        $this->assertSame('project', $this->data($file + ['action' => 'preview'])['text']);
+        $this->assertFalse($this->response(['action' => 'preview', 'name' => '../topic.md'] + $file)['success']);
+        $this->assertFalse($this->response(['action' => 'preview', 'scope' => $global] + $file)['success']);
+        $this->assertNotEmpty($this->data($file + ['action' => 'check'])['issues']);
+
+        $this->send($file + ['action' => 'edit']);
+        $editor = $this->of('extension_ui_request')[0];
+        $this->assertSame('project', $editor['prefill']);
+        file_put_contents("$project/topic.md", 'changed outside');
+        $this->send(['type' => 'extension_ui_response', 'id' => $editor['id'], 'value' => 'stale']);
+        $this->assertFalse($this->of('response')[0]['success']);
+        $this->assertSame('changed outside', file_get_contents("$project/topic.md"));
+
+        $this->send($file + ['action' => 'delete']);
+        $question = $this->of('extension_ui_request')[0];
+        $this->assertSame('confirm', $question['method']);
+        $this->send(['type' => 'extension_ui_response', 'id' => $question['id'], 'confirmed' => true]);
+        $this->assertTrue($this->of('response')[0]['success']);
+        $this->assertFileDoesNotExist("$project/topic.md");
+        $this->assertSame('global', file_get_contents("$global/topic.md"));
+        $this->assertSame(0, $this->data(['type' => 'get_state'])['messageCount']);
+    }
+
+    public function testWebDreamUsesNativePromptAndRespectsMemoryControls(): void
+    {
+        $this->start(answers: ['done'], settings: Settings::inMemory(), store: true);
+        $toggle = ['type' => 'memory', 'action' => 'set', 'setting' => 'memory'];
+        $this->assertFalse($this->data($toggle + ['enabled' => false])['settings']['memory']);
+        $this->assertFalse($this->response(['type' => 'dream'])['success']);
+        $this->assertTrue($this->data($toggle + ['enabled' => true])['settings']['memory']);
+        $this->assertSame('started', $this->data(['type' => 'dream'])['disposition']);
+        $this->assertStringContainsString('Global personal memory', json_encode($this->data(['type' => 'get_messages']), JSON_THROW_ON_ERROR));
+        $this->session->goIncognito();
+        $this->assertFalse($this->response(['type' => 'memory'])['success']);
+        $this->assertFalse($this->response(['type' => 'dream'])['success']);
+        $this->session->dispose();
     }
 
     public function testGetTreeIsUpstreamsNodes(): void
