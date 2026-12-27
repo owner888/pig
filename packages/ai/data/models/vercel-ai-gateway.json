@@ -3721,8 +3721,8 @@
             "cacheRead": 0.15,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1000000,
-        "maxTokens": 1000000,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "compat": {
             "allowEmptySignature": true
         },
@@ -3755,8 +3755,8 @@
             "cacheRead": 0.3,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1000000,
-        "maxTokens": 1000000,
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
         "compat": {
             "allowEmptySignature": true
         },
@@ -10600,7 +10600,7 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 1000000,
-        "maxTokens": 1000000,
+        "maxTokens": 131072,
         "compat": {
             "allowEmptySignature": true
         }
