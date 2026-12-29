@@ -43,6 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.114] - 2026-12-29
+
+### Changed
+
+- Refreshed the built-in model catalogue from models.dev for current model availability, limits and pricing.
+
+### Fixed
+
+- Kept unanswered scheduled task confirmations visible when Web reloads a conversation after a tab switch or reconnect, so the turn can continue without refreshing the page.
+- Reserved space for Web chat images before they load and reused pictures while replies stream, so previews no longer flicker or push messages down. Restoring history skips the entrance animation and keeps the gap above the first visible message.
+
 ## [2.0.113] - 2026-12-27
 
 ### Added

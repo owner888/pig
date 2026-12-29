@@ -1186,3 +1186,23 @@ reconnect key, replace the file key, and reload the tab's state before fetching 
 history and image references. Other browsers sharing that child redraw too; only the
 originator receives the draft. Scope RPC ids to the page and tab because responses fan
 out. Test: `WebModeTest::testAfterForkTheOriginalFileNoLongerBindsToTheCopy`.
+
+## Returning to a conversation erased a schedule confirmation
+
+`get_messages` includes the `schedule` call but not its pending `extension_ui_request`.
+Clearing the chat on catch-up removed the only buttons while the child waited. In
+`renderMessages()` move unanswered cards back under their calls, or to the end if the
+call is off the page. On a new bind discard old cards first: the server replays only
+questions still pending. Test: `test/fixtures/web-hook-dialog.mjs` against the fake RPC agent.
+
+## Streaming replaced pictures before they loaded
+
+`drawStreamingText()` replaced every lazy image on every paint. Keep matching image
+nodes and give previews and missing-file fallbacks the same frame: maximum dimensions
+alone reserve no space. In `web-chat-scroll.html` check the nodes before decode, then
+the whole chat height with portrait and landscape pictures and after a load error.
+
+Replaying `fadeIn` on history also made pictures blink and moved the measured anchor.
+With the animation removed, a row 12px down could only return to 10px: the gap was
+larger than the top padding. Include a preceding message when restoring a reading
+position, even when `jumpToMessage()` has to fetch an older page.

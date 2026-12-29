@@ -60,6 +60,22 @@ try {
   ask("schedule");
   const card = tab.scroller.querySelector('.sc-card[data-req="schedule"]');
   check(card && !top(), "a live schedule call has a card");
+  // Returning to a stale tab replaces its history. Only the call, not the question, is in it.
+  const rpc = tab.rpc;
+  const call = { type: "toolCall", name: "schedule", id: "schedule-test", arguments: { name: "demo" } };
+  try {
+    tab.rpc = command => command.type === "get_messages"
+      ? Promise.resolve({ messages: [{ role: "assistant", content: [call] }] })
+      : rpc.call(tab, command);
+    tab.markStale();
+    await tab.loadMessages();
+    check(card.isConnected && card.previousElementSibling === tab.toolCards.get(call.id)?.element,
+      "history redraw keeps the pending confirmation under its call");
+    ask("schedule");
+    check(!top() && tab.scroller.querySelectorAll(".sc-card").length === 1, "only one question on replay");
+  } finally {
+    tab.rpc = rpc;
+  }
   network.isOpen = () => false;
   card.querySelector(".sc-yes").click();
   check(!card.classList.contains("answered") && answers.length === 5, "offline card still asks");

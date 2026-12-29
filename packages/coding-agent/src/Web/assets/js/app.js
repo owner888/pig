@@ -313,7 +313,12 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         if (m.type === "session_bound") {
           this.bound = true;
           this.ended = false;
-          // The server replays its current workspace state immediately after the bind.
+          // The server replays current questions and widgets after the bind. Another browser
+          // may have answered a card while this one was disconnected.
+          for (const card of this.scroller.querySelectorAll(".sc-card[data-req]")) {
+            card.withdraw();
+            card.remove();
+          }
           clearWorkspaceWidgets(this.hook);
           if (this === active) workspace?.render(this);
           if (m.sessionFile) this.sessionFile = m.sessionFile;
@@ -1208,15 +1213,16 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     document.addEventListener("error", (e) => {
       const img = e.target;
       if (img?.tagName !== "IMG") return;
-      const inline = img.closest?.("a.file-link");
-      if (inline) {
-        img.replaceWith(document.createTextNode(img.alt));
-        return;
+      const link = img.closest("a.file-link, a.file-card");
+      if (!link) return;
+      const fallback = document.createElement("span");
+      fallback.className = `${img.className} msg-image-missing`;
+      if (link.classList.contains("file-link")) fallback.textContent = img.alt;
+      else {
+        const name = link.dataset.path.split("/").pop();
+        fallback.innerHTML = fileTileHtml({ name, kind: "other", glyph: fileKindOf(name).glyph, meta: "" });
       }
-      const card = img.closest?.("a.file-card");
-      if (!card) return;
-      const name = card.dataset.path.split("/").pop();
-      card.innerHTML = fileTileHtml({ name, kind: "other", glyph: fileKindOf(name).glyph, meta: "" });
+      img.replaceWith(fallback);
     }, true);
 
     // Clipboard file / image paste
@@ -1761,7 +1767,19 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         box.appendChild(prose);
       }
       // The block observer follows growth. Do not force layout and scroll on every delta.
-      prose.innerHTML = renderMarkdown(currentAssistantText);
+      const html = renderMarkdown(currentAssistantText);
+      const pictures = prose.querySelectorAll("img");
+      if (!pictures.length) {
+        prose.innerHTML = html;
+        return;
+      }
+      // Replacing a lazy image on every delta can restart its request before it ever paints.
+      const next = document.createElement("div");
+      next.innerHTML = html;
+      next.querySelectorAll("img").forEach((img, i) => {
+        if (pictures[i]?.isEqualNode(img)) img.replaceWith(pictures[i]);
+      });
+      prose.replaceChildren(...next.childNodes);
     }
 
     // ---- events from a tab's child -----------------------------------------------------------
@@ -2837,12 +2855,13 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     function drawScheduleCard(req) {
       const tab = T() || active;
       if (!tab) return false;
+      if (tab.scroller.querySelector(`.sc-card[data-req="${CSS.escape(req.id)}"]`)) return true;
       const call = [...(tab.toolCards?.values() || [])].reverse().find((c) => c.toolName === "schedule" && !c.isFinished && c.element.isConnected);
       if (!call) return false;
-      if (tab.scroller.querySelector(`.sc-card[data-req="${CSS.escape(req.id)}"]`)) return true;
       const send = replyTo(tab);
       const card = scheduleConfirmCard({ call: { arguments: call.args }, req, answer: (yes) => send({ id: req.id, confirmed: yes }) });
       card.dataset.req = req.id;
+      card.dataset.toolCallId = call.toolCallId;
       call.element.after(card);
       if (tab === active) scrollToBottomIfNeeded();
       return true;
@@ -4846,6 +4865,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     function renderMessages(msgs, place) {
       {
         const tab = T();
+        // get_messages replaces the transcript, not the questions waiting on this tab.
+        const questions = chatScroll.querySelectorAll(".sc-card[data-req]:not(.answered)");
         chatScroll.innerHTML = "";
         if (tab) {
           tab.currentThinkingBox?.finish();
@@ -4858,6 +4879,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         }
 
         if (!Array.isArray(msgs) || msgs.length === 0) {
+          if (questions.length) return chatScroll.append(...questions);
           if (tab) {
             tab.lastScrollTop = 0;
             tab.emptyState = new EmptyState((prompt) => {
@@ -4875,7 +4897,8 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         }
 
         const at = place ? msgs.findIndex(m => m.historyIndex === place.index) : -1;
-        const count = at < 0 ? FIRST_DRAW : Math.max(FIRST_DRAW, msgs.length - at);
+        // Leave a preceding row for an anchor just below the top padding (see jumpToMessage).
+        const count = at < 0 ? FIRST_DRAW : Math.max(FIRST_DRAW, msgs.length - at + 1);
         const cut = tab ? cutBefore(msgs, msgs.length, count) : 0;
         const page = cut > 0 ? msgs.slice(cut) : msgs;
         if (tab) {
@@ -4883,6 +4906,11 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           tab.renderTarget = chatScroll; // Suppress per-message scrollHeight reads until the page is complete.
         }
         try { drawMessages(page); } finally { if (tab) tab.renderTarget = null; }
+        for (const card of questions) {
+          const call = tab.toolCards.get(card.dataset.toolCallId);
+          if (call) call.element.after(card);
+          else chatScroll.appendChild(card); // The call may be outside this page.
+        }
         const target = place && chatScroll.querySelector(`[data-history="${place.index}"]`);
         if (target) positionMessage(tab, target, place);
         else if (!place || place.index >= msgs[0].historyIndex) {
@@ -5003,7 +5031,9 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         const gapAt = () => gaps().find(g => at >= +g.dataset.from && at < +g.dataset.end);
         const end = +(gapAt()?.dataset.end ?? tab.mountedStart);
         if (!(at < end)) throw new Error(t("ws_missing"));
-        const before = Math.min(at + FIRST_DRAW, end);
+        // A saved offset can include the gap above the first visible row. Without a row
+        // before it, restoring that gap would need a negative scrollTop.
+        const before = Math.min(at + FIRST_DRAW - (place ? 1 : 0), end);
         const d = await tab.rpc({ type: "get_messages", history: true, limit: FIRST_DRAW, before, ...imageRefs(tab) });
         if (tab.closed || tab !== active || tab.remoteToken !== token) return;
         if (find()) return jumpToMessage(tab, at, place);

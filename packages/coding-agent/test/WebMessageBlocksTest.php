@@ -907,7 +907,7 @@ final class WebMessageBlocksTest extends TestCase
                 ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
                 MutationObserver: class { observe() {} disconnect() {} },
                 document: {
-                    createElement: () => ({ className: '', style: {}, hidden: false, addEventListener: () => {}, remove: () => {}, querySelector: () => null }),
+                    createElement: () => ({ className: '', style: {}, hidden: false, addEventListener: () => {}, remove: () => {}, querySelector: () => null, querySelectorAll: () => [] }),
                 },
                 chatArea: { appendChild: () => {} },
                 scrollBottomBtn: { style: {} },

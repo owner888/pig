@@ -242,6 +242,31 @@ try {
   await paint();
   check(lineAt(total)?.textContent.includes('First middle last'), 'missing mid-reconnect text');
   check(scroller.querySelectorAll('.msg-assistant').length === 1, 'duplicated the streaming answer');
+  // Both kinds of local picture must keep their slot while the answer grows and the bytes arrive.
+  tab.onRpcEvent({ type: 'message_start', message: { role: 'assistant' } });
+  text('![portrait](/tmp/fixture-portrait.png)\n\n[wide](/tmp/fixture-wide.png)');
+  tab.flushText();
+  const block = tab.currentAssistantBlock;
+  const pictures = [...block.querySelectorAll('img')];
+  check(pictures.length === 2, 'inline and linked pictures');
+  text(' more text');
+  tab.flushText();
+  check(pictures.every(img => block.contains(img)), 'streaming replaced a pending picture');
+  const sizes = () => [...block.querySelectorAll('.msg-image-inline, .msg-image-thumb')]
+    .map(el => `${el.offsetWidth}x${el.offsetHeight}`).join(',');
+  const reserved = sizes();
+  const reservedHeight = scroller.scrollHeight;
+  const canvas = win.document.createElement('canvas');
+  for (const [i, img] of pictures.entries()) {
+    canvas.width = i ? 800 : 100;
+    canvas.height = i ? 100 : 800;
+    img.src = canvas.toDataURL();
+  }
+  await Promise.all(pictures.map(img => img.decode()));
+  await paint();
+  check(reserved === sizes() && reservedHeight === scroller.scrollHeight, `decode shifted chat: ${reserved} → ${sizes()}`);
+  for (const img of pictures) img.dispatchEvent(new win.Event('error'));
+  check(reserved === sizes() && reservedHeight === scroller.scrollHeight, 'a failed preview collapsed its slot');
   output.textContent = 'PASS';
 } catch (error) {
   output.textContent = String(error);
