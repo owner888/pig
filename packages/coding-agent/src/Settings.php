@@ -813,9 +813,10 @@ final class Settings
      * list of only `+`/`-` entries is applied after the person's (`mergeDefaultTools()`), where a
      * list with a plain name replaces it as any other list does. Null when neither file says.
      *
+     * @param list<string> $base The defaults for this run, including any storage-specific reader.
      * @return list<string>|null
      */
-    public function defaultTools(): ?array
+    public function defaultTools(array $base = ToolSet::CODING): ?array
     {
         $entries = $this->defaultToolEntries();
 
@@ -825,7 +826,7 @@ final class Settings
 
         $plain = array_values(array_filter($entries, static fn (string $e): bool => !self::isToolModifier($e)));
 
-        return self::applyToolModifiers($plain !== [] || $entries === [] ? $plain : ToolSet::CODING, $entries);
+        return self::applyToolModifiers($plain !== [] || $entries === [] ? $plain : $base, $entries);
     }
 
     /**

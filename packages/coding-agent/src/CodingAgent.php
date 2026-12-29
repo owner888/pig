@@ -509,14 +509,20 @@ final class CodingAgent
             throw new CodingAgentError("Invalid tools option: {$toolListError}");
         }
 
-        // Upstream's `noTools ? [] : (getDefaultTools() ?? DEFAULT_TOOL_NAMES)`.
-        $defaultTools = $noTools !== null ? [] : $settings->defaultTools();
+        // File transcripts already have grep. Only local SQLite sessions need a
+        // reader. ToolLoadout withdraws it as soon as memory is turned off.
+        $coding = ToolSet::CODING;
+        $known = ToolSet::builtinNames($store !== null && !$incognito);
+        if (in_array('session_search', $known, true)) {
+            $coding[] = 'session_search';
+        }
+        $defaultTools = $noTools !== null ? [] : $settings->defaultTools($coding);
         $modifiers = $tools !== null && array_filter($tools, Settings::isToolModifier(...)) !== [] ? $tools : null;
         // Upstream's `usesDefaultTools: (options.tools === undefined || toolModifiers !== undefined) && !options.noTools`.
         $usesDefaultTools = ($tools === null || $modifiers !== null) && $noTools === null;
 
         if ($modifiers !== null) {
-            $defaultTools = Settings::applyToolModifiers($defaultTools ?? ToolSet::CODING, $modifiers);
+            $defaultTools = Settings::applyToolModifiers($defaultTools ?? $coding, $modifiers);
             $tools = null;
 
             // Upstream's `allowedToolNames`: under `all`, what the modifiers selected is the whole set.
@@ -529,18 +535,18 @@ final class CodingAgent
 
         $selection = $tools === null ? null : new ToolSelection($tools);
         $excluded = $excludeTools === null ? null : new ToolSelection($excludeTools);
-        $builtIn = $readOnly ? ToolSet::READ_ONLY : ToolSet::CODING;
+        $builtIn = $readOnly ? ToolSet::READ_ONLY : $coding;
         // What the run named, for the custom tools registered inactive (`ToolLoadout::useNamed()`).
         $named = null;
 
         if ($selection !== null) {
             // `--tools` names the whole set: the built-ins it matches, in `ToolSet::ALL`'s order.
-            $builtIn = array_values(array_filter(ToolSet::ALL, $selection->allows(...)));
+            $builtIn = array_values(array_filter($known, $selection->allows(...)));
             // Upstream's `allowedTools(toolName)`: matched by name or pattern, not merely kept —
             // an MCP tool `allows()` keeps without an `mcp__` entry is not named.
             $named = $selection->matches(...);
         } elseif ($defaultTools !== null && (!$readOnly || $noTools !== null)) {
-            $builtIn = array_values(array_filter(ToolSet::ALL, static fn (string $name): bool => in_array($name, $defaultTools, true)));
+            $builtIn = array_values(array_filter($known, static fn (string $name): bool => in_array($name, $defaultTools, true)));
             // Upstream's `initialActiveToolNames`: the resolved list, `+name` modifiers applied.
             $named = static fn (string $name): bool => in_array($name, $defaultTools, true);
         }
@@ -552,7 +558,7 @@ final class CodingAgent
             foreach ([...($settings->defaultToolEntries() ?? []), ...($modifiers ?? [])] as $entry) {
                 $name = substr($entry, 1);
 
-                if ($entry[0] === '-' && !in_array($name, $defaultTools, true) && !in_array($name, ToolSet::ALL, true)) {
+                if ($entry[0] === '-' && !in_array($name, $defaultTools, true) && !in_array($name, $known, true)) {
                     $removedByDefault[] = $name;
                 }
             }
@@ -584,7 +590,7 @@ final class CodingAgent
             // A `--tools` entry that names nothing anywhere is a typo, and saying so is what
             // stops `--tools raed` from quietly starting with no tools. Read before the filter is
             // applied, or the list would be what the typo left.
-            $available = [...ToolSet::ALL, ...$customTools->names()];
+            $available = [...$known, ...$customTools->names()];
 
             $customTools->keep(static fn (string $name): bool
                 => ($selection === null || $selection->allows($name))

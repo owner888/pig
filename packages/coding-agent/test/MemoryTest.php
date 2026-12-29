@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Test;
 
+use Pig\Agent\AgentError;
 use Pig\Async\Async;
 use Pig\CodingAgent\Auth;
 use Pig\CodingAgent\CodingAgent;
 use Pig\CodingAgent\Config;
+use Pig\CodingAgent\Memory\MemoryControls;
 use Pig\CodingAgent\Memory\MemoryIndex;
 use Pig\CodingAgent\Memory\MemoryPaths;
 use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\Memory\MemoryStore;
 use Pig\CodingAgent\Prompt\SystemPrompt;
+use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Settings;
 use Pig\CodingAgent\Tools\ReadTool;
 use Pig\CodingAgent\Tools\ToolSet;
@@ -252,6 +256,7 @@ final class MemoryTest extends ToolTestCase
         $this->assertStringContainsString('memory extraction subagent', $extract);
         $this->assertStringContainsString('turn 1 — issue all read calls in parallel', $extract);
         $this->assertStringContainsString('## Existing memory files', $extract);
+        $this->assertStringContainsString('Omit unknown dates', $extract);
 
         $recallSys = MemoryPrompt::buildRecallSystemPrompt();
         $this->assertStringContainsString('useful to pig', $recallSys);
@@ -263,6 +268,7 @@ final class MemoryTest extends ToolTestCase
         $dream = MemoryPrompt::buildConsolidationPrompt($globalDir, '/tmp/proj/memory', '/tmp/sessions', ['sess-1']);
         $this->assertStringContainsString('# Dream: Memory Consolidation', $dream);
         $this->assertStringContainsString('## Phase 4 — Prune and index', $dream);
+        $this->assertStringContainsString('only when the original reference date is known', $dream);
         $this->assertStringContainsString('Sessions since last consolidation (1):', $dream);
     }
 
@@ -306,6 +312,79 @@ final class MemoryTest extends ToolTestCase
         $this->assertSame('cwd', $keys[count($keys) - 1]);
         $this->assertSame('memory', $keys[count($keys) - 2]);
         $this->assertSame("<memory>\n# Memory\n</memory>", $sections['memory']);
+    }
+
+    public function testSqliteHistoryToolFollowsSelectionAndCannotReadAfterMemoryIsDisabled(): void
+    {
+        if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('needs pdo_sqlite');
+        }
+        $workspace = $this->cwd . '/project';
+        mkdir($workspace);
+        $store = SqlSessionStore::open('sqlite::memory:')->withOwner('one');
+        $lines = [json_encode(['type' => 'session', 'id' => 'older', 'cwd' => $workspace])];
+        for ($i = 0; $i < 12; ++$i) {
+            $lines[] = json_encode(['type' => 'message', 'message' => [
+                'role' => 'user', 'content' => str_repeat('文', 600) . "背景{$i}" . str_repeat('字', 600),
+            ]]);
+        }
+        $store->create('sql:2026_older.jsonl', implode("\n", $lines));
+        $settings = Settings::inMemory(['defaultTools' => ['+codemode']]);
+        SessionManager::useSessionStore($store);
+        try {
+            $start = static fn (?array $tools = null, bool $save = true, ?array $excluded = null) => Async::run(static fn () => CodingAgent::session(
+                $workspace,
+                $settings,
+                Auth::inMemory($settings),
+                tools: $tools,
+                excludeTools: $excluded,
+                save: $save,
+                withExtensions: false,
+                withSkills: false,
+                withPromptTemplates: false,
+                withContextFiles: false,
+            ))->session;
+            self::assertNotContains('session_search', $start(['read', 'bash'])->activeTools());
+            self::assertNotContains('session_search', $start(save: false)->activeTools());
+            self::assertNotContains('session_search', $start(excluded: ['session_search'])->activeTools());
+            self::assertNotContains('session_search', $start(['-session_search'])->activeTools());
+            $session = $start();
+            self::assertContains('session_search', $session->activeTools());
+            self::assertStringContainsString('session_search', $session->systemPrompt());
+            $result = $session->executeTool('session_search', ['term' => '背景']);
+            $hits = json_decode($result->content[0]->text, true, flags: JSON_THROW_ON_ERROR);
+            self::assertCount(8, $hits);
+            self::assertStringContainsString('背景11', $hits[0]['excerpt']);
+            self::assertSame(400, mb_strlen($hits[0]['excerpt'], 'UTF-8'));
+            self::assertSame(['session', 'seq', 'role', 'excerpt'], array_keys($hits[0]));
+            self::assertSame('older', $hits[0]['session']);
+            $stale = null;
+            foreach ($session->callableTools() as $tool) {
+                if ($tool->definition()->name === 'session_search') {
+                    $stale = $tool;
+                }
+            }
+            self::assertNotNull($stale);
+            $controls = new MemoryControls($session, $settings);
+            $controls->set('memory', false);
+            self::assertNotContains('session_search', $session->activeTools());
+            try {
+                $stale->execute('late', ['term' => '背景']);
+                self::fail('The old definition must check current permissions');
+            } catch (AgentError $error) {
+                self::assertStringContainsString('not available', $error->getMessage());
+            }
+            $controls->set('memory', true);
+            self::assertContains('session_search', $session->activeTools());
+            $session->goIncognito();
+            self::assertNotContains('session_search', $session->activeTools());
+            self::assertStringNotContainsString('session_search', $session->systemPrompt());
+            $this->expectException(AgentError::class);
+            $this->expectExceptionMessage('not available');
+            $stale->execute('private', ['term' => '背景']);
+        } finally {
+            SessionManager::useSessionStore(null);
+        }
     }
 
     public function testCodingAgentSessionRespectsMemorySettingAndIncognito(): void

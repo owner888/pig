@@ -104,7 +104,7 @@ final readonly class MemoryToolGuard implements AgentTool, ReplayableTool, Prepa
         $signal?->throwIfAborted();
         $name = $this->tool->definition()->name;
 
-        if (in_array($name, self::READ_ONLY_TOOLS, true)) {
+        if ($this->tool instanceof SessionSearchTool || in_array($name, self::READ_ONLY_TOOLS, true)) {
             return ToolExecution::run($this->tool, $toolCallId, $arguments, $signal, $onUpdate);
         }
 

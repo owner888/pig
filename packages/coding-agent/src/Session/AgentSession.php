@@ -464,6 +464,8 @@ final class AgentSession
             ],
             // Upstream's `createAllToolDefinitions()` gives `powershell` no `commandPrefix`.
             'powershell' => ['sessionEnvironment' => $this->sessionEnvironment(...)],
+            'session_search' => ['current' => fn (): ?string => !$this->incognito && $this->settings?->memoryEnabled()
+                ? $this->store?->id : null],
         ]);
         $this->loadout?->useResultImages(fn (array $content): array => ImageProcess::normalizeToolResult(
             $content,
@@ -1538,6 +1540,7 @@ final class AgentSession
                 $this->memoryUsageRecorder('auto_dream'),
                 minHours: $settings->autoDreamMinHours(),
                 minSessions: $settings->autoDreamMinSessions(),
+                allowHistory: in_array('session_search', $this->activeTools(), true),
                 onCompleted: fn (array $paths) => $this->memorySaved('Improved', $paths),
             );
         }

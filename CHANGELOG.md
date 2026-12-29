@@ -43,6 +43,27 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.115] - 2026-12-29
+
+### Added
+
+- Added online SQLite backup and optional rotation to the maintainer snapshot script. Both include committed WAL data while writers continue; rotation checks the new copy and expiration candidates before pruning.
+- Added an offline SQLite rehearsal and rollback script for a single local Web account. It remaps fork and scheduled conversation references without overwriting the original files.
+- Search the full visible text of SQLite sessions in Web history with a double-quoted phrase. Ordinary queries keep their fuzzy ranking, with full-history hits filling spare places.
+- Added `session_search` for saved local SQLite sessions with memory on. It reads bounded excerpts from earlier conversations in the same folder and account without giving the model database access.
+
+### Changed
+
+- Refreshed OpenRouter pricing and model limits from models.dev so usage estimates and context budgets reflect the current catalogue.
+- Page SQL history in the database and index live SQLite sessions and rename events. Showing an unnamed conversation in the Web sidebar no longer reads its entire SQLite transcript backwards.
+
+### Fixed
+
+- Check the current owner on scoped SQL session reads and progress updates, even if a deleted session location is reused.
+- Preserve custom session IDs containing underscores. The initial SQLite index migration also recovers truncated IDs from matching headers without changing activity times.
+- Tell memory writers to omit unsupported dates instead of assigning an invented month to an undated project decision.
+- Count recent SQL conversations in the working directory for memory consolidation instead of consulting stale JSONL files. Limit the scan to the session account and skip the current conversation.
+
 ## [2.0.114] - 2026-12-29
 
 ### Changed

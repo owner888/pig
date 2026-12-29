@@ -25,10 +25,12 @@ use Pig\Async\Loop;
 use Pig\CodingAgent\Memory\AutoDream;
 use Pig\CodingAgent\Memory\DreamLock;
 use Pig\CodingAgent\Memory\MemoryPaths;
+use Pig\CodingAgent\Memory\MemoryPrompt;
 use Pig\CodingAgent\Memory\MemoryToolGuard;
 use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\JsonlSessionStore;
 use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Settings;
 use Pig\CodingAgent\Tools\ToolSet;
 use Pig\Test\AssertsThrows;
@@ -382,6 +384,94 @@ final class AutoDreamTest extends ToolTestCase
         $this->assertSame(0, DreamLock::readLastConsolidatedAt(MemoryPaths::projectDir($this->workspace)));
         Loop::get()->run();
         $this->assertSame(0, $calls);
+    }
+
+    public function testSqlDreamCountsOnlyThisAccountsOtherLiveSessionsInThisFolder(): void
+    {
+        if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('needs pdo_sqlite');
+        }
+
+        $store = SqlSessionStore::open('sqlite::memory:');
+        $cwd = $this->workspace;
+        $files = JsonlSessionStore::directory($cwd);
+        mkdir($files, 0o700, true);
+        file_put_contents($files . '/2026_obsolete.jsonl', "{}\n");
+        foreach (['current_id', 'other_id', 'deleted', 'elsewhere', 'foreign', 'unowned'] as $id) {
+            $writer = match ($id) {
+                'foreign' => 'b',
+                'unowned' => null,
+                default => 'a',
+            };
+            $folder = $id === 'elsewhere' ? '/other' : $cwd;
+            $path = $store->locationFor($folder, "2026_{$id}");
+            $store->withOwner($writer)->create($path, json_encode(['type' => 'session', 'cwd' => $folder, 'id' => $id]));
+            if ($id === 'deleted') {
+                $store->remove($path);
+            }
+        }
+
+        SessionManager::withSessionStore($store->withOwner('a'), static function () use ($cwd, $files): void {
+            $prompt = AutoDream::buildManualPrompt($cwd, 'current_id');
+            self::assertStringContainsString("Sessions since last consolidation (1):\n- other_id", $prompt);
+            self::assertStringNotContainsString($files, $prompt);
+            self::assertStringNotContainsString('*.jsonl', MemoryPrompt::build($cwd, ToolSet::CODING));
+            $model = new Model('test', 'Test', Api::AnthropicMessages, 'anthropic', 'http://127.0.0.1:1', 200_000, 8_000, false);
+            $never = static fn () => self::fail('Cancelled before the model runs');
+            $args = [$cwd, $model, 'k', 'current_id', $never, $never, $never];
+            self::assertFalse((new AutoDream())->maybeRun(...$args, minSessions: 2));
+            $dream = new AutoDream();
+            self::assertTrue($dream->maybeRun(...$args, minSessions: 1));
+            $dream->cancel();
+            Loop::get()->run();
+        });
+    }
+
+    public function testSqlConsolidationReadsOneScopedExcerptOnlyWhenRequested(): void
+    {
+        if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('needs pdo_sqlite');
+        }
+        $db = SqlSessionStore::open('sqlite::memory:');
+        foreach (['current', 'prior', 'other'] as $id) {
+            $header = json_encode(['type' => 'session', 'id' => $id, 'cwd' => $this->workspace]);
+            $entry = json_encode(['type' => 'message', 'message' => ['role' => 'user', 'content' => "history-match-{$id}"]]);
+            $db->withOwner($id === 'other' ? 'b' : 'a')->create("sql:2026_{$id}.jsonl", "{$header}\n{$entry}\n");
+        }
+
+        $requests = [];
+        $stream = static function (Model $model, TranscriptContext $context) use (&$requests): AssistantMessageEventStream {
+            $requests[] = json_encode($context->messages, JSON_THROW_ON_ERROR);
+            $call = count($requests) === 1;
+            $block = $call ? new ToolCall('find', 'session_search', ['term' => 'history-match']) : new TextContent('Done');
+            $msg = new AssistantMessage([$block], Api::AnthropicMessages, 'anthropic', 'test', new Usage(), $call ? StopReason::ToolUse : StopReason::Stop);
+            $events = new AssistantMessageEventStream();
+            Async::spawn(static function () use ($events, $msg): void {
+                $events->push(new StartEvent($msg));
+                $events->push(new DoneEvent($msg->stopReason, $msg));
+                $events->end();
+            });
+
+            return $events;
+        };
+        SessionManager::useSessionStore($db->withOwner('a'));
+        try {
+            $model = new Model('test', 'Test', Api::AnthropicMessages, 'anthropic', 'https://example.invalid', 200_000, 8_000, false);
+            $dream = new AutoDream();
+            self::assertTrue($dream->maybeRun(
+                $this->workspace, $model, 'k', 'current', $stream,
+                static fn ($m, $options) => $options, static fn () => null, minSessions: 1,
+            ));
+            Loop::get()->run();
+            self::assertCount(2, $requests);
+            self::assertStringNotContainsString('history-match-', $requests[0]);
+            self::assertStringContainsString('history-match-prior', $requests[1]);
+            self::assertStringNotContainsString('history-match-other', $requests[1]);
+            self::assertStringNotContainsString('history-match-current', $requests[1]);
+            self::assertGreaterThan(0, DreamLock::readLastConsolidatedAt(MemoryPaths::projectDir($this->workspace)));
+        } finally {
+            SessionManager::useSessionStore(null);
+        }
     }
 
     public function testManualDreamPromptDoesNotStampTheLock(): void

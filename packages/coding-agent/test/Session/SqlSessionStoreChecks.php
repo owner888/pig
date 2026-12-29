@@ -91,12 +91,57 @@ trait SqlSessionStoreChecks
         $this->assertTrue($store->visibleTo('ada-id', unowned: true)->exists($nobody));
         $this->assertFalse($store->visibleTo('ada-id', unowned: true)->exists($bob));
 
+        // Same clock tick: the location breaks the tie, even across pages.
+        $db->query("UPDATE {$db->table('sessions')} SET updated_at = ?", [$db->at(1_750_000_000_000)]);
+        self::assertSame([[$bobs2], 2], $bobs->page(1, 0));
+        self::assertSame([[$bob], 2], $bobs->page(1, 1));
+        self::assertSame([[], 2], $bobs->page(1, 2));
+        self::assertSame([[], 0], $store->visibleTo('nobody')->page(30, 0));
+        self::assertSame([[$nobody, $ada], 2], $store->visibleTo('ada-id', unowned: true)->page(10, 0));
+        self::assertSame(['cccc4444'], $store->recentIds('/p', 0, null));
+        self::assertSame(['bbbb2222'], $store->withOwner('bob-id')->recentIds('/p', 0, null));
+        self::assertSame([], $bobs->recentIds('/p', 0, 'bbbb2222'));
+        self::assertSame([], $bobs->recentIds('/q', 1_750_000_000, null));
+
         $this->assertCount(4, $store->every(), 'the store itself sees everybody\'s');
         $this->assertCount(4, $store->visibleTo(null)->every());
 
         // Appending to somebody's session keeps it theirs, whoever's store writes it.
         $store->withOwner('ada-id')->append($bob, "{\"m\":1}\n");
         $this->assertSame('bob-id', $store->ownerOf($bob));
+    }
+
+    public function testScopedReadsAndSidecarWritesCannotFollowAReusedLocation(): void
+    {
+        $store = new SqlSessionStore($this->database('scoped_'));
+        $path = $store->locationFor('/p', '2026_reused');
+        $store->withOwner('ada')->append($path, '{"type":"session","cwd":"/p"}');
+        $view = $store->visibleTo('ada', unowned: true);
+        $view->writeSidecar($path, 'running.json', 'first');
+        self::assertSame('first', $view->readSidecar($path, 'running.json'));
+        self::assertSame('ada', $view->ownerOf($path));
+        self::assertNotNull($view->firstLine($path));
+        self::assertNull($store->remove($path));
+        $store->withOwner('bob')->append($path, '{"type":"session","cwd":"/other"}');
+        $store->writeSidecar($path, 'running.json', 'second');
+
+        self::assertNull($view->firstLine($path));
+        self::assertNull($view->lines($path));
+        self::assertSame([], [...$view->linesFromEnd($path)]);
+        self::assertNull($view->ownerOf($path));
+        self::assertNull($view->modifiedAt($path));
+        self::assertNull($view->size($path));
+        self::assertNull($view->readSidecar($path, 'running.json'));
+        foreach (['writeSidecar', 'deleteSidecar'] as $method) {
+            try {
+                $args = $method === 'writeSidecar' ? ['late'] : [];
+                $view->$method($path, 'running.json', ...$args);
+                self::fail('Stale view changed a sidecar');
+            } catch (\Pig\Agent\AgentError $error) {
+                self::assertSame('Session no longer available.', $error->getMessage());
+            }
+        }
+        self::assertSame('second', $store->readSidecar($path, 'running.json'));
     }
 
     public function testAStaleScopedWriterCannotRecreateADeletedSessionOrChangeItsNewOwnersCopy(): void

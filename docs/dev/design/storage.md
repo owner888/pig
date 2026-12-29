@@ -769,3 +769,237 @@ Asked and answered 2026-11-09:
    JSONL and single-instance stores accept unchecked.
 4. **pi's `~/.pi/agent/sessions/` is imported, not listed**, with a SQL store. The JSONL store
    keeps listing it as today: on a desktop, `/resume` showing pi's conversations stays.
+
+## SQLite as a daily store: staged adoption
+
+Keep `jsonl` the product default. A personal installation can choose SQLite without
+changing pi's session format, the memory files, or how another machine is set up.
+No dual writes. Source of truth: ordered lines and their sidecars. An index is derived,
+not another transcript to reconcile. Session contents, backups and indexes are private.
+
+**Offline rehearsal.** Run these from a development checkout, with a frozen, private copy
+of the `sessions` directory and a different private output directory on a local disk:
+
+```sh
+php scripts/sqlite-snapshot.php build "$frozen" "$scratch/history.db"
+php scripts/sqlite-snapshot.php verify "$frozen" "$scratch/history.db"
+```
+
+This is a maintainer check, not `pig` startup or an in-place conversion. It takes only
+standard project folders with unique v3 IDs, LF-terminated JSONL and optional `.running.json`.
+For forks use the home mode below: sessions-only input has no original home to resolve a parent.
+Build uses a new file, one transaction per conversation, bounded batches of whole lines,
+original header time and file mtime. It publishes by hard link after checkpointing, never
+replacing a target. Verification streams each conversation back, comparing SHA-256, metadata,
+counts and sidecars, then checks SQLite integrity. No settings, accounts or tasks are imported.
+Rebuild into a new path when the source changes. A rehearsal is not a backup.
+
+**Measurements, not acceptance thresholds.** A frozen 256-session tree (168,141 lines,
+1.26 GiB) produced a 1.39 GiB SQLite file. `listAll(30, glance: true)` on a warm local
+filesystem took about 101 ms for files, 92 ms for the old SQLite reader and 1.3 ms for the
+indexed reader (median of five repeats; not network or browser time). All 256 IDs, names,
+openings, timestamps and their ordering matched. Partial indexes serve recent, per-folder
+and per-owner order, and the rare name rows; check the query plans, not just schema presence.
+
+**Search.** `SessionSummary` folds the same lines for both readers. For SQLite,
+`session_summary` holds the count, opening and current name; `session_text` holds only
+visible user/assistant messages in source order. `session_fts` uses their stable integer
+IDs, external content and `detail=none`. All three are disposable indexes, not another
+session format. They change in the source transaction. Purge postings before discarding
+text on replacement or soft deletion; use the original bodies for FTS delete commands.
+Keep the first-open backfill and `SqlSessionStore::rebuildSearchIndex()` under the schema
+lock. Rebuild offline, with older writers stopped. The snapshot check also compares each
+projected message, ordinal, role and summary, and checks the FTS postings on build.
+
+`LIKE` over trigrams is not fuzzy ranking. Keep pi's subsequence matching and tie order
+on the original preview, adding deep literal matches only to unused slots. Quoted searches
+skip fuzzy scoring. Search titles separately so renaming never leaves stale title postings.
+Use bound parameters, `instr` for literal `%` and `_` and short terms, and scan projected
+text if FTS5 trigrams are unavailable. There is no expression language to escape.
+
+A second frozen tree (257 sessions, 168,637 lines) had 12,156 visible messages. Summary,
+text, trigrams and their indexes used about 25.7 MiB. All session descriptions matched
+the JSONL reader. Across 13 search probes all original fuzzy results kept their order;
+quoted search agreed with a literal scan. Full index rebuild took 3.52 s on this host.
+
+SQLite-backed memory has no JSONL path to grep. `session_search` accepts only a term,
+not a folder, owner, path or query. It uses the same account filter as the activity gate,
+excludes the current session and returns at most eight 400-character excerpts. Explicit tool
+selection, memory disable, incognito and remote execution apply. Automatic consolidation
+may request a narrow excerpt. The extractor never gets this tool: it has its own turn
+boundary. This does not isolate the host filesystem or split Markdown memory by account.
+
+**Offline migration of one local Web account.** `scripts/sqlite-snapshot.php` also takes
+a frozen directory containing `sessions/`, `web-login.json` and `scheduled-tasks.json`.
+`original` is the absolute agent home recorded in those files, not the copy. It is used as
+text only. Use private local scratch space outside the copy, never an active agent home.
+
+```sh
+php scripts/sqlite-snapshot.php build-home "$copy" "$scratch/pig.db" "$original"
+php scripts/sqlite-snapshot.php verify-home "$copy" "$scratch/pig.db" "$original"
+php scripts/sqlite-snapshot.php restore-home "$scratch/recovered" "$scratch/pig.db" "$original"
+```
+
+The default `pig_` prefix only. `build-home` copies the password hash to a new local
+administrator (legacy unnamed login: `admin`), never the browser sessions. All imported
+sessions and tasks belong to this account, not every future admin. An unauthenticated CLI
+memory worker still sees only unowned conversations. Check task folders on this host. Map
+parents, tasks and runs by exact absolute path, not basename. Only a fork's header may be
+re-encoded. A missing reference, unfinished run, orphan sidecar, unexpected file in the
+sessions tree or invalid account stops publication. Verification and restore open the
+database read-only and pin one SQLite read transaction. Verify before any login or changes.
+
+`restore-home` exports the **current** active conversations, sidecars, account and schedule
+into a new directory. It is not an overlay or a backup of settings, memory or other files.
+It drops cookies, does not resurrect soft deletions and restores file mtimes to seconds.
+It refuses multiple accounts (even deleted ones), foreign owners, account restrictions and
+unresolved references rather than merging identities. Discard failed output, especially
+a directory marked `.incomplete`. Restore paths refer to the intended home; do not run a
+scheduler against staging. Keep a separate database backup including its committed WAL.
+
+One isolated rehearsal copied 258 conversations, 169,547 lines, one sidecar, ten tasks
+and 126 runs. Every transcript and sidecar matched the original bytes on export. A second
+export after a new message, fork, task edit and run reopened both branches as files. Web
+login was tested with a fixture password; actual credentials were compared only as hashes.
+
+**Online SQLite backup.** Only `backup` and `rotate` may run against a live database. From the
+development checkout, with a current default-prefix SQLite store, use a private local
+directory outside the working tree and a different target every run:
+
+```sh
+php scripts/sqlite-snapshot.php backup "$live" "$private/history-$(date -u +%Y%m%dT%H%M%SZ).db"
+```
+
+**Optional rotation.** For a POSIX host running the job every six hours, use this
+instead of `backup`. Supply a dedicated existing directory (`0700`, local filesystem
+supporting directory locks, sync and hard links), separate from the live files. Keep
+one-off archives and pre-cutover backups outside this directory.
+
+```sh
+php scripts/sqlite-snapshot.php rotate "$live" "$private"
+```
+
+This explicitly permits pruning. Files are named `pig-<source>-<UTC>-<digest>.db`,
+where `source` hashes the canonical database path and `digest` hashes the verified file
+(both SHA-256). Keep the newest four runs plus the newest snapshot in each of the
+last seven nonempty UTC days, four ISO weeks and three months. These sets overlap.
+A failed job does not consume a slot by age alone. Runs serialize on a nonblocking
+directory lock. After publishing, verify the new file and all deletion candidates
+against their names, then sync the directory before removing expired copies. An
+unexpected managed link, journal on a candidate, digest mismatch or backwards clock
+stops pruning. Check the alert: a new verified file may already exist. Never open
+the managed copy for use; restore to a different path and verify it there. A digest
+in a filename checks for accidents, not malicious replacement.
+
+Both commands run once. No job is installed by pig.
+For periodic use, run from the host's scheduler outside pig, serialize jobs, alert on
+nonzero exit or missed runs and keep the printed SHA-256 separately. Transfer only a
+verified final file to protected independent storage. Do not delete the last known-good
+copy on backup failure. Test restoration on an isolated copy before retiring older backups.
+
+A read-only PDO connection runs SQLite's `VACUUM INTO` (SQLite 3.27+, plus the tokenizer
+used by the database) and then closes. This takes a consistent committed snapshot, including
+WAL entries, not all commits through the end of verification. Only the new private file
+is switched to WAL, checked for SQLite integrity, foreign keys, active headers, sequences,
+JSON, byte counts, summaries, text and FTS consistency, checkpointed, synced, hashed and
+published without replacement. Never copy a live main file by itself. Never publish a
+`.partial` from an interrupted process. Check free space for both output and WAL growth.
+A long reader can pin WAL frames; don't force a checkpoint on the live writer.
+
+The database backup includes password hashes, login sessions, soft-deleted conversations
+and schedules, not settings, credentials kept in files, skills or Markdown memory. Back
+those up separately. Check the digest before opening a working copy. Restore to a **new**
+database path with no old journal files. Isolate logins and scheduling while validating:
+old cookies and due tasks can become active again. `restore-home` is a separate, limited
+file rollback, not a way to restore all SQL state. Never point it at a live database.
+
+An isolated 258-conversation rehearsal added a test conversation. Four writers committed
+2,004 message/sidecar pairs during the exercise. A backup made under load restored the
+exact first 12 pairs including the corresponding search results and last sidecar; the
+subsequent backup restored all 2,004. The sampled WAL peaked at 24.15 MiB. All frames
+could be checkpointed when idle; this observation is not a size limit. A killed backup
+left only a partial output, not a published file. These are process tests, not power-loss
+or hardware durability tests.
+
+**Isolated Web checks.** The development CLI ran in a private agent directory on
+loopback, with a fixture account, a 258-session copy, all task triggers removed and
+the schedule lock held by the harness. Ten disabled tasks and 126 runs loaded in
+standby. Tested real HTTP login, pagination, quoted search, account isolation, rename,
+WebSocket bind and RPC resume, cloning an answered turn, persisted ownership, private
+and custom sessions, deletion, logout and two restarts. A separate synthetic Chrome
+profile exercised login, quoted search, reopening and the custom tool checkbox.
+
+On another empty database a local model wrote a conversation, then answered from a
+fresh Web session after restart. Three independent Chinese follow-ups produced tool
+events and exactly the expected random value; same-term decoys from a different owner
+and a different folder were absent from the tool results. `session_search` was the
+only tool. Automatic memory work was off: this checks retrieval, not extraction,
+consolidation or tool choice in a full loadout. No historical data went to a model.
+
+**Full tool selection and memory.** A separate local model run used the real RPC
+child in an isolated home, `defaultTools: ["+codemode"]`, saved SQLite conversations,
+a Web account ID, and the default memory settings. Three synthetic project-number
+queries in fresh processes retrieved the exact value with `session_search`, not a
+different owner's or folder's decoy. The model sometimes searched Markdown too.
+Two three-turn extraction batches after the date guidance change wrote project topics
+and index links; fresh sessions answered all three release conventions. With five
+other sessions, consolidation resolved a stale release target and removed a duplicate
+link. A fresh process skipped consolidation under the 24-hour gate. A pending batch
+is a checkpoint, not a running task. These are observations on small fixtures, not a
+reliability guarantee. Nothing used the live memory directories.
+
+A later rehearsal built and independently verified a copy of 258 conversations
+(172,049 lines, no sidecars), ran `backup`, then exported **the backup** rather than
+the build. All 258 SHA-256 file comparisons and second-resolution mtimes agreed.
+The login hash matched, cookies were empty and ten tasks and 126 run payloads matched
+by ID after normalizing absent owners to null. No task ran. The source was copied
+while the service was in use: this tests the tools, not a production freeze or a full
+agent-home restore.
+
+### Maintenance window checklist (not performed by the snapshot script)
+
+1. **Before stopping anything**, confirm the approved build and actual Web launcher use
+   the tested PHP, PDO SQLite and tokenizer. A package release does not restart a running
+   server. Record the agent home, effective global storage, file ownership, free space,
+   task enablement and next due times. Pick a gap between runs. Keep a recovery shell
+   outside the agent; do not rely on the session being migrated to control the outage.
+2. **Freeze.** Block new work, let pending turns, scheduled runs and memory workers
+   finish, then stop all Web, RPC, scheduler and CLI writers, including automatic
+   restarts. Take an exclusive nonblocking lock on the home's `scheduled-tasks.lock`
+   and keep its descriptor open through validation. Never replace or unlink that file
+   while the lock is held. A lock alone does not stop other session writers.
+3. **Preserve and prove recovery.** Make a private archive of the entire frozen home,
+   including settings, hidden files, credentials, Markdown and extensions. Save a
+   checksum separately. Restore to scratch, compare file contents, permissions and
+   links with the frozen original, and keep an independent protected copy. Do not
+   start pig against the restored tree. Stop on any mismatch.
+4. **Build from the final frozen copy.** Run `build-home` and `verify-home` above,
+   then `restore-home` to a new directory. Compare active counts, ordered messages,
+   forks, progress sidecars, password hash and task/run references in both directions.
+   Expect new owner IDs and no browser tokens. Do not reuse an earlier rehearsal.
+5. **Switch while offline.** Install the verified database privately at a fresh local
+   path free of journals, compare its digest, and keep the old session directory,
+   login and task files offline. In particular, do not leave a task file for automatic
+   takeover. Change only global `storage`, e.g. `"storage": "sqlite:pig.db"` for a
+   verified `pig.db` in the agent home. Confirm the resolved path before startup:
+   a typo could silently create an empty database.
+6. **Accept before opening traffic.** Start one restricted server with scheduling
+   still in standby. Check login, owner, oldest and newest conversations, project
+   paging, exact search, fork, a disposable saved turn, incognito and restart. Use
+   only synthetic material for model checks. Compare task histories, folders and next
+   due times without running them. Verify a post-write backup and isolated recovery.
+   Only then release the scheduler lock, confirm one owner, and reopen traffic.
+7. **Observe.** Check backup success, missed-run alerts and recovery from an independent
+   copy before retiring old working files. Watch WAL growth, busy errors, duplicate or
+   missed tasks, indexing and memory activity. Rotation needs separate host setup.
+   Never rotate the pre-cutover archive with ordinary backups.
+
+**Rollback decision.** Before any new writes, restore the frozen file configuration and
+original files together while stopped. After startup assume writes have occurred. Freeze
+again, save the current home and a verified `backup` of the latest SQLite state, then run
+`restore-home` against a working copy of that backup. Check the export as above. Stage
+its three components with the **current** remaining home files, not on top of old
+conversations. Switch to JSONL only while stopped. Recheck login, history, task ownership
+and upcoming runs before releasing the lock. If export cannot represent the current
+accounts, references or pending runs, stop: retain SQL and both backups rather than
+discarding changes. Restore the SQL backup to a fresh path if SQL recovery is needed.

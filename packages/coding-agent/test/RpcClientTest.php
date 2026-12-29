@@ -9,7 +9,10 @@ use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Rpc\RpcClient;
 use Pig\CodingAgent\Rpc\RpcError;
+use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Version;
+use Pig\CodingAgent\Web\HttpServer;
 use Pig\Test\AssertsThrows;
 
 /**
@@ -489,6 +492,49 @@ final class RpcClientTest extends TestCase
             }
         }));
         $this->assertStringContainsString("No such directory: {$this->root}/nowhere", $error->getMessage());
+    }
+
+    public function testWebCustomSessionMustExplicitlySelectTheSqliteHistoryReader(): void
+    {
+        if (!in_array('sqlite', \PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('Requires SQLite.');
+        }
+        $home = $this->home . '/.pig';
+        file_put_contents($home . '/settings.json', '{"storage":"sqlite:history.db"}');
+        $store = SqlSessionStore::open('sqlite:' . $home . '/history.db');
+        $resources = function (array $tools) use ($store): array {
+            $options = SessionManager::withSessionStore($store, static fn () => HttpServer::customSession(['tools' => $tools]));
+            $client = $this->client(HttpServer::customToolArguments($options['PIG_WEB_EXCLUDE_TOOLS']), environment: [
+                'PIG_OFFLINE' => '1', 'PIG_DISABLE_MEMORY' => '', 'PIG_SESSION_OWNER' => 'viewer',
+            ]);
+            return Async::run(static function () use ($client): array {
+                $client->start();
+                $reply = new \Pig\Async\Deferred();
+                $timer = Loop::get()->delay(20.0, static function () use ($reply): void {
+                    if (!$reply->isComplete()) {
+                        $reply->error(new \RuntimeException('Timed out waiting for get_loaded_resources'));
+                    }
+                });
+                try {
+                    $client->onEvent(static function (array $event) use ($reply): void {
+                        if (($event['id'] ?? null) === 'resources' && $event['type'] === 'response' && !$reply->isComplete()) {
+                            $reply->complete($event);
+                        }
+                    });
+                    $client->relay(['type' => 'get_loaded_resources', 'id' => 'resources']);
+                    $response = $reply->future->await();
+                    self::assertTrue($response['success'], $response['error'] ?? '');
+                    return $response['data'];
+                } finally {
+                    Loop::get()->cancel($timer);
+                    $client->stop();
+                }
+            });
+        };
+        $read = $resources(['read']);
+        self::assertSame(['read'], $read['tools']);
+        self::assertContains('session_search', $read['builtinTools']);
+        self::assertSame(['read', 'session_search'], $resources(['read', 'session_search'])['tools']);
     }
 
     /**

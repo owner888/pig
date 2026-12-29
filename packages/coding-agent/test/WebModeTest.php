@@ -1183,6 +1183,9 @@ final class WebModeTest extends TestCase
         $adas = $write($ada->id, 'aaaaaaaa-0000-4000-8000-000000000001');
         $bobs = $write($bob->id, 'bbbbbbbb-0000-4000-8000-000000000002');
         $nobodys = $write(null, 'cccccccc-0000-4000-8000-000000000003');
+        foreach ([$adas, $bobs, $nobodys] as $path) {
+            $store->append($path, '{"type":"message","message":{"role":"user","content":[{"type":"text","text":"会话检索"}]}}');
+        }
 
         \Pig\CodingAgent\Session\SessionManager::useSessionStore($store);
 
@@ -1211,6 +1214,8 @@ final class WebModeTest extends TestCase
                 $bob = $as('bob', 'battery staple');
                 $this->assertSame([$bobs], $paths($bob, '/api/sessions/all'));
                 $this->assertSame([$bobs], $paths($bob, '/api/sessions?cwd=' . rawurlencode($this->cwd)));
+                $search = '/api/sessions/all?q=' . rawurlencode('"会话检索"');
+                self::assertSame([$bobs], $paths($bob, $search));
                 $this->assertSame([1], array_column(json_decode($http->send(new Request('GET', "{$url}/api/folders", $bob))->body->all(), true)['workspaces'], 'sessionCount'));
                 $this->assertSame(400, $post('/api/sessions/delete', ['path' => $adas], $bob)->status, 'not his to delete');
                 $this->assertSame(400, $post('/api/sessions/rename', ['path' => $nobodys, 'name' => 'mine now'], $bob)->status);
@@ -1228,8 +1233,12 @@ final class WebModeTest extends TestCase
                 $own = [$adas, $nobodys];
                 sort($own);
                 $this->assertSame($own, $paths($ada, '/api/sessions/all'));
+                self::assertSame($own, $paths($ada, $search));
                 $this->assertSame(200, $post('/api/sessions/rename', ['path' => $nobodys, 'name' => 'old one'], $ada)->status, 'one from before accounts is the admin\'s');
                 $this->assertSame(400, $post('/api/sessions/delete', ['path' => $bobs], $ada)->status, 'bob\'s is not');
+                $title = '/api/sessions/all?q=' . rawurlencode('"old one"');
+                self::assertSame([$nobodys], $paths($ada, $title));
+                self::assertSame([], $paths($bob, $title));
 
                 $ws = $this->wsOpen($port, $ada);
                 $this->wsSend($ws, ['type' => 'start_session', 'cwd' => $this->cwd, 'sessionFile' => $bobs]);

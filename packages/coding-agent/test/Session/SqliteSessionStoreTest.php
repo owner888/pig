@@ -7,6 +7,7 @@ namespace Pig\CodingAgent\Test\Session;
 use PDO;
 use Pig\CodingAgent\Database\Database;
 use Pig\CodingAgent\Database\Databases;
+use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\SessionStore;
 use Pig\CodingAgent\Session\SqlSessionStore;
 
@@ -89,6 +90,52 @@ final class SqliteSessionStoreTest extends SessionStoreConformance
 
         $this->assertTrue($again->exists($location));
         $this->assertSame(['{"type":"session","cwd":"/project/a"}'], [...($again->lines($location) ?? [])]);
+    }
+
+    public function testInitialBackfillRestoresTruncatedIdsWithoutChangingActivityOrOwner(): void
+    {
+        $db = $this->database('old_');
+        $store = new SqlSessionStore($db);
+        $path = $store->locationFor('/p', '2026_build_job_one');
+        $store->withOwner('ada')->create($path, '{"type":"session","version":3,"id":"build_job_one","cwd":"/p"}');
+        // The previous writer stored only the suffix following the last underscore.
+        $at = 1_700_000_000_456;
+        $db->query("UPDATE old_sessions SET id = 'one', updated_at = ?", [$db->at($at)]);
+        $db->query('DROP TABLE old_session_summary');
+
+        $upgraded = new SqlSessionStore($db);
+        self::assertSame($path, $upgraded->findGlobal('build_job_one'));
+        self::assertNull($upgraded->findGlobal('one'));
+        self::assertSame($at, $upgraded->modifiedAt($path));
+        self::assertSame('ada', $upgraded->ownerOf($path));
+        self::assertSame([], $upgraded->withOwner('ada')->recentIds('/p', 0, 'build_job_one'));
+    }
+
+    public function testIndexedTitleUsesOnlyValidNamesAndTracksReplaceAndRemoval(): void
+    {
+        $db = $this->database('ui_');
+        $store = new SqlSessionStore($db);
+        $path = $store->locationFor('/p', '2026_work_one');
+        $header = '{"type":"session","version":3,"id":"work_one","cwd":"/p","timestamp":"2026-01-01T00:00:00Z"}';
+        $store->create($path, $header . "\n" . <<<'JSONL'
+{"type":"session_info","name":"Old"}
+{"type":"session_info","name":"New"}
+{"type":"session_info","name":" "}
+{"type":"message","message":{"role":"assistant","content":"never a title"}}
+JSONL);
+        self::assertSame($path, $store->findLocal('/p', 'work_one'));
+        self::assertCount(3, [...$store->linesFromEnd($path, namesOnly: true)]);
+        self::assertCount(5, [...$store->linesFromEnd($path)]);
+        SessionManager::withSessionStore($store, static function () use ($store, $path, $header): void {
+            [$rows, $total] = SessionManager::listAll(30, glance: true);
+            self::assertSame(1, $total);
+            self::assertSame('New', $rows[0]->name);
+            $store->replace($path, [$header]);
+            self::assertNull(SessionManager::glance($path)->name);
+            $store->remove($path);
+            self::assertSame([[], 0], SessionManager::listAll(30, glance: true));
+            self::assertSame([], $store->recentIds('/p', 0, null));
+        });
     }
 
     public function testAnUnknownDriverIsRefusedRatherThanFallenBackFrom(): void

@@ -193,6 +193,7 @@ Default enabled tools are `read`, `bash`, `edit`, and `write`, unless `defaultTo
 | `grep` | Search file contents |
 | `find` | Find paths using glob patterns |
 | `ls` | List directory contents |
+| `session_search` | Search earlier messages with a literal `term`. Added to the defaults only for saved local [SQLite sessions](/docs/latest/sessions#keep-sessions-in-a-database) with memory on. Omit with `--exclude-tools session_search`. |
 
 Built-in extensions add two more tools. They are off by default; the MCP extension turns them on when an MCP server needs them (see [MCP](/docs/latest/mcp#exposure)). `codemode` is always registered and can also be turned on by name ([below](#enable-codemode)). `tool_search` is registered only while it is needed, so naming it in `--tools` or `defaultTools` does not turn it on.
 

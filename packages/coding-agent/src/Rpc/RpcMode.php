@@ -936,7 +936,9 @@ final class RpcMode
             // custom session dialog.
             'quietStartup' => ($this->settings?->quietStartup() ?? false) !== false,
             'builtinTools' => array_values(array_filter(
-                \Pig\CodingAgent\Tools\ToolSet::ALL,
+                \Pig\CodingAgent\Tools\ToolSet::builtinNames(
+                    $this->session->store() !== null && !$this->session->isIncognito() && $this->settings?->memoryEnabled() !== false,
+                ),
                 static fn (string $tool): bool => $tool !== 'powershell' || PHP_OS_FAMILY === 'Windows',
             )),
             'loadedExtensions' => array_map(

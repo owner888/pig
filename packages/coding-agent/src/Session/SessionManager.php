@@ -204,6 +204,11 @@ final class SessionManager
         );
     }
 
+    public static function validSessionId(string $id): bool
+    {
+        return preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/D', $id) === 1;
+    }
+
     /**
      * Upstream's `assertValidSessionId()`: what `--session-id` (and a fork's chosen id) may be, since
      * the id ends up in a file name.
@@ -212,7 +217,7 @@ final class SessionManager
      */
     public static function assertValidSessionId(string $id): void
     {
-        if (preg_match('/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/', $id) !== 1) {
+        if (!self::validSessionId($id)) {
             throw new AgentError(
                 "Session id must be non-empty, contain only alphanumeric characters, '-', '_', and '.', and start and end with an alphanumeric character",
             );
@@ -1957,15 +1962,6 @@ final class SessionManager
         return JsonlSessionStore::slug($cwd);
     }
 
-    /**
-     * The sessions to look through for $cwd, and whether each must be checked for naming it.
-     *
-     * @return array{0: list<string>, 1: bool}
-     */
-    private static function candidates(string $cwd): array
-    {
-        return self::sessionStore()->candidates($cwd);
-    }
 
     /** The session's header, decoded, or null when its first line is not one. */
     private static function storedHeader(string $path): ?array
@@ -2022,6 +2018,24 @@ final class SessionManager
         return $paths;
     }
 
+    /** @return list<string> Newest first, by last activity rather than creation time. */
+    private static function projectPaths(string $cwd): array
+    {
+        $store = self::sessionStore();
+        [$paths, $filter] = $store->candidates($cwd);
+        if ($store instanceof SqlSessionStore) {
+            // Already ordered by updated_at and location; avoid a query per timestamp.
+            return $paths;
+        }
+        if ($filter) {
+            $paths = array_values(array_filter($paths, static fn (string $path): bool => self::namesCwd($path, $cwd)));
+        }
+
+        // The filename only records when the session started. Resume Monday's
+        // conversation on Wednesday and it must come before Tuesday's.
+        return self::newestFirst($paths);
+    }
+
     /**
      * The sessions for $cwd, newest first.
      *
@@ -2029,27 +2043,7 @@ final class SessionManager
      */
     public static function listFor(string $cwd, ?\Closure $checkpoint = null): array
     {
-        // pi's directory as well as pig's. The file format is the same now, so a
-        // conversation started in one opens in the other — and somebody who has been using
-        // pi should not have to go and find the file by hand.
-        [$paths, $filter] = self::candidates($cwd);
-
-        if ($filter) {
-            $paths = array_values(array_filter($paths, static fn (string $path): bool => self::namesCwd($path, $cwd)));
-        }
-
-        // **Newest is when it was last written to, not when it was started**, which is
-        // upstream's `findMostRecentSession` and is the only reading of "newest" that answers
-        // what `--continue` asks. A file is named after the moment the conversation began and
-        // is never renamed, so the name says when it *started*: resume Monday's conversation on
-        // Wednesday and a name sort still puts Tuesday's in front of it, so `--continue` opens
-        // the one conversation somebody demonstrably was not working on.
-        //
-        // The name breaks a tie, so two files written in the same second have a fixed order
-        // rather than whatever the directory happened to hand over. A path that has gone
-        // between the glob and the stat is not a session to list.
-        $paths = self::newestFirst($paths);
-
+        $paths = self::projectPaths($cwd);
         $sessions = [];
 
         foreach (array_slice($paths, 0, self::LISTED) as $path) {
@@ -2077,10 +2071,17 @@ final class SessionManager
      */
     public static function listAll(int $limit, int $offset = 0, bool $glance = false, ?\Closure $checkpoint = null): array
     {
-        $paths = self::everyFile();
+        $store = self::sessionStore();
+        if ($store instanceof SqlSessionStore && $limit >= 0 && $offset >= 0) {
+            [$paths, $total] = $store->page($limit, $offset);
+        } else {
+            $paths = self::everyFile();
+            $total = count($paths);
+            $paths = array_slice($paths, $offset, $limit);
+        }
         $sessions = [];
 
-        foreach (array_slice($paths, $offset, $limit) as $path) {
+        foreach ($paths as $path) {
             $info = $glance ? self::glance($path, $checkpoint) : self::describe($path, $checkpoint);
 
             if ($info !== null) {
@@ -2088,7 +2089,7 @@ final class SessionManager
             }
         }
 
-        return [$sessions, count($paths)];
+        return [$sessions, $total];
     }
 
     /**
@@ -2107,7 +2108,22 @@ final class SessionManager
         ?JsonlSearchIndex $index = null,
     ): array {
         $sessions = [];
+        $store = self::sessionStore();
+        $sqlite = $store instanceof SqlSessionStore && $store->indexed();
         $paths = self::everyFile();
+        if ($sqlite && strlen($query) > 2 && $query[0] === '"' && str_ends_with($query, '"')) {
+            $hits = $store->literalMatches(substr($query, 1, -1), $checkpoint);
+            foreach ($paths as $path) {
+                if (count($sessions) >= $limit) {
+                    break;
+                }
+                if (isset($hits[$path]) && ($info = self::describe($path, $checkpoint)) !== null) {
+                    $sessions[] = $info;
+                }
+            }
+
+            return $sessions;
+        }
         $index?->retain($paths);
 
         foreach ($paths as $path) {
@@ -2122,6 +2138,24 @@ final class SessionManager
             $checkpoint?->__invoke();
             return $s->opening . ' ' . $s->text;
         });
+
+        // Subsequence matches, swapped digits and stable ties are part of the picker
+        // contract. A trigram prefilter would drop them. Fill remaining places with
+        // literal hits beyond the preview, still newest first and once per session.
+        if ($sqlite && count($matched) < $limit && count($matched) < count($sessions)) {
+            $literal = $store->literalMatches(trim($query), $checkpoint);
+            foreach ($matched as $info) {
+                unset($literal[$info->path]);
+            }
+            foreach ($sessions as $info) {
+                if (isset($literal[$info->path])) {
+                    $matched[] = $info;
+                    if (count($matched) === $limit) {
+                        break;
+                    }
+                }
+            }
+        }
 
         return array_slice($matched, 0, $limit);
     }
@@ -2146,13 +2180,7 @@ final class SessionManager
      */
     public static function latestPathFor(string $cwd): ?string
     {
-        [$paths, $filter] = self::candidates($cwd);
-
-        if ($filter) {
-            $paths = array_values(array_filter($paths, static fn (string $path): bool => self::namesCwd($path, $cwd)));
-        }
-
-        foreach (self::newestFirst($paths) as $path) {
+        foreach (self::projectPaths($cwd) as $path) {
             if ((self::storedHeader($path)['type'] ?? null) === 'session') {
                 return $path;
             }
@@ -2254,7 +2282,7 @@ final class SessionManager
      */
     public static function findById(string $cwd, string $id): ?string
     {
-        [$paths, $filter] = self::candidates($cwd);
+        [$paths, $filter] = self::sessionStore()->candidates($cwd);
 
         foreach ($paths as $path) {
             if ((self::storedHeader($path)['id'] ?? null) === $id && (!$filter || self::namesCwd($path, $cwd))) {
@@ -2274,103 +2302,35 @@ final class SessionManager
     private static function describe(string $path, ?\Closure $checkpoint = null): ?SessionInfo
     {
         $store = self::sessionStore();
+        if ($store instanceof SqlSessionStore && $store->indexed()) {
+            return $store->description($path, $checkpoint);
+        }
         $lines = $store->lines($path);
-
         if ($lines === null) {
             return null;
         }
 
         $header = null;
-        $opening = '';
-        $sessionName = null;
-        $messages = 0;
+        $summary = new SessionSummary();
         $said = [];
-        $totalSaidLength = 0;
-
+        $bytes = 0;
         foreach ($lines as $line) {
             $checkpoint?->__invoke();
             if ($header === null) {
                 $header = json_decode(trim($line), true);
-
                 if (!is_array($header) || ($header['type'] ?? null) !== 'session') {
                     return null;
                 }
-
                 continue;
             }
-
-            $line = trim($line);
-            if ($line === '') {
-                continue;
-            }
-
-            // A tool result never supplies a title or searchable text. Recognize the
-            // writer's envelope only, not a role mentioned in a prompt or nested in details.
-            // Decoding one screenshot here can hold the loop for an entire frame.
-            if (
-                str_ends_with($line, '}}')
-                && preg_match('/^\{"type":"message",[^{}]*"message":\{"role":"toolResult",/', substr($line, 0, 256)) === 1
-            ) {
-                ++$messages;
-                continue;
-            }
-
-            $entry = json_decode($line, true);
-
-            if (!is_array($entry)) {
-                continue;
-            }
-
-            if (($entry['type'] ?? null) === 'session_info' && isset($entry['name']) && is_string($entry['name'])) {
-                $clean = self::cleanSessionName($entry['name']);
-                if ($clean !== null) {
-                    $sessionName = $clean;
-                }
-            }
-
-            // Read without decoding: this runs once per file for every session in a list,
-            // and all it needs is a count, the first thing anybody said, and the words to
-            // search. Decoding every message of thirty conversations to get at their text
-            // would be the slow half of starting with `--resume`.
-            if (($entry['type'] ?? null) !== 'message' || !is_array($entry['message'] ?? null)) {
-                continue;
-            }
-
-            $messages++;
-
-            if ($opening === '' && ($entry['message']['role'] ?? null) === 'user') {
-                $opening = self::opening($entry['message']);
-            }
-
-            // Upstream's rule: the two roles somebody would remember a phrase from. A tool
-            // result is usually a file, and a search that matched the contents of every file
-            // ever read would match everything.
-            if ($totalSaidLength < 65536 && in_array($entry['message']['role'] ?? null, ['user', 'assistant'], true)) {
-                $text = self::said($entry['message']);
-
-                if ($text !== '') {
-                    $said[] = $text;
-                    $totalSaidLength += strlen($text);
-                }
+            $part = $summary->consume($line, $bytes < SessionSummary::PREVIEW_BYTES);
+            if ($part !== null) {
+                $said[] = $part[1];
+                $bytes += strlen($part[1]);
             }
         }
 
-        if ($header === null) {
-            return null;
-        }
-
-        return new SessionInfo(
-            $path,
-            (string) ($header['id'] ?? ''),
-            (string) ($header['cwd'] ?? ''),
-            SessionEntries::millis($header['timestamp'] ?? null),
-            $messages,
-            $sessionName ?? ($opening === '' ? 'a conversation' : $opening),
-            implode(' ', $said),
-            $sessionName,
-            is_string($header['parentSession'] ?? null) && $header['parentSession'] !== '' ? $header['parentSession'] : null,
-            $store->modifiedAt($path) ?? 0,
-        );
+        return $header === null ? null : $summary->info($path, $header, implode(' ', $said), $store->modifiedAt($path) ?? 0);
     }
 
     /**
@@ -2419,7 +2379,7 @@ final class SessionManager
 
             $entry = json_decode($line, true);
             if (is_array($entry) && is_array($entry['message'] ?? null)) {
-                $opening = self::opening($entry['message']);
+                $opening = SessionSummary::opening($entry['message']);
                 if ($opening !== '') {
                     break;
                 }
@@ -2453,7 +2413,9 @@ final class SessionManager
      */
     private static function lastSessionName(string $path, ?\Closure $checkpoint = null): ?string
     {
-        foreach (self::sessionStore()->linesFromEnd($path) as $line) {
+        $store = self::sessionStore();
+        $lines = $store instanceof SqlSessionStore ? $store->linesFromEnd($path, namesOnly: true) : $store->linesFromEnd($path);
+        foreach ($lines as $line) {
             $checkpoint?->__invoke();
             if (!str_starts_with($line, '{"type":"session_info"')) {
                 continue;
@@ -2479,56 +2441,5 @@ final class SessionManager
     public static function info(string $path): ?SessionInfo
     {
         return self::describe($path);
-    }
-
-    /**
-     * The text blocks of one message, run together.
-     *
-     * Thinking is left out along with everything else that is not a text block: it is the
-     * model talking to itself, and a search that hit it would find conversations by something
-     * nobody ever read.
-     *
-     * @param array<string, mixed> $message
-     */
-    private static function said(array $message): string
-    {
-        $content = $message['content'] ?? null;
-
-        // pi writes a list of blocks and accepts a bare string, so both arrive here.
-        if (is_string($content)) {
-            return $content;
-        }
-
-        if (!is_array($content)) {
-            return '';
-        }
-
-        $texts = [];
-
-        foreach ($content as $block) {
-            if (is_array($block) && ($block['type'] ?? null) === 'text' && is_string($block['text'] ?? null)) {
-                $texts[] = $block['text'];
-            }
-        }
-
-        return implode(' ', $texts);
-    }
-
-    /** @param array<string, mixed> $entry */
-    private static function opening(array $entry): string
-    {
-        $message = SessionCodec::decode($entry);
-
-        if (!$message instanceof UserMessage) {
-            return '';
-        }
-
-        foreach ($message->content as $block) {
-            if ($block instanceof TextContent && trim($block->text) !== '') {
-                return trim((string) preg_replace('/\s+/u', ' ', $block->text));
-            }
-        }
-
-        return '';
     }
 }

@@ -6,6 +6,7 @@ namespace Pig\CodingAgent\Tools;
 
 use Pig\Agent\AgentError;
 use Pig\Agent\AgentTool;
+use Pig\CodingAgent\Memory\SessionSearchTool;
 
 /**
  * Which tools the agent has, by name.
@@ -60,6 +61,17 @@ final class ToolSet
      */
     public const array ALL = ['read', 'bash', 'powershell', 'edit', 'write', 'grep', 'find', 'ls'];
 
+    /**
+     * Use the same names for selection, the Web checkboxes and their complement.
+     * A custom Web session starts with `--tools *`, so omitting a tool here enables it.
+     *
+     * @return list<string>
+     */
+    public static function builtinNames(bool $persistent = true): array
+    {
+        return $persistent && SessionSearchTool::available() ? [...self::ALL, 'session_search'] : self::ALL;
+    }
+
     /** The default: enough to do work. */
     public const array CODING = ['read', 'bash', 'edit', 'write'];
 
@@ -76,6 +88,7 @@ final class ToolSet
         'grep' => 'Search file contents for patterns (respects .gitignore)',
         'find' => 'Find files by glob pattern (respects .gitignore)',
         'ls' => 'List directory contents',
+        'session_search' => 'Search visible messages in earlier sessions in this folder',
     ];
 
     /**
@@ -85,6 +98,7 @@ final class ToolSet
      * `autoResizeImages` and `resizeOptions` (a closure asked per read, since the model can change),
      * `bash` takes `commandPrefix`, and both shells take `sessionEnvironment` — the closure that
      * answers the session their `PIG_*` variables describe, asked as each command starts.
+     * `session_search` is conditional on local SQLite memory and checks its session at call time.
      *
      * @param list<string> $names
      * @param array{read?: array{autoResizeImages?: bool, resizeOptions?: \Closure(): ?array<string, int>}, bash?: array{commandPrefix?: ?string, sessionEnvironment?: \Closure(): ?SessionEnvironment}, powershell?: array{sessionEnvironment?: \Closure(): ?SessionEnvironment}} $options
@@ -117,6 +131,7 @@ final class ToolSet
             'grep' => new GrepTool($cwd, $operations),
             'find' => new FindTool($cwd, $operations),
             'ls' => new LsTool($cwd, $operations),
+            'session_search' => new SessionSearchTool($cwd, $options['session_search']['current'] ?? null),
             default => throw new AgentError("Unknown tool '{$name}'. Available: " . implode(', ', self::ALL)),
         };
     }

@@ -80,7 +80,22 @@ On a server, sessions can live in MySQL or SQLite instead of files. Set `storage
 - PHP needs the matching extension: `pdo_mysql` for MySQL, `pdo_sqlite` for SQLite. `php -m` lists what is installed. The default, `"jsonl"`, needs neither.
 - If the database cannot be opened, pig stops and says why. It never falls back to files, where a server's conversations would end up somewhere nobody looks.
 - What is stored is still pi's session format, line for line, so `/export x.jsonl` writes the same file pi reads.
+- Memory topics stay in Markdown files. With SQL storage, consolidation counts other recently active sessions for the same working directory and account (only unowned sessions when no account is set). It does not search abandoned JSONL files.
 - Sessions you already have stay in `~/.pig/agent/sessions/`. Set `storage` back to `"jsonl"` and they are listed again. `/import <path>` brings a session file into whichever store is in use.
+
+**Changing `storage` is not a migration.** Web login and scheduled tasks use the same store. The file password does not create a SQL account, and a task that still points to a JSONL path can start a new conversation. Stop writers and the scheduler, back up the agent directory and test a restore before switching. Switching back alone will not bring newer SQL messages, password changes or task edits into the old files.
+
+**SQLite backups:** Use a SQLite-aware backup tool for a running server. Copying only the main file can miss committed messages still in the write-ahead log (WAL). Keep backups private: they include login sessions and may contain deleted conversations. Back up settings and Markdown memories separately. Test recovery in isolation before allowing logins or scheduled runs.
+
+From a source checkout on a POSIX host, `php scripts/sqlite-snapshot.php backup <live.db> <new.db>` makes one verified copy of a current SQLite store using the default `pig_` prefix. `rotate <live.db> <private-directory>` also prunes older managed backups for that database path. Use a dedicated `0700` directory. It keeps the last four runs and the latest copy for each of seven days, four weeks and three months with backups (UTC). Neither command installs a scheduled job. Keep a separate copy off the host.
+
+### SQLite history search
+
+In Web history search, use double quotes, such as `"build failed"`, to find a literal substring of a current title or a single user or assistant message anywhere in the conversation. Results are newest first. Without quotes, pig keeps the fuzzy ranking from the preview and fills remaining places with literal matches from the full history. Neither search indexes tool results, tool arguments, images or thinking blocks.
+
+The first open builds the index from existing SQLite conversations and can take longer. Stop older writers before upgrading. SQLite 3.34+ with FTS5 accelerates longer terms with trigrams. One or two characters and literal `%` or `_` use the smaller text table. New databases without trigram support use that table for all terms. Once an FTS index exists, use a compatible SQLite build on every writer.
+
+With memory enabled, the default local tool set for saved SQLite conversations includes `session_search`. It returns at most eight excerpts of up to 400 characters each from other conversations in the same directory and account. It takes a literal `term` (1–160 characters), not SQL. Memory consolidation can use it; automatic extraction cannot. Use `--exclude-tools session_search` to omit it or turn off memory in `/memory`. It is unavailable in private sessions and remote sandboxes. In Web’s **New custom session** dialog, `session_search` starts unchecked. Select it to allow history search in that session.
 
 ## Export or share a session
 

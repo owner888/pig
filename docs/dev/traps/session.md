@@ -1072,3 +1072,96 @@ Stopping the worker on shutdown and explicitly cancelling a saved batch used to 
 operation. Only the latter must supersede the old checkpoint. A zero count ends the metadata
 walk on this branch. `AgentSession::stopMemoryTasks()` is for lifecycle cleanup; the public
 `cancelMemoryTasks()` also discards the checkpoint.
+
+## A sidebar page still read a whole database, and a dream counted the wrong store
+
+The SQLite table already had a key on `(location, seq)`. Walking it backwards for a title
+is quick only when the conversation was named recently. Proving there was *no* name read
+every screenshot. Index just the live `session_info` envelopes, with exactly the same test
+as `lastSessionName()`. Still walk past blank and malformed names. `linesFromEnd()` without
+the filter must return all events. Count and page the same viewer's rows in one statement;
+an empty page past the end still needs the total.
+
+The Web server lists through `visibleTo()`, but the RPC child gets `withOwner()`, not a
+filtered reader. An unrestricted `every()` from that child would include other accounts.
+`recentIds()` scopes its metadata query to the child owner (unowned only for a local
+session), folder and last consolidation time. Never suggest grepping leftover JSONL after
+switching storage. The database is not a path to give the model. The activity gate is not
+a full-text search and does not make the machine's Markdown memories private per account.
+
+`Fuzzy::filter()` may match letters far apart. Filtering first by trigrams lost those hits,
+while using only the preview missed literal phrases late in the transcript. Keep the two
+paths distinct. An index writer must not decode a bare-string user message as a list of
+content blocks; `SessionSummary` extracts text without instantiating image/tool objects.
+`SqliteSessionIndexTest` covers both forms, rollback, backfill, soft deletion and row reuse.
+`MemoryTest` calls a retained tool after disabling memory. Recheck the permission at execution
+as well as withdrawing the declaration, and never borrow another session's store.
+
+A default tool list containing just `+codemode` still lost the SQLite reader because
+`Settings::defaultTools()` expanded modifiers on top of a fixed four-tool list. Expand on
+the same run-specific defaults as the CLI. A plain list replaces them; explicit exclusion
+also keeps the reader out of background consolidation.
+
+## A copied schedule can silently start new conversations
+
+`SqlScheduleStore` can take over the JSON file without rewriting `sessionFile`.
+`ScheduleManager` creates a conversation if the stored one no longer exists. Importing
+the tasks alone therefore loses continuity even when every transcript is present. Map both
+task and run references, including older runs in a different folder, from the frozen tree.
+The old path is data, not permission to read another file. A bulk save can also tie all
+creation times and reorder the sidebar by ID. Preserve `createdAt`. `SqliteSnapshotTest`
+checks the login boundary, a cross-folder fork, missing locations and post-write rollback.
+
+## The live SQLite file is not a backup
+
+A commit can exist only in the WAL. Copying the main file misses it, and collecting
+the files one by one races the next checkpoint. `sqlite-snapshot.php backup` uses
+`VACUUM INTO` on a read-only connection. Close the source before validating the output.
+Do not use the normal store opener on a backup candidate: migrations can repair what the
+verification should have failed. Never name a target like another database's journal.
+`SqliteSnapshotTest` holds a second write open and checks the previous commit in the
+copy. `SqliteConcurrencyTest` waits on a pipe before killing the only writer and holds a
+read snapshot across three concurrent writers. A passive checkpoint can succeed without
+copying all frames; compare the returned frame counts, not just its busy flag.
+
+## An unticked SQLite reader was active in a custom Web session
+
+The picker and `HttpServer::customSession()` used the fixed built-ins while the RPC
+child added the SQLite reader. A custom session starts with `--tools *` minus the
+unticked names: an omitted name was therefore enabled. Use `ToolSet::builtinNames()`
+for all three lists. Check both `builtinTools` (offered) and `tools` (active) on a real
+child. `RpcClientTest::testWebCustomSessionMustExplicitlySelectTheSqliteHistoryReader`
+exercises both choices. To exercise clone and restart, include an assistant reply:
+a fork containing only a user message is intentionally not persisted yet.
+
+## Extraction added a date the conversation never gave
+
+A real model saved three correct release rules and invented a month of confirmation.
+“Use absolute dates” invited a timestamp even without a dated source. `MemoryPrompt`
+now tells both writers to omit unsupported dates and resolve relative ones against
+the original reference date only. Do not add a ticking clock to the system prefix.
+Check actual saved topics, scopes and links and ask again in a fresh session. A
+successful worker status alone proves none of those. In RPC `memory` status,
+`Pending batch` can persist until another turn; wait only for active workers.
+
+## A scoped reader could follow a reused location
+
+`visibleTo()` constrained listings, but a direct header, reverse scan, timestamp, size
+or sidecar lookup could still answer for another owner. `exists()` followed by a second
+unscoped query is not enough. `SqlSessionStore` checks ownership in the read statement
+and locks the visible session before scoped sidecar changes. Test the same path after
+delete and recreation by a different owner on both SQL engines. Do not confuse the RPC
+writer identity with this viewer filter.
+
+## Rehearsal can pass with a misdirected task or reordered source
+
+The folder slug is not a project identity: `/a/b` and `/a-b` collide. `SqliteHome`
+compares the exact recorded session directory to each supplied task or run directory
+on import and export. Parent forks may still cross directories. A line count and byte
+total do not detect sequence gaps or lines belonging to no active session; reject both
+before `restore-home` creates the staging tree. JSONL would make those mistakes invisible.
+
+The previous SQL writer split an ID at the last underscore. A new index alone preserved
+that mistake, so `findGlobal()` missed the full ID and the backup check rejected the
+header. On first SQLite backfill, correct only the known suffix pattern when both the
+filename and header agree. Restore the original timestamp after the update trigger fires.

@@ -2824,7 +2824,7 @@ final class HttpServer
         $ticked = $names($custom['tools'] ?? null);
 
         return [
-            'PIG_WEB_EXCLUDE_TOOLS' => implode(',', array_values(array_diff(\Pig\CodingAgent\Tools\ToolSet::ALL, $ticked))),
+            'PIG_WEB_EXCLUDE_TOOLS' => implode(',', array_values(array_diff(\Pig\CodingAgent\Tools\ToolSet::builtinNames(), $ticked))),
             'PIG_WEB_DISABLED_EXTENSIONS' => implode(',', $names($custom['disabledExtensions'] ?? null)),
         ];
     }

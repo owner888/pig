@@ -106,6 +106,7 @@ final class MemoryWorker
         Closure $buildOptions,
         Closure $recordUsage,
         ?string $home,
+        ?SessionSearchTool $history = null,
     ): array {
         $this->stage = 'writer lock';
         $lock = MemoryStore::openWriterLock($home);
@@ -120,7 +121,14 @@ final class MemoryWorker
                 $prompt .= "\nThe user deleted topics during this batch. Do not restore them or their links from the earlier conversation.";
             }
 
-            $tools = MemoryToolGuard::wrap(ToolSet::create($cwd, self::TOOLS), $cwd, $home, $excluded);
+            $available = ToolSet::create($cwd, self::TOOLS);
+            $names = self::TOOLS;
+            // Only consolidation opts in. Extraction must never go beyond its pending batch.
+            if ($history !== null) {
+                $available[] = $history;
+                $names[] = $history->definition()->name;
+            }
+            $tools = MemoryToolGuard::wrap($available, $cwd, $home, $excluded);
             $turns = 0;
             $this->agent = new Agent(new AgentOptions(
                 apiKey: $apiKey,
@@ -144,10 +152,10 @@ final class MemoryWorker
             $this->agent->setThinkingLevel(ThinkingLevel::Off);
             $this->agent->setTools($tools);
 
-            $memory = MemoryPrompt::build($cwd, self::TOOLS, $home);
+            $memory = MemoryPrompt::build($cwd, $names, $home);
             array_unshift($messages, new SystemMessage(
                 '',
-                SystemPrompt::sections($cwd, self::TOOLS, contextFiles: [], memory: $memory),
+                SystemPrompt::sections($cwd, $names, contextFiles: [], memory: $memory),
                 array_map(static fn (AgentTool $tool): Tool => Transcript::toToolDeclaration($tool->definition()), $tools),
                 null,
                 0,

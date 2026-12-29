@@ -96,6 +96,9 @@ itself. pig's reads and writes the same lines through the store, so pig can keep
 other than files (a server, several users, MySQL — [storage.md](design/storage.md)). `JsonlSessionStore`
 is the code that was in `SessionManager`, moved, and the file it writes is still pi's. The class above
 the seam keeps upstream's names and logic, so it still reads against `session-manager.ts`.
+SQLite adds a derived text index, quoted Web history searches and a local `session_search`
+tool when memory is enabled. The developer uses a server with large transcripts. These
+replace direct file scans where the transcripts are not files, not pi's session format.
 
 The file tools' `*Operations` are upstream's interfaces with synchronous methods (a tool runs in a
 fiber, so an implementation that waits suspends it rather than returning a promise). They throw

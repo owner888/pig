@@ -429,7 +429,7 @@ final class ToolLoadout
             return null;
         }
 
-        $key = implode(',', array_values(array_intersect(['read', 'write', 'edit', 'grep', 'bash'], $declaredActive)));
+        $key = implode(',', array_values(array_intersect(['read', 'write', 'edit', 'grep', 'bash', 'session_search'], $declaredActive)));
 
         if ($this->memoryCache !== null && $this->memoryCache['key'] === $key) {
             return $this->memoryCache['value'];
@@ -451,7 +451,7 @@ final class ToolLoadout
      */
     private function built(array $names): array
     {
-        $builtIn = array_values(array_filter($this->builtIn, static fn (string $name): bool => in_array($name, $names, true)));
+        $builtIn = array_values(array_filter($this->builtIns(), static fn (string $name): bool => in_array($name, $names, true)));
 
         $custom = array_values(array_filter(
             $this->customTools->agentTools(),
@@ -679,10 +679,16 @@ final class ToolLoadout
         return Text::getSystemMessageText(new SystemMessage('', $this->sections));
     }
 
+    /** @return list<string> */
+    private function builtIns(): array
+    {
+        return $this->memory === null ? array_values(array_diff($this->builtIn, ['session_search'])) : $this->builtIn;
+    }
+
     /** Every registered tool's name, active or not. Upstream's `getAllTools()`, by name. @return list<string> */
     public function names(): array
     {
-        return array_values(array_unique([...$this->builtIn, ...$this->customTools->names()]));
+        return array_values(array_unique([...$this->builtIns(), ...$this->customTools->names()]));
     }
 
     /** @return list<string> The applied logical active set, before hiding declarations on the wire. */
@@ -763,7 +769,7 @@ final class ToolLoadout
         $active = $this->activeNames();
         // A custom declaration replaces a built-in of the same name in built(). Describe that
         // same definition rather than showing two contradictory sets of metadata.
-        $builtIn = array_values(array_diff($this->builtIn, $this->customTools->names()));
+        $builtIn = array_values(array_diff($this->builtIns(), $this->customTools->names()));
         $customByName = [];
         foreach ($this->customTools->loaded() as $registration) {
             $customByName[$registration->tool->name] ??= $registration;
@@ -775,7 +781,7 @@ final class ToolLoadout
             $definition = $custom ?? $tool->definition();
             $reaches = $custom?->reachesTools;
             $namespace = $custom?->namespace;
-            $annotations = $custom?->annotations;
+            $annotations = $custom === null && $definition->name === 'session_search' ? ['readOnlyHint' => true] : $custom?->annotations;
             $sourceInfo = $tool instanceof RegisteredTool ? $tool->sourceInfo
                 : (new PathMetadata('builtin', 'temporary', 'top-level'))->sourceInfo('builtin:' . $definition->name);
 

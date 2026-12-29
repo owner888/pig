@@ -12,6 +12,8 @@ use Pig\Ai\Usage;
 use Pig\Async\Async;
 use Pig\CodingAgent\Logger;
 use Pig\CodingAgent\Session\JsonlSessionStore;
+use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SqlSessionStore;
 use Throwable;
 
 /**
@@ -91,6 +93,7 @@ final class AutoDream
         ?string $home = null,
         ?Closure $onCompleted = null,
         ?Closure $clock = null,
+        bool $allowHistory = true,
     ): bool {
         if ($this->running()) {
             return false;
@@ -117,9 +120,15 @@ final class AutoDream
         }
         $this->lastSessionScanAt = $now;
 
-        // 3. Session gate.
-        $transcriptDir = JsonlSessionStore::directory($cwd, $home);
-        $sessionIds = DreamLock::listSessionsTouchedSince($transcriptDir, $lastAt, $currentSessionId);
+        // 3. Session gate. A background metadata read must not fail a settled user turn.
+        try {
+            [$transcriptDir, $sessionIds] = self::recent($cwd, $home, $lastAt, $currentSessionId);
+        } catch (\PDOException $error) {
+            $this->activity?->record('Consolidation', 'Failed', 'session scan');
+            Logger::debug('AutoDream session scan failed', ['error' => $error->getMessage()]);
+
+            return false;
+        }
 
         if (count($sessionIds) < $minSessions) {
             $this->activity?->record('Consolidation', 'Skipped', count($sessionIds) . "/$minSessions other sessions");
@@ -134,6 +143,8 @@ final class AutoDream
             return false;
         }
 
+        $history = $allowHistory && $currentSessionId !== null && SessionSearchTool::available()
+            ? new SessionSearchTool($cwd, static fn (): string => $currentSessionId) : null;
         $worker = $this->worker = new MemoryWorker($lastAt * 1000);
         $this->rollback = static fn () => DreamLock::rollback($lockDir, $priorMtime);
 
@@ -149,6 +160,7 @@ final class AutoDream
             $projectDir,
             $transcriptDir,
             $sessionIds,
+            $history,
             $home,
             $onCompleted,
         ): void {
@@ -168,6 +180,7 @@ final class AutoDream
                     $buildOptions,
                     $recordUsage,
                     $home,
+                    $history,
                 );
                 $this->rollback = null;
                 $this->activity?->record('Consolidation', 'Succeeded');
@@ -191,6 +204,22 @@ final class AutoDream
         return true;
     }
 
+    /** @return array{?string, list<string>} A directory only for file-backed transcripts. */
+    private static function recent(string $cwd, ?string $home, int $since, ?string $current): array
+    {
+        $store = SessionManager::sessionStore();
+        if ($store instanceof SqlSessionStore) {
+            return [null, $store->recentIds($cwd, $since, $current)];
+        }
+        if (!$store instanceof JsonlSessionStore) {
+            return [null, []];
+        }
+
+        $dir = JsonlSessionStore::directory($cwd, $home);
+
+        return [$dir, DreamLock::listSessionsTouchedSince($dir, $since, $current)];
+    }
+
     /** Unlike Claude Code, only count a manual run once the session reports success. */
     public static function buildManualPrompt(string $cwd, ?string $currentSessionId = null, ?string $home = null): string
     {
@@ -198,8 +227,7 @@ final class AutoDream
         $projectDir = MemoryPaths::projectDir($cwd, $home);
         $lockDir = $projectDir ?? $globalDir;
         $lastAt = DreamLock::readLastConsolidatedAt($lockDir);
-        $transcriptDir = JsonlSessionStore::directory($cwd, $home);
-        $sessionIds = DreamLock::listSessionsTouchedSince($transcriptDir, $lastAt, $currentSessionId);
+        [$transcriptDir, $sessionIds] = self::recent($cwd, $home, $lastAt, $currentSessionId);
 
         return MemoryPrompt::buildConsolidationPrompt($globalDir, $projectDir, $transcriptDir, $sessionIds, readOnlyBash: false);
     }
