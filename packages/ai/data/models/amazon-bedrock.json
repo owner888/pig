@@ -2012,8 +2012,8 @@
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 128000,
-        "maxTokens": 8192,
+        "contextWindow": 131072,
+        "maxTokens": 131072,
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -3603,6 +3603,9 @@
         },
         "contextWindow": 200000,
         "maxTokens": 64000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -3687,6 +3690,9 @@
         },
         "contextWindow": 1000000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -3723,6 +3729,9 @@
         },
         "contextWindow": 1000000,
         "maxTokens": 128000,
+        "compat": {
+            "supportsStrictMode": true
+        },
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -4705,8 +4714,8 @@
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 128000,
-        "maxTokens": 8192,
+        "contextWindow": 131072,
+        "maxTokens": 131072,
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,
@@ -6855,8 +6864,8 @@
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 128000,
-        "maxTokens": 8192,
+        "contextWindow": 131072,
+        "maxTokens": 131072,
         "inputLimits": {
             "images": {
                 "maxPerMessage": 20,

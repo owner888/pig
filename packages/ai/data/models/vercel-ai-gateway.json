@@ -3898,29 +3898,6 @@
     },
     {
         "type": "chat",
-        "id": "inception/mercury-3",
-        "name": "Mercury 3",
-        "api": "anthropic-messages",
-        "provider": "vercel-ai-gateway",
-        "baseUrl": "https://ai-gateway.vercel.sh",
-        "reasoning": true,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.1,
-            "output": 0.35,
-            "cacheRead": 0.01,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 1000000,
-        "maxTokens": 131072,
-        "compat": {
-            "allowEmptySignature": true
-        }
-    },
-    {
-        "type": "chat",
         "id": "inclusionai/ling-3.0-flash",
         "name": "Ling 3.0 Flash",
         "api": "anthropic-messages",
@@ -11175,24 +11152,6 @@
             "cacheWrite": 0.0
         },
         "contextWindow": 32000
-    },
-    {
-        "type": "classifier",
-        "id": "perplexity/pplx-decider-flash-v1.2",
-        "name": "Decider Flash V1.2 4B",
-        "api": "typesafe-system-one",
-        "provider": "vercel-ai-gateway",
-        "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.01,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 262144
     },
     {
         "type": "classifier",
