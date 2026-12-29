@@ -5005,9 +5005,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.063,
-            "output": 0.106,
-            "cacheRead": 0.032,
+            "input": 0.083,
+            "output": 0.139,
+            "cacheRead": 0.042,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -15323,13 +15323,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.5,
-            "cacheRead": 0.03,
+            "input": 0.19,
+            "output": 1.5,
+            "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "contextWindow": 262144,
+        "maxTokens": 40960,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,

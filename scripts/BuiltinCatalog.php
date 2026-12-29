@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-29T07:17:46Z';
+    public const string GENERATED_AT = '2026-12-29T10:47:30Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2074,7 +2074,7 @@ final class BuiltinCatalog
         'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.075, 0.225, 0.0375, 0.0],
         'google/gemma-4-26b-a4b-it:free' => ['Google: Gemma 4 26B A4B  (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-26b-a4b-it:tee' => ['Google: Gemma 4 26B A4B  (TEE)', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.032, 0.117, 0.00864, 0.0],
-        'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.063, 0.106, 0.032, 0.0],
+        'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.083, 0.139, 0.042, 0.0],
         'google/gemma-4-31b-it:free' => ['Google: Gemma 4 31B (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-31b-it:tee' => ['Google: Gemma 4 31B (TEE)', Api::OpenAiCompletions, 131_072, 65_536, true, true, 0.095, 0.29, 0.05605, 0.0],
         'ibm-granite/granite-4.2-8b' => ['IBM: Granite 4.2 8B', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.06, 0.15, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -2322,7 +2322,7 @@ final class BuiltinCatalog
         'thinkingmachines/inkling' => ['Thinking Machines: Inkling', Api::OpenAiCompletions, 1_048_576, 262_144, true, true, 1.2, 5.0, 0.27, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-mini' => ['Thinking Machines: Inkling 2 Mini', Api::OpenAiCompletions, 1_048_576, 65_536, true, true, 0.02475, 0.099, 0.01176, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-mini:tee' => ['Thinking Machines: Inkling 2 Mini (TEE)', Api::OpenAiCompletions, 262_144, 65_536, true, true, 0.06, 0.24, 0.02838, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'thinkingmachines/inkling-2-small' => ['Thinking Machines: Inkling 2 Small', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 0.15, 0.5, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'thinkingmachines/inkling-2-small' => ['Thinking Machines: Inkling 2 Small', Api::OpenAiCompletions, 262_144, 40_960, true, true, 0.19, 1.5, 0.0, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-2-small:tee' => ['Thinking Machines: Inkling 2 Small (TEE)', Api::OpenAiCompletions, 524_288, 471_859, true, true, 0.3, 1.0, 0.03, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/inkling-small:batch' => ['Thinking Machines: Inkling Small (batch)', Api::OpenAiCompletions, 524_288, 262_144, true, true, 0.36, 0.96, 0.08, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'typesafe/jev-router' => ['TypeSafe: Jev Router', Api::OpenAiCompletions, 1_000_000, 65_536, true, true, 0.0, 0.0, 0.0, 0.0],
