@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-29T10:47:30Z';
+    public const string GENERATED_AT = '2026-12-29T14:06:04Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1608,18 +1608,18 @@ final class BuiltinCatalog
         'deepseek-ai/DeepSeek-V4-Pro-0813' => ['DeepSeek V4 Pro 0813', 1_048_576, 384_000, true, false, 1.3, 2.6, 0.1, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash' => ['DeepSeek V4.1 Flash', 1_048_576, 384_000, true, true, 0.05, 0.24, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 384_000, true, true, 0.045, 0.27, 0.0025, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-ai/DeepSeek-V4.1-Flash-1214' => ['DeepSeek V4.1 Flash 1214', 1_048_576, 384_000, true, true, 0.02, 0.1, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'deepseek-ai/DeepSeek-V4.1-Flash-1214' => ['DeepSeek V4.1 Flash 1214', 1_048_576, 384_000, true, true, 0.05, 0.15, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.05, 0.15, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Gemma 3 27B IT', 131_072, 131_072, false, true, 0.08, 0.16, 0.0, 0.0],
-        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.06375, 0.19125, 0.031875, 0.0],
-        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.09, 0.15, 0.045, 0.0],
+        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.0455, 0.221, 0.02275, 0.0],
+        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.083, 0.139, 0.042, 0.0],
         'ibm-granite/granite-4.2-8b' => ['Granite 4.2 8B', 131_072, 117_964, true, false, 0.06, 0.15, 0.015, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'inclusionAI/LingSante-3.1-air-VL' => ['LingSante 3.1 Air VL', 131_072, 32_768, true, true, 0.12, 0.36, 0.024, 0.0],
         'meta-llama/Llama-3.1-70B-Instruct' => ['Llama-3.1-70B-Instruct', 131_072, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
         'meta-llama/Llama-3.1-8B-Instruct' => ['Llama-3.1-8B-Instruct', 131_072, 4_096, false, false, 0.02, 0.04, 0.0, 0.0],
         'meta-llama/Llama-3.3-70B-Instruct' => ['Llama-3.3-70B-Instruct', 131_072, 128_000, false, false, 0.1, 0.32, 0.0, 0.0],
         'meta-llama/Llama-4-Maverick-17B-128E-Instruct' => ['Llama 4 Maverick 17B Instruct', 524_288, 16_384, false, true, 0.35, 1.0, 0.17, 0.0],
-        'meta-models/Muse-Glimmer-1.5-30B' => ['Muse Glimmer 1.5', 1_048_576, 1_048_576, true, true, 0.27, 1.08, 0.036, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'meta-models/Muse-Glimmer-1.5-30B' => ['Muse Glimmer 1.5', 1_048_576, 1_048_576, true, true, 0.26, 1.08, 0.035, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'meta-models/Muse-Glimmer-30B' => ['Muse Glimmer 30B', 131_072, 131_072, true, true, 0.3, 1.2, 0.04, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'meta-models/Muse-Spark-Open-816B-A42B' => ['Muse Spark Open', 1_048_576, 131_072, true, true, 1.25, 4.25, 0.15, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'mistralai/Mistral-Large-4-1T-A52B' => ['Mistral Large 4', 1_048_576, 262_144, true, true, 0.7, 2.1, 0.07, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
@@ -1643,7 +1643,7 @@ final class BuiltinCatalog
         'tencent/Hy4.1-flash' => ['Hy4.1 flash', 1_048_576, 65_536, true, true, 0.056, 0.2248, 0.0024, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling' => ['Inkling', 1_048_576, 1_048_576, true, true, 1.2, 5.0, 0.27, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/Inkling-2-Mini' => ['Inkling 2 Mini', 1_048_576, 65_536, true, true, 0.06, 0.24, 0.012, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.15, 0.5, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.3, 1.0, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-4.6' => ['GLM-4.6', 202_752, 131_072, true, false, 0.5, 2.0, 0.1, 0.0],
         'zai-org/GLM-4.7' => ['GLM-4.7', 202_752, 131_072, true, false, 0.4, 1.75, 0.08, 0.0],
         'zai-org/GLM-4.7-Flash' => ['GLM-4.7-Flash', 131_072, 128_000, true, false, 0.0605, 0.4, 0.0, 0.0],
