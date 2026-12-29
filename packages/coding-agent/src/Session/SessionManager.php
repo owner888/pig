@@ -379,14 +379,33 @@ final class SessionManager
      */
     public static function open(string $path, ?string $cwdOverride = null): self
     {
-        $lines = self::sessionStore()->lines($path) ?? throw new AgentError("Could not read the session at {$path}");
+        $store = self::sessionStore();
+        $read = null;
+        if ($store instanceof JsonlSessionStore || ($store instanceof SqlSessionStore && $store->indexed())) {
+            // With no compaction nearly every message is requested at once. Look for
+            // a boundary from the tail before paying for a second decode per message.
+            $compacted = false;
+            foreach ($store->linesFromEnd($path) as $candidate) {
+                if (str_contains($candidate, '"compaction"') && (json_decode($candidate, true)['type'] ?? null) === 'compaction') {
+                    $compacted = true;
+                    break;
+                }
+            }
+            unset($candidate);
+            [$lines, $read] = $store->openLines($path, $compacted);
+        } else {
+            $lines = $store->lines($path);
+        }
+        if ($lines === null) {
+            throw new AgentError("Could not read the session at {$path}");
+        }
         $session = null;
         $previous = null;
         $upgrade = null;
 
         // Read as it streams: a session of screenshots is tens of megabytes, and only a file that
         // needs migrating is held whole.
-        foreach ($lines as $line) {
+        foreach ($lines as $position => $line) {
             if ($session === null) {
                 $header = json_decode(trim($line), true);
 
@@ -413,19 +432,23 @@ final class SessionManager
                 continue;
             }
 
-            $line = trim($line);
-
-            if ($line === '') {
+            if (is_array($line)) {
+                // SQLite can supply just the tree fields for a deferred message.
+                [$id, $parentId, $timestamp, $metadata] = $line;
+                $stored = StoredMessage::fromOutline($metadata, $read, $position);
+                self::populateEntry($session, compact('id', 'parentId', 'timestamp'), $previous, $stored);
                 continue;
             }
-
-            $raw = json_decode($line, true);
-
+            $raw = json_decode(trim($line), true);
             if (!is_array($raw)) {
                 continue;
             }
 
-            self::populateEntry($session, $raw, $previous);
+            // Keep control entries eager. Resolve the branch and compactions before
+            // constructing objects for content that may never appear in this context.
+            $stored = $read !== null && StoredMessage::canDefer($raw)
+                ? StoredMessage::from($raw['message'], $read, $position, $line) : null;
+            self::populateEntry($session, $raw, $previous, $stored);
         }
 
         if ($upgrade !== null) {
@@ -486,20 +509,22 @@ final class SessionManager
      *
      * @param array<string, mixed> $raw
      */
-    private static function populateEntry(self $session, array $raw, ?string &$previous): void
+    private static function populateEntry(self $session, array $raw, ?string &$previous, ?StoredMessage $stored = null): void
     {
         $id = (string) ($raw['id'] ?? self::newId($session->entries));
         if (!is_string($raw['id'] ?? null) || $raw['id'] === '') {
             $session->syntheticEntryIds[$id] = true;
         }
-        $item = SessionEntries::decode($raw);
+        $item = $stored ?? SessionEntries::decode($raw);
 
         $session->entries[$id] = [
             'message' => $item,
             'parent' => is_string($raw['parentId'] ?? null) ? $raw['parentId'] : null,
             'timestamp' => is_string($raw['timestamp'] ?? null) ? $raw['timestamp'] : null,
         ];
-        $session->rememberMessageSource($item, $id);
+        if ($stored === null) {
+            $session->rememberMessageSource($item, $id);
+        }
 
         // In file order, so the last thing said about a point is what it is called —
         // including "nothing", which is how a name is taken off again.
@@ -641,10 +666,21 @@ final class SessionManager
 
         $messages = [];
         foreach (self::resolve($path) as [$id, $message]) {
+            $message = StoredMessage::unwrap($message);
             $this->rememberMessageSource($message, $id);
             $messages[] = $message;
         }
         return $messages;
+    }
+
+    private function messageAt(string $id): mixed
+    {
+        $item = $this->entries[$id]['message'];
+        if ($item instanceof StoredMessage) {
+            $item = $item->load();
+            $this->rememberMessageSource($item, $id);
+        }
+        return $item;
     }
 
     private function rememberMessageSource(mixed $message, ?string $id): void
@@ -667,7 +703,7 @@ final class SessionManager
             return null;
         }
         $entry = $this->entries[$id];
-        return new SessionEntry($id, $entry['parent'], $entry['message'], $entry['timestamp']);
+        return new SessionEntry($id, $entry['parent'], $this->messageAt($id), $entry['timestamp']);
     }
 
     /**
@@ -687,7 +723,23 @@ final class SessionManager
      */
     public function everyMessage(): array
     {
-        return array_column($this->entries, 'message');
+        $messages = [];
+        foreach ($this->entries as $id => $_) {
+            $messages[] = $this->messageAt((string) $id);
+        }
+        return $messages;
+    }
+
+    /** @return list<UsageEntry> Background work in file order, across all branches. @internal */
+    public function usageEntries(): array
+    {
+        $usage = [];
+        foreach ($this->entries as $entry) {
+            if ($entry['message'] instanceof UsageEntry) {
+                $usage[] = $entry['message'];
+            }
+        }
+        return $usage;
     }
 
     /**
@@ -697,7 +749,7 @@ final class SessionManager
      */
     public function bill(): array
     {
-        return $this->bill ??= SessionStats::bill($this->everyMessage());
+        return $this->bill ??= SessionStats::bill(array_column($this->entries, 'message'));
     }
 
     /** When this session began, in milliseconds — its header's `timestamp`. */
@@ -759,14 +811,24 @@ final class SessionManager
      */
     public function entries(): array
     {
-        $entries = [];
+        return iterator_to_array($this->iterateEntries(), false);
+    }
 
+    /** @return iterable<SessionEntry> Append order, after a verified cursor. @internal */
+    public function iterateEntries(?string $since = null, bool $outline = false): iterable
+    {
         foreach ($this->entries as $id => $entry) {
             // Cast, because an all-digit id comes back out of an array key as an int.
-            $entries[] = new SessionEntry((string) $id, $entry['parent'], $entry['message'], $entry['timestamp']);
+            $id = (string) $id;
+            if ($since !== null) {
+                if ($id === $since) {
+                    $since = null;
+                }
+                continue;
+            }
+            $message = $outline ? $entry['message'] : $this->messageAt($id);
+            yield new SessionEntry($id, $entry['parent'], $message, $entry['timestamp']);
         }
-
-        return $entries;
     }
 
     /**
@@ -779,8 +841,9 @@ final class SessionManager
         $found = [];
 
         foreach ($this->entries as $id => $entry) {
-            if ($entry['message'] instanceof UserMessage) {
-                $found[] = ['id' => (string) $id, 'message' => $entry['message']];
+            $item = $entry['message'];
+            if ($item instanceof UserMessage || ($item instanceof StoredMessage && $item->role === 'user')) {
+                $found[] = ['id' => (string) $id, 'message' => $this->messageAt((string) $id)];
             }
         }
 
@@ -821,6 +884,16 @@ final class SessionManager
      */
     public function entry(string $id): ?array
     {
+        $entry = $this->entries[$id] ?? null;
+        if ($entry !== null) {
+            $entry['message'] = $this->messageAt($id);
+        }
+        return $entry;
+    }
+
+    /** @internal RPC pagination keeps handles until the page is selected. */
+    public function historyEntry(string $id): ?array
+    {
         return $this->entries[$id] ?? null;
     }
 
@@ -849,7 +922,7 @@ final class SessionManager
         $path = [];
 
         foreach ($this->pathTo($this->leaf) as $id) {
-            $item = $this->entries[$id]['message'];
+            $item = $this->messageAt($id);
 
             if (!self::isSaid($item)) {
                 continue;
@@ -923,7 +996,7 @@ final class SessionManager
         foreach ($children[$parent] ?? [] as $id) {
             $nodes[] = [
                 'id' => $id,
-                'message' => $this->entries[$id]['message'],
+                'message' => $this->messageAt($id),
                 'label' => $this->labels[$id] ?? null,
                 'children' => $this->nodesUnder($id, $children),
             ];
@@ -993,7 +1066,7 @@ final class SessionManager
         $pendingLabels = [];
 
         foreach ($path as $id) {
-            $item = $this->entries[$id]['message'];
+            $item = $this->messageAt($id);
 
             if ($item instanceof LabelEntry) {
                 $pendingLabels[] = $id;
@@ -1110,7 +1183,7 @@ final class SessionManager
             // Only what was said: a summary of an abandoned branch should not mention that
             // somebody switched model on it.
             if (!isset($target[$entryId]) && self::isSaid($item)) {
-                $left[] = $item;
+                $left[] = $this->messageAt($entryId);
             }
         }
 
@@ -1169,15 +1242,15 @@ final class SessionManager
         ]);
         $parent = null;
 
-        foreach ($this->branchEntries() as $entry) {
-            $encoded = SessionEntries::encode($entry->message, $entry->id, $parent, $entry->timestamp);
+        foreach ($this->pathTo($this->leaf) as $id) {
+            $encoded = SessionEntries::encode($this->messageAt($id), $id, $parent, $this->entries[$id]['timestamp']);
 
             if ($encoded === null) {
                 continue;
             }
 
             $lines .= self::line($encoded);
-            $parent = $entry->id;
+            $parent = $id;
         }
 
         foreach ($trailing === null ? [] : $trailing($parent, $timestamp) as $extra) {
@@ -1201,7 +1274,7 @@ final class SessionManager
             $entries[] = new SessionEntry(
                 (string) $entryId,
                 $this->entries[$entryId]['parent'],
-                $this->entries[$entryId]['message'],
+                $this->messageAt($entryId),
                 $this->entries[$entryId]['timestamp'],
             );
         }
@@ -1325,6 +1398,9 @@ final class SessionManager
             }
 
             $item = $this->entries[$cur]['message'];
+            if ($change === null && $answer === null && $item instanceof StoredMessage && $item->role === 'assistant') {
+                $item = $this->messageAt($cur);
+            }
             if ($item instanceof ModelChangeEntry) {
                 $change ??= $item;
             } elseif ($item instanceof ThinkingLevelChangeEntry) {
@@ -1488,6 +1564,9 @@ final class SessionManager
      */
     private static function withContent(mixed $message, string|array $replacement): mixed
     {
+        if ($message instanceof StoredMessage) {
+            return $message->edited(static fn (object $original) => self::withContent($original, $replacement));
+        }
         $content = is_string($replacement) ? [new TextContent($replacement)] : $replacement;
 
         return match (true) {
@@ -1655,7 +1734,8 @@ final class SessionManager
     public function entryOf(mixed $message): ?string
     {
         foreach ($this->entries as $id => $entry) {
-            if ($entry['message'] === $message) {
+            $item = $entry['message'];
+            if ($item === $message || (is_object($message) && $item instanceof StoredMessage && $item->peek() === $message)) {
                 return (string) $id;
             }
         }

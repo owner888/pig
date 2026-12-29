@@ -829,6 +829,31 @@ selection, memory disable, incognito and remote execution apply. Automatic conso
 may request a narrow excerpt. The extractor never gets this tool: it has its own turn
 boundary. This does not isolate the host filesystem or split Markdown memory by account.
 
+**Memory retrieval order.** A SQL `LIMIT 8` applied before choosing excerpts
+let repeated status messages in one recent thread hide an older decision. Keep
+the same literal predicate and filter owner, folder, current ID and soft deletes
+before ranking. Stream candidates by session activity, location and descending
+sequence. Read bodies by row ID on the same connection while that scoped cursor
+is alive. Offer one distinct excerpt per session and role first; fill spare
+slots in recency order. Deduplicate by role and the actual 400-character window,
+not the full message. A repeat cannot improve a full reserve, so skip fetching
+its body. Total results stay bounded even when a single session supplies eight.
+The candidate scan still scales with matches. This is neither semantic ranking
+nor a multi-keyword search. Spaces remain literal. Web picker order is unchanged.
+
+A synthetic regression set had eight isolated matches, eight with repeated
+identical replies, eight with distinct status updates in another conversation
+and four where replies buried a user decision in the same conversation. It
+included short Chinese terms, mixed scripts, code identifiers, literal wildcards,
+two compactions and account/folder decoys. The specified evidence was in the
+first eight results for 8/28 before and 28/28 after; redundant same-role excerpts
+fell from 56 to zero. These are deliberately adversarial examples, not a population
+estimate. On 9,600 matching rows in a single thread, seven local in-memory runs
+had median 9.42 ms before and 10.63 ms after. A prototype fetching every body took
+134 ms on this case. Across 60 matching threads the eight results represented
+four conversations instead of one (6.62 vs 7.69 ms). `SqliteSessionIndexTest`
+covers ranking, reserve, duplicate windows and literal boundaries.
+
 **Offline migration of one local Web account.** `scripts/sqlite-snapshot.php` also takes
 a frozen directory containing `sessions/`, `web-login.json` and `scheduled-tasks.json`.
 `original` is the absolute agent home recorded in those files, not the copy. It is used as
@@ -862,7 +887,7 @@ and 126 runs. Every transcript and sidecar matched the original bytes on export.
 export after a new message, fork, task edit and run reopened both branches as files. Web
 login was tested with a fixture password; actual credentials were compared only as hashes.
 
-**Online SQLite backup.** Only `backup` and `rotate` may run against a live database. From the
+**Online SQLite backup.** Only `health`, `backup` and `rotate` may read a live database. From the
 development checkout, with a current default-prefix SQLite store, use a private local
 directory outside the working tree and a different target every run:
 
@@ -879,19 +904,63 @@ one-off archives and pre-cutover backups outside this directory.
 php scripts/sqlite-snapshot.php rotate "$live" "$private"
 ```
 
-This explicitly permits pruning. Files are named `pig-<source>-<UTC>-<digest>.db`,
+This explicitly permits pruning. Files are named `pig-<source>-<UTC>-<digest>.db` or `.db.zst`,
 where `source` hashes the canonical database path and `digest` hashes the verified file
 (both SHA-256). Keep the newest four runs plus the newest snapshot in each of the
 last seven nonempty UTC days, four ISO weeks and three months. These sets overlap.
 A failed job does not consume a slot by age alone. Runs serialize on a nonblocking
-directory lock. After publishing, verify the new file and all deletion candidates
-against their names, then sync the directory before removing expired copies. An
-unexpected managed link, journal on a candidate, digest mismatch or backwards clock
+directory lock. After publishing, verify the new file. Before deleting anything, verify
+**every** managed file for this source against its name, including retained recovery
+points, then sync the directory. An unexpected managed link, journal, digest mismatch or backwards clock
 stops pruning. Check the alert: a new verified file may already exist. Never open
 the managed copy for use; restore to a different path and verify it there. A digest
 in a filename checks for accidents, not malicious replacement.
 
-Both commands run once. No job is installed by pig.
+**Optional Zstandard snapshots.** Install the `zstd` CLI on the POSIX backup and
+recovery hosts and check the scheduler's PATH. No PHP extension is required. A
+one-off backup selects compression by `.db.zst`; managed rotation requires
+`--zstd`. Both formats count toward the same retention limits, so switching
+formats does not preserve the old raw copies indefinitely. Keep migration archives
+separate. Neither compression nor checksums provide encryption or authentication.
+
+```sh
+php scripts/sqlite-snapshot.php backup "$live" "$private/one-off.db.zst"
+php scripts/sqlite-snapshot.php rotate "$live" "$vault" --zstd
+php scripts/sqlite-snapshot.php unpack "$private/one-off.db.zst" "$recovery/new.db"
+```
+
+Before `VACUUM INTO`, estimate the committed database size from SQLite's page
+count and size, not just the main file. Require one such size free on the source
+mount and two on the destination, plus the Zstandard compression bound if selected.
+Check again against the staged size before compression. This is a conservative
+preflight, not a reservation. Budget additional space for concurrent growth.
+No job prunes in order to fund its own temporary files.
+
+Compress only the checked, checkpointed copy at level 3 with a frame checksum.
+Decode it through a pipe and require the original byte count, database SHA-256
+and successful process exit before publishing. The name digest and `SHA-256`
+cover the **published bytes**; `Database SHA-256` covers the uncompressed SQLite
+snapshot. Keep both separately. Before recovery, check the archive against the
+saved checksum. `unpack` also checks the name digest for managed archives, uses
+the SQLite header to bound output and require twice its size free, rejects short
+or oversized output and runs the database checks before publishing without
+replacement. Compare its SHA-256 with the saved database digest. Only unpack
+trusted snapshots. A normal failure removes the run's temporary files. A kill or
+power loss may leave `.partial` or `.partial.zst`; neither is eligible for rotation.
+
+An isolated PHP 8.6.1 rehearsal on 259 conversations (174,642 lines) produced
+1,535.88 MiB raw and 571.34 MiB compressed. Plain backup took 12.81 s; compressed
+backup and unpack took 19.55 and 11.29 s. Compressed rotation with an empty vault
+took 21.92 s; unpack took 12.95 s. PHP peak was 13.2 MiB, excluding the external
+process. Both recovered databases matched the plain backup byte for byte. Every
+transcript matched the frozen source SHA-256. A full vault also incurs checksum
+reads of all managed files on a pruning run. With 15 six-hourly names hard-linked
+to the same test archive, a rotation took 44.61 s, expiring nine of 16 copies.
+This tests the hashing work, not cold disk throughput. Simulated low free space,
+partial compressor output and even a valid frame of the wrong same-length data
+all stopped publication and preserved the seven prior recovery points.
+
+Each command runs once. No job is installed by pig.
 For periodic use, run from the host's scheduler outside pig, serialize jobs, alert on
 nonzero exit or missed runs and keep the printed SHA-256 separately. Transfer only a
 verified final file to protected independent storage. Do not delete the last known-good
@@ -901,7 +970,7 @@ A read-only PDO connection runs SQLite's `VACUUM INTO` (SQLite 3.27+, plus the t
 used by the database) and then closes. This takes a consistent committed snapshot, including
 WAL entries, not all commits through the end of verification. Only the new private file
 is switched to WAL, checked for SQLite integrity, foreign keys, active headers, sequences,
-JSON, byte counts, summaries, text and FTS consistency, checkpointed, synced, hashed and
+JSON, byte counts, summaries, text, any stored outline and FTS consistency, checkpointed, synced, hashed and
 published without replacement. Never copy a live main file by itself. Never publish a
 `.partial` from an interrupted process. Check free space for both output and WAL growth.
 A long reader can pin WAL frames; don't force a checkpoint on the live writer.
@@ -948,6 +1017,39 @@ link. A fresh process skipped consolidation under the 24-hour gate. A pending ba
 is a checkpoint, not a running task. These are observations on small fixtures, not a
 reliability guarantee. Nothing used the live memory directories.
 
+**Tool choice vs retrieval.** In a separate ranking rehearsal the local Qwen4
+model ran in fresh RPC children with `+codemode` added to the default tools
+(six active including `session_search`, `read` and `bash`). The history-only
+probes used synthetic SQLite conversations and disabled automatic extraction
+and consolidation. On four paired questions with known random values, both
+versions answered four correctly. The old model run recovered from crowded
+results by trying other terms. Search calls fell from nine to six in the
+final paired run; the model's choices vary. Also tested a negative query, a
+decision buried in its own thread and a project alias only described in a
+Markdown topic. All six positive queries retrieved the value via the tool,
+the negative returned unknown, and no owner, folder or tool-output decoy
+appeared in tool results. One shell lookup failed; the history tool still
+retrieved the correct answer. Do not extrapolate these observations to an accuracy rate.
+
+With automatic memory enabled, three synthetic turns taught a project-specific
+environment alias and report order. An acceptance number existed only in an
+older session. In the first three runs the alias was stored globally once.
+After clarifying that the topic **and its index link** belong in Project, all
+three fresh runs saved the alias in project memory, not global memory. Two
+used background extraction, one used foreground writes. None copied the
+acceptance number into the Markdown observed in that trial. A fresh process
+retrieved it from SQLite and answered in the requested order in each trial.
+Scope guidance is not an access-control boundary. No private history was used.
+
+A correction probe found both old and new aliases in Markdown, and the next
+session repeated the old alias. With explicit replacement guidance, three fresh
+checks answered with the new alias. In one of those trials the old alias still
+occurred in a file after correction: this is guidance, not enforced erasure.
+After a separate forget request, neither alias remained in the inspected project
+topics or index in all three trials. With history lookup explicitly excluded by
+the question, new sessions did not give either alias; only one used the exact
+requested reply format. Forgetting Markdown does not redact SQLite transcripts.
+
 A later rehearsal built and independently verified a copy of 258 conversations
 (172,049 lines, no sidecars), ran `backup`, then exported **the backup** rather than
 the build. All 258 SHA-256 file comparisons and second-resolution mtimes agreed.
@@ -955,6 +1057,177 @@ The login hash matched, cookies were empty and ten tasks and 126 run payloads ma
 by ID after normalizing absent owners to null. No task ran. The source was copied
 while the service was in use: this tests the tools, not a production freeze or a full
 agent-home restore.
+
+### Resume memory, independent of the migration
+
+The local stores can seek: JSONL by physical byte offset, SQLite by `(location, seq)`.
+A backward probe selects the deferred path for compacted sessions. It never chooses
+the active branch. Without a tree index the forward pass reads and JSON-decodes each line once to
+preserve malformed-line handling, parent links, control events and billing. Ordinary
+message payloads are discarded after collecting their metadata. Resolve the original
+tree before loading winning messages; retain weak references, not a second history.
+Web history pages use roles to decide where a turn starts and keep stable keys for
+image lookup. A workspace scan can skip plain unedited output. The outline uses a short first-text
+preview. The RPC entries cursor streams only the requested suffix.
+
+A local PHP 8.6.1 comparison against 2.0.115 used the same frozen 258 conversations,
+173,263 lines and a private SQLite build. No provider, real task or extension ran.
+Three fresh 512 MiB processes per case, median `open()` plus `messages()` time and
+PHP allocation peak on the SQLite copy:
+
+| Session MiB | Before ms | After ms | Before MiB | After MiB |
+|---:|---:|---:|---:|---:|
+| 192.32 | 574.27 | 496.15 | 418 | 38 |
+| 146.07 | 514.45 | 451.21 | 326 | 68 |
+| 80.60 | 223.28 | 210.41 | 152 | 24 |
+| 26.82 | 66.37 | 72.71 | 48 | 14 |
+| 10.20 | 18.42 | 21.47 | 16 | 16 |
+| 0.63 | 3.42 | 3.61 | 4 | 4 |
+
+The three largest JSONL files showed the same peaks. Keeping the Web history and
+iterating the workspace index for the largest sample peaked at 52 MiB instead of
+432 MiB, with the same 622 image references. In a separate run paging all 15,843
+messages and requesting the tree outline, the peak fell from 434 to 54 MiB. Walking
+all 236 pages cost more (897 vs 530 ms); the outline cost less (6 vs 32 ms). This
+measured PHP readers, not a browser or a complete RPC server. Separate high-memory correctness runs compared
+serialized entries, active messages, source IDs, billing, settings, labels in the
+entries, and branch exports (largest three, excluding the fresh header timestamp).
+No on-disk changes. This saves memory on resume, not a sublinear first read: the
+backward probe costs extra on short conversations and the forward scan still limits
+latency. New live appends and requests for a full materialized tree are not bounded
+by the current context size.
+
+### SQLite resume index
+
+A second comparison uses the deferred reader above as the baseline, **not** 2.0.115.
+A fresh copy had 258 conversations, 174,111 lines and 1,347.45 MiB of JSONL. Only 27
+conversations had compactions, but 959 MiB lay at or before their last cuts. The
+SQLite-only `session_outline` covers that prefix, excluding the header. Do not
+index every live append. On a canonical compaction extend the coverage in the same
+write transaction. An existing database gets a one-time backfill under the schema
+lock. Plan for the lock, WAL growth and a backup before upgrading. No new setting.
+
+Blocks are newline-delimited tree rows with a target size of 256 KiB. They include
+the text preview, normalized usage, workspace hint and a fingerprint for deferred
+reads. They are private, not a search surface. Empty records fetch the original
+line (including controls, unusual messages and malformed input). Readers check the
+location, sequence range and block digest and use the raw suffix at the first gap
+or mismatch. Line triggers invalidate affected blocks even on replacement or soft
+deletion. A full `rebuildSearchIndex()` regenerates both kinds of derived data.
+The digest detects damage, not malicious database edits. The original lines are
+still the only source for export. Never use the outline to choose which branch wins.
+
+On the same frozen input, five paired fresh PHP 8.6.1 processes per mode, 128 MiB
+limit. Median `open()` + `messages()` after connecting, not process or UI startup.
+The control opens an unindexed copy without schema migration, using the same
+deferred reader. Results are local observations, not latency guarantees.
+
+| Session MiB | No outline ms | With outline ms | Peak MiB before → after |
+|---:|---:|---:|---:|
+| 194.12 | 513.18 | 88.11 | 42 → 44 |
+| 148.46 | 472.57 | 143.42 | 72 → 72 |
+| 80.60 | 214.96 | 47.16 | 24 → 24 |
+| 58.11 | 170.09 | 43.11 | 18 → 20 |
+| 36.74 | 167.28 | 101.21 | 48 → 48 |
+
+The largest ranged from 86.58 to 232.80 ms indexed. The outline table took
+27.3 MiB plus its small key index. A first upgrade took 5.44 s, longer than the
+5 s busy timeout: start **one** upgrader before the other writers. A separate import
+of the whole fixture took 13.08 s vs 8.14 s without the outline. In three runs on
+copies, 1,200 single 4 KiB tool appends per run had median-of-medians 0.090 vs
+0.097 ms. Replaying 109 compactions cost 0.85 vs 7.67 ms per cut (indexed p95
+21–23 ms). These costs depend on the volume since the previous compaction.
+
+All 258 raw SHA-256s matched after import, upgrade and `VACUUM INTO` backup.
+Separate, high-memory comparisons streamed the full entries, current projection,
+source IDs, settings, bill, workspace hints and previews, and exported the three
+largest branches excluding their new header. Do not infer a bound for these full
+exports from the resume peak.
+
+### Read-only health and WAL observations
+
+```sh
+php scripts/sqlite-snapshot.php health "$live"
+php scripts/sqlite-snapshot.php health "$live" "$vault"
+php scripts/sqlite-snapshot.php health "$live" "$vault" --deep
+```
+
+For the default prefix. No settings, agents or server needed. The connection opens
+read-only with `query_only` and does not request WAL mode, run migrations or issue
+a checkpoint. Normal SQLite read locking and shared-memory sidecars still apply.
+Track JSON reports externally. A nonzero exit (including a failed check without
+a JSON report) needs attention. Light mode reports space, counts, physical file
+sizes and page statistics, not verified integrity. Compare the age of the newest
+published name against **your** interval; names do not prove successful recovery.
+An absent backup directory argument means no backup assessment. A supplied
+directory uses the rotation lock, reports only this canonical source's managed
+files, and flags missing or future backups and abandoned staging files. Review
+them manually. The space warnings use the same estimates as backup preflight.
+
+`--deep` checks SQLite integrity, foreign keys, ordered lines, headers, byte counts,
+summary and search text, and any saved outline blocks (ranges, block checksums and
+source fingerprints). It does not require a disposable outline on an older store.
+It releases the database read transaction before hashing managed backups. The FTS5
+integrity command requires a write statement: leave that to validation of the
+**copy** on backup and unpack. Never run a deep check at the same time as rotation.
+A light report including one backup took 42 ms median over nine CLI starts; one
+deep run took 10.46 s including a 575 MiB checksum. Prefer deep checks off peak.
+
+**Bounded rehearsal, not a months-long soak.** A frozen 259-session, 174,877-line
+copy plus synthetic writes. In each round four processes appended 1,000 records
+each while three readers each paged a large conversation three times through the
+RPC handler. All 1,647 pages per round agreed across passes; 205 Web history list
+queries per round also ran. No browser, provider, extension or real schedule ran.
+Writers finished in 7.75 s with a sampled 8.77 MiB WAL peak. With a deliberately
+pinned transaction and concurrent compressed rotation, 8.23 s and 174.93 MiB.
+On that copy `PASSIVE` advanced 0 of 44,521 frames with the reader pinned, then
+all 44,521 on release, without shrinking the file. `TRUNCATE` after quiescence
+returned it to zero. The restored snapshot contained all original hashes and
+four ordered prefixes (69, 72, 70, 69) of the concurrent streams; the writer
+database retained all 8,000 commits. The separate forced-exit regression kills
+a writer inside an uncommitted compaction and checks the recovered index too.
+
+In a separate 75 s run at 100 writes/s, a deep check started after 10 s and
+finished by 19 s. The sampled WAL rose from 3.98 to 38.54 MiB and then held
+there through 75 s, with no manual checkpoint during the run. All 7,500
+ordered appends survived (p50 0.66 ms, p95 1.28 ms). A final passive checkpoint
+reported 50 of 50 frames copied with the file still at 38.54 MiB.
+
+Do not infer pending frames from WAL **length**. Do not schedule VACUUM as a
+routine fix. On a clone with zero free pages, `PRAGMA optimize` took 0.23 s;
+`VACUUM` took 6.88 s, saved about 1 MiB from 1,558 MiB, and temporarily produced
+1,566 MiB of WAL. All raw hashes survived. A synthetic 64.62 MiB soft-deleted
+conversation still occupied 64.62 MiB after VACUUM: retained records are not
+free pages. Reusing that location in the disposable fixture freed 16,520 pages;
+only then did VACUUM reduce it to 0.10 MiB. Never delete history for this test
+on a real store. Evaluate free pages, space, backups and downtime first.
+
+### Pre-release round trip
+
+A local, isolated copy contained 259 sessions (176,050 lines, 1,430,137,677
+bytes), one administrator, 10 tasks, 127 runs and no progress sidecars. This
+was an input to an integrity test, not an atomic capture of the live home.
+No scheduler, login or model ran against the copy. `build-home`, `verify-home`,
+plain and compressed backup, `unpack`, deep health, `verify-home` again and
+`restore-home` all passed. The plain and unpacked databases were identical;
+all 259 exported files matched SHA-256 and modification times to the second.
+The account hash, schedule and run references matched. The snapshot was
+1,553.42 MiB plain, 575.88 MiB compressed (62.9% smaller). Separate fixtures
+exercise progress sidecars.
+
+A second import used the v2.0.115 checkout. Opening that database with the
+candidate built 124 outline blocks across 27 sessions in 2.72 s on one run.
+Managed compressed rotation, deep health including the vault, unpack and
+verification against the same inputs passed. For both recovered databases,
+a PHP-only comparison against the exported JSONL walked all 175,791 entries,
+including 119,648 deferred bodies. Per-session digests of decoded entries,
+parents, labels, previews, workspace flags, selection, bill, leaf and resolved
+messages agreed for all 259 sessions within the CLI's 128 MiB limit.
+
+In a disposable corruption test, a damaged outline blocked plain and compressed
+rotation, compressed backup and unpack. All ten older managed copies retained
+their original names and digests. Rebuilding the fixture's index allowed the
+next rotation to prune as expected. Never test pruning on the live vault.
 
 ### Maintenance window checklist (not performed by the snapshot script)
 

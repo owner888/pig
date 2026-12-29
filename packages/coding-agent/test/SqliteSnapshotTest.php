@@ -17,30 +17,46 @@ final class SqliteSnapshotTest extends ToolTestCase
 {
     private const string HEADER = '{"type":"session","version":3,"id":"my_id","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/project"}';
 
-    private function snapshot(string $action, bool $ok, string $database = 'copy.db'): void
+    private function snapshot(string $action, bool $ok, string $database = 'copy.db', ?string $extra = null, ?array $env = null): string
     {
         if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
             self::markTestSkipped('needs pdo_sqlite');
         }
         $script = dirname(__DIR__, 3) . '/scripts/sqlite-snapshot.php';
         $args = match ($action) {
-            'backup', 'rotate' => ['copy.db', $database],
+            'backup' => ['copy.db', $database],
+            'health' => $extra === null ? [$database] : [$database, ...explode(' ', $extra)],
+            'rotate' => $extra === null ? ['copy.db', $database] : ['copy.db', $database, $extra],
+            'unpack' => [$database, $extra],
             'build', 'verify' => ['source', $database],
             default => [$action === 'restore-home' ? 'export' : 'source', $database, '/original'],
         };
-        $process = proc_open([PHP_BINARY, $script, $action, ...$args], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $this->cwd);
+        $process = proc_open([PHP_BINARY, $script, $action, ...$args], [1 => ['pipe', 'w'], 2 => ['redirect', 1]], $pipes, $this->cwd, $env);
         self::assertIsResource($process);
         $output = stream_get_contents($pipes[1]);
         fclose($pipes[1]);
         self::assertSame($ok, proc_close($process) === 0, $output);
-        if ($ok && $action === 'backup') {
-            $path = $this->cwd . '/' . $database;
+        if ($ok && in_array($action, ['backup', 'unpack'], true)) {
+            $path = $this->cwd . '/' . ($action === 'unpack' ? $extra : $database);
             self::assertStringContainsString('SHA-256: ' . hash_file('sha256', $path), $output);
             self::assertSame([$path], glob($path . '*'));
             if (PHP_OS_FAMILY !== 'Windows') {
                 self::assertSame(0o600, fileperms($path) & 0o777);
             }
         }
+        return $output;
+    }
+
+    private function needZstd(): void
+    {
+        if (PHP_OS_FAMILY !== 'Windows') {
+            foreach (explode(PATH_SEPARATOR, getenv('PATH')) as $directory) {
+                if (is_executable($directory . '/zstd')) {
+                    return;
+                }
+            }
+        }
+        self::markTestSkipped('needs the POSIX zstd CLI');
     }
 
     public function testRoundTripIncludesLongLinesMetadataAndSidecarsAndNeverOverwrites(): void
@@ -337,6 +353,210 @@ final class SqliteSnapshotTest extends ToolTestCase
         foreach ($older as $file) {
             self::assertFileExists($file);
         }
+    }
+
+    public function testCompressedBackupRecoversExactlyAndRejectsDamageOrOverwrite(): void
+    {
+        $this->needZstd();
+        $relative = $this->home();
+        $this->snapshot('build-home', true);
+        $store = SqlSessionStore::open('sqlite:' . $this->cwd . '/copy.db');
+        $path = 'sql:time_my_id.jsonl';
+        $store->database()->query('PRAGMA wal_autocheckpoint = 0');
+        $store->append($path, self::messageLine('committed'));
+        $store->database()->exclusively('writer', function () use ($store, $path): void {
+            $store->append($path, self::messageLine('uncommitted'));
+            $output = $this->snapshot('backup', true, 'safe copy.db.zst');
+            $this->snapshot('unpack', true, 'safe copy.db.zst', 'recovered.db');
+            self::assertStringContainsString('Database SHA-256: ' . hash_file('sha256', $this->cwd . '/recovered.db'), $output);
+        });
+        $this->snapshot('restore-home', true, 'recovered.db');
+        $data = file_get_contents($this->cwd . '/export' . $relative);
+        self::assertStringContainsString('committed', $data);
+        self::assertStringNotContainsString('uncommitted', $data);
+        $this->snapshot('backup', false, 'safe copy.db.zst');
+        $this->snapshot('unpack', false, 'safe copy.db.zst', 'recovered.db');
+        $this->file('stale.db-shm', 'keep');
+        $this->snapshot('unpack', false, 'safe copy.db.zst', 'stale.db');
+        self::assertSame('keep', file_get_contents($this->cwd . '/stale.db-shm'));
+
+        $archive = file_get_contents($this->cwd . '/safe copy.db.zst');
+        foreach ([substr($archive, 0, -1), $archive . $archive, 'not zstd'] as $bad) {
+            $this->file('bad.db.zst', $bad);
+            $this->snapshot('unpack', false, 'bad.db.zst', 'fail.db');
+            self::assertSame([], glob($this->cwd . '/fail.db*'));
+        }
+        // Even a valid frame cannot be substituted under a managed digest.
+        $name = 'pig-' . str_repeat('a', 64) . '-20240101T000000Z-' . str_repeat('b', 64) . '.db.zst';
+        $this->file($name, $archive);
+        self::assertStringContainsString('checksum mismatch', $this->snapshot('unpack', false, $name, 'fail.db'));
+        self::assertSame([], glob($this->cwd . '/fail.db*'));
+    }
+
+    private static function messageLine(string $text): string
+    {
+        return json_encode(['type' => 'message', 'message' => ['role' => 'user', 'content' => $text]]);
+    }
+
+    public function testMixedRotationUsesOneRetentionWindowAndChecksRetainedFilesBeforeDeleting(): void
+    {
+        $this->needZstd();
+        $this->file('source/project/time_my_id.jsonl', self::HEADER . "\n");
+        $this->snapshot('build', true);
+        $this->snapshot('backup', true, 'first.db.zst');
+        $vault = $this->cwd . '/vault';
+        mkdir($vault, 0o700);
+        $prefix = $vault . '/pig-' . hash('sha256', realpath($this->cwd . '/copy.db')) . '-';
+        for ($i = 0; $i < 6; ++$i) {
+            $file = $i % 2 ? 'first.db.zst' : 'copy.db';
+            $suffix = $i % 2 ? '.db.zst' : '.db';
+            $source = $this->cwd . '/' . $file;
+            $path = $prefix . "20240101T0{$i}0000Z-" . hash_file('sha256', $source) . $suffix;
+            copy($source, $path);
+            $old[] = $path;
+        }
+        $this->snapshot('rotate', true, 'vault', '--zstd');
+        self::assertSame(array_slice($old, 3), array_values(array_filter($old, is_file(...))));
+        $new = array_values(array_diff(glob($prefix . '*'), $old));
+        self::assertCount(1, $new);
+        self::assertStringEndsWith('-' . hash_file('sha256', $new[0]) . '.db.zst', $new[0]);
+        $this->snapshot('unpack', true, 'vault/' . basename($new[0]), 'checked.db');
+        $this->snapshot('verify', true, 'checked.db');
+
+        // Avoid a same-second clock tie. Damage a retained copy, not an expiry candidate.
+        $saved = $prefix . '20240201T000000Z-' . hash_file('sha256', $new[0]) . '.db.zst';
+        rename($new[0], $saved);
+        file_put_contents($old[5], 'damaged');
+        copy($this->cwd . '/copy.db', $old[0]);
+        self::assertStringContainsString('checksum mismatch', $this->snapshot('rotate', false, 'vault'));
+        foreach ([$old[0], ...array_slice($old, 3), $saved] as $path) {
+            self::assertFileExists($path);
+        }
+    }
+
+    public function testMissingCompressorAndLowSpaceNeverConsumeRecoveryPoints(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Private POSIX directory required.');
+        }
+        $this->file('source/project/time_my_id.jsonl', self::HEADER . "\n");
+        $this->snapshot('build', true);
+        $vault = $this->cwd . '/vault';
+        mkdir($vault, 0o700);
+        $source = $this->cwd . '/copy.db';
+        $prefix = $vault . '/pig-' . hash('sha256', realpath($source)) . '-';
+        for ($i = 0; $i < 6; ++$i) {
+            copy($source, $prefix . "20240101T0{$i}0000Z-" . hash_file('sha256', $source) . '.db');
+        }
+        $before = glob($vault . '/*');
+        $this->snapshot('rotate', false, 'vault', '--zstd', ['PATH' => $vault]);
+        self::assertSame($before, glob($vault . '/*'));
+        require_once dirname(__DIR__, 3) . '/scripts/SqliteArchive.php';
+        // A raw copy and a reserve fit; the worst-case archive does not.
+        $bytes = (int) (disk_free_space($vault) * 0.4);
+        \SqliteArchive::preflight($bytes, $source, $vault, false);
+        try {
+            \SqliteArchive::preflight($bytes, $source, $vault, true);
+            self::fail('Expected the space guard to refuse.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('free space', $e->getMessage());
+        }
+        self::assertSame($before, glob($vault . '/*'));
+    }
+
+    public function testHealthDoesNotCreateMigrateCheckpointOrPrintPrivateData(): void
+    {
+        $this->snapshot('health', false, 'missing.db');
+        self::assertFileDoesNotExist($this->cwd . '/missing.db');
+        $this->file('source/project/time_my_id.jsonl', self::HEADER . "\n");
+        $this->snapshot('build', true);
+        $path = $this->cwd . '/copy.db';
+        $store = SqlSessionStore::open('sqlite:' . $path);
+        $db = $store->database();
+        $db->query('PRAGMA wal_autocheckpoint = 0');
+        $db->query('PRAGMA wal_checkpoint(TRUNCATE)');
+        $store->append('sql:time_my_id.jsonl', self::messageLine('private fragment'));
+        $before = [hash_file('sha256', $path), hash_file('sha256', $path . '-wal')];
+        $db->exclusively('writer', function () use ($store): void {
+            $store->append('sql:time_my_id.jsonl', self::messageLine('not committed'));
+            $output = $this->snapshot('health', true, 'copy.db', '--deep');
+            self::assertStringNotContainsString('private fragment', $output);
+            self::assertStringNotContainsString('my_id', $output);
+            self::assertStringNotContainsString($this->cwd, $output);
+            $report = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+            self::assertTrue($report['deep']);
+            self::assertSame(1, $report['sessions']);
+            self::assertSame(2, $report['lines']);
+            self::assertGreaterThan(0, $report['wal_bytes']);
+            self::assertSame($report['page_size'] * $report['pages'], $report['logical_bytes']);
+            self::assertSame(2 * $report['logical_bytes'], $report['backup_required_bytes']);
+            self::assertGreaterThan(3 * $report['logical_bytes'], $report['zstd_required_bytes']);
+            self::assertNull($report['backups']);
+        });
+        self::assertSame($before[0], hash_file('sha256', $path));
+        self::assertNotSame($before[1], hash_file('sha256', $path . '-wal'));
+        $wal = hash_file('sha256', $path . '-wal');
+        $report = json_decode($this->snapshot('health', true), true, flags: JSON_THROW_ON_ERROR);
+        self::assertFalse($report['deep']);
+        self::assertSame(3, $report['lines']);
+        self::assertSame($wal, hash_file('sha256', $path . '-wal'));
+        $db->query('DROP TABLE pig_session_outline');
+        self::assertFalse(json_decode($this->snapshot('health', true), true)['outline_present']);
+        self::assertFalse($db->tableExists('session_outline'));
+    }
+
+    public function testDeepHealthDetectsInvalidOutlineAndTextWithoutRepairingEither(): void
+    {
+        $user = '{"type":"message","id":"u","message":{"role":"user","content":"original","timestamp":1}}';
+        $cut = '{"type":"compaction","id":"c","parentId":"u","summary":"cut"}';
+        $this->file('source/project/time_my_id.jsonl', self::HEADER . "\n{$user}\n{$cut}\n");
+        $this->snapshot('build', true);
+        $db = new PDO('sqlite:' . $this->cwd . '/copy.db');
+        $this->snapshot('health', true, 'copy.db', '--deep');
+        $db->exec("UPDATE pig_session_outline SET body = 'broken'");
+        $this->snapshot('health', true);
+        self::assertStringContainsString('damaged session outline', $this->snapshot('health', false, 'copy.db', '--deep'));
+        self::assertStringContainsString('damaged session outline', $this->snapshot('backup', false, 'bad.db'));
+        self::assertFileDoesNotExist($this->cwd . '/bad.db');
+        self::assertSame('broken', $db->query('SELECT body FROM pig_session_outline')->fetchColumn());
+        $db->exec("UPDATE pig_session_text SET body = 'drift'");
+        self::assertStringContainsString('Search text mismatch', $this->snapshot('health', false, 'copy.db', '--deep'));
+        self::assertSame('drift', $db->query('SELECT body FROM pig_session_text')->fetchColumn());
+        $db->exec('PRAGMA journal_mode = DELETE');
+        $report = json_decode($this->snapshot('health', false), true, flags: JSON_THROW_ON_ERROR);
+        self::assertContains('not_wal', $report['issues']);
+        self::assertSame('delete', $db->query('PRAGMA journal_mode')->fetchColumn());
+    }
+
+    public function testHealthReportsOnlyThisSourcesManagedFilesWithoutPruning(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            self::markTestSkipped('Private POSIX directory required.');
+        }
+        $this->file('source/project/time_my_id.jsonl', self::HEADER . "\n");
+        $this->snapshot('build', true);
+        $vault = $this->cwd . '/vault';
+        mkdir($vault, 0o700);
+        $this->file('vault/manual.db', 'not managed');
+        $this->file('vault/other.partial', 'not managed');
+        $empty = json_decode($this->snapshot('health', false, 'copy.db', 'vault'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['no_managed_backup'], $empty['issues']);
+        $this->snapshot('rotate', true, 'vault');
+        $file = glob($vault . '/pig-*.db')[0];
+        $report = json_decode($this->snapshot('health', true, 'copy.db', 'vault --deep'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(1, $report['backups']['checksums_checked']);
+        self::assertSame(filesize($file), $report['backups']['bytes']);
+        self::assertGreaterThanOrEqual(0, $report['backups']['age_seconds']);
+        $partial = substr($file, 0, -68) . '.0123456789abcdef.partial.zst';
+        file_put_contents($partial, 'interrupted');
+        $report = json_decode($this->snapshot('health', false, 'copy.db', 'vault'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame(['partial_backup'], $report['issues']);
+        self::assertSame(1, $report['backups']['partials']);
+        self::assertSame(0, $report['backups']['checksums_checked']);
+        file_put_contents($file, 'damaged');
+        self::assertStringContainsString('checksum mismatch', $this->snapshot('health', false, 'copy.db', 'vault --deep'));
+        self::assertSame('interrupted', file_get_contents($partial));
+        self::assertSame('damaged', file_get_contents($file));
     }
 
     public function testIncompleteAndDuplicateSourcesNeverPublishAPartialDatabase(): void

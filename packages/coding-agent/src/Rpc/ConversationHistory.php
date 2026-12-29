@@ -8,6 +8,7 @@ use Pig\CodingAgent\Session\AgentSession;
 use Pig\CodingAgent\Session\ContextEdit;
 use Pig\CodingAgent\Session\SessionCodec;
 use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\StoredMessage;
 
 /**
  * The reader's current branch, not the model's compacted context. Positions are shared by
@@ -50,22 +51,26 @@ final class ConversationHistory
         $added = [];
         $id = $leaf;
         while ($id !== $this->leaf) {
-            $entry = $id === null ? null : $store->entry($id);
+            $entry = $id === null ? null : $store->historyEntry($id);
             if ($entry === null || $entry['message'] instanceof ContextEdit) {
                 $added = [];
                 $edits = [];
                 $revisions = [];
-                foreach ($store->branchEntries() as $item) {
-                    $message = $item->message;
+                // Rebuild from the leaf, retaining the newest edit per target. Do not
+                // materialize the complete branch just to send its most recent page.
+                $id = $leaf;
+                while ($id !== null && ($item = $store->historyEntry($id)) !== null) {
+                    $message = $item['message'];
                     if ($message instanceof ContextEdit) {
-                        $edits[$message->targetId] = $message;
-                        $revisions[$message->targetId] = $item->id;
+                        $edits[$message->targetId] ??= $message;
+                        $revisions[$message->targetId] ??= $id;
                     } elseif (SessionManager::isSaid($message)) {
-                        $added[] = [$item->id, $message];
+                        $added[] = [$id, $message];
                     }
+                    $id = $item['parent'];
                 }
                 $this->messages = $this->keys = [];
-                foreach (SessionManager::edited($added, $edits) as [$key, $message]) {
+                foreach (SessionManager::edited(array_reverse($added), $edits) as [$key, $message]) {
                     $this->append($revisions[$key] ?? $key, $message);
                 }
                 $this->leaf = $leaf;
@@ -102,7 +107,11 @@ final class ConversationHistory
         $size = 0;
         // Bound a response even when the conversation contains many pasted documents.
         for ($i = $start; $i < $total && $size < 256 * 1024; ++$i) {
-            $message = SessionCodec::encode($this->messages[$i]);
+            $item = $this->messages[$i];
+            if ($item instanceof StoredMessage && !$item->isWorkspaceCandidate()) {
+                continue;
+            }
+            $message = SessionCodec::encode(StoredMessage::unwrap($item));
             if ($message === null || ($message['display'] ?? true) === false) {
                 continue;
             }

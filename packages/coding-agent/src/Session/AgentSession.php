@@ -796,7 +796,7 @@ final class AgentSession
         if ($this->store !== null) {
             $this->memoryId = $this->store->id;
             $this->memoryCreatedAt = $this->store->createdAt();
-            $this->memoryUsage = array_values(array_filter($this->store->everyMessage(), static fn (mixed $entry): bool => $entry instanceof UsageEntry));
+            $this->memoryUsage = $this->store->usageEntries();
             $this->writeTo(null);
         }
     }
@@ -4195,7 +4195,7 @@ final class AgentSession
         if ($previous !== null) {
             $this->writeTo($opened);
         } else {
-            $this->memoryUsage = array_values(array_filter($opened->everyMessage(), static fn (mixed $entry): bool => $entry instanceof UsageEntry));
+            $this->memoryUsage = $opened->usageEntries();
         }
 
         $this->restore($opened->messages());

@@ -188,3 +188,21 @@ in 16 KiB chunks. `RpcClient::readOut()` follows upstream's `attachJsonlLineRead
 look only in the bytes just read, append the unterminated tail, and dispatch each complete
 line in order. Unicode separators are data, not framing.
 Test: `RpcClientTest::testALongReplyAndItsNeighboursAreEachDispatchedOnce`.
+
+## One history page pinned the full branch
+
+After a lazy resume, `ConversationHistory::sync()` still called `entry()` and
+`branchEntries()` before choosing a page. Keep the keys and the handles instead;
+use roles to align a page and unwrap only during encoding or a single image request.
+When rebuilding backwards, the first edit encountered per target wins. A revision
+changes that row's key and all following keys. The workspace may skip unedited
+non-prompt bodies without image blocks or possible links, but never an edited reply:
+the edit itself can introduce a link. `RpcModeTest` checks an old tool image,
+replacement links, page boundaries and release of a decoded prompt.
+
+## A link between two text blocks disappeared after compaction
+
+The workspace concatenates the text blocks. A per-block search for `](` missed
+a label ending in `]` followed by a URL in the next block. `StoredMessage::describe`
+also treats a trailing bracket as a candidate. The workspace still checks the
+joined text, so the inexpensive prefilter need not copy a whole reply.

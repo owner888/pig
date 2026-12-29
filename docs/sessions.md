@@ -89,13 +89,33 @@ On a server, sessions can live in MySQL or SQLite instead of files. Set `storage
 
 From a source checkout on a POSIX host, `php scripts/sqlite-snapshot.php backup <live.db> <new.db>` makes one verified copy of a current SQLite store using the default `pig_` prefix. `rotate <live.db> <private-directory>` also prunes older managed backups for that database path. Use a dedicated `0700` directory. It keeps the last four runs and the latest copy for each of seven days, four weeks and three months with backups (UTC). Neither command installs a scheduled job. Keep a separate copy off the host.
 
+**Optional compressed backups:** Install the `zstd` command on the backup and recovery hosts. Use a new `.db.zst` filename with `backup`, or add `--zstd` to `rotate`. Without these, backups stay uncompressed. Rotation counts both formats together. Backup and unpack verify the session outline if present. A damaged outline stops publication before rotation can remove older copies. The script checks free space before copying; allow roughly three database sizes for compressed backups, two for plain backups or unpacking, and room for live WAL growth. It never deletes older backups to make space for a new one.
+
+```sh
+php scripts/sqlite-snapshot.php backup "$live" "$private/one-off.db.zst"
+php scripts/sqlite-snapshot.php rotate "$live" "$vault" --zstd
+php scripts/sqlite-snapshot.php unpack "$private/one-off.db.zst" "$private/recovered.db"
+```
+
+Keep the printed SHA-256 values separately. Check the archive against `SHA-256` before unpacking and the recovered file against `Database SHA-256` before use. `unpack` checks the database and only publishes to a new path. It does not switch storage or start a server. Compression is not encryption.
+
+### Checking SQLite health
+
+From a source checkout, run `php scripts/sqlite-snapshot.php health "$live"` for one read-only JSON report. It includes logical size, file and WAL sizes, reusable pages, active and deleted session counts, free space and estimated backup requirements. Compare `wal_bytes` over time: SQLite can reuse a large WAL after checkpointing. Its size alone does not tell you how much work is pending.
+
+Add the private rotation directory after the database path to see the latest managed backup time, age in seconds, total bytes and interrupted files. Compare the age with your own schedule. Add `--deep` last for SQLite integrity, foreign keys, transcript and index checks, and checksums of managed backups if supplied. Run this **apart from rotation**: a long read can delay WAL reuse, and the directory check takes the rotation lock. Treat nonzero exit status as an alert. The command never repairs, prunes, starts a job or changes storage. A successful check is not a restore test.
+
+### Reopening large conversations
+
+After compaction, pig loads earlier JSONL and SQLite message bodies as needed. You can still open earlier branches and view old images. SQLite also builds a private, rebuildable outline with short text previews and usage totals. The first open after upgrading can take longer while this index is built. Stop older writers before upgrading and leave room for the index and the write-ahead log. Original session lines remain unchanged.
+
 ### SQLite history search
 
 In Web history search, use double quotes, such as `"build failed"`, to find a literal substring of a current title or a single user or assistant message anywhere in the conversation. Results are newest first. Without quotes, pig keeps the fuzzy ranking from the preview and fills remaining places with literal matches from the full history. Neither search indexes tool results, tool arguments, images or thinking blocks.
 
 The first open builds the index from existing SQLite conversations and can take longer. Stop older writers before upgrading. SQLite 3.34+ with FTS5 accelerates longer terms with trigrams. One or two characters and literal `%` or `_` use the smaller text table. New databases without trigram support use that table for all terms. Once an FTS index exists, use a compatible SQLite build on every writer.
 
-With memory enabled, the default local tool set for saved SQLite conversations includes `session_search`. It returns at most eight excerpts of up to 400 characters each from other conversations in the same directory and account. It takes a literal `term` (1–160 characters), not SQL. Memory consolidation can use it; automatic extraction cannot. Use `--exclude-tools session_search` to omit it or turn off memory in `/memory`. It is unavailable in private sessions and remote sandboxes. In Web’s **New custom session** dialog, `session_search` starts unchecked. Select it to allow history search in that session.
+With memory enabled, the default local tool set for saved SQLite conversations includes `session_search`. It returns at most eight excerpts of up to 400 characters each from other conversations in the same directory and account. It takes one literal `term` (1–160 characters), not SQL. Spaces are literal: try a distinctive name or a shorter phrase if the wording differs. Results favor the newest distinct match from each speaker in each conversation before filling spare slots with other recent matches. Identical excerpts from the same role appear once. Correcting or forgetting a Markdown memory does not rewrite past conversations. Their original words can still appear in history searches. Memory consolidation can use this tool; automatic extraction cannot. Use `--exclude-tools session_search` to omit it or turn off memory in `/memory`. It is unavailable in private sessions and remote sandboxes. In Web’s **New custom session** dialog, `session_search` starts unchecked. Select it to allow history search in that session.
 
 ## Export or share a session
 

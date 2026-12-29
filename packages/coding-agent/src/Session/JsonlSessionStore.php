@@ -154,29 +154,41 @@ final class JsonlSessionStore implements SessionStore
     #[\Override]
     public function lines(string $location): ?iterable
     {
-        if (!is_file($location) || !is_readable($location)) {
-            return null;
+        return $this->openLines($location, false)[0];
+    }
+
+    /**
+     * The scan and subsequent seeks share one descriptor. A rename cannot silently
+     * redirect an open conversation to a different file. Seek only after the scan.
+     * @return array{?iterable<int,string>, ?\Closure(int): ?string}
+     * @internal
+     */
+    public function openLines(string $location, bool $indexed = true): array
+    {
+        if (!is_file($location) || !is_readable($location) || ($handle = fopen($location, 'rb')) === false) {
+            return [null, null];
         }
-
-        $handle = fopen($location, 'rb');
-
-        if ($handle === false) {
-            return null;
-        }
-
-        return (static function () use ($handle): \Generator {
-            try {
-                while (($line = fgets($handle)) !== false) {
-                    $line = rtrim($line, "\n");
-
-                    if ($line !== '') {
-                        yield $line;
-                    }
+        $lines = (static function () use ($handle, $indexed): \Generator {
+            $position = 0;
+            while (($line = fgets($handle)) !== false) {
+                $key = $position;
+                if ($indexed) {
+                    $position += strlen($line);
                 }
-            } finally {
-                fclose($handle);
+                if ($line !== "\n") {
+                    yield ($indexed ? $key : $position++) => rtrim($line, "\n");
+                }
             }
         })();
+        $read = $indexed ? static function (int $position) use ($handle): ?string {
+            if ((ftell($handle) !== $position && fseek($handle, $position) !== 0) || ($line = fgets($handle)) === false) {
+                return null;
+            }
+
+            return rtrim($line, "\n");
+        } : null;
+
+        return [$lines, $read];
     }
 
     /**

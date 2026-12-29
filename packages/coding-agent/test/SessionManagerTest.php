@@ -337,6 +337,46 @@ final class SessionManagerTest extends TestCase
         $this->assertSame('all of it', $back[0]->summary);
     }
 
+    public function testCompactedHistoryIsSeekableWithoutKeepingItsContentsDecoded(): void
+    {
+        $session = SessionManager::create('/some/project');
+        $session->append(new UserMessage('original'));
+        $first = $session->leaf();
+        $session->append($this->answer('older'));
+        $old = $session->leaf();
+        $session->append(new UserMessage('keep this'));
+        $kept = $session->leaf();
+        $session->append(new CompactionEntry('summary', [], [], 0, $kept));
+        $session->appendContextEdit($kept, 'edited');
+        $session->appendUsage('refresh', 'demo', 'x', new Usage(2, 0, 0, 0, 2, new Cost(total: 0.125)));
+        // Blank and malformed records are skipped, but still occupy physical bytes.
+        $file = str_replace("\n", "\r\n\nbad record\n", file_get_contents($session->path));
+        file_put_contents($session->path, $file);
+        $back = SessionManager::open($session->path);
+        $messages = $back->messages();
+        self::assertSame(2, $messages[0]->replaced);
+        self::assertSame('edited', $messages[1]->content[0]->text);
+        self::assertSame($kept, $back->entryAt(1));
+        self::assertSame('keep this', $back->entryForMessage($messages[1])->message->content[0]->text);
+        self::assertSame($session->bill(), $back->bill());
+        self::assertEquals($session->usageEntries(), $back->usageEntries());
+
+        $preview = $back->preview();
+        $preview->goTo($old);
+        $earlier = $preview->messages();
+        self::assertSame('original', $earlier[0]->content[0]->text);
+        self::assertSame($first, $preview->entryOf($earlier[0]));
+        self::assertSame($earlier[1], $back->entry($old)['message']);
+        self::assertSame($old, $back->entryForMessage($earlier[1])->id);
+        $ref = \WeakReference::create($earlier[1]);
+        unset($earlier);
+        self::assertNull($ref->get(), 'neither the preview nor its source should pin archived replies');
+        self::assertEquals($session->branchEntries(), $back->branchEntries());
+        self::assertEquals($session->entries(), $back->entries());
+        self::assertSame('older', $back->fork($old)->messages()[1]->content[0]->text);
+        self::assertEquals($messages, $back->messages());
+    }
+
     public function testTwoCompactionsInARowLeaveOneSummary(): void
     {
         $session = SessionManager::create('/some/project');

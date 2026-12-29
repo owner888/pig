@@ -44,7 +44,7 @@ final readonly class SessionStats
         foreach ($messages as $message) {
             // Tools, cache refreshes and summaries can spend tokens without an assistant turn.
             $usage = match (true) {
-                $message instanceof AssistantMessage, $message instanceof ToolResultMessage,
+                $message instanceof AssistantMessage, $message instanceof ToolResultMessage, $message instanceof StoredMessage,
                 $message instanceof UsageEntry, $message instanceof CompactionEntry,
                 $message instanceof BranchSummaryEntry => $message->usage,
                 default => null,

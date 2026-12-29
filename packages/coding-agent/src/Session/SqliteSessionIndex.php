@@ -140,7 +140,7 @@ final class SqliteSessionIndex
      * A literal, not an FTS program or a LIKE pattern. LIKE with ESCAPE cannot use
      * the trigram index. Short terms and literal wildcards scan only visible text.
      * @param array{string,list<string>} $scope
-     * @return iterable<array<string, mixed>> Unique locations, or the newest eight excerpts for memory.
+     * @return iterable<array<string, mixed>> Unique locations, or ranked memory candidates.
      */
     public function matches(string $term, array $scope, ?string $cwd = null, ?string $exclude = null): iterable
     {
@@ -170,7 +170,59 @@ final class SqliteSessionIndex
             return;
         }
 
-        yield from $this->db->query("SELECT s.id, t.seq, t.role, t.body {$matches}
-            ORDER BY s.updated_at DESC, t.location DESC, t.seq DESC LIMIT 8", $params);
+        // Sort keys, not the bodies of every matching message.
+        yield from $this->db->query("SELECT s.id, t.seq, t.role, t.id AS row_id {$matches}
+            ORDER BY s.updated_at DESC, t.location DESC, t.seq DESC", $params);
+    }
+
+    private const int EXCERPTS = 8;
+
+    /**
+     * Take the newest distinct hit per conversation and speaker first. Fill the
+     * remaining slots in recency order, so a lone thread can still supply all eight.
+     * @param array{string,list<string>} $scope
+     * @return list<array{session:string,seq:int,role:string,excerpt:string}>
+     */
+    public function excerpts(string $term, array $scope, string $cwd, string $current): array
+    {
+        $first = $later = $seen = [];
+        $read = null;
+        foreach ($this->matches($term, $scope, $cwd, $current) as $row) {
+            $repeat = isset($seen[$row['id']][$row['role']]);
+            if ($repeat && count($first) + count($later) >= self::EXCERPTS) {
+                continue;
+            }
+
+            // The scoped cursor pins the same SQLite snapshot for the body lookups.
+            if ($read === null) {
+                $read = $this->db->query("SELECT body FROM {$this->text} WHERE id = ?", [$row['row_id']]);
+            } else {
+                $read->execute([$row['row_id']]);
+            }
+            $body = $read->fetchColumn();
+            $read->closeCursor();
+            $at = mb_stripos($body, $term, 0, 'UTF-8');
+            if ($at === false) {
+                continue;
+            }
+
+            $excerpt = mb_substr($body, max(0, $at - 160), 400, 'UTF-8');
+            $key = $row['role'] . ':' . $excerpt;
+            if (isset($first[$key]) || isset($later[$key])) {
+                continue;
+            }
+            $hit = ['session' => $row['id'], 'seq' => (int) $row['seq'], 'role' => $row['role'], 'excerpt' => $excerpt];
+            if ($repeat) {
+                $later[$key] = $hit;
+            } else {
+                $seen[$row['id']][$row['role']] = true;
+                $first[$key] = $hit;
+                if (count($first) === self::EXCERPTS) {
+                    break;
+                }
+            }
+        }
+
+        return array_slice(array_values($first + $later), 0, self::EXCERPTS);
     }
 }

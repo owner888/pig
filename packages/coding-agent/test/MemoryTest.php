@@ -219,6 +219,8 @@ final class MemoryTest extends ToolTestCase
         $this->assertLessThan(5000, strlen($prompt), 'short guidance leaves room for the two indexes');
         $this->assertStringContainsString('## Memory scope', $prompt);
         $this->assertStringContainsString('<scope>always global</scope>', $prompt);
+        $this->assertStringContainsString('only in Project, including their index links', $prompt);
+        $this->assertStringContainsString('General preferences belong in Global', $prompt);
         $this->assertStringContainsString('## What NOT to save in memory', $prompt);
         $this->assertStringContainsString('never save API keys, passwords, private keys, or auth tokens', $prompt);
         $this->assertStringContainsString('## How to save memories', $prompt);
@@ -236,6 +238,7 @@ final class MemoryTest extends ToolTestCase
         $globalOnly = MemoryPrompt::build(Config::userHome(), ToolSet::CODING);
         $this->assertNotNull($globalOnly);
         $this->assertStringNotContainsString('## Memory scope', $globalOnly);
+        $this->assertStringNotContainsString('only in Project', $globalOnly);
         $this->assertStringContainsString('## MEMORY.md', $globalOnly);
 
         $workspace = $this->cwd . '/ro-app';
@@ -257,6 +260,9 @@ final class MemoryTest extends ToolTestCase
         $this->assertStringContainsString('turn 1 — issue all read calls in parallel', $extract);
         $this->assertStringContainsString('## Existing memory files', $extract);
         $this->assertStringContainsString('Omit unknown dates', $extract);
+        $this->assertStringContainsString('only in Project, including their index links', $extract);
+        $this->assertStringContainsString('replace the superseded value', $extract);
+        $this->assertStringContainsString('remove the fact from topics and index', $extract);
 
         $recallSys = MemoryPrompt::buildRecallSystemPrompt();
         $this->assertStringContainsString('useful to pig', $recallSys);

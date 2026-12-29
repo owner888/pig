@@ -48,6 +48,7 @@ use Pig\CodingAgent\Session\CompactionEntry;
 use Pig\CodingAgent\Session\SessionCodec;
 use Pig\CodingAgent\Session\SessionEntries;
 use Pig\CodingAgent\Session\SessionSwitch;
+use Pig\CodingAgent\Session\StoredMessage;
 use Pig\CodingAgent\Session\TreeJump;
 use Pig\CodingAgent\Settings;
 use stdClass;
@@ -1296,29 +1297,13 @@ final class RpcMode
     private function entries(array $command): array
     {
         $store = $this->session->store();
-        $entries = $store?->entries() ?? [];
-
-        if (isset($command['since'])) {
-            $since = (string) $command['since'];
-            $at = null;
-
-            foreach ($entries as $index => $entry) {
-                if ($entry->id === $since) {
-                    $at = $index;
-                    break;
-                }
-            }
-
-            if ($at === null) {
-                throw new \RuntimeException("Entry not found: {$since}");
-            }
-
-            $entries = array_slice($entries, $at + 1);
+        $since = isset($command['since']) ? (string) $command['since'] : null;
+        if ($since !== null && $store?->historyEntry($since) === null) {
+            throw new \RuntimeException("Entry not found: {$since}");
         }
-
         $encoded = [];
 
-        foreach ($entries as $entry) {
+        foreach ($store?->iterateEntries($since) ?? [] as $entry) {
             $line = SessionEntries::encode($entry->message, $entry->id, $entry->parentId, $entry->timestamp);
 
             if ($line !== null) {
@@ -1340,13 +1325,14 @@ final class RpcMode
         $store = $this->session->store();
         $rows = [];
         $visible = [];
-        foreach ($store?->entries() ?? [] as $entry) {
+        foreach ($store?->iterateEntries(outline: true) ?? [] as $entry) {
             $id = $entry->id;
             $parent = $entry->parentId === null ? null : ($visible[$entry->parentId] ?? null);
             $visible[$id] = $parent;
             $label = $store->labelOf($id);
             $message = $entry->message;
             $role = match (true) {
+                $message instanceof StoredMessage => $message->role === 'toolResult' ? null : $message->role,
                 $message instanceof UserMessage => 'user',
                 $message instanceof AssistantMessage => 'assistant',
                 $message instanceof CompactionEntry => 'compaction',
@@ -1358,18 +1344,20 @@ final class RpcMode
             }
 
             $text = '';
-            if ($message instanceof UserMessage || $message instanceof AssistantMessage) {
+            if ($message instanceof StoredMessage) {
+                $text = $message->outline;
+            } elseif ($message instanceof UserMessage || $message instanceof AssistantMessage) {
                 foreach ($message->content as $part) {
                     if ($part instanceof TextContent && trim($part->text) !== '') {
                         $text = $part->text;
                         break;
                     }
                 }
-                if ($role === 'assistant' && $text === '' && $label === null) {
-                    continue;
-                }
             } elseif ($message instanceof CompactionEntry || $message instanceof BranchSummaryEntry) {
                 $text = $message->summary;
+            }
+            if ($role === 'assistant' && $text === '' && $label === null) {
+                continue;
             }
             $visible[$id] = $id;
             $rows[] = [
@@ -1377,7 +1365,7 @@ final class RpcMode
                 'parentId' => $parent,
                 'label' => $label,
                 'role' => $role,
-                'text' => mb_substr(trim($text), 0, 180, 'UTF-8'),
+                'text' => $message instanceof StoredMessage ? $text : mb_substr(trim($text), 0, StoredMessage::OUTLINE_CHARS, 'UTF-8'),
             ];
         }
 
@@ -1878,14 +1866,15 @@ final class RpcMode
         $at = $start;
         $floor = max(0, $start - $limit);
 
-        while ($at > $floor && !$all[$at] instanceof UserMessage) {
+        while ($at > $floor && !self::userPrompt($all[$at])) {
             $at--;
         }
 
-        if ($at === 0 || $all[$at] instanceof UserMessage) {
+        if ($at === 0 || self::userPrompt($all[$at])) {
             $start = $at;
         } else {
-            while ($start > 0 && $all[$start] instanceof ToolResultMessage) {
+            while ($start > 0 && ($all[$start] instanceof ToolResultMessage
+                || ($all[$start] instanceof StoredMessage && $all[$start]->role === 'toolResult'))) {
                 $start--;
             }
         }
@@ -1895,6 +1884,11 @@ final class RpcMode
             'total' => $total,
             'start' => $start,
         ];
+    }
+
+    private static function userPrompt(mixed $message): bool
+    {
+        return $message instanceof UserMessage || ($message instanceof StoredMessage && $message->role === 'user');
     }
 
     /**
@@ -1925,7 +1919,7 @@ final class RpcMode
             throw new \RuntimeException("No message for the image {$ref}");
         }
 
-        $node = SessionCodec::encode($all[(int) $index]);
+        $node = SessionCodec::encode(StoredMessage::unwrap($all[(int) $index]));
 
         foreach ($parts as $key) {
             $node = is_array($node) && array_key_exists($key, $node) ? $node[$key] : null;
@@ -1986,7 +1980,7 @@ final class RpcMode
         $out = [];
 
         foreach ($messages as $i => $message) {
-            $one = SessionCodec::encode($message);
+            $one = SessionCodec::encode(StoredMessage::unwrap($message));
 
             if ($one !== null) {
                 $at = $from + $i;

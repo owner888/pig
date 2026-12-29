@@ -123,7 +123,10 @@ final class MessageJson
                 )) : null,
                 $timestamp ?? 0,
             ),
-            'user' => new UserMessage(self::decodeContent($entry['content'] ?? []), $timestamp),
+            'user' => new UserMessage(
+                is_string($entry['content'] ?? null) ? $entry['content'] : self::decodeContent($entry['content'] ?? []),
+                $timestamp,
+            ),
             'assistant' => new AssistantMessage(
                 self::decodeContent($entry['content'] ?? []),
                 Api::tryFrom((string) ($entry['api'] ?? '')) ?? Api::AnthropicMessages,

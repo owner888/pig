@@ -43,6 +43,24 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.116] - 2026-12-29
+
+### Added
+
+- Read-only SQLite health reports from `scripts/sqlite-snapshot.php health`. Inspect space, WAL and backup age without a migration, or add `--deep` for integrity and checksum checks.
+- Optional Zstandard compression for SQLite backups and rotation. Use a `.db.zst` backup name or `rotate --zstd`, then `unpack` to verify and recover to a new file. Space checks run before copying, and both formats share the retention window. A damaged session outline stops publication and pruning.
+
+### Changed
+
+- `session_search` now gives earlier conversations and both speakers room in its eight excerpts. Repeated status updates no longer crowd out a decision from another session.
+- Clarified where to save project-only preferences and how to replace or forget outdated details in Markdown topics and their index. This does not erase saved conversations.
+- Reduced memory on reopening compacted JSONL and SQLite conversations. Old replies and screenshots load on demand, including when Web pages through history. Workspace links remain visible even when the model split them across text blocks. Original messages and the active branch are unchanged.
+- SQLite now builds a private, rebuildable outline through each compaction so resuming a long conversation need not parse the entire archive. The first open after upgrading can take longer.
+
+### Fixed
+
+- Read bare-string user messages in imported sessions as text, just like a single text block. Previously the history picker could show the prompt but opening it failed.
+
 ## [2.0.115] - 2026-12-29
 
 ### Added

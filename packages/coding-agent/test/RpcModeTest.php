@@ -934,6 +934,66 @@ final class RpcModeTest extends TestCase
         $this->assertSame($row['at'], $positions['user'], json_encode($positions));
     }
 
+    public function testResumedHistoryPagesAndWorkspaceDoNotPinArchivedMessages(): void
+    {
+        $file = SessionManager::create($this->cwd);
+        $file->append(new UserMessage('before compaction'));
+        $id = $file->leaf();
+        $file->append(self::message('old answer'));
+        $file->append(new \Pig\CodingAgent\Session\CompactionEntry('summary'));
+        $file->append(new UserMessage('latest'));
+        $file->append(self::message('latest answer'));
+        $this->start(resume: $file->path);
+        $page = ['type' => 'get_messages', 'history' => true, 'limit' => 1, 'images' => 'refs'];
+        self::assertSame(3, $this->data($page)['start']);
+        self::assertSame(0, $this->data($page + ['before' => 2])['start']);
+        $index = $this->data(['type' => 'get_conversation_index']);
+        self::assertSame(['before compaction', 'latest'], array_column($index['rows'], 'text'));
+        $saved = $this->session->store();
+        $ref = \WeakReference::create($saved->entry($id)['message']);
+        self::assertNull($ref->get(), 'paging must not keep the entire decoded history alive');
+        $saved->appendContextEdit($id, 'updated');
+        $saved->appendContextEdit($id, 'latest edit');
+        self::assertSame(['latest edit', 'latest'], array_column($this->data(['type' => 'get_conversation_index'])['rows'], 'text'));
+        self::assertSame('latest edit', $this->data($page + ['before' => 2])['messages'][0]['content'][0]['text']);
+    }
+
+    public function testWorkspaceFindsLinksSplitBetweenArchivedTextBlocks(): void
+    {
+        $file = SessionManager::create($this->cwd);
+        $file->append(new UserMessage('before'));
+        $file->append(new AssistantMessage([
+            new \Pig\Ai\TextContent('[result]'),
+            new \Pig\Ai\TextContent('(file.txt)'),
+        ], Api::AnthropicMessages, 'anthropic', 'claude-test', new Usage(), StopReason::Stop));
+        $file->append(new \Pig\CodingAgent\Session\CompactionEntry('summary'));
+        $this->start(resume: $file->path);
+        $rows = $this->data(['type' => 'get_conversation_index'])['rows'];
+        self::assertSame(['before', '[result](file.txt)'], array_column($rows, 'text'));
+    }
+
+    public function testArchivedToolImagesAndEditedLinksKeepTheirWorkspaceLocations(): void
+    {
+        $file = SessionManager::create($this->cwd);
+        $file->append(new UserMessage('before'));
+        $file->append(self::message('plain reply'));
+        $answer = $file->leaf();
+        $file->append(new \Pig\Ai\ToolResultMessage('call', 'read', [
+            new \Pig\Ai\ImageContent('YWJj', 'image/png'),
+        ]));
+        $file->append(new \Pig\CodingAgent\Session\CompactionEntry('summary'));
+        $file->appendContextEdit($answer, '[result](file.txt)');
+        $this->start(resume: $file->path);
+        $rows = $this->data(['type' => 'get_conversation_index'])['rows'];
+        self::assertSame(['before', '[result](file.txt)', ''], array_column($rows, 'text'));
+        $ref = $rows[2]['refs'][0];
+        $page = $this->data(['type' => 'get_messages', 'history' => true, 'before' => 3, 'limit' => 1, 'images' => 'refs']);
+        self::assertSame(1, $page['start']);
+        self::assertSame('assistant', $page['messages'][0]['role']);
+        self::assertSame($ref, $page['messages'][1]['content'][0]['ref']);
+        self::assertSame('YWJj', $this->data(['type' => 'get_image', 'ref' => $ref])['data']);
+    }
+
     public function testConversationIndexSurvivesCompactionButNotBranchChanges(): void
     {
         $file = SessionManager::create($this->cwd);
@@ -1836,6 +1896,25 @@ final class RpcModeTest extends TestCase
         $lost = $this->response(['type' => 'get_entries', 'since' => 'nope0000']);
         $this->assertFalse($lost['success']);
         $this->assertSame('Entry not found: nope0000', $lost['error']);
+    }
+
+    public function testReopenedTreeKeepsTheUneditedPreviewAndTheFullCursorTail(): void
+    {
+        $saved = SessionManager::create($this->cwd);
+        $prompt = str_repeat('字', 179) . ' original';
+        $saved->append(new UserMessage($prompt));
+        $user = $saved->leaf();
+        $saved->append(self::message('answer'));
+        $answer = $saved->leaf();
+        $saved->append(new \Pig\CodingAgent\Session\CompactionEntry('summary'));
+        $saved->appendContextEdit($user, 'other wording');
+        $this->start(resume: $saved->path);
+        $outline = $this->data(['type' => 'get_tree', 'outline' => true]);
+        self::assertSame([mb_substr($prompt, 0, 180), 'answer', 'summary'], array_column($outline['rows'], 'text'));
+        self::assertSame($answer, $outline['rows'][2]['parentId']);
+        $tail = $this->data(['type' => 'get_entries', 'since' => $user]);
+        self::assertSame(['message', 'compaction', 'context_edit'], array_column($tail['entries'], 'type'));
+        self::assertSame('answer', $tail['entries'][0]['message']['content'][0]['text']);
     }
 
     public function testWebTreeOutlineKeepsOtherBranchesAndSkipsPayloads(): void

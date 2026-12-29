@@ -25,11 +25,16 @@ final class SqliteRetention
     }
 
     /** Only complete snapshots of this exact source are eligible. Never follow links. */
-    public function prune(string $published): int
+    private function inventory(): array
     {
         $copies = [];
+        $partials = 0;
         foreach (new FilesystemIterator($this->directory) as $entry) {
-            if (!preg_match('/^' . $this->prefix . '(\d{8}T\d{6}Z)-([a-f0-9]{64})\.db$/D', $entry->getFilename(), $matches)) {
+            if (preg_match('/^' . $this->prefix . '\d{8}T\d{6}Z\.[a-f0-9]{16}\.partial(?:\.zst|-wal|-shm|-journal)?$/D', $entry->getFilename())) {
+                ++$partials;
+                continue;
+            }
+            if (!preg_match('/^' . $this->prefix . '(\d{8}T\d{6}Z)-([a-f0-9]{64})\.db(?:\.zst)?$/D', $entry->getFilename(), $matches)) {
                 continue;
             }
             $date = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $matches[1], new DateTimeZone('UTC'));
@@ -39,6 +44,51 @@ final class SqliteRetention
             $copies[$entry->getPathname()] = [$date, $matches[2]];
         }
         krsort($copies, SORT_STRING);
+        return [$copies, $partials];
+    }
+
+    /** The date in a published filename is not proof of a successful recovery. */
+    public function report(bool $deep): array
+    {
+        [$copies, $partials] = $this->inventory();
+        $newest = array_key_first($copies);
+        $bytes = 0;
+        foreach ($copies as $path => [, $digest]) {
+            $size = filesize($path);
+            if ($size === false) {
+                throw new RuntimeException('Could not measure a managed backup.');
+            }
+            $bytes += $size;
+            if ($deep) {
+                self::verify($path, $digest);
+            }
+        }
+        $date = $newest === null ? null : $copies[$newest][0];
+        return [
+            'copies' => count($copies),
+            'bytes' => $bytes,
+            'latest_utc' => $date?->format('Y-m-d\TH:i:s\Z'),
+            'age_seconds' => $date === null ? null : time() - $date->getTimestamp(),
+            'partials' => $partials,
+            'checksums_checked' => $deep ? count($copies) : 0,
+        ];
+    }
+
+    private static function verify(string $path, string $digest): void
+    {
+        foreach (['-wal', '-shm', '-journal'] as $suffix) {
+            if (file_exists($path . $suffix) || is_link($path . $suffix)) {
+                throw new RuntimeException('A backup has a SQLite journal; not pruning.');
+            }
+        }
+        if (hash_file('sha256', $path) !== $digest) {
+            throw new RuntimeException('Backup checksum mismatch; not pruning.');
+        }
+    }
+
+    public function prune(string $published): int
+    {
+        [$copies] = $this->inventory();
         if (array_key_first($copies) !== $published) {
             throw new RuntimeException('The new backup is not the newest one. Check the clock; not pruning.');
         }
@@ -59,16 +109,9 @@ final class SqliteRetention
                 $expired[] = $path;
             }
         }
-        // Validate the new file and every deletion candidate before removing even one.
-        foreach ([$published, ...$expired] as $path) {
-            foreach (['-wal', '-shm', '-journal'] as $suffix) {
-                if (file_exists($path . $suffix) || is_link($path . $suffix)) {
-                    throw new RuntimeException('A backup has a SQLite journal; not pruning.');
-                }
-            }
-            if (hash_file('sha256', $path) !== $copies[$path][1]) {
-                throw new RuntimeException('Backup checksum mismatch; not pruning.');
-            }
+        // Before discarding any copy, check the recovery points we intend to rely on too.
+        foreach ($expired === [] ? [$published] : array_keys($copies) as $path) {
+            self::verify($path, $copies[$path][1]);
         }
         // Persist the new directory entry before releasing any previous recovery point.
         if (!fsync($this->lock)) {

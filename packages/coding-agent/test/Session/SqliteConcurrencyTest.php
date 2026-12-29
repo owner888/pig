@@ -45,6 +45,7 @@ final class SqliteConcurrencyTest extends ToolTestCase
                 $write('committed turn');
                 $db->exclusively('writer', static function () use ($write, $store, $path): void {
                     $write('unfinished turn');
+                    $store->append($path, '{"type":"compaction","id":"cut","summary":"not committed"}');
                     $store->writeSidecar($path, 'running.json', str_repeat('x', 1024 * 1024));
                     fwrite(STDOUT, "ready\n");
                     fgets(STDIN);
@@ -89,6 +90,7 @@ final class SqliteConcurrencyTest extends ToolTestCase
         self::assertSame([self::LOCATION => true], $store->literalMatches('committed turn', null));
         self::assertSame([], $store->literalMatches('unfinished turn', null));
         self::assertNull($store->readSidecar(self::LOCATION, 'running.json'));
+        self::assertSame(0, $store->database()->query('SELECT COUNT(*) FROM pig_session_outline')->fetchColumn());
         self::assertCount(2, iterator_to_array($store->lines(self::LOCATION)));
         $store->append(self::LOCATION, '{"type":"session_info","name":"recovered"}');
         self::assertSame('recovered', $store->description(self::LOCATION, null)->name);

@@ -9,26 +9,51 @@ use Pig\CodingAgent\Session\JsonlSessionStore;
 use Pig\CodingAgent\Session\SessionEntries;
 use Pig\CodingAgent\Session\SessionManager;
 use Pig\CodingAgent\Session\SessionSummary;
+use Pig\CodingAgent\Session\SqliteSessionOutline;
 use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Session\ToolProgress;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 require __DIR__ . '/SqliteHome.php';
 require __DIR__ . '/SqliteRetention.php';
+require __DIR__ . '/SqliteArchive.php';
 
-// Only backup and rotate may read a live store. Never load settings or change the source.
+// Only health, backup and rotate may read a live store. Never load settings or change the source.
 ini_set('zend.exception_ignore_args', '1');
 umask(0o077);
 $whole = $argc === 5 && in_array($argv[1], ['build-home', 'verify-home', 'restore-home'], true);
-if (!$whole && ($argc !== 4 || !in_array($argv[1], ['build', 'verify', 'backup', 'rotate'], true))) {
+$compressedRotation = $argc === 5 && $argv[1] === 'rotate' && $argv[4] === '--zstd';
+$deep = ($argv[1] ?? null) === 'health' && end($argv) === '--deep';
+$health = ($argv[1] ?? null) === 'health' && in_array($argc - (int) $deep, [3, 4], true);
+if (!$whole && !$compressedRotation && !$health && ($argc !== 4 || !in_array($argv[1], ['build', 'verify', 'backup', 'rotate', 'unpack'], true))) {
     fwrite(STDERR, "Usage: php scripts/sqlite-snapshot.php build|verify <frozen-sessions-dir> <snapshot.db>\n"
-        . "    or php scripts/sqlite-snapshot.php backup <live.db> <new-backup.db>\n"
-        . "    or php scripts/sqlite-snapshot.php rotate <live.db> <private-backup-dir>\n"
+        . "    or php scripts/sqlite-snapshot.php health <live.db> [private-backup-dir] [--deep]\n"
+        . "    or php scripts/sqlite-snapshot.php backup <live.db> <new-backup.db[.zst]>\n"
+        . "    or php scripts/sqlite-snapshot.php rotate <live.db> <private-backup-dir> [--zstd]\n"
+        . "    or php scripts/sqlite-snapshot.php unpack <backup.db.zst> <new.db>\n"
         . "    or php scripts/sqlite-snapshot.php build-home|verify-home|restore-home <staging-home> <snapshot.db> <original-absolute-home>\n");
     exit(2);
 }
+if ($health) {
+    require __DIR__ . '/SqliteHealth.php';
+    $source = realpath($argv[2]);
+    $vault = $argc - (int) $deep === 4 ? realpath($argv[3]) : null;
+    if (!$source || !is_file($source) || is_link($argv[2]) || $vault === false
+        || ($vault !== null && is_link(rtrim($argv[3], '/')))) {
+        throw new RuntimeException('Expected an existing database and optional private backup directory.');
+    }
+    $report = SqliteHealth::report(reader($source), $source, $vault, $deep);
+    echo json_encode($report, JSON_THROW_ON_ERROR) . "\n";
+    exit($report['issues'] === [] ? 0 : 1);
+}
 $rotate = $argv[1] === 'rotate';
 $backup = $rotate || $argv[1] === 'backup';
+$unpack = $argv[1] === 'unpack';
+$compress = $compressedRotation || ($argv[1] === 'backup' && str_ends_with($argv[3], '.db.zst'));
+if (($unpack && (!str_ends_with($argv[2], '.db.zst') || !str_ends_with($argv[3], '.db')))
+    || (!$rotate && !$compress && str_ends_with($argv[3], '.zst'))) {
+    throw new RuntimeException('Use .db.zst for compressed backups and .db for recovered databases.');
+}
 $restore = $argv[1] === 'restore-home';
 if ($restore && (file_exists($argv[2]) || is_link($argv[2]))) {
     throw new RuntimeException('Restore requires a new directory.');
@@ -36,14 +61,14 @@ if ($restore && (file_exists($argv[2]) || is_link($argv[2]))) {
 $source = $restore ? realpath(dirname($argv[2])) : realpath($argv[2]);
 $parent = realpath($rotate ? $argv[3] : dirname($argv[3]));
 if ($source === false || $parent === false || !is_dir($parent) || ($rotate && is_link(rtrim($argv[3], '/')))
-    || ($backup ? !is_file($source) || is_link($argv[2]) : !is_dir($source))
-    || (!$restore && !$backup && str_starts_with($parent . '/', $source . '/'))) {
+    || (($backup || $unpack) ? !is_file($source) || is_link($argv[2]) : !is_dir($source))
+    || (!$restore && !$backup && !$unpack && str_starts_with($parent . '/', $source . '/'))) {
     throw new RuntimeException('Check the source and choose an existing output directory outside it.');
 }
 $retention = $rotate ? new SqliteRetention($source, $parent) : null;
 $target = $retention?->base ?? $parent . '/' . basename($argv[3]);
 $home = $whole ? new SqliteHome($restore ? $source . '/' . basename($argv[2]) : $source, $argv[4]) : null;
-$build = $backup || in_array($argv[1], ['build', 'build-home'], true);
+$build = $backup || $unpack || in_array($argv[1], ['build', 'build-home'], true);
 if ($build) {
     requireNewTarget($target);
 }
@@ -54,7 +79,7 @@ $start = hrtime(true);
 $path = $build ? $target . '.' . bin2hex(random_bytes(8)) . '.partial' : $target;
 if ($build) {
     register_shutdown_function(static function () use ($path): void {
-        foreach (['', '-wal', '-shm', '-journal'] as $suffix) {
+        foreach (['', '-wal', '-shm', '-journal', '.zst'] as $suffix) {
             if (is_file($path . $suffix)) {
                 unlink($path . $suffix);
             }
@@ -65,13 +90,23 @@ if ($build) {
         // before running the expensive integrity checks so writers can recycle WAL pages.
         $live = openReadOnly($source);
         $live->exec('PRAGMA busy_timeout = 5000');
+        // The main file alone can be smaller than the committed view in WAL mode.
+        $bytes = (int) $live->query('PRAGMA page_count')->fetchColumn() * (int) $live->query('PRAGMA page_size')->fetchColumn();
+        SqliteArchive::preflight($bytes, $source, $parent, $compress);
         $live->prepare('VACUUM INTO ?')->execute([$path]);
         unset($live);
+    } elseif ($unpack) {
+        SqliteArchive::unpack($source, $path);
+    }
+    if ($backup || $unpack) {
         $db = Databases::open('sqlite:' . $path);
         $sessions = checkBackup($db);
         finishDatabase($db);
         unset($db);
-        $published = publish($path, $target, $rotate);
+        if ($compress) {
+            SqliteArchive::compress($path, $path . '.zst');
+        }
+        $published = publish($compress ? $path . '.zst' : $path, $target, $rotate, $compress);
         if ($retention !== null) {
             printf("Snapshot: %s\n", basename($published));
             printf("Expired backups removed: %d\n", $retention->prune($published));
@@ -81,8 +116,7 @@ if ($build) {
     }
     $store = SqlSessionStore::open('sqlite:' . $path);
 } else {
-    $db = new SqliteDatabase(static fn () => openReadOnly($path), 'pig_');
-    $db->query('PRAGMA query_only = ON');
+    $db = reader($path);
     // Pin every validation and export read to the same committed state.
     $db->query('BEGIN');
     $store = new SqlSessionStore($db, migrate: false);
@@ -223,6 +257,11 @@ if ($build) {
 }
 printf("Verified %d sessions, %d lines, %d sidecars, %d bytes; %.2fs, peak %.1f MiB\n", count($ids), $lines, $sidecars, $bytes, (hrtime(true) - $start) / 1e9, memory_get_peak_usage(true) / 1048576);
 
+function reader(string $path): SqliteDatabase
+{
+    return new SqliteDatabase(static fn () => openReadOnly($path), 'pig_', readOnly: true);
+}
+
 function openReadOnly(string $path): PDO
 {
     $flags = PHP_VERSION_ID >= 80400 ? [Pdo\Sqlite::ATTR_OPEN_FLAGS => Pdo\Sqlite::OPEN_READONLY]
@@ -284,6 +323,9 @@ function checkBackup(Database $db): int
             throw new RuntimeException("Orphaned rows in {$table}.");
         }
     }
+    if ($db->tableExists('session_outline')) {
+        (new SqliteSessionOutline($db))->verify();
+    }
     return $count;
 }
 
@@ -317,7 +359,7 @@ function requireNewTarget(string $target): void
     }
 }
 
-function publish(string $path, string $target, bool $rotate = false): string
+function publish(string $path, string $target, bool $rotate = false, bool $compress = false): string
 {
     $file = fopen($path, 'r+b');
     if (!fsync($file) || !fclose($file)) {
@@ -325,7 +367,7 @@ function publish(string $path, string $target, bool $rotate = false): string
     }
     $digest = hash_file('sha256', $path);
     if ($rotate) {
-        $target .= "-{$digest}.db";
+        $target .= "-{$digest}.db" . ($compress ? '.zst' : '');
     }
     requireNewTarget($target);
     // Never clobber a target that appeared during the build.

@@ -64,6 +64,8 @@ final class SqlSessionStore implements SessionStore
 
     private readonly ?SqliteSessionIndex $index;
 
+    private readonly ?SqliteSessionOutline $outline;
+
     /** The account new sessions are written for; null for none. */
     private ?string $writer = null;
 
@@ -82,6 +84,8 @@ final class SqlSessionStore implements SessionStore
         $this->lines = $db->table('session_lines');
         $this->sidecars = $db->table('session_sidecars');
         $this->index = $db->dialect() === 'sqlite' ? new SqliteSessionIndex($db) : null;
+        $this->outline = $this->index !== null && ($migrate || $db->tableExists('session_outline'))
+            ? new SqliteSessionOutline($db) : null;
         if ($migrate) {
             $this->migrate();
         }
@@ -243,6 +247,7 @@ final class SqlSessionStore implements SessionStore
             }
         }
         $this->index?->migrate();
+        $this->outline?->migrate();
     }
 
     public function indexed(): bool
@@ -257,7 +262,10 @@ final class SqlSessionStore implements SessionStore
         }
         // Leave the active reader unchanged if the rebuild rolls back.
         $index = clone $this->index;
-        $this->db->exclusively('migrate', static fn () => $index->migrate(rebuild: true));
+        $this->db->exclusively('migrate', function () use ($index): void {
+            $index->migrate(rebuild: true);
+            $this->outline?->migrate(rebuild: true);
+        });
     }
 
     public function description(string $location, ?\Closure $checkpoint): ?SessionInfo
@@ -372,9 +380,16 @@ final class SqlSessionStore implements SessionStore
         $this->index?->append($location, $seq, $new);
         $bytes = $existing['bytes'] ?? 0;
 
+        $cut = null;
         foreach ($new as $line) {
             $this->query("INSERT INTO {$this->lines} (location, seq, line) VALUES (?, ?, ?)", [$location, $seq++, $line]);
             $bytes += strlen($line) + 1;
+            if ($this->outline !== null && SqliteSessionOutline::isCut($line)) {
+                $cut = $seq - 1;
+            }
+        }
+        if ($cut !== null) {
+            $this->outline->seal($location, $cut);
         }
 
         if ($existing === null) {
@@ -449,18 +464,70 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function lines(string $location): ?iterable
     {
+        return $this->openLines($location, false)[0];
+    }
+
+    /**
+     * Keep the original viewer's scope on every deferred read. Only local SQLite
+     * uses random access; avoid a round trip per retained message over MySQL.
+     * @return array{?iterable<int,string|array>, ?\Closure(int): ?string}
+     * @internal
+     */
+    public function openLines(string $location, bool $indexed = true): array
+    {
         if (!$this->exists($location)) {
-            return null;
+            return [null, null];
         }
 
         [$scope, $owner] = $this->visibleRow($this->lines);
-        $statement = $this->query("SELECT line FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL{$scope} ORDER BY seq", [$location, ...$owner]);
+        $from = "FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL{$scope}";
+        if (!$indexed || $this->index === null) {
+            $rows = $this->query("SELECT line {$from} ORDER BY seq", [$location, ...$owner]);
+            return [(static function () use ($rows): \Generator {
+                while (($line = $rows->fetchColumn()) !== false) {
+                    yield (string) $line;
+                }
+            })(), null];
+        }
 
-        return (static function () use ($statement): \Generator {
-            while (($line = $statement->fetchColumn()) !== false) {
-                yield (string) $line;
+        $read = function (int $seq) use ($from, $location, $owner): ?string {
+            static $statement = null;
+            $args = [$location, ...$owner, $seq];
+            if ($statement === null) {
+                $statement = $this->query("SELECT line {$from} AND seq = ?", $args);
+            } else {
+                $statement->execute($args);
+            }
+            $line = $statement->fetchColumn();
+            // An idle history handle must not pin the WAL between page requests.
+            $statement->closeCursor();
+            return $line === false ? null : $line;
+        };
+
+        $lines = (function () use ($from, $location, $owner, $read): \Generator {
+            // Keep the header cursor positioned until the tail SELECT has begun.
+            // Otherwise a replacement between the two queries could splice two trees.
+            $header = $this->query("SELECT line {$from} AND seq = 0", [$location, ...$owner]);
+            $next = 0;
+            if (($line = $header->fetchColumn()) !== false) {
+                yield 0 => $line;
+                $next = 1;
+                if ($this->outline !== null) {
+                    $visibility = $this->visibleRow($this->outline->table);
+                    foreach ($this->outline->prefix($location, $visibility) as $seq => $meta) {
+                        yield $seq => $meta ?? $read($seq);
+                        $next = $seq + 1;
+                    }
+                }
+            }
+            $rows = $this->query("SELECT seq, line {$from} AND seq >= ? ORDER BY seq", [$location, ...$owner, $next]);
+            $header->closeCursor();
+            while ($row = $rows->fetch(PDO::FETCH_NUM)) {
+                yield (int) $row[0] => $row[1];
             }
         })();
+
+        return [$lines, $read];
     }
 
     #[\Override]
@@ -565,21 +632,7 @@ final class SqlSessionStore implements SessionStore
     public function excerpts(string $cwd, string $current, string $term): array
     {
         $index = $this->index ?? throw new AgentError('Session excerpts require SQLite.');
-        $results = [];
-        foreach ($index->matches($term, $this->memoryScope(), $cwd, $current) as $row) {
-            $body = $row['body'];
-            $at = mb_stripos($body, $term, 0, 'UTF-8');
-            if ($at !== false) {
-                $results[] = [
-                    'session' => $row['id'],
-                    'seq' => (int) $row['seq'],
-                    'role' => $row['role'],
-                    'excerpt' => mb_substr($body, max(0, $at - 160), 400, 'UTF-8'),
-                ];
-            }
-        }
-
-        return $results;
+        return $index->excerpts($term, $this->memoryScope(), $cwd, $current);
     }
 
     /** @return list<string> */

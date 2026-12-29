@@ -1165,3 +1165,49 @@ The previous SQL writer split an ID at the last underscore. A new index alone pr
 that mistake, so `findGlobal()` missed the full ID and the backup check rejected the
 header. On first SQLite backfill, correct only the known suffix pattern when both the
 filename and header agree. Restore the original timestamp after the update trigger fires.
+
+## A streamed resume kept every decoded screenshot alive
+
+`fgets()` or a PDO cursor bounded the raw input, not the objects in the session tree.
+Compaction changes the model projection; it does not remove old entries. On a persisted
+local v3 conversation with a compaction, keep the tree, control records and usage in
+memory, and load ordinary message objects after resolving the path. Only cache a weak
+reference: a caller holding the object must be able to find the same source again, but
+a visited page must not pin its bodies. Count all usage, not just the current branch.
+A missing timestamp defaults to the time of construction, so decode that record once.
+User content may be a bare string even if pig itself writes blocks.
+
+The backward compaction probe is a performance hint, not a cut: an abandoned branch
+may contain the last compaction. Without one, deferring every body made a 10 MiB resume
+decode nearly everything twice. Keep the eager path there, on legacy upgrades, on
+third-party stores and on networked MySQL. For files count physical bytes including
+blank, malformed and CRLF records. For SQLite read the real sequence number through
+the captured viewer and close the statement cursor after each lookup. A changed line
+must not be combined with an old tree. A fingerprint detects stale offsets; it is not
+an authorization check. `SessionManagerTest` and `SqliteSessionIndexTest` cover these
+boundaries. Explicit full-tree and full-branch requests still materialize their results.
+
+## A cheap empty lookup became the most expensive part of an append
+
+The SQLite outline is grouped by sequence, not by active path. Never use the
+last indexed cut as the model's cut. Keep the scoped header statement positioned
+until the tail SELECT starts: WAL permits a writer to replace every line between
+these queries. A later deferred read must recheck the viewer and the fingerprint.
+The temporary objects from a page must not hold a live SQLite cursor.
+
+A `WITHOUT ROWID` outline put large payloads on the very B-tree the invalidation
+trigger probes on every insert. The query plan still said primary key search.
+On a populated copy, appending 2,000 synthetic tool lines took 373 ms vs 33 ms
+without the trigger. With a separate primary-key index on a rowid table the
+trigger stayed and the same batch took 55 ms. Test appending *after* a large
+compaction; measuring only a new session missed this. Never change the packed
+record layout or the derived preview semantics without invalidating older blocks.
+
+## Rotation could trust a copy that deep health rejected
+
+SQLite page checks and FTS consistency can both succeed with a damaged outline.
+The independent health-only check caught this, but backup could still publish that
+snapshot and expire a good one. Keep the outline audit in `checkBackup()` so deep
+health, backup, rotation and unpack agree. A missing table on an older store is
+not corruption. `SqliteSnapshotTest` corrupts a block and checks that no snapshot
+is published and the source is not repaired.

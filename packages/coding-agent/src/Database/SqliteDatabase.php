@@ -17,6 +17,12 @@ final class SqliteDatabase extends PdoDatabase
     /** How SQLite writes the present, as the timestamp columns hold it. */
     private const string NOW = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
 
+    /** Read-only maintenance connections must not request a change of journal mode. */
+    public function __construct(\Closure $connect, string $prefix = '', private readonly bool $readOnly = false)
+    {
+        parent::__construct($connect, $prefix);
+    }
+
     #[\Override]
     public function dialect(): string
     {
@@ -29,6 +35,10 @@ final class SqliteDatabase extends PdoDatabase
         // Several pig processes on one file: wait for a lock rather than fail at once, readers
         // beside a writer (WAL), and a committed write on disk when the call returns.
         $pdo->exec('PRAGMA busy_timeout = 5000');
+        if ($this->readOnly) {
+            $pdo->exec('PRAGMA query_only = ON');
+            return;
+        }
         $pdo->exec('PRAGMA journal_mode = WAL');
         $pdo->exec('PRAGMA synchronous = FULL');
         $pdo->exec('PRAGMA foreign_keys = ON');

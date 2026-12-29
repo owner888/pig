@@ -99,6 +99,14 @@ the seam keeps upstream's names and logic, so it still reads against `session-ma
 SQLite adds a derived text index, quoted Web history searches and a local `session_search`
 tool when memory is enabled. The developer uses a server with large transcripts. These
 replace direct file scans where the transcripts are not files, not pi's session format.
+Unlike pi's `loadEntriesFromFile()`, a local resume after compaction does not retain
+every parsed message object. `StoredMessage` defers bodies by file offset or SQLite
+sequence. The developer's large sessions can otherwise exhaust a PHP process before
+the next request. The public tree, branch, context edits and billing still include
+the same records. SQLite additionally indexes the prefix through compaction in
+`session_outline`. This is derived data; neither JSONL nor the SQL source lines change.
+The latest cut on the **active path**, not the last indexed sequence, still determines
+the projection, as in pi's `buildContextEntries()`.
 
 The file tools' `*Operations` are upstream's interfaces with synchronous methods (a tool runs in a
 fiber, so an implementation that waits suspends it rather than returning a promise). They throw
