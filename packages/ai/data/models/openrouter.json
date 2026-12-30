@@ -12752,13 +12752,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.09,
-            "output": 0.3,
-            "cacheRead": 0.0,
+            "input": 0.1,
+            "output": 0.32,
+            "cacheRead": 0.05,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 235929,
+        "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -21008,27 +21008,6 @@
                     "jpegQuality": 80
                 }
             }
-        }
-    },
-    {
-        "type": "image",
-        "id": "recraft/recraft-v2",
-        "name": "Recraft: Recraft V2",
-        "api": "openrouter-images",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "input": [
-            "text"
-        ],
-        "output": [
-            "image"
-        ],
-        "cost": {
-            "input": 0.0,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0,
-            "imageOutput": 5.269461
         }
     },
     {

@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-30T12:01:53Z';
+    public const string GENERATED_AT = '2026-12-30T13:33:33Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -1135,7 +1135,6 @@ final class BuiltinCatalog
         'openrouter/qwen/qwen-image-2.1-turbo' => ['Qwen: Qwen Image 2.1 Turbo', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 4.407186],
         'openrouter/qwen/qwen-image-3' => ['Qwen: Qwen Image 3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 7.185629],
         'openrouter/qwen/qwen-image-3-pro' => ['Qwen: Qwen Image 3 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
-        'openrouter/recraft/recraft-v2' => ['Recraft: Recraft V2', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 5.269461],
         'openrouter/recraft/recraft-v3' => ['Recraft: Recraft V3', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
         'openrouter/recraft/recraft-v4' => ['Recraft: Recraft V4', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 9.580838],
         'openrouter/recraft/recraft-v4-pro' => ['Recraft: Recraft V4 Pro', ImageApi::OpenRouterImages, 'https://openrouter.ai/api/v1', ['text', 'image'], ['image'], 0.0, 0.0, 0.0, 0.0, 'imageOutput' => 59.88024],
@@ -1591,7 +1590,7 @@ final class BuiltinCatalog
         'Qwen/Qwen3.6-27B' => ['Qwen3.6 27B', 262_144, 65_536, true, true, 0.32, 3.2, 0.0, 0.0],
         'Qwen/Qwen3.6-35B-A3B' => ['Qwen3.6 35B-A3B', 262_144, 65_536, true, true, 0.1, 0.89, 0.035, 0.0],
         'Qwen/Qwen3.8-2.4T-A95B' => ['Qwen3.8 2.4T A95B', 1_000_000, 131_072, true, false, 2.0, 6.0, 0.25, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
-        'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 262_144, 131_072, true, true, 0.04, 1.35, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
+        'Qwen/Qwen3.8-27B' => ['Qwen3.8 27B', 262_144, 131_072, true, true, 0.2, 1.1, 0.15, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'Qwen/Qwen4-35B-A3B' => ['Qwen4 35B-A3B', 1_048_576, 262_144, true, true, 0.03, 0.18, 0.003, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'RadixArk/DaisyRose-27B' => ['DaisyRose-27B', 262_144, 262_144, true, true, 0.2, 2.5, 0.05, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => 'xhigh', 'max' => null]],
         'RekaAI/reka-edge-2603' => ['Reka Edge', 16_384, 14_745, false, true, 0.1, 0.1, 0.0, 0.0],
@@ -1604,15 +1603,15 @@ final class BuiltinCatalog
         'deepseek-ai/DeepSeek-V4-Flash' => ['DeepSeek V4 Flash', 1_048_576, 384_000, true, false, 0.07, 0.14, 0.014, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-V4-Flash-0731' => ['DeepSeek V4 Flash 0731', 1_048_576, 384_000, true, false, 0.06, 0.18, 0.015, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4-Flash-Vision-Exp' => ['DeepSeek V4 Flash Vision Exp', 1_048_576, 262_144, true, true, 0.2156, 0.6468, 0.0069, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 0.89, 1.5069, 0.2, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
+        'deepseek-ai/DeepSeek-V4-Pro' => ['DeepSeek V4 Pro', 1_048_576, 393_216, true, false, 1.3, 2.6, 0.1, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => null]],
         'deepseek-ai/DeepSeek-V4-Pro-0813' => ['DeepSeek V4 Pro 0813', 1_048_576, 384_000, true, false, 0.9, 2.6, 0.0873, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash' => ['DeepSeek V4.1 Flash', 1_048_576, 384_000, true, true, 0.05, 0.24, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash-1017' => ['DeepSeek V4.1 Flash 1017', 1_048_576, 384_000, true, true, 0.045, 0.27, 0.0025, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'deepseek-ai/DeepSeek-V4.1-Flash-1214' => ['DeepSeek V4.1 Flash 1214', 1_048_576, 384_000, true, true, 0.03, 0.15, 0.018, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'google/gemma-3-12b-it' => ['Gemma 3 12B IT', 131_072, 131_072, false, true, 0.05, 0.15, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Gemma 3 27B IT', 131_072, 131_072, false, true, 0.08, 0.16, 0.0, 0.0],
-        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.06375, 0.19125, 0.031875, 0.0],
-        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.079, 0.132, 0.039, 0.0],
+        'google/gemma-4-26B-A4B-it' => ['Gemma 4 26B A4B IT', 262_144, 32_768, true, true, 0.0455, 0.221, 0.02275, 0.0],
+        'google/gemma-4-31B-it' => ['Gemma 4 31B IT', 262_144, 32_768, true, true, 0.061, 0.103, 0.031, 0.0],
         'ibm-granite/granite-4.2-8b' => ['Granite 4.2 8B', 131_072, 117_964, true, false, 0.06, 0.15, 0.015, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'inclusionAI/LingSante-3.1-air-VL' => ['LingSante 3.1 Air VL', 131_072, 32_768, true, true, 0.12, 0.36, 0.024, 0.0],
         'meta-llama/Llama-3.1-70B-Instruct' => ['Llama-3.1-70B-Instruct', 131_072, 4_096, false, false, 0.72, 0.72, 0.0, 0.0],
@@ -1629,7 +1628,7 @@ final class BuiltinCatalog
         'moonshotai/Kimi-K2.6' => ['Kimi-K2.6', 262_144, 262_144, true, true, 0.57, 2.4, 0.114, 0.0],
         'moonshotai/Kimi-K2.7-Code' => ['Kimi K2.7 Code', 262_144, 262_144, true, true, 0.6, 3.0, 0.12, 0.0],
         'moonshotai/Kimi-K3' => ['Kimi K3', 1_048_576, 1_048_576, true, true, 1.5, 7.5, 0.15, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'moonshotai/Kimi-K3.1-Pro' => ['Kimi K3.1 Pro', 1_048_576, 1_048_576, true, true, 1.0, 5.0, 0.1, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'moonshotai/Kimi-K3.1-Pro' => ['Kimi K3.1 Pro', 1_048_576, 1_048_576, true, true, 0.66, 4.01, 0.059, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8' => ['Nemotron 3 Super 120B A12B', 262_144, 262_144, true, false, 0.075, 0.4, 0.0, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => null, 'xhigh' => null, 'max' => null]],
         'nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16' => ['Nemotron 3 Ultra 550B A55B', 262_144, 128_000, true, false, 0.3, 1.2, 0.06, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16' => ['Nemotron 3.5 Lightning 30B A3B', 262_144, 262_144, true, false, 0.025, 0.1, 0.005, 0.0],
@@ -1643,7 +1642,7 @@ final class BuiltinCatalog
         'tencent/Hy4.1-flash' => ['Hy4.1 flash', 1_048_576, 65_536, true, true, 0.055, 0.165, 0.00165, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'thinkingmachines/Inkling' => ['Inkling', 1_048_576, 1_048_576, true, true, 1.2, 5.0, 0.27, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'thinkingmachines/Inkling-2-Mini' => ['Inkling 2 Mini', 1_048_576, 65_536, true, true, 0.06, 0.24, 0.012, 0.0, 'effortLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
-        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.3, 1.0, 0.029, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
+        'thinkingmachines/Inkling-2-Small' => ['Inkling 2 Small', 1_048_576, 262_144, true, true, 0.3, 1.0, 0.03, 0.0, 'effortLevelMap' => ['off' => null, 'minimal' => 'minimal', 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => 'max']],
         'zai-org/GLM-4.6' => ['GLM-4.6', 202_752, 131_072, true, false, 0.5, 2.0, 0.1, 0.0],
         'zai-org/GLM-4.7' => ['GLM-4.7', 202_752, 131_072, true, false, 0.4, 1.75, 0.08, 0.0],
         'zai-org/GLM-4.7-Flash' => ['GLM-4.7-Flash', 131_072, 128_000, true, false, 0.0605, 0.4, 0.0, 0.0],
@@ -2257,7 +2256,7 @@ final class BuiltinCatalog
         'qwen/qwen3-14b' => ['Qwen: Qwen3 14B', Api::OpenAiCompletions, 40_960, 16_384, true, false, 0.12, 0.24, 0.0, 0.0],
         'qwen/qwen3-235b-a22b-2507' => ['Qwen: Qwen3 235B A22B Instruct 2507', Api::OpenAiCompletions, 262_144, 16_384, false, false, 0.09, 0.55, 0.0, 0.0],
         'qwen/qwen3-30b-a3b' => ['Qwen: Qwen3 30B A3B', Api::OpenAiCompletions, 40_960, 16_384, true, false, 0.12, 0.5, 0.0, 0.0],
-        'qwen/qwen3-30b-a3b-instruct-2507' => ['Qwen: Qwen3 30B A3B Instruct 2507', Api::OpenAiCompletions, 262_144, 235_929, false, false, 0.09, 0.3, 0.0, 0.0],
+        'qwen/qwen3-30b-a3b-instruct-2507' => ['Qwen: Qwen3 30B A3B Instruct 2507', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.1, 0.32, 0.05, 0.0],
         'qwen/qwen3-30b-a3b-instruct-2507:tee' => ['Qwen: Qwen3 30B A3B Instruct 2507 (TEE)', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.1, 0.32, 0.05, 0.0],
         'qwen/qwen3-32b' => ['Qwen: Qwen3 32B', Api::OpenAiCompletions, 40_960, 16_384, true, false, 0.08, 0.28, 0.0, 0.0],
         'qwen/qwen3-coder' => ['Qwen: Qwen3 Coder 480B A35B', Api::OpenAiCompletions, 262_144, 65_536, false, false, 0.3, 1.0, 0.1, 0.0],
