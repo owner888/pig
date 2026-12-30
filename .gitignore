@@ -18,6 +18,11 @@
 /.phpstan.cache
 /.rector.cache
 
+# Local exports and editor scratch files
+/pig-session-*.html
+/pig-editor-*.md
+/Claude outputs/
+
 # Local environment
 .env
 .env.local
