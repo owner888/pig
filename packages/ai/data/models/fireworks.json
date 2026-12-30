@@ -3326,6 +3326,54 @@
     },
     {
         "type": "chat",
+        "id": "accounts/fireworks/routers/muse-spark-open-ultrafast",
+        "name": "Muse Spark Open Ultra-fast",
+        "api": "anthropic-messages",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 3.125,
+            "output": 10.625,
+            "cacheRead": 0.375,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 131072,
+        "compat": {
+            "forceAdaptiveThinking": true,
+            "supportsEagerToolInputStreaming": false,
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true,
+            "supportsCacheControlOnTools": false,
+            "allowEmptySignature": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "accounts/fireworks/routers/nemotron-3-ultra-nvfp4-spot",
         "name": "Nemotron 3 Ultra 550B A55B Spot",
         "api": "anthropic-messages",
