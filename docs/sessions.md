@@ -78,6 +78,7 @@ On a server, sessions can live in MySQL or SQLite instead of files. Set `storage
 - A `sqlite:` path that is not absolute is relative to `~/.pig/agent`. The tables are created the first time pig opens the database. `prefix` (default `pig_`) is put in front of their names.
 - A `user` or `password` written `$NAME` or `${NAME}` is read from that environment variable, so the password stays out of the file.
 - PHP needs the matching extension: `pdo_mysql` for MySQL, `pdo_sqlite` for SQLite. `php -m` lists what is installed. The default, `"jsonl"`, needs neither.
+- On MySQL, pig requests native prepared statements and disables multi-statement execution on every connection, including reconnects. No settings or schema changes are needed.
 - If the database cannot be opened, pig stops and says why. It never falls back to files, where a server's conversations would end up somewhere nobody looks.
 - What is stored is still pi's session format, line for line, so `/export x.jsonl` writes the same file pi reads.
 - Memory topics stay in Markdown files. With SQL storage, consolidation counts other recently active sessions for the same working directory and account (only unowned sessions when no account is set). It does not search abandoned JSONL files.

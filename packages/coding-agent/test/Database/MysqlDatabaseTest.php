@@ -7,6 +7,7 @@ namespace Pig\CodingAgent\Test\Database;
 use PDO;
 use Pig\CodingAgent\Database\Database;
 use Pig\CodingAgent\Database\Databases;
+use Pig\CodingAgent\Database\PdoDatabase;
 
 /**
  * The `Database` conformance suite on MySQL — run when `PIG_TEST_MYSQL_DSN` names a database to
@@ -54,6 +55,27 @@ final class MysqlDatabaseTest extends DatabaseConformance
         $this->assertSame('+00:00', $this->db()->query('SELECT @@session.time_zone')->fetchColumn());
     }
 
+    public function testUsesServerSideParameters(): void
+    {
+        $value = "text ?; ' --";
+        $this->assertSame($value, $this->db()->query('SELECT ? AS label LIMIT ?', [$value, 1])->fetchColumn());
+    }
+
+    public function testRejectsMultipleStatements(): void
+    {
+        $this->expectException(\PDOException::class);
+        $this->db()->query('SELECT 1; SELECT 2');
+    }
+
+    public function testDirectExecutionAlsoRejectsMultipleStatements(): void
+    {
+        // A native prepare alone rejects two statements, even if the connection still allows them.
+        $pdo = (new \ReflectionProperty(PdoDatabase::class, 'pdo'))->getValue($this->db());
+        $this->assertInstanceOf(PDO::class, $pdo);
+        $this->expectException(\PDOException::class);
+        $pdo->exec('DO 1; DO 2');
+    }
+
     public function testAKilledConnectionIsMadeAgainForTheNextStatementAndTransaction(): void
     {
         $killer = Databases::open((string) getenv('PIG_TEST_MYSQL_DSN'), getenv('PIG_TEST_MYSQL_USER') ?: null, getenv('PIG_TEST_MYSQL_PASSWORD') ?: null);
@@ -65,6 +87,7 @@ final class MysqlDatabaseTest extends DatabaseConformance
         $kill();
         $this->assertSame(1, (int) $this->db()->query('SELECT 1')->fetchColumn());
         $this->assertSame('+00:00', $this->db()->query('SELECT @@session.time_zone')->fetchColumn(), 'set up again');
+        $this->assertSame('ready', $this->db()->query('SELECT ? LIMIT ?', ['ready', 1])->fetchColumn());
 
         $runs = 0;
         $result = $this->db()->transaction(function () use ($kill, &$runs): int {

@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.119] - 2026-12-30
+
+### Changed
+
+- Request native prepared statements and disable multi-statement execution on MySQL storage connections, including reconnects, so a query cannot run a second statement.
+
 ## [2.0.118] - 2026-12-30
 
 ### Changed

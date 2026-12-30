@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "omniphp/query-builder",
-            "version": "v1.0.0",
+            "version": "v1.0.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/owner888/omniphp-query.git",
-                "reference": "57eaa8323cf00009d2deeeaed084466bbfcc75bf"
+                "reference": "e6a111b1f9012cd564fe30a7fc4c970f42ee7627"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/owner888/omniphp-query/zipball/57eaa8323cf00009d2deeeaed084466bbfcc75bf",
-                "reference": "57eaa8323cf00009d2deeeaed084466bbfcc75bf",
+                "url": "https://api.github.com/repos/owner888/omniphp-query/zipball/e6a111b1f9012cd564fe30a7fc4c970f42ee7627",
+                "reference": "e6a111b1f9012cd564fe30a7fc4c970f42ee7627",
                 "shasum": ""
             },
             "require": {
@@ -37,10 +37,10 @@
             "description": "Standalone PDO query builder for SQLite, MySQL and PostgreSQL",
             "support": {
                 "issues": "https://github.com/owner888/omniphp-query/issues",
-                "source": "https://github.com/owner888/omniphp-query/tree/v1.0.0"
+                "source": "https://github.com/owner888/omniphp-query/tree/v1.0.1"
             },
-            "time": "2026-12-30T10:00:43+00:00",
-            "published-time": "2026-12-30T10:08:19+00:00"
+            "time": "2026-12-30T13:33:48+00:00",
+            "published-time": "2026-12-30T13:34:42+00:00"
         }
     ],
     "packages-dev": [

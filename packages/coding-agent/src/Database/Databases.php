@@ -38,7 +38,13 @@ final class Databases
             }
         }
 
-        $connect = static fn (): PDO => new PDO($dsn, $user, $password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+        $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
+        if ($driver === 'mysql') {
+            // Multi-statement mode can only be disabled at connection time, including on reconnect.
+            $options[PDO::ATTR_EMULATE_PREPARES] = false;
+            $options[PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_MULTI_STATEMENTS : PDO::MYSQL_ATTR_MULTI_STATEMENTS] = false;
+        }
+        $connect = static fn (): PDO => new PDO($dsn, $user, $password, $options);
 
         try {
             return $driver === 'mysql' ? new MysqlDatabase($connect, $prefix) : new SqliteDatabase($connect, $prefix);
