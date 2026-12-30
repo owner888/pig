@@ -36,7 +36,7 @@ function blockHtml(b) {
       return `<div class="panel-text${tone(b.tone)}">${escapeText(b.text)}</div>`;
     case "list": {
       const items = Array.isArray(b.items) ? b.items : [];
-      if (items.length === 0) return b.empty ? `<div class="panel-text tone-muted">${escapeText(b.empty)}</div>` : "";
+      if (items.length === 0) return b.empty ? `<div class="panel-text tone-muted panel-empty">${escapeText(b.empty)}</div>` : "";
       return `<div class="panel-list">${items.map((item) => `
         <div class="panel-item${item.active ? " active" : ""}">
           <span class="panel-item-dot"></span>
@@ -274,10 +274,11 @@ export function createPanels({ openModal, t, locale, act, onChanged = () => {} }
     openModal({
       title: panel.title,
       hideFooter: true,
-      width: "520px",
+      width: "",
       headerExtraHtml: `<button class="mini-btn panel-move"></button><button class="mini-btn panel-refresh" title="${escapeText(t("panel_refresh"))}">${escapeText(t("panel_refresh"))}</button>`,
       bodyHtml: `<div class="panel-body"><div class="panel-text tone-muted">${escapeText(t("loading_session"))}</div></div>`,
       onOpen: (modalEl) => {
+        modalEl.classList.add("panel-modal");
         body = modalEl.querySelector(".panel-body");
         modalEl.querySelector(".panel-refresh")?.addEventListener("click", refresh);
         // To the other place, for this browser: the ⋯ menu or the sidebar.

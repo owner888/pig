@@ -254,7 +254,7 @@ Open `http://localhost:8088` in your browser or mobile phone:
 - **File previews**: Click an attachment or local file link to preview HTML, PDF, text or code, with a fullscreen toggle and a download button. Images open in the fullscreen gallery. See the [Web UI docs](https://pigagent.dev/docs/latest/web#12-attachments-and-downloads).
 - **Web Packages**: Open **Packages** to check for extension updates on demand. Only packages with a confirmed update get an Update button. See the [Web UI docs](https://pigagent.dev/docs/latest/web).
 - **Provider accounts**: `/accounts` opens the common OAuth account manager in the terminal or the Web header's ⋯ menu (Web admins only). Select or remove a named account; add one in the terminal with `/accounts add <provider>`. Stable identities are required, and accounts are never switched automatically.
-- **Extension Web Panels**: An extension adds its own panel via `registerWebPanel()`; the page renders it in its own theme and users can move a panel between the header's ⋯ menu and sidebar.
+- **Extension Web Panels**: An extension adds its own panel via `registerWebPanel()`; the page renders it in its own theme and users can move a panel between the header's ⋯ menu and sidebar. Built-in and extension panels share a wider desktop layout. On phones, actions wrap below each title.
 
 ### 3. Non-Interactive CLI & Pipes
 

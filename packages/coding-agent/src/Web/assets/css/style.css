@@ -1016,7 +1016,7 @@
     .panel-heading { font-size: var(--text-sm); font-weight: 600; color: var(--color-dim); text-transform: uppercase; letter-spacing: 0.5px; margin: 14px 0 8px; padding-left: 2px; }
     .panel-body > .panel-heading:first-child, .panel-card-group:first-child > .panel-heading { margin-top: 0; }
     .panel-text { font-size: var(--text-base); color: var(--color-text-primary); margin: 4px 0; line-height: 1.4; }
-    .panel-text.tone-muted, .panel-item-meta.tone-muted { color: var(--color-dim); }
+    .panel-text.tone-muted, .panel-item-meta.tone-muted { color: var(--color-text-subtle); }
     .panel-text.tone-error, .panel-item-meta.tone-error { color: var(--color-error); }
     .panel-text.tone-warning, .panel-item-meta.tone-warning { color: var(--color-warning); }
     .panel-text.tone-success, .panel-item-meta.tone-success { color: var(--color-success); }
@@ -1031,8 +1031,8 @@
     .panel-item.active .panel-item-dot { background: var(--color-primary); }
     .panel-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .panel-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .panel-item-detail { color: var(--color-dim); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .panel-item-meta { color: var(--color-dim); font-size: var(--text-xs); font-family: var(--font-mono); white-space: nowrap; }
+    .panel-item-detail { color: var(--color-text-subtle); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .panel-item-meta { color: var(--color-text-subtle); font-size: var(--text-xs); font-family: var(--font-mono); white-space: nowrap; }
     .panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
     .panel-card-group { margin-bottom: 16px; }
     .panel-card { background: var(--color-surface); border: 1px solid var(--color-divider); border-radius: var(--radius-xl); padding: 12px 14px; }
@@ -3574,18 +3574,66 @@
       color: var(--color-text-primary);
     }
 
+    /* All Web panels share one frame, including while their blocks are loading. */
+    .panel-modal { width: min(960px, 94vw); }
+    .panel-modal > .modal-header > span { min-width: 0; overflow-wrap: anywhere; }
+    @media (min-width: 769px) {
+      .panel-modal { height: clamp(360px, 72dvh, 760px); }
+      .panel-modal > .modal-header {
+        padding: var(--space-4) var(--space-5);
+        font-size: var(--text-lg);
+      }
+      .panel-modal > .modal-body {
+        padding: var(--space-4) var(--space-5) var(--space-5);
+      }
+      .panel-body .panel-tab {
+        padding: var(--space-3) var(--space-4);
+        font-size: var(--text-md);
+      }
+      .panel-body .panel-actions { margin-block: var(--space-4); }
+      .panel-body .panel-empty:last-child {
+        padding: min(10dvh, 76px) var(--space-4) var(--space-4);
+        text-align: center;
+        font-size: var(--text-md);
+      }
+      .panel-body .mini-btn { min-height: var(--control-md); font-size: var(--text-sm); }
+      .panel-body .panel-item { padding: var(--space-3) var(--space-4); }
+      .panel-body .panel-item-detail { font-size: var(--text-sm); }
+    }
+
+    /* When tabs fill the panel, only the selected pane needs to scroll. */
+    .modal-body:has(> .panel-body > .panel-tabs:only-child),
+    .panel-body:has(> .panel-tabs:only-child),
+    .panel-body > .panel-tabs:only-child {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .panel-body > .panel-tabs:only-child > .panel-tab-pane { overflow: auto; }
+
+    @media (max-width: 768px) {
+      .panel-body .panel-item { flex-wrap: wrap; gap: var(--space-2); }
+      .panel-body .panel-item-main { flex-basis: calc(100% - var(--space-4)); }
+      .panel-body .panel-item-meta { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+    }
+
     /* A panel's tabs (`tabs` block), drawn as the SSH workbench's sub-tabs */
     .panel-tabs-bar {
       display: flex;
+      flex-shrink: 0;
+      overflow-x: auto;
       gap: var(--space-1);
       border-bottom: 1px solid var(--color-divider);
       margin-bottom: var(--space-3);
     }
     .panel-tab {
+      flex: none;
+      white-space: nowrap;
+      outline-offset: -2px;
       background: transparent;
       border: none;
       border-bottom: 2px solid transparent;
-      color: var(--color-dim);
+      color: var(--color-text-subtle);
       font-size: var(--text-base);
       padding: var(--space-2) var(--space-3);
       cursor: pointer;

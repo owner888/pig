@@ -398,6 +398,8 @@ return function (ExtensionApi $pig): void {
 
 ### 6. Register Web UI Sidebar Panels (`registerWebPanel`)
 
+The Web UI sizes panels automatically. Lists, cards and tabs use the same desktop window as the built-in panels. No extension changes are needed for narrow screens.
+
 Extensions can register sidebar panels in `pig web` (such as the Antigravity accounts and quota panel) via `registerWebPanel()`. The extension returns declarative blocks (cards, action lists with buttons, progress meters, tabs, lazy-loaded sections — a lazy section in a tab is fetched when the tab is opened), rendered in the browser using the active theme and locale without running extension code client-side:
 
 ```php
