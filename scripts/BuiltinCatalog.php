@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2026-12-30T10:09:21Z';
+    public const string GENERATED_AT = '2026-12-30T12:01:53Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2071,10 +2071,10 @@ final class BuiltinCatalog
         'google/gemini-nano-banana-3:batch' => ['Google: Nano Banana 3 (batch)', Api::OpenAiCompletions, 131_072, 65_536, true, true, 0.75, 3.75, 0.075, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => 'minimal', 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'google/gemma-3-12b-it' => ['Google: Gemma 3 12B', Api::OpenAiCompletions, 131_072, 16_384, false, true, 0.05, 0.15, 0.0, 0.0],
         'google/gemma-3-27b-it' => ['Google: Gemma 3 27B', Api::OpenAiCompletions, 131_072, 117_964, false, true, 0.08, 0.45, 0.04, 0.0],
-        'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.075, 0.225, 0.0375, 0.0],
+        'google/gemma-4-26b-a4b-it' => ['Google: Gemma 4 26B A4B ', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.0455, 0.221, 0.02275, 0.0],
         'google/gemma-4-26b-a4b-it:free' => ['Google: Gemma 4 26B A4B  (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-26b-a4b-it:tee' => ['Google: Gemma 4 26B A4B  (TEE)', Api::OpenAiCompletions, 262_144, 235_929, true, true, 0.032, 0.117, 0.00864, 0.0],
-        'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.043, 0.072, 0.022, 0.0],
+        'google/gemma-4-31b-it' => ['Google: Gemma 4 31B', Api::OpenAiCompletions, 262_144, 16_384, true, true, 0.061, 0.103, 0.031, 0.0],
         'google/gemma-4-31b-it:free' => ['Google: Gemma 4 31B (free)', Api::OpenAiCompletions, 262_144, 32_768, true, true, 0.0, 0.0, 0.0, 0.0],
         'google/gemma-4-31b-it:tee' => ['Google: Gemma 4 31B (TEE)', Api::OpenAiCompletions, 131_072, 65_536, true, true, 0.095, 0.29, 0.05605, 0.0],
         'ibm-granite/granite-4.2-8b' => ['IBM: Granite 4.2 8B', Api::OpenAiCompletions, 131_072, 117_964, true, false, 0.06, 0.15, 0.015, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => 'low', 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
