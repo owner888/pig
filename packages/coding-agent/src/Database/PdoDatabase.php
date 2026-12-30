@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Database;
 
 use Closure;
+use OmniPHP\Query\QueryBuilder;
 use DateTimeImmutable;
 use DateTimeZone;
 use LogicException;
@@ -35,7 +36,7 @@ abstract class PdoDatabase implements Database
      */
     public function __construct(private readonly Closure $connect, private readonly string $prefix = '')
     {
-        if (preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+        if (preg_match('/^[A-Za-z0-9_]*$/D', $prefix) !== 1) {
             throw new AgentError("A table prefix is letters, digits and underscores, not {$prefix}");
         }
 
@@ -71,8 +72,28 @@ abstract class PdoDatabase implements Database
     #[\Override]
     public function query(string $sql, array $parameters = []): PDOStatement
     {
+        return $this->execute(static function (PDO $pdo) use ($sql, $parameters): PDOStatement {
+            $statement = $pdo->prepare($sql);
+            $statement->execute($parameters);
+
+            return $statement;
+        });
+    }
+
+    #[\Override]
+    public function from(string $table): QueryBuilder
+    {
+        return (new QueryBuilder($this->pdo, $table))->using($this->execute(...));
+    }
+
+    /** @template T
+     * @param Closure(PDO): T $work
+     * @return T
+     */
+    private function execute(Closure $work): mixed
+    {
         try {
-            return $this->run($sql, $parameters);
+            return $work($this->pdo);
         } catch (PDOException $error) {
             // In a transaction the work so far went with the connection: `transaction()` starts over.
             if ($this->inTransaction || !self::isConnectionLost($error)) {
@@ -81,17 +102,8 @@ abstract class PdoDatabase implements Database
 
             $this->pdo = $this->connect();
 
-            return $this->run($sql, $parameters);
+            return $work($this->pdo);
         }
-    }
-
-    /** @param list<mixed> $parameters */
-    private function run(string $sql, array $parameters): PDOStatement
-    {
-        $statement = $this->pdo->prepare($sql);
-        $statement->execute($parameters);
-
-        return $statement;
     }
 
     #[\Override]
@@ -259,7 +271,7 @@ abstract class PdoDatabase implements Database
     /** `$identifier` quoted, after checking it is one. */
     protected function quote(string $identifier): string
     {
-        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $identifier) !== 1) {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/D', $identifier) !== 1) {
             throw new LogicException("Not a name for a table or column: {$identifier}");
         }
 

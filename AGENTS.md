@@ -1,7 +1,7 @@
 # pig — pi ported to PHP
 
 A file-by-file port of [earendil-works/pi](https://github.com/earendil-works/pi): agent core,
-unified LLM API, terminal UI, coding agent CLI. Zero runtime dependencies beyond PHP itself.
+unified LLM API, terminal UI, coding agent CLI. SQL storage uses the standalone `omniphp/query-builder` package.
 
 ## About this file
 

@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md) · **Website & Docs:** [pigagent.dev](https://pigagent.dev)
 
-A complete, high-performance PHP port of [pi](https://github.com/earendil-works/pi). Same architecture, same file layout, written for PHP >= 8.3 with **zero runtime dependencies** — no Guzzle, no ReactPHP, no amphp, no ncurses, no Node.js. Just the PHP standard library.
+A complete, high-performance PHP port of [pi](https://github.com/earendil-works/pi). Same architecture, same file layout, written for PHP >= 8.3. SQL stores use the standalone `omniphp/query-builder` package, not the OmniPHP framework.
 
 > **Status: 100% Production Ready.** `pig` delivers a sub-500ms time-to-first-frame startup, streaming answers, live tool execution, interactive diff inspection, mid-stream interruption via Escape, follow-up message queues, and bidirectional compatibility with upstream `pi` session formats (`.jsonl`), credentials (`auth.json`), custom models (`models.json`), project trusts (`trust.json`), and settings (`settings.json`).
 
@@ -10,7 +10,7 @@ A complete, high-performance PHP port of [pi](https://github.com/earendil-works/
 
 ## Highlights
 
-- **Zero Runtime Dependencies**: Pure PHP utilizing `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, and `ext-pcre`.
+- **Pure PHP**: Uses `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, `ext-pcre` and PDO. SQL stores also need their PDO driver.
 - **Sub-500ms Fast Startup (`pig -c`)**: Optimized O(1) session tree traversal and lightweight mtime header discovery; resumes massive 70MB+ sessions in under 0.5s.
 - **Three Interaction Modes**:
   - **Terminal TUI**: Differential rendering ANSI interface with live spinners, visual diff views, keybindings, and IME-safe caret tracking.
@@ -451,7 +451,7 @@ Everything else — the PHP classes behind these, the Web UI's HTTP routes, the 
 ## Requirements & Development
 
 - **PHP >= 8.3**
-- Required PHP extensions: `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, `ext-pcre`.
+- Required PHP extensions: `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, `ext-pcre`, `ext-pdo`.
 - Runs on macOS, Linux and Android (Termux). Native Windows is not supported — its PHP has no `ext-pcntl`, which the terminal UI needs — so on Windows run pig in WSL.
 - Optional: `ext-posix` (required for daemonizing `pig web start -d`); `ext-gd`, or ImageMagick where PHP has no GD, to fit large pictures inside the provider's limits — the installer installs ImageMagick when GD is missing.
 - External binaries: `stty`. (`fd` and `rg` downloaded automatically into `~/.pig/agent/bin/` if absent).

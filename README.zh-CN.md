@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文** · **官方网站与文档：** [pigagent.dev](https://pigagent.dev)
 
-[pi](https://github.com/earendil-works/pi) 的完整高性能纯 PHP 移植版。相同架构、相同目录结构，专为 PHP >= 8.3 设计，**运行环境零依赖（Zero Runtime Dependencies）**—— 无需 Guzzle、无需 ReactPHP、无需 amphp、无需 ncurses，更不需要 Node.js。完全基于 PHP 标准库精心打造。
+[pi](https://github.com/earendil-works/pi) 的完整高性能纯 PHP 移植版。相同架构、相同目录结构，专为 PHP >= 8.3 设计。SQL 存储使用独立的 `omniphp/query-builder` 包，无需引入整个 OmniPHP 框架。
 
 > **当前状态：100% 生产就绪。** `pig` 拥有 sub-500ms（毫秒级）超快首帧启动速度，支持流式对话、实时工具调用回显、代码修改可视化 Diff、按 Escape 实时中断、生成期间打字追问队列，且完全双向兼容上游 `pi` 的会话文件（`.jsonl`）、登录凭据（`auth.json`）、自定义模型（`models.json`）、项目授权信任（`trust.json`）与全局设置（`settings.json`）。
 
@@ -10,7 +10,7 @@
 
 ## 核心特性
 
-- **运行环境零依赖**：100% 纯 PHP 实现，仅需基础扩展 `ext-json`、`ext-mbstring`、`ext-openssl`、`ext-pcntl` 与 `ext-pcre`。
+- **纯 PHP 实现**：使用 `ext-json`、`ext-mbstring`、`ext-openssl`、`ext-pcntl`、`ext-pcre` 与 PDO。SQL 存储另需对应的 PDO 驱动。
 - **毫秒级秒开（`pig -c` < 500ms）**：基于 O(1) 会话树回溯优化与轻量级 mtime 首行探测，即使加载包含数万行历史对话的 70MB+ 超大历史会话也仅需不到 0.5 秒。
 - **三种交互体验**：
   - **终端 TUI 交互模式**：基于差异化增量渲染的高性能 ANSI 终端界面，支持动态动画、可视化 Diff、快捷键自定义与原生输入法（IME）光标防跳。
@@ -430,7 +430,7 @@ Logger::timeEnd('benchmark');
 ## 环境要求与开发者指南
 
 - **PHP >= 8.3**
-- 必需扩展：`ext-json`、`ext-mbstring`、`ext-openssl`、`ext-pcntl`、`ext-pcre`。
+- 必需扩展：`ext-json`、`ext-mbstring`、`ext-openssl`、`ext-pcntl`、`ext-pcre`、`ext-pdo`。
 - 支持 macOS、Linux 和 Android（Termux）。不支持原生 Windows——Windows 上的 PHP 没有 `ext-pcntl`，而终端界面需要它——在 Windows 上请用 WSL 运行 pig。
 - 可选扩展：`ext-posix`（仅后台守护运行 `pig web start -d` 需要）；`ext-gd`，或在 PHP 没有 GD 时用 ImageMagick，用来把大图压到模型服务商的限制以内——缺 GD 时安装脚本会自动装 ImageMagick。
 - 外部二进制工具：`stty`。（`fd` 与 `rg` 若系统未预装，pig 会在初次使用时自动下载至 `~/.pig/agent/bin/`）。

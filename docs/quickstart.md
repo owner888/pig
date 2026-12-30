@@ -9,7 +9,8 @@ For native Windows setup, read [Windows Setup](/docs/latest/windows). For Androi
 ## 1. System Requirements
 
 - **PHP >= 8.3** (macOS users with Homebrew will be prompted to run `brew install php` automatically if missing; Linux users can install via system package managers such as `apt` or `dnf`)
-- Standard PHP extensions: `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, `ext-pcre` (optional `ext-posix` for background daemons)
+- Standard PHP extensions: `ext-json`, `ext-mbstring`, `ext-openssl`, `ext-pcntl`, `ext-pcre`, `ext-pdo` (optional `ext-posix` for background daemons)
+- Composer installs `omniphp/query-builder` automatically. SQL storage also needs `pdo_sqlite` or `pdo_mysql`; JSONL sessions need neither driver.
 - Operating Systems: macOS, Linux, or Windows (WSL / Git Bash)
 - Optional external tools: `fd` and `ripgrep` for high-throughput code search (automatically detected and fetched on demand unless `PIG_OFFLINE` is set)
 - Composer (automatically bootstrapped and installed via pure PHP by the quick installer script if not already present on your PATH)

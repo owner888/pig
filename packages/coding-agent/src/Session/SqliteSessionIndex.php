@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Session;
 
 use Closure;
+use OmniPHP\Query\QueryBuilder;
 use Pig\Agent\AgentError;
 use Pig\CodingAgent\Database\Database;
 
@@ -36,7 +37,7 @@ final class SqliteSessionIndex
     public function migrate(bool $rebuild = false): void
     {
         $capable = version_compare($this->db->query('SELECT sqlite_version()')->fetchColumn(), '3.34.0', '>=')
-            && $this->db->query("SELECT 1 FROM pragma_module_list WHERE name = 'fts5'")->fetchColumn() !== false;
+            && $this->db->from('pragma_module_list')->where('name', 'fts5')->exists();
         $this->trigrams = $this->db->tableExists('session_fts');
         if ($this->trigrams && !$capable) {
             throw new AgentError('This SQLite session index needs FTS5 with the trigram tokenizer.');
@@ -52,16 +53,17 @@ final class SqliteSessionIndex
             // Explicit INTEGER PRIMARY KEY keeps the FTS rowid stable across VACUUM.
             $this->db->query("CREATE TABLE {$this->text} (id INTEGER PRIMARY KEY, location TEXT NOT NULL,
                 seq INTEGER NOT NULL, role TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(location, seq))");
-            $locations = $this->db->query("SELECT location FROM {$this->sessions} WHERE deleted_at IS NULL");
+            $locations = $this->db->from($this->sessions)->select('location')->whereNull('deleted_at')->statement();
             while (($location = $locations->fetchColumn()) !== false) {
-                $rows = $this->db->query("SELECT line FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL ORDER BY seq", [$location]);
+                $rows = $this->db->from($this->lines)->select('line')->where('location', $location)
+                    ->whereNull('deleted_at')->orderBy('seq')->statement();
                 $this->append($location, 0, $rows);
             }
         }
         if ($capable && !$this->trigrams) {
             $this->db->query("CREATE VIRTUAL TABLE {$this->fts} USING fts5(body, content='{$this->text}', content_rowid='id',
                 tokenize='trigram', detail=none, columnsize=0)");
-            $this->db->query("INSERT INTO {$this->fts}({$this->fts}) VALUES('rebuild')");
+            $this->db->from($this->fts)->insert([$this->fts => 'rebuild']);
             $this->trigrams = true;
         }
     }
@@ -71,8 +73,8 @@ final class SqliteSessionIndex
     {
         $summary = new SessionSummary();
         if ($start !== 0) {
-            $row = $this->db->query("SELECT messages, opening, name FROM {$this->summary} WHERE location = ?", [$location])->fetch();
-            if ($row === false) {
+            $row = $this->db->from($this->summary)->where('location', $location)->first(['messages', 'opening', 'name']);
+            if ($row === null) {
                 throw new AgentError('Session summary is missing. Rebuild the SQLite search index.');
             }
             $summary = new SessionSummary((int) $row['messages'], $row['opening'], $row['name']);
@@ -83,36 +85,38 @@ final class SqliteSessionIndex
             if ($seq !== 0) {
                 $part = $summary->consume(is_string($line) ? $line : $line['line']);
                 if ($part !== null) {
-                    $this->db->query("INSERT INTO {$this->text}(location,seq,role,body) VALUES(?,?,?,?)", [$location, $seq, ...$part]);
+                    $this->db->from($this->text)->insert(['location' => $location, 'seq' => $seq, 'role' => $part[0], 'body' => $part[1]]);
                     $added = true;
                 }
             }
             ++$seq;
         }
-        $this->db->query("INSERT OR REPLACE INTO {$this->summary}(location,messages,opening,name) VALUES(?,?,?,?)",
-            [$location, $summary->messages, $summary->opening, $summary->name]);
+        $this->db->from($this->summary)->upsert([
+            'location' => $location, 'messages' => $summary->messages, 'opening' => $summary->opening, 'name' => $summary->name,
+        ], 'location', ['messages', 'opening', 'name']);
         if ($added && $this->trigrams) {
-            $this->db->query("INSERT INTO {$this->fts}(rowid,body) SELECT id,body FROM {$this->text} WHERE location = ? AND seq >= ?", [$location, $start]);
+            $new = $this->db->from($this->text)->select('id', 'body')->where('location', $location)->where('seq', '>=', $start);
+            $this->db->from($this->fts)->insertUsing(['rowid', 'body'], $new);
         }
     }
 
     public function forget(string $location): void
     {
         if ($this->trigrams) {
-            $this->db->query("INSERT INTO {$this->fts}({$this->fts},rowid,body) SELECT 'delete',id,body FROM {$this->text} WHERE location = ?", [$location]);
+            $old = $this->db->from($this->text)->selectRaw("'delete', id, body")->where('location', $location);
+            $this->db->from($this->fts)->insertUsing([$this->fts, 'rowid', 'body'], $old);
         }
-        $this->db->query("DELETE FROM {$this->text} WHERE location = ?", [$location]);
-        $this->db->query("DELETE FROM {$this->summary} WHERE location = ?", [$location]);
+        $this->db->from($this->text)->where('location', $location)->delete();
+        $this->db->from($this->summary)->where('location', $location)->delete();
     }
 
-    /** @param array{string,list<string>} $scope */
-    public function describe(string $location, array $scope, ?Closure $checkpoint): ?SessionInfo
+    public function describe(string $location, QueryBuilder $scope, ?Closure $checkpoint): ?SessionInfo
     {
-        [$mine, $owner] = $scope;
-        $rows = $this->db->query("SELECT s.updated_at, h.line, m.messages, m.opening, m.name, t.body
-            FROM {$this->sessions} s JOIN {$this->lines} h ON h.location=s.location AND h.seq=0
-            JOIN {$this->summary} m ON m.location=s.location LEFT JOIN {$this->text} t ON t.location=s.location
-            WHERE s.location=? AND s.deleted_at IS NULL AND h.deleted_at IS NULL{$mine} ORDER BY t.seq", [$location, ...$owner]);
+        $rows = $scope->select('s.updated_at', 'h.line', 'm.messages', 'm.opening', 'm.name', 't.body')
+            ->join($this->lines . ' as h', 'h.location', '=', 's.location')
+            ->join($this->summary . ' as m', 'm.location', '=', 's.location')
+            ->leftJoin($this->text . ' as t', 't.location', '=', 's.location')
+            ->where('h.seq', 0)->where('s.location', $location)->whereNull('h.deleted_at')->orderBy('t.seq')->statement();
         $row = $rows->fetch();
         if ($row === false) {
             return null;
@@ -139,40 +143,35 @@ final class SqliteSessionIndex
     /**
      * A literal, not an FTS program or a LIKE pattern. LIKE with ESCAPE cannot use
      * the trigram index. Short terms and literal wildcards scan only visible text.
-     * @param array{string,list<string>} $scope
      * @return iterable<array<string, mixed>> Unique locations, or ranked memory candidates.
      */
-    public function matches(string $term, array $scope, ?string $cwd = null, ?string $exclude = null): iterable
+    public function matches(string $term, QueryBuilder $scope, ?string $cwd = null, ?string $exclude = null): iterable
     {
         if ($term === '' || str_contains($term, "\0")) {
             return;
         }
-        [$mine, $owner] = $scope;
         $useFts = $this->trigrams && mb_strlen($term, 'UTF-8') >= 3 && strlen($term) <= 4096 && strpbrk($term, '%_') === false;
-        $from = $useFts ? "{$this->fts} f JOIN {$this->text} t ON t.id=f.rowid" : "{$this->text} t";
-        $predicate = $useFts ? 'f.body LIKE ?' : 'instr(lower(t.body),lower(?)) > 0';
-        $params = [$useFts ? "%{$term}%" : $term, ...$owner];
-        if ($cwd !== null) {
-            $mine .= ' AND s.cwd = ?';
-            $params[] = $cwd;
-        }
         if ($exclude !== null) {
-            $mine .= ' AND s.id <> ?';
-            $params[] = $exclude;
+            $scope->where('s.id', '<>', $exclude);
         }
-        $matches = "FROM {$from} JOIN {$this->sessions} s ON s.location=t.location
-            WHERE {$predicate} AND s.deleted_at IS NULL{$mine}";
+        $matches = (clone $scope)->join($this->text . ' as t', 's.location', '=', 't.location');
+        if ($useFts) {
+            $matches->join($this->fts . ' as f', 't.id', '=', 'f.rowid')->where('f.body', 'LIKE', "%{$term}%");
+        } else {
+            $matches->whereRaw('instr(lower(t.body),lower(?)) > 0', [$term]);
+        }
         if ($cwd === null) {
-            // A rename replaces, rather than adds to, what the user can search for.
-            yield from $this->db->query("SELECT t.location {$matches}
-                UNION SELECT m.location FROM {$this->summary} m JOIN {$this->sessions} s ON s.location=m.location
-                WHERE instr(lower(m.name),lower(?)) > 0 AND s.deleted_at IS NULL{$mine}", [...$params, $term, ...$owner]);
+            $matches->select('t.location');
+            $names = $scope->select('m.location')->join($this->summary . ' as m', 's.location', '=', 'm.location')
+                ->whereRaw('instr(lower(m.name),lower(?)) > 0', [$term]);
+            yield from $this->db->query(
+                $matches->toSql() . ' UNION ' . $names->toSql(),
+                [...$matches->getBindings(), ...$names->getBindings()],
+            );
             return;
         }
-
-        // Sort keys, not the bodies of every matching message.
-        yield from $this->db->query("SELECT s.id, t.seq, t.role, t.id AS row_id {$matches}
-            ORDER BY s.updated_at DESC, t.location DESC, t.seq DESC", $params);
+        yield from $matches->select('s.id', 't.seq', 't.role', 't.id as row_id')->where('s.cwd', $cwd)
+            ->orderBy('s.updated_at', 'desc')->orderBy('t.location', 'desc')->orderBy('t.seq', 'desc')->cursor();
     }
 
     private const int EXCERPTS = 8;
@@ -180,10 +179,9 @@ final class SqliteSessionIndex
     /**
      * Take the newest distinct hit per conversation and speaker first. Fill the
      * remaining slots in recency order, so a lone thread can still supply all eight.
-     * @param array{string,list<string>} $scope
      * @return list<array{session:string,seq:int,role:string,excerpt:string}>
      */
-    public function excerpts(string $term, array $scope, string $cwd, string $current): array
+    public function excerpts(string $term, QueryBuilder $scope, string $cwd, string $current): array
     {
         $first = $later = $seen = [];
         $read = null;
@@ -195,7 +193,7 @@ final class SqliteSessionIndex
 
             // The scoped cursor pins the same SQLite snapshot for the body lookups.
             if ($read === null) {
-                $read = $this->db->query("SELECT body FROM {$this->text} WHERE id = ?", [$row['row_id']]);
+                $read = $this->db->from($this->text)->select('body')->where('id', $row['row_id'])->statement();
             } else {
                 $read->execute([$row['row_id']]);
             }

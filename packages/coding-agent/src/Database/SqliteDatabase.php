@@ -166,7 +166,7 @@ final class SqliteDatabase extends PdoDatabase
     #[\Override]
     public function tableExists(string $name): bool
     {
-        return $this->query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", [$this->table($name)])->fetchColumn() !== false;
+        return $this->from('sqlite_master')->where(['type' => 'table', 'name' => $this->table($name)])->exists();
     }
 
     #[\Override]
@@ -187,10 +187,8 @@ final class SqliteDatabase extends PdoDatabase
 
         // The indexes and trigger follow the table but keep their names, which a new `$from` would
         // ask for and, with IF NOT EXISTS, quietly go without: they are made again under `$to`'s.
-        $named = $this->query(
-            "SELECT name, sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL AND substr(name, 1, ?) = ?",
-            [$new, strlen($old) + 1, $old . '_'],
-        )->fetchAll();
+        $named = $this->from('sqlite_master')->where('tbl_name', $new)->whereIn('type', ['index', 'trigger'])
+            ->whereNotNull('sql')->whereRaw('substr(name, 1, ?) = ?', [strlen($old) + 1, $old . '_'])->get(['name', 'sql']);
 
         foreach ($named as $object) {
             $name = (string) $object['name'];

@@ -89,7 +89,7 @@ final class SqlAccounts implements Accounts
     #[\Override]
     public function any(): bool
     {
-        return $this->db->query("SELECT 1 FROM {$this->users} WHERE deleted_at IS NULL LIMIT 1")->fetchColumn() !== false;
+        return $this->db->from($this->users)->whereNull('deleted_at')->first('id') !== null;
     }
 
     #[\Override]
@@ -105,10 +105,9 @@ final class SqlAccounts implements Accounts
             }
 
             $id = bin2hex(random_bytes(8));
-            $this->db->query(
-                "INSERT INTO {$this->users} (id, name, password_hash, admin, runtime) VALUES (?, ?, ?, ?, ?)",
-                [$id, $name, $hash, $admin ? 1 : 0, $runtime],
-            );
+            $this->db->from($this->users)->insert([
+                'id' => $id, 'name' => $name, 'password_hash' => $hash, 'admin' => (int) $admin, 'runtime' => $runtime,
+            ]);
 
             return new User($id, $name, $admin, $runtime);
         });
@@ -139,10 +138,10 @@ final class SqlAccounts implements Accounts
                 $this->keepAnAdmin($name);
             }
 
-            $this->db->query(
-                "UPDATE {$this->users} SET admin = ?, runtime = ? WHERE id = ?",
-                [($admin ?? (bool) (int) $row['admin']) ? 1 : 0, $runtime ?? (string) $row['runtime'], $row['id']],
-            );
+            $this->db->from($this->users)->where('id', $row['id'])->update([
+                'admin' => (int) ($admin ?? (bool) (int) $row['admin']),
+                'runtime' => $runtime ?? (string) $row['runtime'],
+            ]);
 
             return true;
         });
@@ -172,10 +171,9 @@ final class SqlAccounts implements Accounts
 
             $options = [$key => $value] + self::options($row);
             $options = array_filter($options, static fn (mixed $v): bool => $v !== null);
-            $this->db->query(
-                "UPDATE {$this->users} SET options = ? WHERE id = ?",
-                [$options === [] ? null : json_encode($options, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $row['id']],
-            );
+            $this->db->from($this->users)->where('id', $row['id'])->update([
+                'options' => $options === [] ? null : json_encode($options, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            ]);
 
             return true;
         });
@@ -184,9 +182,8 @@ final class SqlAccounts implements Accounts
     /** @throws InvalidArgumentException when `$name` is the only admin there is */
     private function keepAnAdmin(string $name): void
     {
-        $admins = (int) $this->db->query(
-            "SELECT COUNT(*) FROM {$this->users} WHERE admin = 1 AND deleted_at IS NULL" . $this->db->forUpdate(),
-        )->fetchColumn();
+        $admins = (int) $this->db->from($this->users)->selectRaw('COUNT(*)')
+            ->where('admin', 1)->whereNull('deleted_at')->lockForUpdate()->statement()->fetchColumn();
 
         if ($admins <= 1) {
             throw new InvalidArgumentException("{$name} is the last admin; make another admin first.");
@@ -196,12 +193,12 @@ final class SqlAccounts implements Accounts
     /** @return array<string, mixed>|null the account named `$name` that is there */
     private function find(string $name, bool $lock = false): ?array
     {
-        $row = $this->db->query(
-            "SELECT id, name, password_hash, admin, runtime, options FROM {$this->users} WHERE name = ? AND deleted_at IS NULL" . ($lock ? $this->db->forUpdate() : ''),
-            [$name],
-        )->fetch();
+        $query = $this->db->from($this->users)->where('name', $name)->whereNull('deleted_at');
+        if ($lock) {
+            $query->lockForUpdate();
+        }
 
-        return is_array($row) ? $row : null;
+        return $query->first(['id', 'name', 'password_hash', 'admin', 'runtime', 'options']);
     }
 
     #[\Override]
@@ -226,10 +223,9 @@ final class SqlAccounts implements Accounts
             return null;
         }
         if ($new !== null) {
-            $changed = $this->write(fn (): int => $this->db->query(
-                "UPDATE {$this->users} SET password_hash = ? WHERE id = ? AND password_hash = ? AND deleted_at IS NULL",
-                [$new, $row['id'], $hash],
-            )->rowCount());
+            $changed = $this->write(fn (): int => $this->db->from($this->users)
+                ->where(['id' => $row['id'], 'password_hash' => $hash])->whereNull('deleted_at')
+                ->update(['password_hash' => $new]));
             if ($changed !== 1) {
                 return null;
             }
@@ -249,7 +245,7 @@ final class SqlAccounts implements Accounts
                 return false;
             }
 
-            $this->db->query("UPDATE {$this->users} SET password_hash = ? WHERE id = ?", [$hash, $row['id']]);
+            $this->db->from($this->users)->where('id', $row['id'])->update(['password_hash' => $hash]);
             $this->endSessionsOf((string) $row['id']);
 
             return true;
@@ -258,7 +254,8 @@ final class SqlAccounts implements Accounts
 
     private function endSessionsOf(string $id): void
     {
-        $this->db->query("UPDATE {$this->sessions} SET deleted_at = ? WHERE user_id = ? AND deleted_at IS NULL", [$this->db->at(), $id]);
+        $this->db->from($this->sessions)->where('user_id', $id)->whereNull('deleted_at')
+            ->update(['deleted_at' => $this->db->at()]);
     }
 
     #[\Override]
@@ -272,19 +269,18 @@ final class SqlAccounts implements Accounts
             if ($current === null || $current['id'] !== $user->id || $current !== $before) {
                 throw new \RuntimeException('Account changed during login.');
             }
-            $this->db->query("DELETE FROM {$this->sessions} WHERE expires_at <= ?", [$now]);
-            $this->db->query("INSERT INTO {$this->sessions} (token_hash, user_id, expires_at) VALUES (?, ?, ?)", [$key, $user->id, $expires]);
+            $this->db->from($this->sessions)->where('expires_at', '<=', $now)->delete();
+            $this->db->from($this->sessions)->insert(['token_hash' => $key, 'user_id' => $user->id, 'expires_at' => $expires]);
         });
     }
 
     #[\Override]
     public function sessionUser(string $key, int $now): ?User
     {
-        $row = $this->db->query(
-            "SELECT u.id, u.name, u.admin, u.runtime, u.options FROM {$this->sessions} s JOIN {$this->users} u ON u.id = s.user_id
-             WHERE s.token_hash = ? AND s.expires_at > ? AND s.deleted_at IS NULL AND u.deleted_at IS NULL",
-            [$key, $now],
-        )->fetch();
+        $row = $this->db->from($this->sessions . ' as s')->join($this->users . ' as u', 'u.id', '=', 's.user_id')
+            ->where('s.token_hash', $key)->where('s.expires_at', '>', $now)
+            ->whereNull('s.deleted_at')->whereNull('u.deleted_at')
+            ->first(['u.id', 'u.name', 'u.admin', 'u.runtime', 'u.options']);
 
         return is_array($row) ? self::user($row) : null;
     }
@@ -293,7 +289,8 @@ final class SqlAccounts implements Accounts
     public function closeSession(string $key): void
     {
         $this->write(function () use ($key): void {
-            $this->db->query("UPDATE {$this->sessions} SET deleted_at = ? WHERE token_hash = ? AND deleted_at IS NULL", [$this->db->at(), $key]);
+            $this->db->from($this->sessions)->where('token_hash', $key)->whereNull('deleted_at')
+                ->update(['deleted_at' => $this->db->at()]);
         });
     }
 
@@ -302,7 +299,7 @@ final class SqlAccounts implements Accounts
     {
         return array_map(
             self::user(...),
-            $this->db->query("SELECT id, name, admin, runtime, options FROM {$this->users} WHERE deleted_at IS NULL ORDER BY name")->fetchAll(),
+            $this->db->from($this->users)->whereNull('deleted_at')->orderBy('name')->get(['id', 'name', 'admin', 'runtime', 'options']),
         );
     }
 
@@ -320,7 +317,7 @@ final class SqlAccounts implements Accounts
                 $this->keepAnAdmin($name);
             }
 
-            $this->db->query("UPDATE {$this->users} SET deleted_at = ? WHERE id = ?", [$this->db->at(), $row['id']]);
+            $this->db->from($this->users)->where('id', $row['id'])->update(['deleted_at' => $this->db->at()]);
             $this->endSessionsOf((string) $row['id']);
 
             return true;

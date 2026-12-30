@@ -43,7 +43,7 @@ final class SqlScheduleStore implements ScheduleStore
     private function takeOver(): void
     {
         if ($this->takeOver === null || !is_file($this->takeOver)
-            || $this->db->query("SELECT 1 FROM {$this->tasks} LIMIT 1")->fetchColumn() !== false) {
+            || $this->db->from($this->tasks)->first('id') !== null) {
             return;
         }
 
@@ -63,7 +63,7 @@ final class SqlScheduleStore implements ScheduleStore
     {
         $tasks = [];
 
-        foreach ($this->db->query("SELECT data FROM {$this->tasks} WHERE deleted_at IS NULL ORDER BY created_at, id")->fetchAll() as $row) {
+        foreach ($this->db->from($this->tasks)->whereNull('deleted_at')->orderBy('created_at')->orderBy('id')->get('data') as $row) {
             $task = json_decode((string) $row['data'], true);
 
             if (is_array($task)) {
@@ -73,7 +73,7 @@ final class SqlScheduleStore implements ScheduleStore
 
         $runs = [];
 
-        foreach ($this->db->query("SELECT task_id, data FROM {$this->runs} WHERE deleted_at IS NULL ORDER BY created_at, id")->fetchAll() as $row) {
+        foreach ($this->db->from($this->runs)->whereNull('deleted_at')->orderBy('created_at')->orderBy('id')->get(['task_id', 'data']) as $row) {
             $run = json_decode((string) $row['data'], true);
 
             if (is_array($run) && is_string($run['id'] ?? null) && is_string($run['status'] ?? null)) {
@@ -132,12 +132,11 @@ final class SqlScheduleStore implements ScheduleStore
     private function put(string $table, string $id, array $columns, array $data): void
     {
         $json = (string) json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-        $row = $this->db->query("SELECT data, deleted_at FROM {$table} WHERE id = ?" . $this->db->forUpdate(), [$id])->fetch();
+        $query = $this->db->from($table)->where('id', $id);
+        $row = (clone $query)->lockForUpdate()->first(['data', 'deleted_at']);
 
-        if (!is_array($row)) {
-            $names = implode(', ', array_keys($columns));
-            $marks = implode(', ', array_fill(0, count($columns), '?'));
-            $this->db->query("INSERT INTO {$table} (id, {$names}, data) VALUES (?, {$marks}, ?)", [$id, ...array_values($columns), $json]);
+        if ($row === null) {
+            $this->db->from($table)->insert(['id' => $id, ...$columns, 'data' => $json]);
 
             return;
         }
@@ -146,19 +145,17 @@ final class SqlScheduleStore implements ScheduleStore
             return;
         }
 
-        $sets = implode(', ', array_map(static fn (string $name): string => "{$name} = ?", array_keys($columns)));
-        $this->db->query("UPDATE {$table} SET {$sets}, data = ?, deleted_at = NULL WHERE id = ?", [...array_values($columns), $json, $id]);
+        $query->update([...$columns, 'data' => $json, 'deleted_at' => null]);
     }
 
     /** @param list<string> $ids */
     private function forgetAllBut(string $table, array $ids): void
     {
-        $live = array_map('strval', $this->db->query("SELECT id FROM {$table} WHERE deleted_at IS NULL")->fetchAll(\PDO::FETCH_COLUMN));
+        $live = array_map('strval', $this->db->from($table)->whereNull('deleted_at')->pluck('id'));
         $gone = array_values(array_diff($live, $ids));
 
         foreach (array_chunk($gone, 200) as $chunk) {
-            $marks = implode(', ', array_fill(0, count($chunk), '?'));
-            $this->db->query("UPDATE {$table} SET deleted_at = ? WHERE id IN ({$marks})", [$this->db->at(), ...$chunk]);
+            $this->db->from($table)->whereIn('id', $chunk)->update(['deleted_at' => $this->db->at()]);
         }
     }
 }

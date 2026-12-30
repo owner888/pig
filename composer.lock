@@ -4,8 +4,45 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0e677fc28315b6c0691318a1fb8e4c3d",
-    "packages": [],
+    "content-hash": "a8b39790a263fc9018f1053078d2c6c8",
+    "packages": [
+        {
+            "name": "omniphp/query-builder",
+            "version": "v1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/owner888/omniphp-query.git",
+                "reference": "57eaa8323cf00009d2deeeaed084466bbfcc75bf"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/owner888/omniphp-query/zipball/57eaa8323cf00009d2deeeaed084466bbfcc75bf",
+                "reference": "57eaa8323cf00009d2deeeaed084466bbfcc75bf",
+                "shasum": ""
+            },
+            "require": {
+                "ext-pdo": "*",
+                "php": ">=8.3"
+            },
+            "type": "library",
+            "autoload": {
+                "classmap": [
+                    "src/"
+                ]
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Standalone PDO query builder for SQLite, MySQL and PostgreSQL",
+            "support": {
+                "issues": "https://github.com/owner888/omniphp-query/issues",
+                "source": "https://github.com/owner888/omniphp-query/tree/v1.0.0"
+            },
+            "time": "2026-12-30T10:00:43+00:00",
+            "published-time": "2026-12-30T10:08:19+00:00"
+        }
+    ],
     "packages-dev": [
         {
             "name": "myclabs/deep-copy",
@@ -1713,8 +1750,9 @@
         "ext-mbstring": "*",
         "ext-openssl": "*",
         "ext-pcntl": "*",
-        "ext-pcre": "*"
+        "ext-pcre": "*",
+        "ext-pdo": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

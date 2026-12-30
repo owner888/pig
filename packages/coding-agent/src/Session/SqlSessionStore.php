@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Session;
 
+use OmniPHP\Query\QueryBuilder;
 use PDO;
 use PDOException;
 use Pig\Agent\AgentError;
@@ -142,37 +143,34 @@ final class SqlSessionStore implements SessionStore
         return is_string($owner) && $owner !== '' ? $owner : null;
     }
 
-    /**
-     * What a query for sessions adds to see only the reader's, and the parameter it takes.
-     *
-     * @return array{0: string, 1: list<string>}
-     */
-    private function mine(): array
+    /** Start every session read with the account boundary, including derived and correlated reads. */
+    private function mine(): QueryBuilder
     {
-        return match (true) {
-            $this->reader === null => ['', []],
-            $this->unowned => [' AND (owner = ? OR owner IS NULL)', [$this->reader]],
-            default => [' AND owner = ?', [$this->reader]],
-        };
+        $query = $this->db->from($this->sessions . ' as s')->whereNull('s.deleted_at');
+        if ($this->reader === null) {
+            return $query;
+        }
+        if ($this->unowned) {
+            return $query->where(fn (QueryBuilder $q) => $q->where('s.owner', $this->reader)->orWhereNull('s.owner'));
+        }
+
+        return $query->where('s.owner', $this->reader);
     }
 
     private function metadata(string $location, string $column): mixed
     {
-        [$mine, $owner] = $this->mine();
-
-        return $this->query("SELECT {$column} FROM {$this->sessions} WHERE location = ? AND deleted_at IS NULL{$mine}",
-            [$location, ...$owner])->fetchColumn();
+        return $this->mine()->select($column)->where('location', $location)->statement()->fetchColumn();
     }
 
     /** Check the owner in the same statement that reads a line or sidecar, even after exists(). */
-    private function visibleRow(string $table): array
+    private function visibleRow(string $table, string $location): QueryBuilder
     {
-        if ($this->reader === null) {
-            return ['', []];
+        $query = $this->db->from($table)->where('location', $location);
+        if ($this->reader !== null) {
+            $query->whereExists($this->mine()->select('s.id')->whereColumn('s.location', '=', $table . '.location'));
         }
-        [$mine, $owner] = $this->mine();
 
-        return [" AND EXISTS (SELECT 1 FROM {$this->sessions} s WHERE s.location = {$table}.location AND s.deleted_at IS NULL{$mine})", $owner];
+        return $query;
     }
 
     /** The database the sessions are in, for what is kept beside them (the web accounts). */
@@ -232,17 +230,17 @@ final class SqlSessionStore implements SessionStore
         if ($this->index !== null && !$this->db->tableExists('session_summary')) {
             // Before the first SQLite backfill, correct only the old writer's last-underscore
             // truncation. The full ID must agree with both the filename and the header.
-            $legacy = $this->query("SELECT s.location, s.id, s.updated_at, h.line
-                FROM {$this->sessions} s JOIN {$this->lines} h ON h.location = s.location AND h.seq = 0
-                WHERE s.deleted_at IS NULL AND h.deleted_at IS NULL AND s.location GLOB '*_*_*.jsonl'");
+            $legacy = $this->db->from($this->sessions . ' as s')->join($this->lines . ' as h', 'h.location', '=', 's.location')
+                ->select('s.location', 's.id', 's.updated_at', 'h.line')->where('h.seq', 0)
+                ->whereNull('s.deleted_at')->whereNull('h.deleted_at')->whereRaw('s.location GLOB ?', ['*_*_*.jsonl'])->statement();
             foreach ($legacy->fetchAll() as $row) {
                 $id = json_decode($row['line'], true)['id'] ?? null;
                 $location = $row['location'];
                 if (is_string($id) && SessionManager::validSessionId($id) && $id !== $row['id']
                     && str_ends_with($location, "_{$id}.jsonl") && self::idOf($location) === $row['id']) {
-                    $this->query("UPDATE {$this->sessions} SET id = ? WHERE location = ?", [$id, $location]);
+                    $this->db->from($this->sessions)->where('location', $location)->update(['id' => $id]);
                     // Undo the activity timestamp set by the database trigger.
-                    $this->query("UPDATE {$this->sessions} SET updated_at = ? WHERE location = ?", [$row['updated_at'], $location]);
+                    $this->db->from($this->sessions)->where('location', $location)->update(['updated_at' => $row['updated_at']]);
                 }
             }
         }
@@ -290,23 +288,25 @@ final class SqlSessionStore implements SessionStore
         $old = fn (string $table): string => $this->db->table("{$table}_v1");
 
         // Copied once: a start that stopped after the copy committed finds the rows already here.
-        if ($this->db->query("SELECT 1 FROM {$this->sessions} LIMIT 1")->fetchColumn() === false) {
+        if ($this->db->from($this->sessions)->first('id') === null) {
             $this->db->transaction(function () use ($old): void {
-                $this->db->query("INSERT INTO {$this->sessions} (location, id, cwd, owner, line_count, bytes)
-                    SELECT location, id, cwd, NULLIF(owner, ''), line_count, bytes FROM {$old('sessions')}");
+                $source = $this->db->from($old('sessions'))->selectRaw("location, id, cwd, NULLIF(owner, ''), line_count, bytes");
+                $this->db->from($this->sessions)->insertUsing(['location', 'id', 'cwd', 'owner', 'line_count', 'bytes'], $source);
 
                 // When a session was written is when it was written, not when it was copied.
-                foreach ($this->db->query("SELECT location, modified_at FROM {$old('sessions')}")->fetchAll() as $row) {
+                foreach ($this->db->from($old('sessions'))->get(['location', 'modified_at']) as $row) {
                     $at = $this->db->at((int) $row['modified_at']);
-                    $this->db->query("UPDATE {$this->sessions} SET created_at = ?, updated_at = ? WHERE location = ?", [$at, $at, $row['location']]);
+                    $this->db->from($this->sessions)->where('location', $row['location'])->update(['created_at' => $at, 'updated_at' => $at]);
                 }
 
                 if ($this->db->tableExists('session_lines_v1')) {
-                    $this->db->query("INSERT INTO {$this->lines} (location, seq, line) SELECT location, seq, line FROM {$old('session_lines')}");
+                    $columns = ['location', 'seq', 'line'];
+                    $this->db->from($this->lines)->insertUsing($columns, $this->db->from($old('session_lines'))->select($columns));
                 }
 
                 if ($this->db->tableExists('session_sidecars_v1')) {
-                    $this->db->query("INSERT INTO {$this->sidecars} (location, name, contents) SELECT location, name, contents FROM {$old('session_sidecars')}");
+                    $columns = ['location', 'name', 'contents'];
+                    $this->db->from($this->sidecars)->insertUsing($columns, $this->db->from($old('session_sidecars'))->select($columns));
                 }
             });
         }
@@ -340,11 +340,7 @@ final class SqlSessionStore implements SessionStore
     /** @return array{line_count: int, bytes: int}|null the session's row, locked for the transaction */
     private function locked(string $location): ?array
     {
-        [$mine, $owner] = $this->mine();
-        $row = $this->query(
-            "SELECT line_count, bytes FROM {$this->sessions} WHERE location = ? AND deleted_at IS NULL{$mine}" . $this->db->forUpdate(),
-            [$location, ...$owner],
-        )->fetch();
+        $row = $this->mine()->where('location', $location)->lockForUpdate()->first(['line_count', 'bytes']);
 
         // A scoped Web mutation can only extend an existing, still-visible conversation.
         // A concurrent delete must not turn rename into creation of a headerless session.
@@ -372,7 +368,7 @@ final class SqlSessionStore implements SessionStore
     {
         if ($existing === null) {
             foreach ([$this->sidecars, $this->lines, $this->sessions] as $table) {
-                $this->query("DELETE FROM {$table} WHERE location = ?", [$location]);
+                $this->db->from($table)->where('location', $location)->delete();
             }
         }
 
@@ -382,7 +378,7 @@ final class SqlSessionStore implements SessionStore
 
         $cut = null;
         foreach ($new as $line) {
-            $this->query("INSERT INTO {$this->lines} (location, seq, line) VALUES (?, ?, ?)", [$location, $seq++, $line]);
+            $this->db->from($this->lines)->insert(['location' => $location, 'seq' => $seq++, 'line' => $line]);
             $bytes += strlen($line) + 1;
             if ($this->outline !== null && SqliteSessionOutline::isCut($line)) {
                 $cut = $seq - 1;
@@ -398,12 +394,11 @@ final class SqlSessionStore implements SessionStore
             $id = is_string($header['id'] ?? null) && SessionManager::validSessionId($header['id'])
                 ? $header['id'] : self::idOf($location);
             $cwd = is_array($header) && is_string($header['cwd'] ?? null) ? $header['cwd'] : '';
-            $this->query(
-                "INSERT INTO {$this->sessions} (location, id, cwd, owner, line_count, bytes) VALUES (?, ?, ?, ?, ?, ?)",
-                [$location, $id, $cwd, $this->writer, $seq, $bytes],
-            );
+            $this->db->from($this->sessions)->insert([
+                'location' => $location, 'id' => $id, 'cwd' => $cwd, 'owner' => $this->writer, 'line_count' => $seq, 'bytes' => $bytes,
+            ]);
         } else {
-            $this->query("UPDATE {$this->sessions} SET line_count = ?, bytes = ? WHERE location = ?", [$seq, $bytes, $location]);
+            $this->db->from($this->sessions)->where('location', $location)->update(['line_count' => $seq, 'bytes' => $bytes]);
         }
     }
 
@@ -450,7 +445,7 @@ final class SqlSessionStore implements SessionStore
             }
 
             $this->index?->forget($location);
-            $this->query("DELETE FROM {$this->lines} WHERE location = ?", [$location]);
+            $this->db->from($this->lines)->where('location', $location)->delete();
             $this->write($location, ['line_count' => 0, 'bytes' => 0], $new);
         });
     }
@@ -458,7 +453,7 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function exists(string $location): bool
     {
-        return $this->metadata($location, '1') !== false;
+        return $this->metadata($location, 'location') !== false;
     }
 
     #[\Override]
@@ -479,10 +474,9 @@ final class SqlSessionStore implements SessionStore
             return [null, null];
         }
 
-        [$scope, $owner] = $this->visibleRow($this->lines);
-        $from = "FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL{$scope}";
+        $from = $this->visibleRow($this->lines, $location)->whereNull('deleted_at');
         if (!$indexed || $this->index === null) {
-            $rows = $this->query("SELECT line {$from} ORDER BY seq", [$location, ...$owner]);
+            $rows = $from->select('line')->orderBy('seq')->statement();
             return [(static function () use ($rows): \Generator {
                 while (($line = $rows->fetchColumn()) !== false) {
                     yield (string) $line;
@@ -490,13 +484,15 @@ final class SqlSessionStore implements SessionStore
             })(), null];
         }
 
-        $read = function (int $seq) use ($from, $location, $owner): ?string {
+        $read = function (int $seq) use ($from): ?string {
             static $statement = null;
-            $args = [$location, ...$owner, $seq];
+            static $parameters = [];
             if ($statement === null) {
-                $statement = $this->query("SELECT line {$from} AND seq = ?", $args);
+                $one = (clone $from)->select('line')->where('seq', $seq);
+                $statement = $one->statement();
+                $parameters = array_slice($one->getBindings(), 0, -1);
             } else {
-                $statement->execute($args);
+                $statement->execute([...$parameters, $seq]);
             }
             $line = $statement->fetchColumn();
             // An idle history handle must not pin the WAL between page requests.
@@ -504,23 +500,23 @@ final class SqlSessionStore implements SessionStore
             return $line === false ? null : $line;
         };
 
-        $lines = (function () use ($from, $location, $owner, $read): \Generator {
+        $lines = (function () use ($from, $location, $read): \Generator {
             // Keep the header cursor positioned until the tail SELECT has begun.
             // Otherwise a replacement between the two queries could splice two trees.
-            $header = $this->query("SELECT line {$from} AND seq = 0", [$location, ...$owner]);
+            $header = (clone $from)->select('line')->where('seq', 0)->statement();
             $next = 0;
             if (($line = $header->fetchColumn()) !== false) {
                 yield 0 => $line;
                 $next = 1;
                 if ($this->outline !== null) {
-                    $visibility = $this->visibleRow($this->outline->table);
+                    $visibility = $this->visibleRow($this->outline->table, $location);
                     foreach ($this->outline->prefix($location, $visibility) as $seq => $meta) {
                         yield $seq => $meta ?? $read($seq);
                         $next = $seq + 1;
                     }
                 }
             }
-            $rows = $this->query("SELECT seq, line {$from} AND seq >= ? ORDER BY seq", [$location, ...$owner, $next]);
+            $rows = $from->select('seq', 'line')->where('seq', '>=', $next)->orderBy('seq')->statement();
             $header->closeCursor();
             while ($row = $rows->fetch(PDO::FETCH_NUM)) {
                 yield (int) $row[0] => $row[1];
@@ -533,12 +529,11 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function linesFromEnd(string $location, bool $namesOnly = false): iterable
     {
-        $filter = $namesOnly && $this->db->dialect() === 'sqlite' ? ' AND ' . self::NAME_ROW : '';
-        [$scope, $owner] = $this->visibleRow($this->lines);
-        $statement = $this->query(
-            "SELECT line FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL{$filter}{$scope} ORDER BY seq DESC",
-            [$location, ...$owner],
-        );
+        $lines = $this->visibleRow($this->lines, $location)->select('line')->whereNull('deleted_at');
+        if ($namesOnly && $this->db->dialect() === 'sqlite') {
+            $lines->whereRaw(self::NAME_ROW);
+        }
+        $statement = $lines->orderBy('seq', 'desc')->statement();
 
         while (($line = $statement->fetchColumn()) !== false) {
             yield (string) $line;
@@ -548,8 +543,8 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function firstLine(string $location): ?string
     {
-        [$scope, $owner] = $this->visibleRow($this->lines);
-        $line = $this->query("SELECT line FROM {$this->lines} WHERE location = ? AND seq = 0 AND deleted_at IS NULL{$scope}", [$location, ...$owner])->fetchColumn();
+        $line = $this->visibleRow($this->lines, $location)->select('line')->whereNull('deleted_at')
+            ->where('seq', 0)->statement()->fetchColumn();
 
         return $line === false ? null : (string) $line;
     }
@@ -573,15 +568,9 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function candidates(string $cwd): array
     {
-        [$mine, $owner] = $this->mine();
+        $rows = $this->mine()->where('cwd', $cwd)->orderBy('updated_at', 'desc')->orderBy('location', 'desc');
 
-        $rows = $this->query(
-            "SELECT location FROM {$this->sessions} WHERE cwd = ? AND deleted_at IS NULL{$mine}
-             ORDER BY updated_at DESC, location DESC",
-            [$cwd, ...$owner],
-        );
-
-        return [$rows->fetchAll(PDO::FETCH_COLUMN), false];
+        return [$rows->pluck('location'), false];
     }
 
     /**
@@ -592,14 +581,13 @@ final class SqlSessionStore implements SessionStore
      */
     public function page(int $limit, int $offset): array
     {
-        [$mine, $owner] = $this->mine();
-        $from = "FROM {$this->sessions} WHERE deleted_at IS NULL{$mine}";
-        $rows = $this->query(
-            "SELECT page.location, totals.n FROM (SELECT COUNT(*) AS n {$from}) AS totals
-             LEFT JOIN (SELECT location, updated_at {$from}
-                        ORDER BY updated_at DESC, location DESC LIMIT {$limit} OFFSET {$offset}) AS page ON 1 = 1
-             ORDER BY page.updated_at DESC, page.location DESC",
-            [...$owner, ...$owner],
+        $totals = $this->mine()->selectRaw('COUNT(*) AS n');
+        $page = $this->mine()->select('location', 'updated_at')->orderBy('updated_at', 'desc')
+            ->orderBy('location', 'desc')->limit($limit)->offset($offset);
+        $rows = $this->db->query(
+            "SELECT page.location, totals.n FROM ({$totals->toSql()}) AS totals
+             LEFT JOIN ({$page->toSql()}) AS page ON 1 = 1 ORDER BY page.updated_at DESC, page.location DESC",
+            [...$totals->getBindings(), ...$page->getBindings()],
         );
         $locations = [];
         $total = 0;
@@ -617,15 +605,14 @@ final class SqlSessionStore implements SessionStore
      * Background memory runs inside the session child, not the Web viewer. That child
      * has a writer but no reader filter. No account means *only* unowned transcripts.
      *
-     * @return array{string,list<string>}
      */
-    private function memoryScope(): array
+    private function memoryScope(): QueryBuilder
     {
         if ($this->reader !== null) {
             return $this->mine();
         }
 
-        return $this->writer === null ? [' AND owner IS NULL', []] : [' AND owner = ?', [$this->writer]];
+        return $this->mine()->where('s.owner', $this->writer);
     }
 
     /** @return list<array{session:string,seq:int,role:string,excerpt:string}> */
@@ -638,14 +625,10 @@ final class SqlSessionStore implements SessionStore
     /** @return list<string> */
     public function recentIds(string $cwd, int $sinceSeconds, ?string $exclude): array
     {
-        [$mine, $owner] = $this->memoryScope();
-
         // DreamLock has whole-second resolution, like the file mtimes it compares.
-        $rows = $this->query(
-            "SELECT id FROM {$this->sessions} WHERE cwd = ? AND updated_at >= ? AND deleted_at IS NULL{$mine}
-             ORDER BY updated_at DESC, location DESC",
-            [$cwd, $this->db->at(($sinceSeconds + 1) * 1000), ...$owner],
-        );
+        $rows = $this->memoryScope()->select('id')->where('cwd', $cwd)
+            ->where('updated_at', '>=', $this->db->at(($sinceSeconds + 1) * 1000))
+            ->orderBy('updated_at', 'desc')->orderBy('location', 'desc')->statement();
         $ids = [];
         while (($id = $rows->fetchColumn()) !== false) {
             if ($id !== $exclude && SessionManager::validSessionId($id)) {
@@ -659,9 +642,8 @@ final class SqlSessionStore implements SessionStore
     /** @return array<string, int> */
     public function modificationTimes(): array
     {
-        [$mine, $owner] = $this->mine();
         $times = [];
-        $rows = $this->query("SELECT location, updated_at FROM {$this->sessions} WHERE deleted_at IS NULL{$mine}", $owner);
+        $rows = $this->mine()->select('location', 'updated_at')->statement();
         while ($row = $rows->fetch()) {
             $times[$row['location']] = $this->db->timestamp($row['updated_at']);
         }
@@ -671,9 +653,7 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function every(): array
     {
-        [$mine, $owner] = $this->mine();
-
-        return array_map('strval', $this->query("SELECT location FROM {$this->sessions} WHERE deleted_at IS NULL{$mine}", $owner)->fetchAll(PDO::FETCH_COLUMN));
+        return array_map('strval', $this->mine()->pluck('location'));
     }
 
     #[\Override]
@@ -695,11 +675,11 @@ final class SqlSessionStore implements SessionStore
     /** An exact id, then an id prefix, within `$cwd`'s sessions or everyone's. */
     private function byId(string $arg, ?string $cwd): ?string
     {
-        [$mine, $owner] = $this->mine();
-        $where = ' AND deleted_at IS NULL' . ($cwd === null ? '' : ' AND cwd = ?') . $mine;
-        $scope = [...($cwd === null ? [] : [$cwd]), ...$owner];
-
-        $exact = $this->query("SELECT location FROM {$this->sessions} WHERE id = ?{$where} ORDER BY location LIMIT 1", [$arg, ...$scope])->fetchColumn();
+        $query = $this->mine()->select('location')->orderBy('location')->limit(1);
+        if ($cwd !== null) {
+            $query->where('cwd', $cwd);
+        }
+        $exact = (clone $query)->where('id', $arg)->statement()->fetchColumn();
 
         if ($exact !== false) {
             return (string) $exact;
@@ -707,10 +687,7 @@ final class SqlSessionStore implements SessionStore
 
         // `!` as the escape: a backslash is read differently by MySQL's string literals and SQLite's.
         $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $arg);
-        $prefix = $this->query(
-            "SELECT location FROM {$this->sessions} WHERE id LIKE ? ESCAPE '!'{$where} ORDER BY location LIMIT 1",
-            [$escaped . '%', ...$scope],
-        )->fetchColumn();
+        $prefix = $query->whereRaw("id LIKE ? ESCAPE '!'", [$escaped . '%'])->statement()->fetchColumn();
 
         return $prefix === false ? null : (string) $prefix;
     }
@@ -720,9 +697,8 @@ final class SqlSessionStore implements SessionStore
     {
         $projects = [];
 
-        [$mine, $owner] = $this->mine();
-
-        foreach ($this->query("SELECT cwd, COUNT(*) AS sessions FROM {$this->sessions} WHERE cwd <> '' AND deleted_at IS NULL{$mine} GROUP BY cwd", $owner)->fetchAll() as $row) {
+        $rows = $this->mine()->selectRaw('cwd, COUNT(*) AS sessions')->where('cwd', '<>', '')->groupBy('cwd');
+        foreach ($rows->get() as $row) {
             $projects[] = ['cwd' => (string) $row['cwd'], 'sessions' => (int) $row['sessions']];
         }
 
@@ -732,11 +708,8 @@ final class SqlSessionStore implements SessionStore
     #[\Override]
     public function readSidecar(string $location, string $name): ?string
     {
-        [$scope, $owner] = $this->visibleRow($this->sidecars);
-        $contents = $this->query(
-            "SELECT contents FROM {$this->sidecars} WHERE location = ? AND name = ? AND deleted_at IS NULL{$scope}",
-            [$location, $name, ...$owner],
-        )->fetchColumn();
+        $contents = $this->visibleRow($this->sidecars, $location)->select('contents')->where('name', $name)
+            ->whereNull('deleted_at')->statement()->fetchColumn();
 
         return $contents === false ? null : (string) $contents;
     }
@@ -749,18 +722,11 @@ final class SqlSessionStore implements SessionStore
                 if ($this->reader !== null) {
                     $this->locked($location);
                 }
-                $there = $this->query(
-                    "SELECT 1 FROM {$this->sidecars} WHERE location = ? AND name = ?" . $this->db->forUpdate(),
-                    [$location, $name],
-                )->fetchColumn();
-
-                if ($there === false) {
-                    $this->query("INSERT INTO {$this->sidecars} (location, name, contents) VALUES (?, ?, ?)", [$location, $name, $contents]);
+                $sidecar = $this->db->from($this->sidecars)->where(['location' => $location, 'name' => $name]);
+                if ((clone $sidecar)->lockForUpdate()->first('name') === null) {
+                    $this->db->from($this->sidecars)->insert(['location' => $location, 'name' => $name, 'contents' => $contents]);
                 } else {
-                    $this->query(
-                        "UPDATE {$this->sidecars} SET contents = ?, deleted_at = NULL WHERE location = ? AND name = ?",
-                        [$contents, $location, $name],
-                    );
+                    $sidecar->update(['contents' => $contents, 'deleted_at' => null]);
                 }
             });
         } catch (PDOException $error) {
@@ -776,10 +742,8 @@ final class SqlSessionStore implements SessionStore
                 if ($this->reader !== null) {
                     $this->locked($location);
                 }
-                $this->query(
-                    "UPDATE {$this->sidecars} SET deleted_at = ? WHERE location = ? AND name = ? AND deleted_at IS NULL",
-                    [$this->db->at(), $location, $name],
-                );
+                $this->db->from($this->sidecars)->where(['location' => $location, 'name' => $name])
+                    ->whereNull('deleted_at')->update(['deleted_at' => $this->db->at()]);
             });
         } catch (PDOException $error) {
             throw new AgentError("Could not remove {$name} for {$location}: {$error->getMessage()}", previous: $error);
@@ -798,7 +762,7 @@ final class SqlSessionStore implements SessionStore
                 $this->index?->forget($location);
 
                 foreach ([$this->sidecars, $this->lines, $this->sessions] as $table) {
-                    $this->query("UPDATE {$table} SET deleted_at = ? WHERE location = ? AND deleted_at IS NULL", [$at, $location]);
+                    $this->db->from($table)->where('location', $location)->whereNull('deleted_at')->update(['deleted_at' => $at]);
                 }
             });
         } catch (PDOException $error) {

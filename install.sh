@@ -31,7 +31,7 @@ PIG_CMD="pig"
 # preflight that checks for the wrong extensions is worse than no preflight.
 PIG_MIN_PHP_ID=80300
 PIG_MIN_PHP="8.3"
-PIG_EXTENSIONS="json mbstring openssl pcntl pcre"
+PIG_EXTENSIONS="json mbstring openssl pcntl pcre pdo"
 readonly PIG_PACKAGE PIG_CMD PIG_MIN_PHP_ID PIG_MIN_PHP PIG_EXTENSIONS
 
 INITIAL_PATH="${PATH:-}"
@@ -213,7 +213,7 @@ print_php_install_guidance() {
           ;;
         alpine)
           printf '         Install PHP %s on Alpine with:\n' "$PIG_MIN_PHP"
-          printf '           apk add php83 php83-mbstring php83-pcntl php83-openssl php83-curl\n'
+          printf '           apk add php83 php83-mbstring php83-pcntl php83-openssl php83-curl php83-pdo\n'
           ;;
         *)
           printf '         Install PHP %s or newer from your package manager or https://www.php.net/manual/en/install.php\n' "$PIG_MIN_PHP"

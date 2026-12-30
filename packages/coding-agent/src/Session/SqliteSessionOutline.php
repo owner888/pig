@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Session;
 
+use OmniPHP\Query\QueryBuilder;
 use PDO;
 use Pig\CodingAgent\Database\Database;
 
@@ -44,12 +45,12 @@ final readonly class SqliteSessionOutline
             $this->db->query("CREATE TRIGGER IF NOT EXISTS {$table}_{$event} AFTER {$event} ON {$this->lines}
                 BEGIN DELETE FROM {$table} WHERE location = {$row}.location AND last >= {$row}.seq; {$moved} END");
         }
-        $this->db->query("DELETE FROM {$table}");
+        $this->db->from($table)->delete();
         $sessions = $this->db->table('sessions');
-        $locations = $this->db->query("SELECT location FROM {$sessions} WHERE deleted_at IS NULL");
+        $locations = $this->db->from($sessions)->select('location')->whereNull('deleted_at')->statement();
         while (($location = $locations->fetchColumn()) !== false) {
-            $cuts = $this->db->query("SELECT seq, line FROM {$this->lines} WHERE location = ? AND deleted_at IS NULL
-                AND line GLOB '{\"type\":\"compaction\"*' ORDER BY seq DESC", [$location]);
+            $cuts = $this->db->from($this->lines)->select('seq', 'line')->where('location', $location)
+                ->whereNull('deleted_at')->whereRaw('line GLOB ?', ['{"type":"compaction"*'])->orderBy('seq', 'desc')->statement();
             while ($cut = $cuts->fetch(PDO::FETCH_NUM)) {
                 if (self::isCut($cut[1])) {
                     $this->seal($location, (int) $cut[0]);
@@ -67,9 +68,9 @@ final readonly class SqliteSessionOutline
 
     public function seal(string $location, int $last): void
     {
-        $next = 1 + (int) $this->db->query("SELECT MAX(last) FROM {$this->table} WHERE location = ?", [$location])->fetchColumn();
-        $rows = $this->db->query("SELECT seq, line FROM {$this->lines} WHERE location = ? AND seq BETWEEN ? AND ?
-            AND deleted_at IS NULL ORDER BY seq", [$location, $next, $last]);
+        $next = 1 + (int) $this->db->from($this->table)->where('location', $location)->max('last');
+        $rows = $this->db->from($this->lines)->select('seq', 'line')->where('location', $location)
+            ->whereBetween('seq', [$next, $last])->whereNull('deleted_at')->orderBy('seq')->statement();
         $first = $next;
         $body = '';
         while ($row = $rows->fetch(PDO::FETCH_NUM)) {
@@ -80,8 +81,9 @@ final readonly class SqliteSessionOutline
             $body .= self::record($line) . "\n";
             if ($seq === $last || strlen($body) >= self::BLOCK_BYTES) {
                 $digest = hash('xxh128', "{$location}:{$first}:{$seq}:{$body}");
-                $this->db->query("INSERT INTO {$this->table} (location, first, last, body, digest) VALUES (?, ?, ?, ?, ?)",
-                    [$location, $first, $seq, $body, $digest]);
+                $this->db->from($this->table)->insert([
+                    'location' => $location, 'first' => $first, 'last' => $seq, 'body' => $body, 'digest' => $digest,
+                ]);
                 $first = $next;
                 $body = '';
             }
@@ -112,18 +114,19 @@ final readonly class SqliteSessionOutline
     public function verify(): void
     {
         $sessions = $this->db->table('sessions');
-        $ranges = $this->db->query("SELECT o.location, MAX(o.last), s.line_count
-            FROM {$this->table} o LEFT JOIN {$sessions} s ON s.location = o.location AND s.deleted_at IS NULL
-            GROUP BY o.location");
+        $ranges = $this->db->from($this->table . ' as o')->leftJoin($sessions . ' as s', 's.location', '=', 'o.location')
+            ->selectRaw('o.location, MAX(o.last), CASE WHEN s.deleted_at IS NULL THEN s.line_count END')
+            ->groupBy('o.location')->statement();
         while ($range = $ranges->fetch(PDO::FETCH_NUM)) {
             [$location, $last, $count] = $range;
             if ($count === null || $last < 1 || $last >= $count) {
                 throw new \RuntimeException('Orphaned or out-of-range session outline.');
             }
-            $rows = $this->db->query("SELECT seq, line FROM {$this->lines} WHERE location = ?
-                AND deleted_at IS NULL AND seq BETWEEN 1 AND ? ORDER BY seq", [$location, $last]);
+            $rows = $this->db->from($this->lines)->select('seq', 'line')->where('location', $location)
+                ->whereNull('deleted_at')->whereBetween('seq', [1, $last])->orderBy('seq')->statement();
             $seen = 0;
-            foreach ($this->prefix($location, ['', []]) as $seq => $meta) {
+            $blocks = $this->db->from($this->table)->where('location', $location);
+            foreach ($this->prefix($location, $blocks) as $seq => $meta) {
                 $row = $rows->fetch(PDO::FETCH_NUM);
                 if (!$row || $row[0] !== $seq || ($meta !== null && $meta[3][4] !== hash('xxh128', $row[1]))) {
                     throw new \RuntimeException('Session outline and saved lines disagree.');
@@ -141,11 +144,9 @@ final readonly class SqliteSessionOutline
      * the original lines in the same SQLite snapshot, including on a cache miss.
      * @return iterable<int, array|null>
      */
-    public function prefix(string $location, array $visibility): iterable
+    public function prefix(string $location, QueryBuilder $visibility): iterable
     {
-        [$scope, $owner] = $visibility;
-        $parts = $this->db->query("SELECT first, last, body, digest FROM {$this->table}
-            WHERE location = ?{$scope} ORDER BY last", [$location, ...$owner]);
+        $parts = $visibility->select('first', 'last', 'body', 'digest')->orderBy('last')->statement();
         $next = 1;
         while ($part = $parts->fetch(PDO::FETCH_NUM)) {
             [$first, $last, $body, $digest] = $part;

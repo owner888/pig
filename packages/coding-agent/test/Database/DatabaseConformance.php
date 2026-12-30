@@ -181,6 +181,38 @@ abstract class DatabaseConformance extends TestCase
         $this->assertSame(1_700_000_000_000, $this->db()->timestamp('2023-11-14 22:13:20'));
     }
 
+    public function testBuilderKeepsValuesSeparateFromIdentifiersAndOperators(): void
+    {
+        $table = $this->things();
+        $db = $this->db();
+        $value = "text' OR 1=1 -- ?";
+        $db->from($table)->insert(['k' => 'a', 'v' => $value, 'n' => 1]);
+        $db->from($table)->insert(['k' => 'b', 'v' => 'other', 'n' => 2]);
+        $filtered = $db->from($table)->whereIn('v', [$value, 'missing'])->whereNull('deleted_at');
+
+        self::assertStringNotContainsString($value, $filtered->toSql());
+        self::assertSame([$value, 'missing'], $filtered->getBindings());
+        self::assertSame(['a'], $filtered->pluck('k'));
+        self::assertSame(0, $db->from($table)->whereIn('k', [])->delete());
+        self::assertSame(1, $db->from($table)->where('v', $value)->update(['v' => null]));
+        self::assertSame('other', $db->from($table)->where('k', 'b')->value('v'));
+
+        foreach ([
+            fn () => $db->from($table . ' --'),
+            fn () => $db->from($table)->where('k OR 1=1', 1),
+            fn () => $db->from($table)->where('k', '= ? OR k =', 1),
+            fn () => $db->from($table)->orderBy('k', 'ASC, v'),
+            fn () => $db->from($table)->select("v as x;"),
+        ] as $invalid) {
+            try {
+                $invalid();
+                self::fail('Invalid query structure was accepted');
+            } catch (\InvalidArgumentException) {
+                self::assertSame(2, $db->from($table)->count());
+            }
+        }
+    }
+
     public function testANameThatIsNotOneIsRefused(): void
     {
         $this->expectException(LogicException::class);

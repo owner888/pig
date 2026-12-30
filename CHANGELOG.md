@@ -43,6 +43,13 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.117] - 2026-12-30
+
+### Changed
+
+- SQL sessions, search, accounts and scheduled tasks use the standalone OmniPHP query builder to bind values and validate identifiers consistently across SQLite and MySQL. The schema and existing session files are unchanged.
+- Check for PDO before installation because the query builder requires it. Only SQL storage needs a database driver.
+
 ## [2.0.116] - 2026-12-29
 
 ### Added

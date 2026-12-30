@@ -8,7 +8,7 @@ Whether you prefer a graphical chat workspace in your desktop browser or need re
 
 ## Key Features
 
-- **Zero External Runtime Dependencies**: Built entirely on native PHP networking protocols (RFC 6455 WebSocket and HTTP/1.1), ready to run out of the box without any third-party application servers or external frameworks.
+- **No external application server**: Built entirely on native PHP networking protocols (RFC 6455 WebSocket and HTTP/1.1), ready to run out of the box without any third-party application servers or external frameworks.
 - **Native Interactive PTY Terminal Drawer**: Zero-C-extension pseudo-terminal engine integrated with `xterm.js`, accessible anytime via <code>Ctrl+`</code> or <code>Cmd+`</code>, supporting full ncurses tools (`vim`, `nvim`, `nano`, `htop`, `tmux`, `less`).
 - **SSH Node Workbench & SFTP Remote File Explorer**: Server inventory, SHA-256 host key fingerprint detection and trust prompts, OpenSSH `~/.ssh/config` discovery, remote PTY terminal streaming (`ssh -tt`), and SFTP remote directory browsing / online file editing (up to 512 KiB).
 - **Process-Isolated Model (`SessionPool`)**: Every browser conversation tab runs as an isolated `pig --mode rpc` child subprocess. Multi-turn tasks execute concurrently without blocking each other, and single-session failures never affect other tabs.

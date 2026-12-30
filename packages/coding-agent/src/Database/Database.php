@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Database;
 
 use Closure;
+use OmniPHP\Query\QueryBuilder;
 use PDOException;
 use PDOStatement;
 
@@ -24,6 +25,9 @@ use PDOStatement;
  */
 interface Database
 {
+    /** A fresh query over a physical table name returned by table(), optionally with an AS alias. */
+    public function from(string $table): QueryBuilder;
+
     /** `mysql` or `sqlite`. */
     public function dialect(): string;
 

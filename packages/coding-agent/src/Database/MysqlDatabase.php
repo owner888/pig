@@ -85,12 +85,10 @@ final class MysqlDatabase extends PdoDatabase
 
         // MySQL has no CREATE INDEX IF NOT EXISTS: asked first.
         foreach ($indexes as $index => $on) {
-            $exists = $this->query(
-                'SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?',
-                [$table, "{$table}_{$index}"],
-            )->fetchColumn();
+            $exists = $this->from('information_schema.statistics')->whereRaw('table_schema = DATABASE()')
+                ->where(['table_name' => $table, 'index_name' => "{$table}_{$index}"])->exists();
 
-            if ($exists === false) {
+            if (!$exists) {
                 $this->query('CREATE INDEX ' . $this->quote("{$table}_{$index}") . ' ON ' . $this->quote($table) . ' (' . $this->quoteAll($on) . ')');
             }
         }
@@ -99,19 +97,16 @@ final class MysqlDatabase extends PdoDatabase
     #[\Override]
     public function tableExists(string $name): bool
     {
-        return $this->query(
-            'SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?',
-            [$this->table($name)],
-        )->fetchColumn() !== false;
+        return $this->from('information_schema.tables')->whereRaw('table_schema = DATABASE()')
+            ->where('table_name', $this->table($name))->exists();
     }
 
     #[\Override]
     public function columns(string $name): array
     {
-        return array_map('strval', $this->query(
-            'SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? ORDER BY ordinal_position',
-            [$this->table($name)],
-        )->fetchAll(PDO::FETCH_COLUMN));
+        return array_map('strval', $this->from('information_schema.columns')->select('column_name')
+            ->whereRaw('table_schema = DATABASE()')->where('table_name', $this->table($name))
+            ->orderBy('ordinal_position')->statement()->fetchAll(PDO::FETCH_COLUMN));
     }
 
     #[\Override]
