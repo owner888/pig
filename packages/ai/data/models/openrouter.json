@@ -2840,9 +2840,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.24,
-            "cacheRead": 0.024,
+            "input": 0.13,
+            "output": 0.59,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6268,58 +6268,6 @@
                     "jpegQuality": 80
                 }
             }
-        }
-    },
-    {
-        "type": "chat",
-        "id": "mistralai/codestral-2508",
-        "name": "Mistral: Codestral 2508",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.3,
-            "output": 0.9,
-            "cacheRead": 0.03,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 256000,
-        "maxTokens": 204800,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        }
-    },
-    {
-        "type": "chat",
-        "id": "mistralai/codestral-2508:batch",
-        "name": "Mistral: Codestral 2508 (batch)",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.15,
-            "output": 0.45,
-            "cacheRead": 0.015,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 256000,
-        "maxTokens": 204800,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
         }
     },
     {
