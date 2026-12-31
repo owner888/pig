@@ -2840,9 +2840,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.13,
-            "output": 0.59,
-            "cacheRead": 0.002,
+            "input": 0.05,
+            "output": 0.24,
+            "cacheRead": 0.024,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -6163,9 +6163,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.15,
-            "output": 0.6,
-            "cacheRead": 0.015,
+            "input": 0.075,
+            "output": 0.3,
+            "cacheRead": 0.0075,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -16815,6 +16815,52 @@
     },
     {
         "type": "chat",
+        "id": "z-ai/glm-5.4:tee",
+        "name": "Z.ai: GLM 5.4 (TEE)",
+        "api": "openai-completions",
+        "provider": "openrouter",
+        "baseUrl": "https://openrouter.ai/api/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.4,
+            "output": 4.4,
+            "cacheRead": 0.25998,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 262144,
+        "maxTokens": 131072,
+        "compat": {
+            "supportsDeveloperRole": false,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openrouter",
+            "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "z-ai/glm-5v-turbo",
         "name": "Z.ai: GLM 5V Turbo",
         "api": "openai-completions",
@@ -18103,21 +18149,32 @@
             "max": "max"
         },
         "input": [
-            "text"
+            "text",
+            "image"
         ],
         "cost": {
-            "input": 1.8,
-            "output": 5.75,
-            "cacheRead": 0.45,
+            "input": 1.4,
+            "output": 4.4,
+            "cacheRead": 0.25998,
             "cacheWrite": 0.0
         },
-        "contextWindow": 1048576,
-        "maxTokens": 943718,
+        "contextWindow": 262144,
+        "maxTokens": 131072,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
             "thinkingFormat": "openrouter",
             "sendSessionAffinityHeaders": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
         }
     },
     {
