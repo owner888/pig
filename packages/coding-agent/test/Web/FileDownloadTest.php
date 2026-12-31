@@ -8,10 +8,11 @@ use PHPUnit\Framework\TestCase;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Sandbox\Shell;
 use Pig\CodingAgent\Web\DownloadQueue;
-use Pig\CodingAgent\Web\EioDownload;
 use Pig\CodingAgent\Web\FileDownload;
+use Pig\CodingAgent\Web\LocalDownload;
 use Pig\CodingAgent\Web\TcpConnection;
 use Pig\Test\CapturesLog;
+use Pig\Tui\Process;
 
 final class FileDownloadTest extends TestCase
 {
@@ -35,23 +36,20 @@ final class FileDownloadTest extends TestCase
 
     public function testThumbnailQueueSkipsDisconnectedClientsAndReleasesTheWorker(): void
     {
-        $this->checkQueue(false);
-    }
-
-    public function testEioStopsReadingUnderBackpressureAndReleasesTheSlotOnDisconnect(): void
-    {
-        if (!EioDownload::available()) {
-            self::markTestSkipped('Requires ext-eio 4.0.2 or later.');
-        }
         $this->checkQueue(true);
     }
 
-    private function checkQueue(bool $eio): void
+    public function testPhpStreamsRespectBackpressureAndReleaseTheSlotOnDisconnect(): void
+    {
+        $this->checkQueue(false);
+    }
+
+    private function checkQueue(bool $thumbnail): void
     {
         $file = fopen($this->file, 'wb');
         ftruncate($file, 32 * 1024 * 1024);
         fclose($file);
-        $queue = new DownloadQueue(1, $eio);
+        $queue = new DownloadQueue(1);
         $peers = $connections = [];
         foreach (range(0, 2) as $index) {
             [$peer, $socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
@@ -59,7 +57,7 @@ final class FileDownloadTest extends TestCase
             $peers[] = $peer;
             $conn = new TcpConnection($socket, static fn () => null, static fn () => null);
             $connections[] = $conn;
-            $queue->send($conn, $this->file, [], false, !$eio);
+            $queue->send($conn, $this->file, [], false, $thumbnail);
         }
         $this->until($connections[0]->hasBacklog(...));
         self::assertSame('', stream_get_contents($peers[1]));
@@ -102,14 +100,30 @@ final class FileDownloadTest extends TestCase
         }
     }
 
-    public function testEioReadsMultipleRangesAndReleasesItsListener(): void
+    public function testPhpStreamsReadMultipleRangesWithoutReplacingAnExistingAlarm(): void
     {
-        if (!EioDownload::available()) {
-            self::markTestSkipped('Requires ext-eio 4.0.2 or later.');
+        if (!function_exists('pcntl_alarm')) {
+            self::markTestSkipped('Needs an enabled alarm.');
         }
+        $old = pcntl_signal_get_handler(SIGALRM);
+        $handler = static fn () => self::fail('The test alarm fired');
+        pcntl_signal(SIGALRM, $handler, false);
+        pcntl_alarm(30);
+        try {
+            $this->checkRanges();
+            self::assertSame($handler, pcntl_signal_get_handler(SIGALRM));
+            self::assertGreaterThan(0, pcntl_alarm(0));
+        } finally {
+            pcntl_alarm(0);
+            pcntl_signal(SIGALRM, $old);
+        }
+    }
+
+    private function checkRanges(): void
+    {
         $bytes = random_bytes(8192);
         file_put_contents($this->file, $bytes);
-        $queue = new DownloadQueue(8, true);
+        $queue = new DownloadQueue(8);
         $pairs = [];
         for ($i = 0; $i < 16; ++$i) {
             [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
@@ -126,10 +140,71 @@ final class FileDownloadTest extends TestCase
             $conn->close();
             fclose($peer);
         }
-        self::assertSame(0, eio_nreqs());
     }
 
-    public function testASlowClientPausesTheWorkerAndDisconnectReapsIt(): void
+    public function testAReplacedSymlinkServesTheNewFileOnTheNextRequest(): void
+    {
+        if (!function_exists('proc_open')) {
+            self::markTestSkipped('Needs an external writer to leave the Web process realpath cache intact.');
+        }
+        $link = $this->file . '.link';
+        $other = $this->file . '.other';
+        file_put_contents($this->file, 'first');
+        file_put_contents($other, 'next');
+        symlink($this->file, $link);
+        [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        stream_set_blocking($peer, false);
+        $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
+        $queue = new DownloadQueue(1);
+        try {
+            $queue->send($conn, $link, [], false, false);
+            $this->until(Loop::get()->isIdle(...));
+            self::assertStringEndsWith("\r\n\r\nfirst", stream_get_contents($peer));
+            [$exit] = Process::run(['ln', '-sf', $other, $link]);
+            self::assertSame(0, $exit);
+            $queue->send($conn, $link, [], false, false);
+            $this->until(Loop::get()->isIdle(...));
+            self::assertStringEndsWith("\r\n\r\nnext", stream_get_contents($peer));
+        } finally {
+            $conn->close();
+            fclose($peer);
+            unlink($link);
+            unlink($other);
+        }
+    }
+
+    public function testPhpStreamTimeoutRespondsOnceAndRestoresTheHandler(): void
+    {
+        if (!function_exists('pcntl_alarm') || !function_exists('posix_kill') || pcntl_signal_get_handler(SIGALRM) !== SIG_DFL) {
+            self::markTestSkipped('Needs an unclaimed alarm and POSIX signals.');
+        }
+        [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        stream_set_blocking($peer, false);
+        $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
+        $reader = new LocalDownload($conn);
+        $blocking = new \ReflectionMethod($reader, 'blocking');
+        try {
+            $blocking->invoke($reader, static function (): void {
+                self::assertIsCallable(pcntl_signal_get_handler(SIGALRM));
+                posix_kill(getmypid(), SIGALRM);
+            });
+            self::fail('The interrupted operation succeeded');
+        } catch (\RuntimeException $error) {
+            self::assertStringContainsString('timed out', $error->getMessage());
+            self::assertSame(SIG_DFL, pcntl_signal_get_handler(SIGALRM));
+            self::assertSame(0, pcntl_alarm(0));
+            self::assertStringStartsWith('HTTP/1.1 504', stream_get_contents($peer));
+            file_put_contents($this->file, 'next');
+            (new DownloadQueue(1))->send($conn, $this->file, [], false, false);
+            $this->until(Loop::get()->isIdle(...));
+            self::assertStringEndsWith("\r\n\r\nnext", stream_get_contents($peer));
+        } finally {
+            $conn->close();
+            fclose($peer);
+        }
+    }
+
+    public function testASlowClientPausesTheThumbnailWorkerAndDisconnectReapsIt(): void
     {
         $size = 64 * 1024 * 1024;
         $file = fopen($this->file, 'wb');
@@ -137,7 +212,7 @@ final class FileDownloadTest extends TestCase
         fclose($file);
         [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
         $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
-        $download = FileDownload::local($conn, $this->file, [], false);
+        $download = FileDownload::thumbnail($conn, $this->file, [], static fn () => null);
         self::assertNotNull($download);
         $source = (new \ReflectionProperty(FileDownload::class, 'source'))->getValue($download);
         $process = (new \ReflectionProperty(FileDownload::class, 'process'))->getValue($download);
@@ -160,7 +235,7 @@ final class FileDownloadTest extends TestCase
         [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
         stream_set_blocking($peer, false);
         $conn = new TcpConnection($sock, function (TcpConnection $conn): void {
-            FileDownload::local($conn, $this->file, [], false);
+            (new DownloadQueue(1))->send($conn, $this->file, [], false, false);
         }, static fn () => null);
         fwrite($peer, str_repeat("GET / HTTP/1.1\r\n\r\n", 2));
         $conn->onReadable();
@@ -192,7 +267,7 @@ final class FileDownloadTest extends TestCase
         [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
         stream_set_blocking($peer, false);
         $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
-        FileDownload::local($conn, $this->file, [], false);
+        (new DownloadQueue(1))->send($conn, $this->file, [], false, false);
         $wire = '';
         $this->until(static function () use ($peer, &$wire): bool {
             $wire .= stream_get_contents($peer);
@@ -212,7 +287,7 @@ final class FileDownloadTest extends TestCase
         fclose($peer);
     }
 
-    public function testAStalledLocalWorkerDoesNotStopAnotherHttpRequest(): void
+    public function testAStalledThumbnailWorkerDoesNotStopAnotherHttpRequest(): void
     {
         if (!function_exists('posix_kill')) {
             self::markTestSkipped('POSIX signals are required to hold the worker before it opens the file.');
@@ -223,7 +298,7 @@ final class FileDownloadTest extends TestCase
         stream_set_blocking($otherPeer, false);
         $waiting = new TcpConnection($waitingSocket, static fn () => null, static fn () => null);
         $other = new TcpConnection($otherSocket, static fn (TcpConnection $conn) => $conn->sendResponse(200, [], 'ready'), static fn () => null);
-        $download = FileDownload::local($waiting, $this->file, [], false);
+        $download = FileDownload::thumbnail($waiting, $this->file, [], static fn () => null);
         self::assertNotNull($download);
         $process = (new \ReflectionProperty(FileDownload::class, 'process'))->getValue($download);
 

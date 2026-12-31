@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Pig\CodingAgent\Cli;
 
 use Pig\CodingAgent\Config;
-use Pig\CodingAgent\Web\EioDownload;
 use Pig\CodingAgent\Web\WebLogin;
 use Pig\Tui\Process;
 use Pig\Tui\Style;
@@ -124,20 +123,7 @@ final class WebDaemon
     public function run(array $argv): int
     {
         $command = $argv[0] ?? 'start';
-        $status = $this->dispatch($command, array_slice($argv, 1));
-        // Foreground starts exec WebMode. A background server prints to its log, not this terminal.
-        if ($status === 0 && in_array($command, ['start', 'restart', 'install'], true)
-            && ($warning = EioDownload::startupWarning()) !== null
-        ) {
-            fwrite($this->err, Style::yellow("Warning: {$warning}\n"));
-        }
-
-        return $status;
-    }
-
-    /** @param list<string> $rest */
-    private function dispatch(string $command, array $rest): int
-    {
+        $rest = array_slice($argv, 1);
 
         if (in_array($command, ['-h', '--help', 'help'], true)) {
             $this->help();

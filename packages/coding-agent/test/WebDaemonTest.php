@@ -496,27 +496,6 @@ final class WebDaemonTest extends TestCase
         $this->assertSame(['kickstart', $this->target()], end($launchd->calls), 'loaded and not running: start it');
     }
 
-    public function testLocalDownloadHintOnlyAppearsOncePerSuccessfulBackgroundStart(): void
-    {
-        $daemon = $this->service($launchd);
-        [$status] = $this->invoke($daemon, ['install']);
-        self::assertSame(0, $status);
-        $warning = \Pig\CodingAgent\Web\EioDownload::startupWarning();
-        $err = $this->stderr();
-        if ($warning === null) {
-            self::assertSame('', $err);
-        } else {
-            self::assertSame(1, substr_count($err, $warning));
-            if (!extension_loaded('eio') && !ini_get('open_basedir')) {
-                self::assertStringContainsString('pecl install eio', $err);
-            }
-        }
-        $this->invoke($daemon, ['status']);
-        self::assertSame($err, $this->stderr());
-        $this->invoke($daemon, ['start']);
-        self::assertSame(substr_count($err, 'local downloads'), substr_count($this->stderr(), 'local downloads'));
-    }
-
     public function testWhileInstalledRestartKillsAndStartsTheJob(): void
     {
         $daemon = $this->service($launchd);

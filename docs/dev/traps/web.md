@@ -873,10 +873,9 @@ environment. The link names a path, not a snapshot; keep separate builds at dist
 The Web heap peaked at 139.59 MiB before the slow browser had read the first slice.
 
 A regular file reported ready can still block in the filesystem; a chunk bounds bytes,
-not time. `FileDownload` runs local path resolution, open, thumbnailing and reads in a
-worker. The worker uses one descriptor for length, validator, range and bytes. The Web
-loop watches only the pipe, pulls one chunk per readable turn and removes the watcher
-on backlog. `onDrain` rearms the reader, never reads recursively. A slow client's backlog
+not time. `LocalDownload` uses one PHP stream for length, validator, range and bytes.
+Wait for drain on backlog and yield between synchronous reads.
+`FileDownload` watches a pipe only for thumbnails and remote files. A slow client's backlog
 is not an idle worker; only time out while waiting on the pipe. Cancel the child on
 client disconnect. Serialize pipelined requests through `TcpConnection::finishResponse()`.
 After a short file or a failed remote `cat`, close instead of appending another response
@@ -1237,16 +1236,20 @@ opening gesture even when the conversation index is still loading.
 non-private tab before writing video progress to browser storage. `test/fixtures/web-gallery.html`
 checks unsaved, private and saved playback separately.
 
-## Async file reads do not make GD asynchronous
+## Keep thumbnail decoding off the Web loop
 
 A gallery can start many previews at once. Local thumbnail workers have their own two slots;
 an image decode never runs in the Web loop. The browser also bounds visible grid requests,
 including those served by the session child. Keep the original URL for playback and saving.
 A failed or cancelled preview must not leave an animated placeholder or occupy the next tab's slots.
 
-The optional eio completion stream is process-wide, but a watcher is not. Keeping a static
-watcher ID across `Loop::reset()` left the next HTTP server waiting on a dead loop. Keep the
-stream wrapper, register with the current scheduler and cancel the registration in `finally`.
-A cancelled native open can still return a descriptor. Close it after completion rather than
-closing a descriptor underneath a pending read. Test `FileDownloadTest` and `WebModeTest`
-both with and without eio, plus `test/fixtures/web-gallery.html` in a browser.
+Run `FileDownloadTest` and `WebModeTest`, then open `test/fixtures/web-gallery.html` in a browser.
+
+## A readable file stalled in open on macOS
+
+An unanswered Downloads permission prompt for another app left `fopen` waiting even though
+the PHP permission preflight had succeeded. Loop timers cannot interrupt a synchronous call.
+`LocalDownload::blocking` uses a non-restarting alarm as a best effort, not a deadline on
+uninterruptible I/O. Leave an existing signal handler alone. Never suspend a fiber while the
+alarm or error handler is installed. Test `FileDownloadTest` with `proc_open` disabled for
+the stream cases as well.

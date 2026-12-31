@@ -2741,6 +2741,7 @@ final class WebModeTest extends TestCase
             );
 
             $res = $http->follow(new Request('GET', "http://127.0.0.1:{$port}/api/file?path=" . rawurlencode($image)));
+            $this->assertSame('PNG', $res->body->all());
             $this->assertSame(['image/png', "inline; filename=\"chart.png\"; filename*=UTF-8''chart.png"], [$res->header('content-type'), $res->header('content-disposition')]);
             $server->stop();
         });
@@ -2774,6 +2775,7 @@ final class WebModeTest extends TestCase
             $seen = [];
             foreach ($names as $name) {
                 $res = $get($name);
+                self::assertSame('x', $res->body->all());
                 $seen[$name] = [$res->header('content-type'), $res->header('content-security-policy'), $res->header('x-content-type-options'), $res->header('cache-control')];
             }
             $html = ['text/html; charset=utf-8', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:", 'nosniff', 'no-cache'];
@@ -2790,7 +2792,9 @@ final class WebModeTest extends TestCase
                 'clip.avi' => ['video/x-msvideo', null, 'nosniff', 'no-cache'],
             ], $seen);
 
-            $etag = (string) $get('report.pdf')->header('etag');
+            $res = $get('report.pdf');
+            self::assertSame('x', $res->body->all());
+            $etag = (string) $res->header('etag');
             $this->assertNotSame('', $etag);
             $this->assertSame(304, $get('report.pdf', ['If-None-Match' => $etag])->status);
             $server->stop();

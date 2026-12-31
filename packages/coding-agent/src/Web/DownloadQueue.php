@@ -16,7 +16,7 @@ final class DownloadQueue
     /** @var array<int, Closure> */
     private array $waiting = [];
 
-    public function __construct(private readonly int $limit, private readonly bool $useEio = false)
+    public function __construct(private readonly int $limit)
     {
     }
 
@@ -44,13 +44,11 @@ final class DownloadQueue
                 $this->pump();
             };
             try {
-                if ($this->useEio) {
-                    (new EioDownload($conn))->send($path, $request, $head, $done);
+                if (!$thumbnail) {
+                    (new LocalDownload($conn))->send($path, $request, $head, $done);
                     return;
                 }
-                if (!function_exists('proc_open')) {
-                    $conn->sendResponse(503, [], '');
-                } elseif (FileDownload::local($conn, $path, $request, $head, $thumbnail, $done) !== null) {
+                if (FileDownload::thumbnail($conn, $path, $request, $done) !== null) {
                     return;
                 }
             } catch (Throwable $e) {

@@ -220,8 +220,7 @@ final class HttpServer
         ?WebPush $push = null,
     ) {
         $this->search = new SessionSearch();
-        $eio = EioDownload::available();
-        $this->downloads = new DownloadQueue($eio ? 32 : 4, $eio);
+        $this->downloads = new DownloadQueue(4);
         $this->thumbnails = new DownloadQueue(2);
         $this->auth = $auth ?? Auth::discover();
         $this->push = $push ?? new WebPush(new PushStore(\Pig\CodingAgent\Config::home() . '/web-push.json'));
@@ -1195,8 +1194,7 @@ final class HttpServer
                     $conn->sendResponse(404, [], '');
                 }
             } else {
-                // GD is CPU work, not asynchronous file I/O. Keep it off the Web loop. With no
-                // process support the browser can still scale the original from the eio reader.
+                // Without a thumbnail worker the browser scales the original.
                 $thumbnail = ($req['query']['thumb'] ?? null) === '1' && !$head
                     && !isset($req['headers']['range']) && function_exists('proc_open');
                 $queue = $thumbnail ? $this->thumbnails : $this->downloads;

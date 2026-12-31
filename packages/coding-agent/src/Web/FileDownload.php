@@ -11,7 +11,7 @@ use Pig\CodingAgent\Sandbox\Shell;
 use Pig\CodingAgent\Web\Protocols\Http;
 use Pig\Tui\Process;
 
-/** One reader per download. The next read belongs to the loop, never to a synchronous drain. */
+/** Pipe readers for thumbnail workers and remote files. */
 final class FileDownload
 {
     private const float LOCAL_IDLE_SECONDS = 60.0;
@@ -25,7 +25,7 @@ final class FileDownload
 
     /**
      * @param resource $source The worker's stdout pipe.
-     * @param array<string, string>|null $headers Null when the local worker writes the HTTP response itself.
+     * @param array<string, string>|null $headers Null when the thumbnail worker writes the HTTP response itself.
      * @param resource $process
      */
     private function __construct(
@@ -39,9 +39,8 @@ final class FileDownload
     }
 
     /** @param array<string, string> $request */
-    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false, ?Closure $released = null): ?self
+    public static function thumbnail(TcpConnection $conn, string $path, array $request, Closure $released): ?self
     {
-        // Even realpath, opening a regular file, and reading a ready file can wait in the filesystem.
         $code = <<<'PHP'
             require $argv[1];
             exit(\Pig\CodingAgent\Web\FileDownload::worker() ? 0 : 1);
@@ -49,7 +48,6 @@ final class FileDownload
         $vendor = dirname((new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName(), 2);
         $input = json_encode([
             base64_encode($path), array_intersect_key($request, array_flip(['if-none-match', 'if-range', 'range'])),
-            $head, $thumbnail,
         ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
         $process = proc_open(
             [PHP_BINARY, '-d', 'display_errors=stderr', '-r', $code, '--', $vendor . '/autoload.php'],
@@ -69,18 +67,18 @@ final class FileDownload
         return $download;
     }
 
-    /** @internal Runs only in the download worker; stdout is the HTTP wire, not a diagnostic stream. */
+    /** @internal Runs only in the thumbnail worker; stdout is the HTTP wire. */
     public static function worker(): bool
     {
-        [$path, $request, $head, $thumbnail] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+        [$path, $request] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
         $real = realpath(base64_decode($path));
         if ($real === false || !is_file($real) || !is_readable($real) || !($file = fopen($real, 'rb'))) {
-            self::writeMissing($head);
+            self::writeMissing();
             return true;
         }
 
         try {
-            return self::writeLocal($file, $real, $request, $head, $thumbnail);
+            return self::writeThumbnail($file, $real, $request);
         } finally {
             fclose($file);
         }
@@ -90,17 +88,17 @@ final class FileDownload
      * @param resource $file
      * @param array<string, string> $request
      */
-    private static function writeLocal(mixed $file, string $real, array $request, bool $head, bool $thumbnail): bool
+    private static function writeThumbnail(mixed $file, string $real, array $request): bool
     {
         // The size, validator and bytes must all describe the same open file, even across rename.
         $stat = fstat($file);
         if ($stat === false || ($stat['mode'] & 0170000) !== 0100000) {
-            self::writeMissing($head);
+            self::writeMissing();
             return true;
         }
-        [$status, $headers, $start, $length] = self::localResponse($real, $stat, $request, $head);
+        [$status, $headers, $start, $length] = self::localResponse($real, $stat, $request, false);
         $size = $stat['size'];
-        if ($thumbnail && $status === 200 && !$head && $size <= 8 * 1024 * 1024 && !isset($request['range'])
+        if ($status === 200 && $size <= 8 * 1024 * 1024 && !isset($request['range'])
             && in_array($headers['Content-Type'], ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)
         ) {
             $bytes = fread($file, max(1, $size));
@@ -131,7 +129,7 @@ final class FileDownload
     }
 
     /**
-     * Both readers send the same headers and the same slice of the open descriptor.
+     * Build headers and the requested byte range from the open file.
      *
      * @param array{size: int, mtime: int} $stat
      * @param array<string, string> $request
@@ -169,9 +167,9 @@ final class FileDownload
         return [$status, $headers + ['Content-Length' => (string) $length], $start, $head ? 0 : $length];
     }
 
-    private static function writeMissing(bool $head): void
+    private static function writeMissing(): void
     {
-        $body = $head ? '' : 'File not found';
+        $body = 'File not found';
         echo Http::head(404, ['Content-Type' => 'text/plain', 'Content-Length' => (string) strlen($body)]), $body;
     }
 
