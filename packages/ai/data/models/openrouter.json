@@ -2887,13 +2887,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.028,
-            "output": 0.113,
-            "cacheRead": 0.0006,
+            "input": 0.04,
+            "output": 0.3,
+            "cacheRead": 0.0111,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
-        "maxTokens": 393216,
+        "maxTokens": 943718,
         "compat": {
             "supportsDeveloperRole": false,
             "requiresReasoningContentOnAssistantMessages": true,
