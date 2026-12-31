@@ -56,6 +56,9 @@ final class WebMode
 
         $url = "http://{$this->host}:{$port}";
         echo Style::green("✔ Web UI running at: ") . Style::bold($url) . "\n";
+        if (($warning = EioDownload::startupWarning()) !== null) {
+            fwrite(STDERR, Style::yellow("Warning: {$warning}\n"));
+        }
         \Pig\CodingAgent\Cli\WebDaemon::sayFirstVisit(!$this->server->login()->hasPassword());
 
         if (!$this->server->schedules()->owns()) {

@@ -115,6 +115,8 @@ export function openImageLightbox(src, items = [{ src }], index = 0, showMessage
         button.onclick = () => go(i);
         const img = document.createElement("img");
         img.alt = String(i + 1);
+        img.className = "media-skeleton";
+        img.onload = img.onerror = () => img.classList.remove("media-skeleton");
         button.append(img);
         strip.append(button);
         loadPicture(img, items[i].thumb || items[i].src);

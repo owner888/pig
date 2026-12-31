@@ -1207,6 +1207,12 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         workspace.browser.openFile(active, link, { name: path.split("/").pop(), path, kind });
       }
     });
+    // Image events do not bubble. One capture listener also covers lazy, streamed and replayed chat.
+    const settlePreview = ({ target }) => {
+      if (target?.matches?.("img.msg-image-inline, img.msg-image-thumb")) target.dataset.settled = "";
+    };
+    document.addEventListener("load", settlePreview, true);
+    document.addEventListener("error", settlePreview, true);
     // A card's picture that is not there (yet) — the file was moved, or the answer names it before
     // writing it — becomes the tile any other file has, rather than a broken image; a picture in
     // the text becomes its link's words.

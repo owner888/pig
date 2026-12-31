@@ -7,6 +7,8 @@ namespace Pig\CodingAgent\Test\Web;
 use PHPUnit\Framework\TestCase;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Sandbox\Shell;
+use Pig\CodingAgent\Web\DownloadQueue;
+use Pig\CodingAgent\Web\EioDownload;
 use Pig\CodingAgent\Web\FileDownload;
 use Pig\CodingAgent\Web\TcpConnection;
 use Pig\Test\CapturesLog;
@@ -29,6 +31,102 @@ final class FileDownloadTest extends TestCase
     {
         unlink($this->file);
         Loop::reset();
+    }
+
+    public function testThumbnailQueueSkipsDisconnectedClientsAndReleasesTheWorker(): void
+    {
+        $this->checkQueue(false);
+    }
+
+    public function testEioStopsReadingUnderBackpressureAndReleasesTheSlotOnDisconnect(): void
+    {
+        if (!EioDownload::available()) {
+            self::markTestSkipped('Requires ext-eio 4.0.2 or later.');
+        }
+        $this->checkQueue(true);
+    }
+
+    private function checkQueue(bool $eio): void
+    {
+        $file = fopen($this->file, 'wb');
+        ftruncate($file, 32 * 1024 * 1024);
+        fclose($file);
+        $queue = new DownloadQueue(1, $eio);
+        $peers = $connections = [];
+        foreach (range(0, 2) as $index) {
+            [$peer, $socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+            stream_set_blocking($peer, false);
+            $peers[] = $peer;
+            $conn = new TcpConnection($socket, static fn () => null, static fn () => null);
+            $connections[] = $conn;
+            $queue->send($conn, $this->file, [], false, !$eio);
+        }
+        $this->until($connections[0]->hasBacklog(...));
+        self::assertSame('', stream_get_contents($peers[1]));
+        self::assertSame('', stream_get_contents($peers[2]));
+        $connections[1]->close();
+        file_put_contents($this->file, 'after');
+        $connections[0]->close();
+        $this->until(Loop::get()->isIdle(...));
+        self::assertSame('', stream_get_contents($peers[1]));
+        self::assertStringEndsWith("\r\n\r\nafter", stream_get_contents($peers[2]));
+        $connections[2]->close();
+        foreach ($peers as $peer) {
+            fclose($peer);
+        }
+    }
+
+    public function testThumbnailWorkerResizesWithoutChangingTheOriginal(): void
+    {
+        if (!function_exists('imagepng')) {
+            self::markTestSkipped('Requires GD.');
+        }
+        $png = $this->file . '.png';
+        imagepng(imagecreatetruecolor(512, 128), $png);
+        $original = file_get_contents($png);
+        [$peer, $socket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        stream_set_blocking($peer, false);
+        $conn = new TcpConnection($socket, static fn () => null, static fn () => null);
+        try {
+            (new DownloadQueue(2))->send($conn, $png, [], false, true);
+            $this->until(Loop::get()->isIdle(...));
+            [$headers, $body] = explode("\r\n\r\n", stream_get_contents($peer), 2);
+            self::assertStringContainsString('HTTP/1.1 200', $headers);
+            self::assertStringContainsString('Cache-Control: private, no-cache', $headers);
+            self::assertSame([256, 64], array_slice(getimagesizefromstring($body), 0, 2));
+            self::assertSame($original, file_get_contents($png));
+        } finally {
+            $conn->close();
+            fclose($peer);
+            unlink($png);
+        }
+    }
+
+    public function testEioReadsMultipleRangesAndReleasesItsListener(): void
+    {
+        if (!EioDownload::available()) {
+            self::markTestSkipped('Requires ext-eio 4.0.2 or later.');
+        }
+        $bytes = random_bytes(8192);
+        file_put_contents($this->file, $bytes);
+        $queue = new DownloadQueue(8, true);
+        $pairs = [];
+        for ($i = 0; $i < 16; ++$i) {
+            [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+            stream_set_blocking($peer, false);
+            $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
+            $pairs[] = [$peer, $conn];
+            $queue->send($conn, $this->file, ['range' => "bytes={$i}-1023"], false, false);
+        }
+        $this->until(Loop::get()->isIdle(...));
+        foreach ($pairs as $i => [$peer, $conn]) {
+            [$headers, $body] = explode("\r\n\r\n", stream_get_contents($peer), 2);
+            self::assertStringContainsString("Content-Range: bytes {$i}-1023/8192", $headers);
+            self::assertSame(substr($bytes, $i, 1024 - $i), $body);
+            $conn->close();
+            fclose($peer);
+        }
+        self::assertSame(0, eio_nreqs());
     }
 
     public function testASlowClientPausesTheWorkerAndDisconnectReapsIt(): void

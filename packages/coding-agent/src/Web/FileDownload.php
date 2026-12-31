@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Pig\CodingAgent\Web;
 
+use Closure;
 use Pig\Async\Async;
 use Pig\Async\Loop;
 use Pig\CodingAgent\Sandbox\Shell;
@@ -32,12 +33,13 @@ final class FileDownload
         private readonly mixed $source,
         private readonly ?array $headers,
         private readonly mixed $process,
+        private readonly ?Closure $released = null,
     ) {
         $conn->beginResponse($this->cancel(...));
     }
 
     /** @param array<string, string> $request */
-    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false): ?self
+    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false, ?Closure $released = null): ?self
     {
         // Even realpath, opening a regular file, and reading a ready file can wait in the filesystem.
         $code = <<<'PHP'
@@ -60,7 +62,7 @@ final class FileDownload
         }
 
         stream_set_blocking($pipes[1], false);
-        $download = new self($conn, $pipes[1], null, $process);
+        $download = new self($conn, $pipes[1], null, $process, $released);
         $download->feed($pipes[0], $input);
         $download->resume();
 
@@ -90,23 +92,15 @@ final class FileDownload
      */
     private static function writeLocal(mixed $file, string $real, array $request, bool $head, bool $thumbnail): bool
     {
-
         // The size, validator and bytes must all describe the same open file, even across rename.
         $stat = fstat($file);
         if ($stat === false || ($stat['mode'] & 0170000) !== 0100000) {
             self::writeMissing($head);
             return true;
         }
+        [$status, $headers, $start, $length] = self::localResponse($real, $stat, $request, $head);
         $size = $stat['size'];
-        $etag = sprintf('W/"%x-%x"', $stat['mtime'], $size);
-        $headers = self::fileHeaders($real, $etag) + ['Accept-Ranges' => 'bytes'];
-        $tags = array_map('trim', explode(',', $request['if-none-match'] ?? ''));
-        if (in_array('*', $tags, true) || in_array($etag, $tags, true) || in_array(substr($etag, 2), $tags, true)) {
-            echo Http::head(304, $headers);
-            return true;
-        }
-
-        if ($thumbnail && !$head && $size <= 8 * 1024 * 1024 && !isset($request['range'])
+        if ($thumbnail && $status === 200 && !$head && $size <= 8 * 1024 * 1024 && !isset($request['range'])
             && in_array($headers['Content-Type'], ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], true)
         ) {
             $bytes = fread($file, max(1, $size));
@@ -116,7 +110,7 @@ final class FileDownload
                 echo Http::head(200, [
                     'Content-Type' => $thumb['mimeType'],
                     'Cache-Control' => 'private, no-cache',
-                    'ETag' => $etag,
+                    'ETag' => $headers['ETag'],
                     'X-Content-Type-Options' => 'nosniff',
                     'Content-Length' => (string) strlen($body),
                 ]), $body;
@@ -128,6 +122,32 @@ final class FileDownload
             }
         }
 
+        if ($start && fseek($file, $start) !== 0) {
+            echo Http::head(500, ['Content-Length' => '0']);
+            return true;
+        }
+        echo Http::head($status, $headers);
+        return $length === 0 || stream_copy_to_stream($file, STDOUT, $length) === $length;
+    }
+
+    /**
+     * Both readers send the same headers and the same slice of the open descriptor.
+     *
+     * @param array{size: int, mtime: int} $stat
+     * @param array<string, string> $request
+     * @return array{int, array<string, string>, int, int} Status, headers, offset and body length.
+     */
+    public static function localResponse(string $real, array $stat, array $request, bool $head): array
+    {
+        $size = $stat['size'];
+        $etag = sprintf('W/"%x-%x"', $stat['mtime'], $size);
+        $headers = self::fileHeaders($real, $etag) + ['Accept-Ranges' => 'bytes'];
+        $tags = array_map('trim', explode(',', $request['if-none-match'] ?? ''));
+        if (in_array('*', $tags, true) || in_array($etag, $tags, true) || in_array(substr($etag, 2), $tags, true)) {
+            return [304, $headers, 0, 0];
+        }
+
+        $start = 0;
         $status = 200;
         $length = $size;
         // If-Range requires a strong validator. Our mtime/size tag is weak: send a fresh 200.
@@ -139,20 +159,14 @@ final class FileDownload
             $start = $m[1] === '' ? max(0, $size - (int) $m[2]) : (int) $m[1];
             $end = $m[1] === '' || $m[2] === '' ? $size - 1 : min($size - 1, (int) $m[2]);
             if ($start > $end) {
-                echo Http::head(416, $headers + ['Content-Range' => "bytes */{$size}", 'Content-Length' => '0']);
-                return true;
-            }
-            if (fseek($file, $start) !== 0) {
-                echo Http::head(500, ['Content-Length' => '0']);
-                return true;
+                return [416, $headers + ['Content-Range' => "bytes */{$size}", 'Content-Length' => '0'], 0, 0];
             }
             $status = 206;
             $length = $end - $start + 1;
             $headers['Content-Range'] = "bytes {$start}-{$end}/{$size}";
         }
 
-        echo Http::head($status, $headers + ['Content-Length' => (string) $length]);
-        return $head || $length === 0 || stream_copy_to_stream($file, STDOUT, $length) === $length;
+        return [$status, $headers + ['Content-Length' => (string) $length], $start, $head ? 0 : $length];
     }
 
     private static function writeMissing(bool $head): void
@@ -301,9 +315,20 @@ final class FileDownload
         }
     }
 
+    private function reap(): int
+    {
+        try {
+            return Process::awaitFinish($this->process);
+        } finally {
+            if ($this->released !== null) {
+                ($this->released)();
+            }
+        }
+    }
+
     private function finish(): void
     {
-        $exit = Process::awaitFinish($this->process);
+        $exit = $this->reap();
         if ($this->conn->isClosed()) {
             return;
         }
@@ -342,7 +367,7 @@ final class FileDownload
             proc_terminate($this->process, 9);
             if (is_resource($this->source)) {
                 // After EOF finish already owns the wait.
-                Async::spawn(fn () => Process::awaitFinish($this->process));
+                Async::spawn($this->reap(...));
             }
         }
         if (is_resource($this->source)) {

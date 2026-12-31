@@ -47,6 +47,7 @@ export class VideoCovers {
 
   visible(tile, inView) {
     if (inView) {
+      tile.classList.add("media-skeleton");
       this.pending.add(tile);
       this.drawNext();
     } else {
@@ -83,6 +84,7 @@ export class VideoCovers {
       delete tile.dataset.video;
     } finally {
       clearTimeout(timer);
+      if (!this.pending.has(tile)) tile.classList.remove("media-skeleton");
       this.active = null;
       this.drawNext();
     }

@@ -56,6 +56,8 @@ export class ConversationBrowser {
     this.jump = jump;
     this.error = error;
     this.covers = new VideoCovers();
+    this.thumbnails = new Set();
+    this.loading = new Set();
     this.visible = new IntersectionObserver(entries => {
       for (const { target, isIntersecting } of entries) {
         if (!target.isConnected) continue;
@@ -64,11 +66,30 @@ export class ConversationBrowser {
           else this.visible.unobserve(target);
           continue;
         }
-        if (!isIntersecting) continue;
-        this.visible.unobserve(target);
-        loadPicture(target, target.picture);
+        if (isIntersecting) this.thumbnails.add(target);
+        else this.thumbnails.delete(target);
       }
+      this.loadThumbnails();
     }, { rootMargin: "160px" });
+  }
+
+  // A saved image may still need work in the session's RPC child. Do not queue the whole grid there.
+  loadThumbnails() {
+    for (const img of this.thumbnails) {
+      if (this.loading.size >= 2) break;
+      this.thumbnails.delete(img);
+      if (!img.isConnected) continue;
+      this.visible.unobserve(img);
+      this.loading.add(img);
+      const finish = () => {
+        if (!this.loading.delete(img)) return;
+        img.classList.remove("media-skeleton");
+        this.loadThumbnails();
+      };
+      img.onload = finish;
+      img.onerror = () => { img.alt = t("ws_unavailable"); finish(); };
+      loadPicture(img, img.picture);
+    }
   }
 
   sections(tab) {
@@ -153,6 +174,12 @@ export class ConversationBrowser {
 
   stopPreviews() {
     this.visible.disconnect();
+    this.thumbnails.clear();
+    for (const img of this.loading) {
+      img.onload = img.onerror = null;
+      img.removeAttribute("src");
+    }
+    this.loading.clear();
     this.covers.clear();
   }
 
@@ -171,7 +198,17 @@ export class ConversationBrowser {
     if (this.view?.tab !== tab || this.view.key !== key || this.view.state !== tab.directory || this.view.locale !== currentLocale) {
       this.stopPreviews();
       this.view = { tab, key, state: tab.directory, locale: currentLocale };
-      host.replaceChildren(element("div", "directory-note", t("loading")));
+      if (key === messages) {
+        host.replaceChildren(element("div", "directory-note", t("loading")));
+      } else {
+        const grid = element("div", key === videos ? "directory-grid directory-videos" : "directory-grid");
+        grid.setAttribute("aria-busy", "true");
+        grid.setAttribute("aria-label", t("loading"));
+        for (let i = 0; i < (key === videos ? 4 : 6); i++) {
+          grid.append(element("span", (key === videos ? "directory-cover" : "directory-placeholder") + " media-skeleton"));
+        }
+        host.replaceChildren(grid);
+      }
     }
     const view = this.view;
     if (!tab.bound || !tab.messagesLoaded || view.loading || (view.list && !tab.directory?.dirty)) return true;
@@ -232,7 +269,7 @@ export class ConversationBrowser {
     img.alt = item.name || t("image_preview");
     img.decoding = "async";
     img.picture = item.thumb;
-    img.onerror = () => { img.alt = t("ws_unavailable"); };
+    img.className = "media-skeleton";
     this.visible.observe(img);
     return img;
   }
@@ -296,7 +333,7 @@ export class ConversationBrowser {
       if (key === videos) {
         button.title = row.path;
         button.setAttribute("aria-label", `${t("ws_play")}: ${row.name}`);
-        const cover = element("span", "directory-cover");
+        const cover = element("span", "directory-cover media-skeleton");
         cover.dataset.video = row.path;
         const play = element("span", "directory-play", "▶︎");
         play.setAttribute("aria-hidden", "true");

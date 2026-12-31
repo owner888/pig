@@ -219,6 +219,30 @@ try {
   workspace.tab = { bound: false };
   workspace.render();
   check(!count('.directory-photo'), 'No stale content in a different tab');
+  check(count('[aria-busy=true] .media-skeleton') === 6 && !get('.directory-download'), 'Blank slots before the new index arrives');
+
+  const pending = [];
+  const previews = new ConversationBrowser();
+  const placeholders = Array.from({ length: 3 }, () => previews.thumbnail({
+    thumb: () => new Promise(resolve => pending.push(resolve))
+  }));
+  previews.visible.disconnect();
+  get('#chat').append(...placeholders);
+  placeholders.forEach(img => previews.thumbnails.add(img));
+  previews.loadThumbnails();
+  check(pending.length === 2 && placeholders.every(img => img.classList.contains('media-skeleton')), 'Two loads, all frames reserved');
+  const [first, second, last] = placeholders;
+  const loaded = new Promise(resolve => first.addEventListener('load', resolve, { once: true }));
+  pending[0](`data:image/png;base64,${data}`);
+  await loaded;
+  check(!first.classList.contains('media-skeleton') && pending.length === 3, 'Ready image replaces its skeleton and admits another');
+  second.dispatchEvent(new Event('error'));
+  check(!second.classList.contains('media-skeleton') && second.alt, 'Failure releases its slot and stops shimmering');
+  previews.stopPreviews();
+  last.remove();
+  pending[2](`data:image/png;base64,${data}`);
+  await tick();
+  check(!last.hasAttribute('src') && !previews.loading.size, 'No late preview after leaving a tab');
   // Drive the decoder's events in order: loadeddata may precede a paintable first frame.
   const covers = new VideoCovers();
   const create = document.createElement.bind(document), fetchFile = window.fetch;
@@ -258,6 +282,13 @@ try {
     check(decodes === 2, 'Replace stale cover when the file changes');
     tag = null;
     check(await read() === null && decodes === 2, 'No range support: do not fetch the whole movie');
+    const tile = create('span');
+    tile.dataset.video = '/test.mp4';
+    get('#chat').append(tile);
+    covers.visible(tile, true);
+    check(tile.classList.contains('media-skeleton'), 'Video cover is pending');
+    await tick();
+    check(!tile.classList.contains('media-skeleton') && !tile.querySelector('img'), 'No shimmer on unavailable video cover');
   } finally {
     window.fetch = fetchFile;
     document.createElement = create;

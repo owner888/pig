@@ -5824,6 +5824,9 @@ final class InteractiveMode
 
         $url = "http://127.0.0.1:{$port}";
         $this->sayThemed(static fn (): string => Themes::theme()->fg('dim', 'Web UI started at ') . Themes::theme()->fg('accent', $url));
+        if (($warning = \Pig\CodingAgent\Web\EioDownload::startupWarning()) !== null) {
+            $this->sayThemed(static fn (): string => Themes::theme()->fg('warning', $warning));
+        }
         if (!$this->webServer->login()->hasPassword()) {
             $this->sayThemed(static fn (): string => Themes::theme()->fg('warning', 'First visit: make the admin account in the page'));
         }

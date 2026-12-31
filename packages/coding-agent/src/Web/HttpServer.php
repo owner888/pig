@@ -154,6 +154,8 @@ final class HttpServer
     /** Bound simultaneous scans across tabs. Mutations retain their order even across connections. */
     private int $scans = 0;
     private readonly SessionSearch $search;
+    private readonly DownloadQueue $downloads;
+    private readonly DownloadQueue $thumbnails;
     private ?\Pig\Async\Future $historyWrite = null;
 
     private const PAGE_CSP = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self'";
@@ -218,6 +220,9 @@ final class HttpServer
         ?WebPush $push = null,
     ) {
         $this->search = new SessionSearch();
+        $eio = EioDownload::available();
+        $this->downloads = new DownloadQueue($eio ? 32 : 4, $eio);
+        $this->thumbnails = new DownloadQueue(2);
         $this->auth = $auth ?? Auth::discover();
         $this->push = $push ?? new WebPush(new PushStore(\Pig\CodingAgent\Config::home() . '/web-push.json'));
         $this->login = $login ?? WebLogin::configured(\Pig\CodingAgent\Config::home());
@@ -1190,7 +1195,12 @@ final class HttpServer
                     $conn->sendResponse(404, [], '');
                 }
             } else {
-                FileDownload::local($conn, $filePath, $req['headers'], $head, ($req['query']['thumb'] ?? null) === '1');
+                // GD is CPU work, not asynchronous file I/O. Keep it off the Web loop. With no
+                // process support the browser can still scale the original from the eio reader.
+                $thumbnail = ($req['query']['thumb'] ?? null) === '1' && !$head
+                    && !isset($req['headers']['range']) && function_exists('proc_open');
+                $queue = $thumbnail ? $this->thumbnails : $this->downloads;
+                $queue->send($conn, $filePath, $req['headers'], $head, $thumbnail);
             }
             return;
         }

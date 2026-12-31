@@ -1236,3 +1236,17 @@ opening gesture even when the conversation index is still loading.
 `get_state` returns `sessionId` even without a session file. Require `sessionFile` and a
 non-private tab before writing video progress to browser storage. `test/fixtures/web-gallery.html`
 checks unsaved, private and saved playback separately.
+
+## Async file reads do not make GD asynchronous
+
+A gallery can start many previews at once. Local thumbnail workers have their own two slots;
+an image decode never runs in the Web loop. The browser also bounds visible grid requests,
+including those served by the session child. Keep the original URL for playback and saving.
+A failed or cancelled preview must not leave an animated placeholder or occupy the next tab's slots.
+
+The optional eio completion stream is process-wide, but a watcher is not. Keeping a static
+watcher ID across `Loop::reset()` left the next HTTP server waiting on a dead loop. Keep the
+stream wrapper, register with the current scheduler and cancel the registration in `finally`.
+A cancelled native open can still return a descriptor. Close it after completion rather than
+closing a descriptor underneath a pending read. Test `FileDownloadTest` and `WebModeTest`
+both with and without eio, plus `test/fixtures/web-gallery.html` in a browser.
