@@ -426,6 +426,8 @@ $pig->registerWebPanel(
 );
 ```
 
+An interactive panel action on the local Web host also gets `$ctx['sessions']` (`PanelSessions`). HTTP POST and accounts working in a container or over SSH do not. Use `create($cwd, $name)` with a canonical local folder to save a named conversation. Keep the returned location per `$sessions->owner` (null without accounts); `exists($cwd, $file)` checks the folder and account. Never take a location or prompt directly from button arguments. After confirming work with the person, call `open($cwd, $file, $prompt, $requestId)` and return null. The panel closes and the calling page opens or focuses that conversation. Omit the prompt to just open it. `busy($cwd, $file)` checks the live conversation; `open` returns false for focus alone or when busy, without queuing. True means the prompt was accepted or the same request ID had already been accepted, not that the turn finished. Reuse an ID only to retry the same input.
+
 ### 7. Run the Built-in Tools Somewhere Else (`operations`)
 
 The built-in tools take upstream pi's `operations`: an object that does their file or process work, so the same tool, with the same description, output and truncation, works on another machine, in a container or over SSH. Without one, a tool works on this machine.

@@ -29,6 +29,24 @@ export function fileKindOf(name) {
   return { kind: "other", glyph: (ext || "file").slice(0, 4).toUpperCase() };
 }
 
+/** The lines of a message that are files the page staged (`/api/upload`), and the rest of it. */
+const UPLOAD_LINE = /^\/\S.*\/(?:pig-upload-|\.pig-uploads\/)[0-9a-f]+\/[^\/\n]+$/;
+export function splitUploadLines(text) {
+  if (!text.includes("pig-upload")) return { files: [], text: text.trim() };
+  const files = [];
+  const rest = [];
+  for (const line of text.split("\n")) {
+    const path = line.trim();
+    if (UPLOAD_LINE.test(path)) {
+      const name = path.split("/").pop();
+      files.push({ name, path, ...fileKindOf(name), meta: "" });
+    } else {
+      rest.push(line);
+    }
+  }
+  return { files, text: rest.join("\n").trim() };
+}
+
 export function isTextPreview(kind) {
   return kind === "text" || kind === "code";
 }

@@ -15,7 +15,10 @@ use Pig\CodingAgent\Extensions\ExtensionApi;
 use Pig\CodingAgent\Extensions\ExtensionContext;
 use Pig\CodingAgent\Extensions\ExtensionUi;
 use Pig\CodingAgent\Rpc\RpcClient;
+use Pig\CodingAgent\Session\SessionManager;
+use Pig\CodingAgent\Session\SqlSessionStore;
 use Pig\CodingAgent\Web\HttpServer;
+use Pig\CodingAgent\Web\PanelSessions;
 use Pig\CodingAgent\Web\Schedule\ScheduleClient;
 use Pig\CodingAgent\Web\Schedule\ScheduleManager;
 use Pig\CodingAgent\Web\Schedule\ScheduleTool;
@@ -915,6 +918,74 @@ final class WebModeTest extends TestCase
 
                 $this->assertSame(404, $http->send(new Request('GET', "http://127.0.0.1:{$port}/api/panels/nobody"))->status);
 
+                $server->stop();
+            });
+        } finally {
+            ExtensionApi::forgetWebPanels();
+        }
+    }
+
+    public function testPanelConversationsAreBoundToTheAccountAndDirectory(): void
+    {
+        $store = SqlSessionStore::open('sqlite:' . $this->home . '/test.sqlite');
+        $cwd = realpath($this->cwd);
+        $pool = $this->server(28183)->pool();
+        SessionManager::withSessionStore($store, function () use ($store, $cwd, $pool): void {
+            $mine = new PanelSessions($pool, 'one', static fn () => true);
+            $other = new PanelSessions($pool, 'two', static fn () => true);
+            $file = $mine->create($cwd, 'My conversation');
+            $this->assertSame('one', $store->ownerOf($file));
+            $this->assertTrue($mine->exists($cwd, $file));
+            $this->assertFalse($mine->exists(realpath($this->home), $file));
+            $this->assertFalse($other->exists($cwd, $file));
+            $this->expectException(\RuntimeException::class);
+            $other->open($cwd, $file, 'Must not be sent');
+        });
+    }
+
+    public function testPanelOpensAndReusesANamedConversationOnTheCallingPage(): void
+    {
+        $port = 28183;
+        $server = $this->server($port);
+        $cwd = realpath($this->cwd);
+        $file = null;
+        $accepted = [];
+        (new ExtensionApi($cwd, 'probe.php'))->registerWebPanel(
+            'probe.chat',
+            'Chat',
+            static fn (array $request): array => [],
+            static function (string $action, array $args, array $request) use ($cwd, &$file, &$accepted): ?string {
+                $sessions = $request['sessions'] ?? null;
+                if ($sessions === null) {
+                    return 'No interactive page';
+                }
+                $file ??= $sessions->create($cwd, 'Review');
+                $accepted[] = $sessions->open($cwd, $file, 'ask: Review this change');
+
+                return null;
+            },
+        );
+        try {
+            Async::run(function () use ($server, $port, $cwd, &$file, &$accepted): void {
+                $server->start();
+                $ws = $this->wsConnect($port);
+                $action = ['type' => 'panel_action', 'panel' => 'probe.chat', 'action' => 'open', 'args' => ['sessions' => 'forged']];
+                $res = (new HttpClient())->send(new Request('POST', "http://127.0.0.1:{$port}/api/panels/probe.chat", ['Content-Type' => 'application/json'], json_encode($action)));
+                $this->assertNull($file);
+                $this->assertSame('No interactive page', json_decode($res->body->all(), true)['error']);
+                foreach (['first', 'again'] as $requestId) {
+                    $this->wsSend($ws, ['requestId' => $requestId] + $action);
+                    $lines = $this->wsCollect($ws, static fn (array $m) => ($m['type'] ?? null) === 'panel_result');
+                    $reply = end($lines);
+                    $this->assertTrue($reply['ok'], $reply['error'] ?? '');
+                    $this->assertSame(['cwd' => $cwd, 'sessionFile' => basename($file)], $reply['conversation']);
+                }
+                $this->assertSame([true, false], $accepted);
+                $this->wsSend($ws, ['type' => 'start_session', 'tabId' => 'chat'] + $reply['conversation']);
+                $lines = $this->wsCollect($ws, static fn (array $m) => ($m['event']['method'] ?? null) === 'confirm');
+                $this->assertSame('chat', end($lines)['tabId']);
+                $this->assertCount(1, $server->pool()->all());
+                fclose($ws);
                 $server->stop();
             });
         } finally {
@@ -2692,7 +2763,7 @@ final class WebModeTest extends TestCase
         $http = new HttpClient();
         $dir = sys_get_temp_dir() . '/pig-file-type-' . bin2hex(random_bytes(4));
         mkdir($dir);
-        $names = ['report.pdf', 'notes.md', 'page.HTML', 'page.htm', 'chart.svg', 'photo.avif', 'image.bmp'];
+        $names = ['report.pdf', 'notes.md', 'page.HTML', 'page.htm', 'chart.svg', 'photo.avif', 'image.bmp', 'clip.MP4', 'clip.mkv', 'clip.avi'];
         foreach ($names as $name) {
             file_put_contents("{$dir}/{$name}", 'x');
         }
@@ -2714,6 +2785,9 @@ final class WebModeTest extends TestCase
                 'chart.svg' => ['image/svg+xml', 'sandbox', 'nosniff', 'no-cache'],
                 'photo.avif' => ['image/avif', null, 'nosniff', 'no-cache'],
                 'image.bmp' => ['image/bmp', null, 'nosniff', 'no-cache'],
+                'clip.MP4' => ['video/mp4', null, 'nosniff', 'no-cache'],
+                'clip.mkv' => ['video/x-matroska', null, 'nosniff', 'no-cache'],
+                'clip.avi' => ['video/x-msvideo', null, 'nosniff', 'no-cache'],
             ], $seen);
 
             $etag = (string) $get('report.pdf')->header('etag');

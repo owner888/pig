@@ -136,7 +136,7 @@ function writeOverrides(overrides) {
  */
 import { apiFetch } from "./utils.js";
 
-export function createPanels({ openModal, t, locale, act, onChanged = () => {} }) {
+export function createPanels({ openModal, t, locale, act, onOpenConversation, onChanged = () => {} }) {
   let panels = [];
   let overrides = readOverrides();
   const group = document.getElementById("sidebar-panels");
@@ -263,6 +263,13 @@ export function createPanels({ openModal, t, locale, act, onChanged = () => {} }
           notices.push(notice);
           body?.insertAdjacentHTML("afterbegin", noticeHtml(notice));
         });
+        if (d.ok && d.conversation) {
+          if (body?.isConnected) {
+            close();
+            onOpenConversation(d.conversation.cwd, d.conversation.sessionFile);
+          }
+          return;
+        }
         if (d.blocks) draw(d.blocks, d.ok ? null : d.error);
         else draw([], d.error ?? t("panel_unreachable"));
       } finally {
@@ -271,7 +278,7 @@ export function createPanels({ openModal, t, locale, act, onChanged = () => {} }
       }
     };
 
-    openModal({
+    const { close } = openModal({
       title: panel.title,
       hideFooter: true,
       width: "",

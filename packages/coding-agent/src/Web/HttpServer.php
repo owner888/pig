@@ -1772,7 +1772,16 @@ final class HttpServer
 
             Async::spawn(function () use ($conn, $connectionId, $requestId, $data, $ui): void {
                 try {
-                    $result = WebPanels::actFor($data, $ui);
+                    if (!isset($this->wsUsers[$connectionId]) || $conn->isClosed()) {
+                        return;
+                    }
+                    $user = $this->wsUsers[$connectionId];
+                    $sessions = $this->sandboxOf($user) === null ? new PanelSessions(
+                        $this->pool,
+                        $user->id === '' ? null : $user->id,
+                        fn (): bool => ($this->wsUsers[$connectionId] ?? null) === $user && !$conn->isClosed(),
+                    ) : null;
+                    $result = WebPanels::actFor($data, $ui, $sessions);
                 } finally {
                     unset($this->panelUis[$connectionId][$requestId]);
                 }

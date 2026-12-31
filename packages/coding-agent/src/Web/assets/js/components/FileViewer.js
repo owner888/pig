@@ -2,8 +2,10 @@ import { fileLineCount, fileUrl, humanSize, isTextPreview, TEXT_PREVIEW_LIMIT } 
 import { t } from "../i18n.js";
 import { apiFetch, escapeHtml, openModal } from "../utils.js";
 import { openImageLightbox } from "./ImageLightbox.js";
+import { mountVideo } from "./VideoPlayer.js";
 
-export function openFileViewer({ name, path, kind, file = null }) {
+export function openFileViewer(item, tab, playlist) {
+  const { name, path, kind, file = null } = item;
   // A composer tile already has a staged path, just like the tile in a saved conversation.
   const url = fileUrl(path);
   if (kind === "image") {
@@ -12,7 +14,8 @@ export function openFileViewer({ name, path, kind, file = null }) {
   }
   const html = kind === "html";
   const pdf = kind === "pdf";
-  const framed = html || pdf;
+  const video = kind === "video";
+  const framed = html || pdf || video;
   const textual = isTextPreview(kind);
   const escapedUrl = escapeHtml(url);
   const controller = new AbortController();
@@ -31,9 +34,11 @@ export function openFileViewer({ name, path, kind, file = null }) {
         aria-label="${fullLabel}" title="${fullLabel}">⛶</button>`,
     // HTML uses two sandbox boundaries. A sandbox attribute on the PDF frame would disable
     // Chromium's native PDF viewer; that frame uses the endpoint's own MIME and CSP headers.
-    bodyHtml: framed
-      ? `<iframe class="file-viewer-frame" title="${escapeHtml(name)}" src="${escapedUrl}"${html ? ' sandbox=""' : ""}></iframe>`
-      : `<div class="file-viewer-none" role="status">${escapeHtml(t(textual ? "loading" : "file_no_preview"))}</div>`,
+    bodyHtml: video
+      ? ""
+      : framed
+        ? `<iframe class="file-viewer-frame" title="${escapeHtml(name)}" src="${escapedUrl}"${html ? ' sandbox=""' : ""}></iframe>`
+        : `<div class="file-viewer-none" role="status">${escapeHtml(t(textual ? "loading" : "file_no_preview"))}</div>`,
     onOpen(modal) {
       modal.classList.add("file-viewer");
       modal.classList.toggle("file-viewer-framed", framed);
@@ -43,6 +48,7 @@ export function openFileViewer({ name, path, kind, file = null }) {
         fullscreen.setAttribute("aria-pressed", String(expanded));
         fullscreen.title = t(expanded ? "file_exit_fullscreen" : "file_fullscreen");
       });
+      if (video) mountVideo(modal, item, tab, playlist, controller.signal);
       if (textual) showText(modal, url, file, controller.signal);
     },
     onCancel: () => controller.abort(),

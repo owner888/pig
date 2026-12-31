@@ -1206,3 +1206,31 @@ Replaying `fadeIn` on history also made pictures blink and moved the measured an
 With the animation removed, a row 12px down could only return to 10px: the gap was
 larger than the top padding. Include a preceding message when restoring a reading
 position, even when `jumpToMessage()` has to fetch an older page.
+
+## A video upload is not a Markdown link
+
+A sent attachment is a path on its own line. `HttpServer` stages it under `pig-upload-<id>`
+on the host but `.pig-uploads/<id>` in Docker or SSH. Use `splitUploadLines()` in both chat
+and Workspace, and `markdownFiles()` for local links. `FileViewer` calls `play()` in the
+gesture and clears the source on close. Test: `test/fixtures/web-gallery.html`.
+
+## A red first frame produced a black video cover
+
+`loadeddata` fired during the seek to zero, before the video could paint that frame onto
+a canvas. In `VideoCovers` wait for `seeked` if still seeking. Check range support before
+loading metadata: a remote account can only stream the whole file. Keep the tile size
+and play button independent of decoding. Test: `test/fixtures/web-gallery.html`.
+
+## A ten-second double tap skipped twenty seconds
+
+Chrome with touch emulation performed its native seek after the player handled a second
+pointer-up. `VideoPlayer` cancels the second `touchend` only for a recognized double tap;
+single taps and the native control strip stay with the browser. Send two real touch sequences
+on each side and measure `currentTime`, not just synthetic clicks. Keep `play()` in the
+opening gesture even when the conversation index is still loading.
+
+## An in-memory session still has an ID
+
+`get_state` returns `sessionId` even without a session file. Require `sessionFile` and a
+non-private tab before writing video progress to browser storage. `test/fixtures/web-gallery.html`
+checks unsaved, private and saved playback separately.

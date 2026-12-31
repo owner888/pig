@@ -71,13 +71,13 @@ final class WebPanels
      * which asks the page that sent it.
      *
      * @param array<string, mixed> $data
-     * @return array{ok: bool, error?: string, blocks?: list<array<string, mixed>>}
+     * @return array{ok: bool, error?: string, blocks?: list<array<string, mixed>>, conversation?: array{cwd: string, sessionFile: string}}
      */
-    public static function actFor(array $data, ExtensionUi $ui): array
+    public static function actFor(array $data, ExtensionUi $ui, ?PanelSessions $sessions = null): array
     {
         $panel = ExtensionApi::webPanel(is_string($data['panel'] ?? null) ? $data['panel'] : '');
 
-        return $panel === null ? ['ok' => false, 'error' => 'No such panel.'] : self::act($panel, $data, $ui);
+        return $panel === null ? ['ok' => false, 'error' => 'No such panel.'] : self::act($panel, $data, $ui, $sessions);
     }
 
     /**
@@ -85,9 +85,9 @@ final class WebPanels
      * — then draw the panel again.
      *
      * @param array<string, mixed> $data
-     * @return array{ok: bool, error?: string, blocks?: list<array<string, mixed>>}
+     * @return array{ok: bool, error?: string, blocks?: list<array<string, mixed>>, conversation?: array{cwd: string, sessionFile: string}}
      */
-    public static function act(WebPanel $panel, array $data, ExtensionUi $ui): array
+    public static function act(WebPanel $panel, array $data, ExtensionUi $ui, ?PanelSessions $sessions = null): array
     {
         $request = ['locale' => self::locale($data['locale'] ?? null), 'section' => null];
         $name = is_string($data['action'] ?? null) ? $data['action'] : '';
@@ -98,7 +98,11 @@ final class WebPanels
         }
 
         try {
-            $error = ($panel->action)($name, $args, $request, $ui);
+            $context = $sessions === null ? $request : [...$request, 'sessions' => $sessions];
+            $error = ($panel->action)($name, $args, $context, $ui);
+            if ($error === null && $sessions?->target() !== null) {
+                return ['ok' => true, 'conversation' => $sessions->target()];
+            }
         } catch (Throwable $e) {
             $error = $e->getMessage();
         }

@@ -83,7 +83,8 @@ function appendErrorMessage(errorText) { const block = new Element('div'); block
 const app = fs.readFileSync(`${root}/app.js`, 'utf8');
 // The page's own user-message renderer, skill block included — a stub here would be a second
 // answer to what a user message looks like, which is the fork this test exists to prevent.
-const userStart = app.indexOf('    // ---- files: kinds, tiles, staged lines'); // the file tiles, then the user message
+const { splitUploadLines, fileTileHtml } = await import(`${root}/files.js`);
+const userStart = app.indexOf('    const SKILL_BLOCK =');
 const userEnd = app.indexOf('    function ensureAssistantBlock', userStart);
 assert.notEqual(userStart, -1);
 assert.notEqual(userEnd, -1);
@@ -98,8 +99,8 @@ const toolExecutionRenderer = new WebToolExecutionRenderer({
   progressFallback: () => assert.fail('Unexpected progress fallback'),
   finishFallback: () => assert.fail('Unexpected finish fallback'),
 });
-const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolExecutionComponent', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolExecutionRenderer', 'toolCardFor', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
-const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolExecutionComponent, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolExecutionRenderer, id => chatScroll.children.find(c => c.id === 'tool-' + id));
+const factory = new Function('chatScroll', 'promptInput', 'T', 'EmptyState', 'ThinkingBlock', 'ToolExecutionComponent', 'escapeHtml', 'copyText', 't', 'renderMarkdown', 'openImageLightbox', 'scrollToBottomIfNeeded', 'textOf', 'appendErrorMessage', 'needsTranslation', 'translateSettings', 'translateRequest', 'toolExecutionRenderer', 'toolCardFor', 'splitUploadLines', 'fileTileHtml', `${app.slice(userStart, userEnd)}\n${app.slice(start, end)}\nreturn { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages };`);
+const { appendSummaryMessage, appendHookMessage, appendUserMessage, renderMessages } = factory(chatScroll, promptInput, T, EmptyState, ThinkingBlock, ToolExecutionComponent, escapeHtml, copyText, t, renderMarkdown, openImageLightbox, scrollToBottomIfNeeded, textOf, appendErrorMessage, needsTranslation, translateSettings, translateRequest, toolExecutionRenderer, id => chatScroll.children.find(c => c.id === 'tool-' + id), splitUploadLines, fileTileHtml);
 
 renderMessages(fixture.messages);
 const html = chatScroll.children.map((c) => c.innerHTML).join('\n');

@@ -43,6 +43,15 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.120] - 2026-12-31
+
+### Added
+
+- Pig Web plays video attachments and local video links without leaving the conversation. The Videos tab in Workspace shows first-frame previews, durations and a sender filter so you can find a recording without scrolling through chat.
+- The video player resumes unfinished clips, changes playback speed, skips ten seconds on a double tap and switches videos without closing. Private and unsaved conversations keep progress in tab memory only.
+- Download original images and videos directly from Workspace thumbnails without opening the viewer.
+- Local interactive Web panel actions can open a saved conversation or start a turn in it, so a person can follow the work in a normal tab without copying a prompt.
+
 ## [2.0.119] - 2026-12-30
 
 ### Changed

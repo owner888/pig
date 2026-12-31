@@ -123,23 +123,23 @@ function parseTable(lines) {
   return html;
 }
 
-/** Use the same code fences, escaping and local-only rules for the gallery as for chat. */
-export function markdownPictures(text) {
-  if (!text.includes("](")) return [];
+/** Use the same code fences, escaping and local-only rules for Workspace as for chat. */
+export function markdownFiles(text) {
   const paths = new Set();
-  renderMarkdown(text, paths);
-  return [...paths];
+  if (text.includes("](")) renderMarkdown(text, paths);
+  return paths;
 }
 
-export function renderMarkdown(rawMd, pictures = null) {
+export function renderMarkdown(rawMd, files = null) {
   if (!rawMd) return "";
   linkedFiles = [];
   shownImages = new Set();
   try {
     const html = renderBlocks(rawMd);
-    if (pictures) {
-      for (const path of shownImages) pictures.add(path);
-      for (const path of linkedFiles) if (fileKindOf(path.split("/").pop()).kind === "image") pictures.add(path);
+    if (files) {
+      for (const path of shownImages) files.add(path);
+      for (const path of linkedFiles) files.add(path);
+      return "";
     }
     return html + fileCardsHtml(linkedFiles.filter((path) => !shownImages.has(path)));
   } finally {

@@ -8,26 +8,30 @@
 <script type="module">
 // Serve packages/coding-agent and open this page in a browser.
 import { ConversationBrowser } from '../../src/Web/assets/js/components/ConversationBrowser.js';
-import { markdownPictures } from '../../src/Web/assets/js/markdown.js';
+import { markdownFiles } from '../../src/Web/assets/js/markdown.js';
+import { VideoCovers } from '../../src/Web/assets/js/components/VideoCovers.js';
 const check = (ok, message) => { if (!ok) throw Error(message); };
 const get = selector => document.querySelector(selector);
 const count = selector => document.querySelectorAll(selector).length;
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 const output = get('output');
 try {
-  const links = markdownPictures('`![sample](/example.png)` ![remote](https://example.com/a.png) ![photo](/a.png) [again](/a.png)');
-  check(links.length === 1 && links[0] === '/a.png', 'Local displayed files only');
+  const links = markdownFiles('`![sample](/example.png)` ![remote](https://example.com/a.png) ![photo](/a.png) [again](/a.png)');
+  check(links.size === 1 && links.has('/a.png'), 'Local displayed files only');
   const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
   const rows = [
     { at: 0, role: 'user', text: 'Before compaction', refs: ['a'] },
     { at: 1, role: 'toolResult', text: '', refs: ['b', 'c'] },
     { at: 2, role: 'user', text: '', refs: ['d'] },
   ].map(row => ({ ...row, timestamp: Date.now() }));
-  let located, calls = 0;
+  let located, calls = 0, originalRef;
   const tab = {
     bound: true, messagesLoaded: true, scroller: get('#chat'),
-    async rpc({ type, from, cursor }) {
-      if (type === 'get_image') return { mimeType: 'image/png', data };
+    async rpc({ type, from, cursor, ref, thumbnail }) {
+      if (type === 'get_image') {
+        if (!thumbnail) originalRef = ref;
+        return { mimeType: 'image/png', data };
+      }
       check(type === 'get_conversation_index', 'Index without chat history');
       if (from) check(cursor === `id-${from}`, 'Send previous cursor');
       calls++;
@@ -36,7 +40,7 @@ try {
     }
   };
   const browser = new ConversationBrowser((source, at) => { located = [source, at]; return Promise.resolve(); }, e => { throw Error(e); });
-  const [messages, images] = browser.sections(tab);
+  const [messages, images, videos] = browser.sections(tab);
   let key = messages.key;
   const workspace = { content: get('.workspace-content'), pane: {}, wide: { matches: true }, tab,
     render() { browser.render(this, this.tab, key); } };
@@ -57,6 +61,17 @@ try {
   workspace.render();
   await tick();
   check(count('.directory-photo') === 4, 'All pictures');
+  check(count('.directory-photo + .directory-download') === 4, 'Separate download control on each picture');
+  let downloaded;
+  const click = HTMLAnchorElement.prototype.click;
+  try {
+    HTMLAnchorElement.prototype.click = function () { downloaded = this; };
+    get('.directory-download').click();
+    await tick();
+    check(originalRef === 'd' && downloaded.href === `data:image/png;base64,${data}` && !get('dialog[open]'), 'Private original, no lightbox');
+  } finally {
+    HTMLAnchorElement.prototype.click = click;
+  }
   get('.directory-photo').click();
   check(get('dialog header span').textContent === '1 / 4', 'Grid order');
   const press = key => get('dialog[open]').dispatchEvent(new KeyboardEvent('keydown', { key }));
@@ -74,9 +89,179 @@ try {
   check(get('dialog[open] header span').textContent === '3 / 4', 'Chat opens the exact attachment in conversation order');
   press('Escape');
   check(!get('dialog[open]'), 'Dismiss');
+  key = videos.key;
+  workspace.render();
+  await tick();
+  check(get('.directory-note') && !get('video'), 'No videos yet');
+  rows.push(
+    { at: 4, role: 'user', text: '/tmp/pig-upload-00ff/my clip.MOV\n/home/dev/.pig-uploads/abcd/take.webm', refs: [], timestamp: Date.now() },
+    { at: 5, role: 'assistant', text: '[clip](file:///tmp/a%20b.mp4) [again](/tmp/a b.mp4) `[code](/skip.mp4)` [web](https://example.org/skip.mp4) [doc](/report.pdf)', refs: [], timestamp: Date.now() }
+  );
+  browser.update(tab);
+  await tick();
+  check(count('.directory-video') === 3 && !get('video'), 'One cover per local video, no mounted players or inherited image filter');
+  check(get('.directory-video').title === '/tmp/a b.mp4', 'Newest first');
+  get('.directory-tools button:nth-child(2)').click();
+  check(count('.directory-video') === 2, 'Host and sandbox uploads');
+  get('.directory-tools button:nth-child(3)').click();
+  check(count('.directory-video') === 1, 'Assistant only');
+  check(get('.directory-cover .directory-play') && get('.directory-filename').textContent === 'a b.mp4', 'Playable even when no frame is available');
+  const save = get('.directory-video + .directory-download');
+  check(save.download === 'a b.mp4' && save.getAttribute('href') === '/api/file?path=%2Ftmp%2Fa%20b.mp4', 'Download video, not its poster');
+  save.addEventListener('click', e => e.preventDefault());
+  save.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  check(!get('.file-viewer'), 'Downloading does not play');
+  get('.directory-play').click();
+  const video = get('.file-viewer video');
+  await Promise.resolve();
+  check(get('.video-prev').disabled && get('.video-next').disabled, 'Stay inside the sender filter');
+  check(video.controls && video.playsInline && video.getAttribute('src') === '/api/file?path=%2Ftmp%2Fa%20b.mp4', 'Inline playback in the same login');
+  get('.file-viewer-fullscreen').click();
+  check(get('.file-viewer-expanded video') === video, 'Expand without restarting playback');
+  video.dispatchEvent(new Event('error'));
+  check(get('.file-viewer-none') && get('.file-viewer a[download]').download === 'a b.mp4', 'Download after playback failure');
+  get('.modal-close').click();
+  check(!video.hasAttribute('src') && !get('.file-viewer'), 'Stop streaming on close');
+  get('.directory-tools button:first-child').click();
+  tab.incognito = true;
+  const before = localStorage.getItem('pig-video-progress');
+  get('.directory-play').click();
+  await Promise.resolve();
+  const player = get('.file-viewer video');
+  const speed = get('.video-toolbar select');
+  speed.value = '1.5';
+  speed.dispatchEvent(new Event('change'));
+  check(player.playbackRate === 1.5 && player.defaultPlaybackRate === 1.5, 'Speed applies to the playlist');
+  // Simulate a seekable clip without a media server.
+  function metadata(el) {
+    Object.defineProperties(el, {
+      duration: { value: 90 }, currentTime: { writable: true, value: 0 },
+      ended: { writable: true, value: false }, error: { value: null },
+    });
+    el.dispatchEvent(new Event('loadedmetadata'));
+  }
+  metadata(player);
+  player.currentTime = 20;
+  const rect = player.getBoundingClientRect();
+  const point = x => ({ clientX: rect.left + rect.width * x, clientY: rect.top + rect.height / 2 });
+  player.dispatchEvent(new MouseEvent('dblclick', point(0.8)));
+  check(player.currentTime === 30, 'Double click forward');
+  function touch() {
+    const p = point(0.2);
+    player.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [p] }));
+    return player.dispatchEvent(Object.assign(new Event('touchend', { cancelable: true }), { changedTouches: [p] }));
+  }
+  check(touch() && !touch() && player.currentTime === 20, 'Double tap rewinds once and prevents native seek');
+  get('.video-forward').click();
+  get('.video-next').click();
+  check(get('.file-viewer a[download]').download === 'take.webm' && get('.file-viewer .modal-header > span').textContent === 'take.webm', 'Next follows grid, including title and download');
+  player.currentTime = 7;
+  get('.video-prev').click();
+  player.currentTime = 0;
+  player.dispatchEvent(new Event('loadedmetadata'));
+  check(player.currentTime === 30 && get('.video-prev').disabled, 'Resume the correct video');
+  get('.modal-close').click();
+  get('.directory-play').click();
+  const reopened = get('.file-viewer video');
+  metadata(reopened);
+  check(reopened.currentTime === 30 && localStorage.getItem('pig-video-progress') === before, 'Private resume only in memory');
+  reopened.ended = true;
+  reopened.dispatchEvent(new Event('ended'));
+  get('.modal-close').click();
+  get('.directory-play').click();
+  metadata(get('.file-viewer video'));
+  check(!get('.file-viewer video').currentTime, 'Finished clip starts from zero');
+  get('.modal-close').click();
+  const link = document.createElement('a');
+  tab.scroller.append(link);
+  browser.openFile(tab, link, { path: '/home/dev/.pig-uploads/abcd/take.webm', name: 'take.webm', kind: 'video', at: 4 });
+  check(get('.file-viewer video').hasAttribute('src'), 'Chat playback starts before indexing');
+  await tick();
+  get('.video-next').click();
+  check(get('.file-viewer a[download]').download === 'a b.mp4', 'Chat follows conversation order');
+  get('.modal-close').click();
+  tab.incognito = false;
+  tab.state = { sessionId: 'in-memory' };
+  get('.directory-play').click();
+  const unsaved = get('.file-viewer video');
+  metadata(unsaved);
+  unsaved.currentTime = 15;
+  get('.modal-close').click();
+  check(localStorage.getItem('pig-video-progress') === before, 'An in-memory session ID is not a saved conversation');
+  tab.sessionFile = 'saved.jsonl';
+  tab.state = { sessionId: 'saved' };
+  get('.directory-play').click();
+  const savedPlayer = get('.file-viewer video');
+  metadata(savedPlayer);
+  check(savedPlayer.currentTime === 0, 'Do not inherit another conversation’s progress');
+  savedPlayer.currentTime = 24;
+  get('.modal-close').click();
+  tab.videoPositions = new Map();
+  get('.directory-play').click();
+  const resumed = get('.file-viewer video');
+  metadata(resumed);
+  check(resumed.currentTime === 24, 'Saved conversation resumes from browser storage');
+  resumed.ended = true;
+  get('.modal-close').click();
+  rows.splice(4);
+  browser.update(tab, true);
+  await tick();
+  check(!count('.directory-video') && get('.directory-note'), 'Reset clears stale videos');
+  key = images.key;
+  tab.cwd = '/tmp';
+  tab.sessionFile = 'saved.jsonl';
+  rows.push({ at: 4, role: 'assistant', text: '[img](/tmp/photo 1.png)', refs: [], timestamp: Date.now() });
+  browser.update(tab, true);
+  await tick();
+  const [photo, saved] = document.querySelectorAll('a.directory-download');
+  check(photo.download === 'photo 1.png' && photo.getAttribute('href') === '/api/file?path=%2Ftmp%2Fphoto%201.png', 'Original local picture');
+  check(saved.getAttribute('href') === '/api/session-image?cwd=%2Ftmp&file=saved.jsonl&ref=d', 'Original session picture, not thumb=1');
   workspace.tab = { bound: false };
   workspace.render();
   check(!count('.directory-photo'), 'No stale content in a different tab');
+  // Drive the decoder's events in order: loadeddata may precede a paintable first frame.
+  const covers = new VideoCovers();
+  const create = document.createElement.bind(document), fetchFile = window.fetch;
+  let snapshot, tag = 'v1', decodes = 0, releases = 0;
+  try {
+    window.fetch = async (url, init) => {
+      check(init.method === 'HEAD', 'Check byte ranges without downloading');
+      return new Response(null, { headers: tag ? { ETag: tag, 'Accept-Ranges': 'bytes' } : {} });
+    };
+    document.createElement = name => {
+      if (name === 'canvas') return snapshot = create(name);
+      if (name !== 'video') return create(name);
+      decodes++;
+      const frame = create('canvas');
+      Object.assign(frame, { videoWidth: 300, videoHeight: 150, duration: 3665, seeking: true, load() { releases++; } });
+      queueMicrotask(() => {
+        frame.onloadedmetadata();
+        frame.onloadeddata();
+        queueMicrotask(() => {
+          const ctx = frame.getContext('2d');
+          ctx.fillStyle = 'red';
+          ctx.fillRect(0, 0, 300, 150);
+          frame.seeking = false;
+          frame.onseeked();
+        });
+      });
+      return frame;
+    };
+    const read = () => covers.read('/api/file?path=/test.mp4', new AbortController().signal);
+    const cover = await read();
+    const ctx = snapshot.getContext('2d');
+    check(ctx.getImageData(0, 0, 1, 1).data[0] > 240 && cover.time === '1:01:05', 'First frame after seeking, with duration');
+    await read();
+    check(decodes === 1 && releases === 1, 'Reuse a validated cover, release the decoder');
+    tag = 'v2';
+    await read();
+    check(decodes === 2, 'Replace stale cover when the file changes');
+    tag = null;
+    check(await read() === null && decodes === 2, 'No range support: do not fetch the whole movie');
+  } finally {
+    window.fetch = fetchFile;
+    document.createElement = create;
+  }
   output.textContent = 'PASS';
 } catch (error) {
   output.textContent = 'FAIL: ' + error.message;

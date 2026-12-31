@@ -901,7 +901,7 @@ final class ExtensionApi
      *
      * @param string|array<string, string> $title by locale (`['en' => …, 'zh-CN' => …]`) or one for all
      * @param Closure(array{locale: string, section: ?string}): list<array<string, mixed>> $render
-     * @param (Closure(string, array<string, mixed>, array{locale: string, section: ?string}, \Pig\CodingAgent\Extensions\ExtensionUi): ?string)|null $action
+     * @param (Closure(string, array<string, mixed>, array{locale: string, section: ?string, sessions?: \Pig\CodingAgent\Web\PanelSessions}, \Pig\CodingAgent\Extensions\ExtensionUi): ?string)|null $action
      *        its last argument asks the person, as `$ctx->ui` does: `confirm()`, `select()`, `input()`…
      * @param string $icon the glyph the sidebar shows before the title, as it is — an emoji, say; a default one when empty
      * @param list<string> $commands slash commands that open it in the page, without the slash

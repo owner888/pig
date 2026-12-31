@@ -8,7 +8,7 @@ import { t, __t, currentLocale, setLocale, applyI18n, onLocaleChanged, loadExten
 import { openThemeModal, initTheme, applyTheme, hasTheme, onThemeApplied, currentTheme } from "./theme.js";
 import { clientId, network } from "./network.js";
 import { renderMarkdown, renderDiff, renderDiffFromUnified, copyCode, copyQuote } from "./markdown.js";
-import { fileKindOf, fileLineCount, fileTileHtml, humanSize, isDocumentPreview, isTextPreview, TEXT_PREVIEW_LIMIT } from "./files.js";
+import { fileKindOf, fileLineCount, fileTileHtml, humanSize, isDocumentPreview, isTextPreview, splitUploadLines, TEXT_PREVIEW_LIMIT } from "./files.js";
 import { createPanels } from "./panels.js";
 import { ThinkingBlock } from "./components/ThinkingBlock.js";
 import { ToolExecutionComponent, fitCollapsePad } from "./components/ToolExecutionComponent.js";
@@ -1194,7 +1194,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
     }, true);
 
     // A file an answer linked to (`files.js`), as its link in the text or its card under it: an
-    // image in the lightbox, or a document in the same viewer that attachments use.
+    // image in the lightbox, or a video or document in the same viewer that attachments use.
     document.addEventListener("click", (e) => {
       const link = e.target.closest?.("a.file-card, a.file-link");
       if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -1202,9 +1202,9 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       if (kind === "image") {
         e.preventDefault();
         workspace.browser.open(active, link, link.href);
-      } else if (isDocumentPreview(kind)) {
+      } else if (kind === "video" || isDocumentPreview(kind)) {
         e.preventDefault();
-        openFileViewer({ name: path.split("/").pop(), path, kind });
+        workspace.browser.openFile(active, link, { name: path.split("/").pop(), path, kind });
       }
     });
     // A card's picture that is not there (yet) — the file was moved, or the answer names it before
@@ -1446,7 +1446,9 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         item.innerHTML = `${fileTileHtml(file)}
           <button type="button" class="pending-img-del" data-tip="${escapeHtml(t("remove_named", { name: file.name }))}" aria-label="${escapeHtml(t("remove_file"))}">${DEL_ICON}</button>
         `;
-        item.querySelector(".pending-file-tile").addEventListener("click", () => openFileViewer(file));
+        item.querySelector(".pending-file-tile").addEventListener("click", () => {
+          openFileViewer(file, active, pendingFiles.filter(f => f.kind === "video"));
+        });
         item.querySelector(".pending-img-del").addEventListener("click", () => {
           pendingFiles.splice(idx, 1);
           renderPendingImages();
@@ -1501,30 +1503,6 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
       finishFallback: updateToolCard,
     });
 
-    // ---- files: kinds, tiles, staged lines --------------------------------------------------
-    // Shared by the composer (the tiles before a send) and the conversation (the tiles a sent
-    // message is drawn with); the kinds and the tile itself are `files.js`'s. The test fixtures
-    // slice this region by its two marker lines.
-
-    /** The lines of a message that are files the page staged (`/api/upload`), and the rest of it. */
-    const UPLOAD_LINE = /^\/\S.*\/pig-upload-[0-9a-f]+\/[^\n]+$/;
-    function splitUploadLines(text) {
-      const files = [];
-      const rest = [];
-      for (const line of text.split("\n")) {
-        if (UPLOAD_LINE.test(line.trim())) {
-          const path = line.trim();
-          const name = path.split("/").pop();
-          files.push({ name, path, ...fileKindOf(name), meta: "" });
-        } else {
-          rest.push(line);
-        }
-      }
-      return { files, text: rest.join("\n").trim() };
-    }
-
-    // ---- end files ---------------------------------------------------------------------------
-
     const SKILL_BLOCK = /^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/;
 
     function appendSkillInvocation(name, location, content) {
@@ -1568,7 +1546,7 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
           tile.innerHTML = fileTileHtml(file);
           const el = tile.firstElementChild;
           el.title = file.path;
-          el.addEventListener("click", () => openFileViewer(file));
+          el.addEventListener("click", () => workspace.browser.openFile(tab, el, file));
           grid.appendChild(el);
         }
         block.appendChild(grid);
@@ -3069,7 +3047,10 @@ import { attachSelectSheet } from "./components/SelectSheet.js";
         network.send({ type: "panel_action", requestId, panel, action, args, locale });
       });
     }
-    const panels = createPanels({ openModal, t, locale: () => currentLocale, act: actOnPanel, onChanged: () => refreshState() });
+    const panels = createPanels({
+      openModal, t, locale: () => currentLocale, act: actOnPanel, onChanged: () => refreshState(),
+      onOpenConversation: (cwd, sessionFile) => switchSession(null, sessionFile, cwd),
+    });
     /** The `/` list's rows beyond the built-ins: the panels' commands, then the conversation's own. */
     function extraCommands(tab) {
       const own = panels.commands();

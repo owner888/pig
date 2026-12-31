@@ -1745,7 +1745,7 @@
       .empty-state-resource .resource-name { padding-top: 0; }
     }
 
-    /* Workspace: searchable prompts and the conversation's photos. */
+    /* Workspace: searchable prompts and the conversation's media. */
     .workspace-content.directory {
       padding: 0; display: flex; flex-direction: column; white-space: normal; overflow: hidden;
     }
@@ -1776,7 +1776,35 @@
     .directory-meta img { width: var(--icon-hero); height: var(--icon-hero); object-fit: cover; border-radius: var(--radius-sm); }
     .directory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
     .directory-list .directory-photo { aspect-ratio: 1; background: var(--color-hover); }
-    .directory-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .directory-photo img, .directory-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .directory-videos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+    .directory-cover {
+      position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3;
+      background: var(--color-hover); border-radius: var(--radius-md); overflow: hidden;
+    }
+    .directory-cover img { position: absolute; inset: 0; }
+    .directory-media { position: relative; min-width: 0; }
+    .directory-play, .directory-duration, .directory-media .directory-download {
+      position: absolute; color: var(--color-scrim-text);
+      background: color-mix(in srgb, var(--color-shadow) 65%, transparent);
+    }
+    .directory-play, .directory-media .directory-download {
+      display: grid; place-items: center; border-radius: var(--radius-full);
+    }
+    .directory-play { width: var(--control-md); height: var(--control-md); font-size: var(--icon-sm); }
+    .directory-media .directory-download {
+      top: var(--space-1); right: var(--space-1); width: var(--control-sm); height: var(--control-sm);
+    }
+    .directory-media .directory-download:hover { background: var(--color-shadow); }
+    .directory-download svg { width: var(--icon-md); height: var(--icon-md); }
+    .directory-duration {
+      bottom: var(--space-1); right: var(--space-1); padding-inline: var(--space-1);
+      font-size: var(--text-xs); font-variant-numeric: tabular-nums; border-radius: var(--radius-sm);
+    }
+    .directory-filename {
+      display: block; margin-top: var(--space-1); overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap; font-size: var(--text-sm);
+    }
     .history-gap { align-self: center; color: var(--color-primary); }
 
     /* Image viewer: a modal top layer keeps focus, gestures and Escape out of the chat. */
@@ -2737,6 +2765,17 @@
       border: 0;
       background: white;
     }
+    .video-viewer { display: flex; flex-direction: column; }
+    .video-stage { flex: 1; min-height: 0; }
+    .video-stage video { background: var(--color-shadow); object-fit: contain; touch-action: manipulation; }
+    .video-stage video[hidden] { display: none; }
+    .video-toolbar {
+      display: flex; flex: none; justify-content: center; align-items: center; gap: var(--space-2);
+      padding: var(--space-2) 0 max(var(--space-2), env(safe-area-inset-bottom, 0px));
+    }
+    .video-toolbar .file-viewer-action { font-size: var(--text-base); }
+    .video-toolbar .file-viewer-action:disabled { opacity: 0.4; cursor: default; background: transparent; }
+    .video-toolbar .select-pill { height: var(--control-md); }
     /* Fill the visible Web workspace without depending on the browser's Fullscreen API. */
     .file-viewer-expanded { padding: 0; }
     .file-viewer-expanded .file-viewer {
