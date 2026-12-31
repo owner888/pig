@@ -43,12 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.122] - 2026-12-31
 
 ### Changed
 
 - Show placeholders while chat previews, workspace images and video covers load. Thumbnails appear in place without delaying the original file controls.
-- Bound local download workers separately from thumbnail resizing. Pig Web automatically uses optional ext-eio for ordinary files and shows a startup hint when it falls back to PHP workers.
+- Limit local downloads and thumbnail resizing separately so a grid of images cannot take up all download slots. Pig Web automatically uses optional `ext-eio` 4.0.2+ for local reads and shows a startup hint when it falls back to PHP workers.
 
 ## [2.0.121] - 2026-12-31
 
