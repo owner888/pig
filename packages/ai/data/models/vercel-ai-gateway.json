@@ -9011,7 +9011,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.0,
+            "input": 0.05,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
