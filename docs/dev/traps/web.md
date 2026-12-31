@@ -872,13 +872,15 @@ environment. The link names a path, not a snapshot; keep separate builds at dist
 `/api/file` read a 66.8 MiB build and `Http::encode()` concatenated it with the headers.
 The Web heap peaked at 139.59 MiB before the slow browser had read the first slice.
 
-`FileDownload` uses the open descriptor for length, validator and range. Give the loop
-one chunk per readable turn and remove the watcher on backlog. `onDrain` can fire inside
-`sendRaw`, so rearm the reader there, never read the next chunk recursively. Serialize
-pipelined requests through `TcpConnection::finishResponse()`. After a short file or a failed
-remote `cat`, close instead of appending another response or a successful final zero chunk.
 A regular file reported ready can still block in the filesystem; a chunk bounds bytes,
-not time. Tests: `FileDownloadTest`, `WebModeTest`.
+not time. `FileDownload` runs local path resolution, open, thumbnailing and reads in a
+worker. The worker uses one descriptor for length, validator, range and bytes. The Web
+loop watches only the pipe, pulls one chunk per readable turn and removes the watcher
+on backlog. `onDrain` rearms the reader, never reads recursively. A slow client's backlog
+is not an idle worker; only time out while waiting on the pipe. Cancel the child on
+client disconnect. Serialize pipelined requests through `TcpConnection::finishResponse()`.
+After a short file or a failed remote `cat`, close instead of appending another response
+or a successful final zero chunk. Tests: `FileDownloadTest`, `WebModeTest`.
 
 An upload can also wait synchronously: `Process::runAsync()` outside a fiber falls back
 to `run()`. Put both sandbox startup and `feedAsync()` in the fiber. `SessionHistory` moves the scan off

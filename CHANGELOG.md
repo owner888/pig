@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.121] - 2026-12-31
+
+### Fixed
+
+- Keep Pig Web responsive while a local preview or download waits on the filesystem by streaming it from a separate process. Range requests and download backpressure still work.
+
 ## [2.0.120] - 2026-12-31
 
 ### Added

@@ -13,50 +13,97 @@ use Pig\Tui\Process;
 /** One reader per download. The next read belongs to the loop, never to a synchronous drain. */
 final class FileDownload
 {
+    private const float LOCAL_IDLE_SECONDS = 60.0;
+
     private ?string $reader = null;
+    private ?string $timer = null;
+    private ?string $writer = null;
+    /** @var resource|null */
+    private mixed $input = null;
     private bool $started = false;
 
     /**
-     * @param resource $source An open regular file, or the account's stdout pipe.
-     * @param array<string, string> $headers
-     * @param resource|null $process
+     * @param resource $source The worker's stdout pipe.
+     * @param array<string, string>|null $headers Null when the local worker writes the HTTP response itself.
+     * @param resource $process
      */
     private function __construct(
         private readonly TcpConnection $conn,
         private readonly mixed $source,
-        private readonly array $headers,
-        private ?int $remaining,
-        private readonly mixed $process = null,
+        private readonly ?array $headers,
+        private readonly mixed $process,
     ) {
         $conn->beginResponse($this->cancel(...));
     }
 
     /** @param array<string, string> $request */
-    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false): void
+    public static function local(TcpConnection $conn, string $path, array $request, bool $head, bool $thumbnail = false): ?self
     {
-        clearstatcache(true, $path);
-        $real = realpath($path);
-        if ($real === false || !is_file($real) || !is_readable($real) || !($file = fopen($real, 'rb'))) {
-            self::missing($conn, $head);
-            return;
+        // Even realpath, opening a regular file, and reading a ready file can wait in the filesystem.
+        $code = <<<'PHP'
+            require $argv[1];
+            exit(\Pig\CodingAgent\Web\FileDownload::worker() ? 0 : 1);
+            PHP;
+        $vendor = dirname((new \ReflectionClass(\Composer\Autoload\ClassLoader::class))->getFileName(), 2);
+        $input = json_encode([
+            base64_encode($path), array_intersect_key($request, array_flip(['if-none-match', 'if-range', 'range'])),
+            $head, $thumbnail,
+        ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'display_errors=stderr', '-r', $code, '--', $vendor . '/autoload.php'],
+            [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'w']],
+            $pipes,
+        );
+        if (!is_resource($process)) {
+            $conn->sendResponse(502, [], '');
+            return null;
         }
+
+        stream_set_blocking($pipes[1], false);
+        $download = new self($conn, $pipes[1], null, $process);
+        $download->feed($pipes[0], $input);
+        $download->resume();
+
+        return $download;
+    }
+
+    /** @internal Runs only in the download worker; stdout is the HTTP wire, not a diagnostic stream. */
+    public static function worker(): bool
+    {
+        [$path, $request, $head, $thumbnail] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+        $real = realpath(base64_decode($path));
+        if ($real === false || !is_file($real) || !is_readable($real) || !($file = fopen($real, 'rb'))) {
+            self::writeMissing($head);
+            return true;
+        }
+
+        try {
+            return self::writeLocal($file, $real, $request, $head, $thumbnail);
+        } finally {
+            fclose($file);
+        }
+    }
+
+    /**
+     * @param resource $file
+     * @param array<string, string> $request
+     */
+    private static function writeLocal(mixed $file, string $real, array $request, bool $head, bool $thumbnail): bool
+    {
 
         // The size, validator and bytes must all describe the same open file, even across rename.
         $stat = fstat($file);
         if ($stat === false || ($stat['mode'] & 0170000) !== 0100000) {
-            fclose($file);
-            self::missing($conn, $head);
-            return;
+            self::writeMissing($head);
+            return true;
         }
         $size = $stat['size'];
         $etag = sprintf('W/"%x-%x"', $stat['mtime'], $size);
         $headers = self::fileHeaders($real, $etag) + ['Accept-Ranges' => 'bytes'];
         $tags = array_map('trim', explode(',', $request['if-none-match'] ?? ''));
         if (in_array('*', $tags, true) || in_array($etag, $tags, true) || in_array(substr($etag, 2), $tags, true)) {
-            fclose($file);
-            $conn->sendRaw(Http::head(304, $headers));
-            $conn->finishResponse();
-            return;
+            echo Http::head(304, $headers);
+            return true;
         }
 
         if ($thumbnail && !$head && $size <= 8 * 1024 * 1024 && !isset($request['range'])
@@ -65,19 +112,19 @@ final class FileDownload
             $bytes = fread($file, max(1, $size));
             $thumb = $bytes === false ? null : \Pig\CodingAgent\Utils\ImageProcess::thumbnail($bytes, $headers['Content-Type']);
             if ($thumb !== null) {
-                fclose($file);
-                $conn->sendResponse(200, [
+                $body = base64_decode($thumb['data']);
+                echo Http::head(200, [
                     'Content-Type' => $thumb['mimeType'],
                     'Cache-Control' => 'private, no-cache',
                     'ETag' => $etag,
                     'X-Content-Type-Options' => 'nosniff',
-                ], base64_decode($thumb['data']));
-                return;
+                    'Content-Length' => (string) strlen($body),
+                ]), $body;
+                return true;
             }
             if (!rewind($file)) {
-                fclose($file);
-                $conn->sendResponse(500, [], '');
-                return;
+                echo Http::head(500, ['Content-Length' => '0']);
+                return true;
             }
         }
 
@@ -92,28 +139,26 @@ final class FileDownload
             $start = $m[1] === '' ? max(0, $size - (int) $m[2]) : (int) $m[1];
             $end = $m[1] === '' || $m[2] === '' ? $size - 1 : min($size - 1, (int) $m[2]);
             if ($start > $end) {
-                fclose($file);
-                $conn->sendResponse(416, $headers + ['Content-Range' => "bytes */{$size}"], '');
-                return;
+                echo Http::head(416, $headers + ['Content-Range' => "bytes */{$size}", 'Content-Length' => '0']);
+                return true;
             }
             if (fseek($file, $start) !== 0) {
-                fclose($file);
-                $conn->sendResponse(500, [], '');
-                return;
+                echo Http::head(500, ['Content-Length' => '0']);
+                return true;
             }
             $status = 206;
             $length = $end - $start + 1;
             $headers['Content-Range'] = "bytes {$start}-{$end}/{$size}";
         }
 
-        $headers['Content-Length'] = (string) $length;
-        $conn->sendRaw(Http::head($status, $headers));
-        if ($head || $length === 0 || $conn->isClosed()) {
-            fclose($file);
-            $conn->finishResponse();
-            return;
-        }
-        (new self($conn, $file, $headers, $length))->resume();
+        echo Http::head($status, $headers + ['Content-Length' => (string) $length]);
+        return $head || $length === 0 || stream_copy_to_stream($file, STDOUT, $length) === $length;
+    }
+
+    private static function writeMissing(bool $head): void
+    {
+        $body = $head ? '' : 'File not found';
+        echo Http::head(404, ['Content-Type' => 'text/plain', 'Content-Length' => (string) strlen($body)]), $body;
     }
 
     public static function remote(TcpConnection $conn, Shell $shell, string $path, bool $head): void
@@ -134,12 +179,42 @@ final class FileDownload
         if (!$head) {
             $headers['Transfer-Encoding'] = 'chunked';
         }
-        (new self($conn, $pipes[1], $headers, null, $process))->resume();
+        (new self($conn, $pipes[1], $headers, $process))->resume();
     }
 
     private static function missing(TcpConnection $conn, bool $head): void
     {
         $conn->sendResponse(404, ['Content-Type' => 'text/plain'], $head ? '' : 'File not found');
+    }
+
+    /** @param resource $pipe */
+    private function feed(mixed $pipe, string $input): void
+    {
+        $this->input = $pipe;
+        stream_set_blocking($pipe, false);
+        $offset = 0;
+        $this->writer = Loop::get()->onWritable($pipe, function () use ($pipe, $input, &$offset): void {
+            set_error_handler(static fn (): bool => true);
+            try {
+                $written = fwrite($pipe, substr($input, $offset));
+            } finally {
+                restore_error_handler();
+            }
+            if ($written === false || ($offset += $written) === strlen($input)) {
+                // Closing stdin lets the worker start. On a broken pipe, its exit reports the failure.
+                $this->closeInput();
+            }
+        });
+    }
+
+    private function closeInput(): void
+    {
+        if ($this->writer !== null) {
+            Loop::get()->cancel($this->writer);
+            $this->writer = null;
+            fclose($this->input);
+            $this->input = null;
+        }
     }
 
     private function resume(): void
@@ -150,10 +225,35 @@ final class FileDownload
         }
         $this->conn->onDrain(null);
         $this->reader = Loop::get()->onReadable($this->source, $this->read(...));
+        $this->resetTimer();
+    }
+
+    private function resetTimer(): void
+    {
+        if ($this->headers === null) {
+            $this->stopTimer();
+            $this->timer = Loop::get()->delay(self::LOCAL_IDLE_SECONDS, function (): void {
+                if ($this->started) {
+                    $this->conn->close('local download timed out');
+                } else {
+                    $this->cancel();
+                    $this->conn->sendResponse(504, [], '');
+                }
+            });
+        }
+    }
+
+    private function stopTimer(): void
+    {
+        if ($this->timer !== null) {
+            Loop::get()->cancel($this->timer);
+            $this->timer = null;
+        }
     }
 
     private function pause(): void
     {
+        $this->stopTimer();
         if ($this->reader !== null) {
             Loop::get()->cancel($this->reader);
             $this->reader = null;
@@ -162,41 +262,34 @@ final class FileDownload
 
     private function read(): void
     {
-        $chunk = fread($this->source, min(TcpConnection::WRITE_CHUNK, $this->remaining ?? TcpConnection::WRITE_CHUNK));
+        $chunk = fread($this->source, TcpConnection::WRITE_CHUNK);
         if ($chunk === false) {
             $this->conn->close('file read failed');
             return;
         }
 
-        if ($this->remaining !== null) {
-            if ($chunk === '') {
-                // Never follow a short body with another response on the same connection.
-                $this->conn->close('file truncated during download');
-                return;
-            }
-            $this->remaining -= strlen($chunk);
-            $this->conn->sendRaw($chunk);
-            if ($this->remaining === 0 && !$this->conn->isClosed()) {
-                $this->pause();
-                fclose($this->source);
-                $this->conn->finishResponse();
-                return;
-            }
-        } elseif ($chunk === '') {
+        if ($chunk === '') {
             if (feof($this->source)) {
                 $this->pause();
+                $this->closeInput();
                 fclose($this->source);
-                Async::spawn($this->finishRemote(...));
+                Async::spawn($this->finish(...));
             }
             return;
+        }
+        if ($this->headers === null) {
+            $this->started = true;
+            $this->conn->sendRaw($chunk);
         } elseif (isset($this->headers['Transfer-Encoding'])) {
             $this->startRemote();
             $this->conn->sendRaw(dechex(strlen($chunk)) . "\r\n" . $chunk . "\r\n");
         }
 
-        if ($this->conn->hasBacklog()) {
+        if ($this->conn->hasBacklog() && !$this->conn->isClosed()) {
             $this->pause();
             $this->conn->onDrain($this->resume(...));
+        } elseif (!$this->conn->isClosed()) {
+            $this->resetTimer();
         }
     }
 
@@ -208,10 +301,21 @@ final class FileDownload
         }
     }
 
-    private function finishRemote(): void
+    private function finish(): void
     {
         $exit = Process::awaitFinish($this->process);
         if ($this->conn->isClosed()) {
+            return;
+        }
+        if ($this->headers === null) {
+            if (!$this->started) {
+                $this->conn->sendResponse(502, [], '');
+            } elseif ($exit !== 0) {
+                // Never follow a short body with another response on the same connection.
+                $this->conn->close('local download failed');
+            } else {
+                $this->conn->finishResponse();
+            }
             return;
         }
         if ($exit !== 0) {
@@ -233,10 +337,11 @@ final class FileDownload
     private function cancel(): void
     {
         $this->pause();
+        $this->closeInput();
         if (is_resource($this->process)) {
             proc_terminate($this->process, 9);
             if (is_resource($this->source)) {
-                // After EOF finishRemote already owns the wait.
+                // After EOF finish already owns the wait.
                 Async::spawn(fn () => Process::awaitFinish($this->process));
             }
         }

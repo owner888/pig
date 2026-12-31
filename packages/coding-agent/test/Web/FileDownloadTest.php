@@ -31,7 +31,7 @@ final class FileDownloadTest extends TestCase
         Loop::reset();
     }
 
-    public function testAStalledReaderStopsAtOneChunkAndDisconnectReleasesTheFile(): void
+    public function testASlowClientPausesTheWorkerAndDisconnectReapsIt(): void
     {
         $size = 64 * 1024 * 1024;
         $file = fopen($this->file, 'wb');
@@ -39,27 +39,20 @@ final class FileDownloadTest extends TestCase
         fclose($file);
         [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
         $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
-        FileDownload::local($conn, $this->file, [], false);
+        $download = FileDownload::local($conn, $this->file, [], false);
+        self::assertNotNull($download);
+        $source = (new \ReflectionProperty(FileDownload::class, 'source'))->getValue($download);
+        $process = (new \ReflectionProperty(FileDownload::class, 'process'))->getValue($download);
+        $this->until($conn->hasBacklog(...));
         $files = array_filter(get_resources('stream'), fn ($f) => (stream_get_meta_data($f)['uri'] ?? null) === realpath($this->file));
-        self::assertCount(1, $files);
-        $source = reset($files);
-        $loop = Loop::get();
-        $loop->turn();
-        self::assertSame(TcpConnection::WRITE_CHUNK, ftell($source));
-        for ($i = 0; $i < 100 && !$conn->hasBacklog(); $i++) {
-            $loop->turn();
-        }
-        self::assertTrue($conn->hasBacklog());
-        $paused = ftell($source);
-        self::assertLessThan($size, $paused);
-        for ($i = 0; $i < 10; $i++) {
-            $loop->turn();
-        }
-        self::assertSame($paused, ftell($source));
+        self::assertCount(0, $files);
+        self::assertTrue(proc_get_status($process)['running']);
+        self::assertNull(Loop::get()->nextTimerIn(), 'Socket backpressure is not a hung file reader');
         fclose($peer);
         $conn->onReadable();
+        $this->until(Loop::get()->isIdle(...));
         self::assertFalse(is_resource($source));
-        self::assertTrue($loop->isIdle());
+        self::assertFalse(is_resource($process));
     }
 
     public function testPipelinedRequestsFollowTheEntireBodyAndAReplacementDoesNotChangeIt(): void
@@ -73,16 +66,17 @@ final class FileDownloadTest extends TestCase
         }, static fn () => null);
         fwrite($peer, str_repeat("GET / HTTP/1.1\r\n\r\n", 2));
         $conn->onReadable();
+        $wire = '';
+        $this->until(static function () use ($peer, &$wire): bool {
+            $wire .= stream_get_contents($peer);
+            return str_contains($wire, "\r\n\r\n");
+        });
         unlink($this->file);
         file_put_contents($this->file, 'next');
-        $wire = '';
-        for ($i = 0; $i < 1000; $i++) {
-            Loop::get()->turn();
+        $this->until(static function () use ($peer, &$wire): bool {
             $wire .= stream_get_contents($peer);
-            if (Loop::get()->isIdle()) {
-                break;
-            }
-        }
+            return Loop::get()->isIdle();
+        });
         $conn->close();
         fclose($peer);
         [, $body] = explode("\r\n\r\n", $wire, 2);
@@ -93,15 +87,76 @@ final class FileDownloadTest extends TestCase
 
     public function testShortReadDoesNotTurnIntoASuccessfulTransfer(): void
     {
-        file_put_contents($this->file, 'original');
+        $size = 32 * 1024 * 1024;
+        $file = fopen($this->file, 'wb');
+        ftruncate($file, $size);
+        fclose($file);
         [$peer, $sock] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        stream_set_blocking($peer, false);
         $conn = new TcpConnection($sock, static fn () => null, static fn () => null);
         FileDownload::local($conn, $this->file, [], false);
+        $wire = '';
+        $this->until(static function () use ($peer, &$wire): bool {
+            $wire .= stream_get_contents($peer);
+            return str_contains($wire, "\r\n\r\n");
+        });
         file_put_contents($this->file, '');
-        $this->capturingLog(static fn () => Loop::get()->turn());
-        self::assertTrue($conn->isClosed());
+        $this->capturingLog(function () use ($peer, $conn, &$wire): void {
+            $this->until(static function () use ($peer, $conn, &$wire): bool {
+                $wire .= stream_get_contents($peer);
+                return $conn->isClosed();
+            });
+        });
+        [$headers, $partial] = explode("\r\n\r\n", $wire, 2);
+        self::assertStringContainsString("Content-Length: {$size}", $headers);
+        self::assertLessThan($size, strlen($partial));
         self::assertTrue(Loop::get()->isIdle());
         fclose($peer);
+    }
+
+    public function testAStalledLocalWorkerDoesNotStopAnotherHttpRequest(): void
+    {
+        if (!function_exists('posix_kill')) {
+            self::markTestSkipped('POSIX signals are required to hold the worker before it opens the file.');
+        }
+        [$waitingPeer, $waitingSocket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$otherPeer, $otherSocket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        stream_set_blocking($waitingPeer, false);
+        stream_set_blocking($otherPeer, false);
+        $waiting = new TcpConnection($waitingSocket, static fn () => null, static fn () => null);
+        $other = new TcpConnection($otherSocket, static fn (TcpConnection $conn) => $conn->sendResponse(200, [], 'ready'), static fn () => null);
+        $download = FileDownload::local($waiting, $this->file, [], false);
+        self::assertNotNull($download);
+        $process = (new \ReflectionProperty(FileDownload::class, 'process'))->getValue($download);
+
+        try {
+            self::assertTrue(posix_kill(proc_get_status($process)['pid'], SIGSTOP));
+            fwrite($otherPeer, "GET / HTTP/1.1\r\n\r\n");
+            Loop::get()->defer($other->onReadable(...));
+            Loop::get()->turn();
+            self::assertSame('', stream_get_contents($waitingPeer));
+            self::assertStringEndsWith("\r\n\r\nready", stream_get_contents($otherPeer));
+        } finally {
+            $waiting->close();
+            $other->close();
+            fclose($waitingPeer);
+            fclose($otherPeer);
+            $this->until(Loop::get()->isIdle(...));
+        }
+        self::assertFalse(is_resource($process));
+    }
+
+    private function until(callable $condition): void
+    {
+        $deadline = microtime(true) + 5.0;
+        do {
+            Loop::get()->turn();
+            if ($condition()) {
+                return;
+            }
+            usleep(1000);
+        } while (microtime(true) < $deadline);
+        self::fail('The download did not reach the expected state.');
     }
 
     public function testOnlyASuccessfulRemoteExitTerminatesTheChunkedBody(): void
