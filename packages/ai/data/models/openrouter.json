@@ -200,8 +200,8 @@
             "text"
         ],
         "cost": {
-            "input": 0.468,
-            "output": 1.403,
+            "input": 0.409,
+            "output": 1.226,
             "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
@@ -2840,9 +2840,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.05,
-            "output": 0.24,
-            "cacheRead": 0.024,
+            "input": 0.13,
+            "output": 0.59,
+            "cacheRead": 0.002,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -4894,9 +4894,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.0455,
-            "output": 0.221,
-            "cacheRead": 0.02275,
+            "input": 0.032878,
+            "output": 0.120553,
+            "cacheRead": 0.009225,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -5005,9 +5005,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.059,
-            "output": 0.098,
-            "cacheRead": 0.029,
+            "input": 0.079,
+            "output": 0.132,
+            "cacheRead": 0.039,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
@@ -5426,13 +5426,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.02,
-            "output": 0.04,
-            "cacheRead": 0.0,
+            "input": 0.05,
+            "output": 0.08,
+            "cacheRead": 0.025,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
-        "maxTokens": 16384,
+        "maxTokens": 117964,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -6163,9 +6163,9 @@
             "image"
         ],
         "cost": {
-            "input": 0.075,
-            "output": 0.3,
-            "cacheRead": 0.0075,
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.015,
             "cacheWrite": 0.0
         },
         "contextWindow": 1048576,
@@ -12045,13 +12045,13 @@
             "text"
         ],
         "cost": {
-            "input": 0.17,
-            "output": 0.36,
-            "cacheRead": 0.09,
+            "input": 0.07,
+            "output": 0.2,
+            "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
         "contextWindow": 131072,
-        "maxTokens": 65536,
+        "maxTokens": 117964,
         "compat": {
             "supportsStrictMode": true,
             "thinkingFormat": "openrouter",
@@ -13136,13 +13136,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.26,
-            "output": 2.6,
+            "input": 0.195,
+            "output": 1.56,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 81920,
+        "maxTokens": 65536,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -13450,13 +13450,13 @@
             "image"
         ],
         "cost": {
-            "input": 0.45,
+            "input": 0.32,
             "output": 3.2,
-            "cacheRead": 0.1,
+            "cacheRead": 0.0,
             "cacheWrite": 0.0
         },
         "contextWindow": 262144,
-        "maxTokens": 32768,
+        "maxTokens": 81920,
         "compat": {
             "supportsDeveloperRole": false,
             "supportsStrictMode": true,
@@ -18567,8 +18567,8 @@
     },
     {
         "type": "classifier",
-        "id": "langchain/raven-1:free",
-        "name": "LangChain: raven-1 (free)",
+        "id": "langchain/raven-1",
+        "name": "LangChain: raven-1",
         "api": "typesafe-system-one",
         "provider": "openrouter",
         "baseUrl": "https://openrouter.ai/api/v1",
@@ -18576,7 +18576,7 @@
             "text"
         ],
         "cost": {
-            "input": 0.0,
+            "input": 0.001875,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
@@ -19166,7 +19166,7 @@
             "image"
         ],
         "cost": {
-            "input": 0.021,
+            "input": 0.042,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
@@ -19394,7 +19394,7 @@
             "image"
         ],
         "cost": {
-            "input": 0.021,
+            "input": 0.042,
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0
@@ -19424,7 +19424,7 @@
             "output": 0.0,
             "cacheRead": 0.0,
             "cacheWrite": 0.0,
-            "imageOutput": 2.694611
+            "imageOutput": 3.592814
         },
         "inputLimits": {
             "images": {

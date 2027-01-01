@@ -3067,6 +3067,57 @@
     },
     {
         "type": "chat",
+        "id": "accounts/fireworks/routers/kimi-k3p1-pro-flex",
+        "name": "Kimi K3.1 Pro Flex",
+        "api": "openai-completions",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": null,
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 1.0,
+            "output": 5.0,
+            "cacheRead": 0.1,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048576,
+        "maxTokens": 1048576,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "requiresReasoningContentOnAssistantMessages": true,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openai",
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsMidConvoToolAdditions": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
         "id": "accounts/fireworks/routers/kimi-k3p1-pro-spot",
         "name": "Kimi K3.1 Pro Spot",
         "api": "openai-completions",
@@ -3247,6 +3298,108 @@
         },
         "contextWindow": 1048576,
         "maxTokens": 1048576,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "requiresReasoningContentOnAssistantMessages": true,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openai",
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsMidConvoToolAdditions": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "accounts/fireworks/routers/kimi-k3p2-flash-flex",
+        "name": "Kimi K3.2 Flash Flex",
+        "api": "openai-completions",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.0,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048573,
+        "maxTokens": 1048573,
+        "compat": {
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "requiresReasoningContentOnAssistantMessages": true,
+            "supportsStrictMode": true,
+            "thinkingFormat": "openai",
+            "supportsLongCacheRetention": false,
+            "sendSessionAffinityHeaders": true,
+            "supportsMidConvoSystemMessages": true,
+            "supportsMidConvoToolAdditions": true
+        },
+        "inputLimits": {
+            "images": {
+                "resize": {
+                    "maxWidth": 2000,
+                    "maxHeight": 2000,
+                    "maxBytes": 4718592,
+                    "jpegQuality": 80
+                }
+            }
+        }
+    },
+    {
+        "type": "chat",
+        "id": "accounts/fireworks/routers/kimi-k3p2-flash-spot",
+        "name": "Kimi K3.2 Flash Spot",
+        "api": "openai-completions",
+        "provider": "fireworks",
+        "baseUrl": "https://api.fireworks.ai/inference/v1",
+        "reasoning": true,
+        "thinkingLevelMap": {
+            "off": "none",
+            "minimal": null,
+            "low": "low",
+            "medium": null,
+            "high": "high",
+            "xhigh": null,
+            "max": "max"
+        },
+        "input": [
+            "text",
+            "image"
+        ],
+        "cost": {
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.003,
+            "cacheWrite": 0.0
+        },
+        "contextWindow": 1048573,
+        "maxTokens": 1048573,
         "compat": {
             "supportsStore": false,
             "supportsDeveloperRole": false,
