@@ -74,6 +74,8 @@ try {
   }
   get('.directory-photo').click();
   check(get('dialog header span').textContent === '1 / 4', 'Grid order');
+  check(document.elementFromPoint(innerWidth / 2, innerHeight / 2) === get('.gallery-stage img[aria-hidden="false"]'),
+    'Right-click targets the current image for the native image menu');
   const press = key => get('dialog[open]').dispatchEvent(new KeyboardEvent('keydown', { key }));
   press('ArrowRight');
   check(get('dialog header span').textContent === '2 / 4' && count('.gallery-stage img') === 3, 'Only adjacent originals');

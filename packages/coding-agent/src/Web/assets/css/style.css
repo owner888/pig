@@ -1829,7 +1829,7 @@
     .image-lightbox-overlay::backdrop { background: var(--color-shadow); }
     .gallery-stage, .image-lightbox-img { position: absolute; inset: 0; width: 100%; height: 100%; }
     .gallery-stage { overflow: hidden; touch-action: none; cursor: grab; }
-    .image-lightbox-img { object-fit: contain; pointer-events: none; }
+    .image-lightbox-img { object-fit: contain; }
     @media (prefers-reduced-motion: no-preference) {
       .gallery-stage:not(.dragging) img { transition: transform 200ms ease-out; }
     }

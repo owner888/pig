@@ -1253,3 +1253,10 @@ the PHP permission preflight had succeeded. Loop timers cannot interrupt a synch
 uninterruptible I/O. Leave an existing signal handler alone. Never suspend a fiber while the
 alarm or error handler is installed. Test `FileDownloadTest` with `proc_open` disabled for
 the stream cases as well.
+
+## Right-clicking a full-size picture opened the page menu
+
+`pointer-events: none` on `.image-lightbox-img` made the gallery stage the target instead
+of the image. Keep the image hittable for the browser's Copy Image command. `ImageLightbox.js`
+already sets `draggable = false` and pointer events bubble to the stage for gestures.
+`test/fixtures/web-gallery.html` checks the hit target.

@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.124] - 2027-01-01
+
+### Fixed
+
+- Restore the browser’s Copy Image command in Pig Web by letting right-clicks reach the full-size image instead of the background.
+
 ## [2.0.123] - 2026-12-31
 
 ### Changed
