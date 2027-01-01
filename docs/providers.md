@@ -82,7 +82,8 @@ This table covers providers with a single primary API-key variable. Providers th
 | Meta | `META_API_KEY` |
 | MiniMax | `MINIMAX_API_KEY` |
 | MiniMax (China) | `MINIMAX_CN_API_KEY` |
-| Moonshot AI (Global and China) | `MOONSHOT_API_KEY` |
+| Moonshot AI (global, default `moonshotai/kimi-k3.1-pro`) | `MOONSHOT_API_KEY` |
+| Moonshot AI (China, default `moonshotai-cn/kimi-k2.7-code`) | `MOONSHOT_API_KEY` |
 | Qwen Token Plan Team | `QWEN_TOKEN_PLAN_TEAM_API_KEY` |
 | Qwen Token Plan Team (China) | `QWEN_TOKEN_PLAN_TEAM_CN_API_KEY` |
 | Qwen Token Plan Individual | `QWEN_TOKEN_PLAN_INDIVIDUAL_API_KEY` |

@@ -53,7 +53,7 @@ final class ModelResolver
         'mistral' => 'mistral-medium-latest',
         'minimax' => 'MiniMax-M3',
         'minimax-cn' => 'MiniMax-M3',
-        'moonshotai' => 'kimi-k2.7-code',
+        'moonshotai' => 'kimi-k3.1-pro',
         'moonshotai-cn' => 'kimi-k2.7-code',
         'huggingface' => 'moonshotai/Kimi-K2.7-Code',
         'fireworks' => 'accounts/fireworks/models/kimi-k3',

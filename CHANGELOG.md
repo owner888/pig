@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.125] - 2027-01-01
+
+### Fixed
+
+- Use `kimi-k3.1-pro` as the default for Moonshot's global endpoint because its catalogue no longer lists `kimi-k2.7-code`. The China endpoint keeps its existing default.
+
 ## [2.0.124] - 2027-01-01
 
 ### Fixed
