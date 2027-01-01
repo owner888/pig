@@ -736,14 +736,14 @@ final class ModelsTest extends TestCase
     {
         // `RESOLD`: the gateways, hosts, Token Plans and China endpoints serve the makers' ids, and a
         // bare id is the maker's.
-        $this->assertSame('moonshotai', Models::get('kimi-k2.6')?->provider);
+        $this->assertSame('moonshotai', Models::get('kimi-k3')?->provider);
         $this->assertSame('zai', Models::get('glm-5.3')?->provider);
         $this->assertSame('xiaomi', Models::get('mimo-v2.6-pro')?->provider);
         $this->assertSame('minimax', Models::get('MiniMax-M2.7')?->provider);
         $this->assertSame('openai', Models::get('gpt-5.5')?->provider);
         $this->assertSame('anthropic', Models::get('claude-opus-4-8')?->provider);
-        $this->assertSame('openrouter', Models::find('openrouter', 'moonshotai/kimi-k2.6')?->provider);
-        $this->assertSame('moonshotai-cn', Models::find('moonshotai-cn', 'kimi-k2.6')?->provider);
+        $this->assertSame('openrouter', Models::find('openrouter', 'moonshotai/kimi-k3')?->provider);
+        $this->assertSame('moonshotai-cn', Models::find('moonshotai-cn', 'kimi-k3')?->provider);
     }
 
     public function testAProviderAndIdTogetherFindExactlyOneModel(): void
