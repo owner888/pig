@@ -70,7 +70,7 @@ final class BuiltinCatalog
      * catalog server must be newer than to count (`RemoteCatalog::isNewer()`). `generate-models.php`
      * rewrites it with the rows.
      */
-    public const string GENERATED_AT = '2027-01-02T14:02:31Z';
+    public const string GENERATED_AT = '2027-01-02T14:34:13Z';
 
     /** Upstream's generator `CODEX_BASE_URL`. */
     private const string OPENAI_CODEX_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -2310,7 +2310,6 @@ final class BuiltinCatalog
         'sakana/fugu-ultra' => ['Sakana: Fugu Ultra', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 30.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 10.0, 45.0, 1.0, 0.0]]],
         'sakana/fugu-ultra-v2' => ['Sakana: Fugu Ultra v2', Api::OpenAiCompletions, 1_000_000, 128_000, true, true, 5.0, 30.0, 0.5, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max'], 'tiers' => [[272_000, 10.0, 45.0, 1.0, 0.0]]],
         'sakana/sakana-namazu' => ['Sakana: Sakana Namazu', Api::OpenAiCompletions, 262_144, 65_536, true, true, 1.9, 6.0, 0.3, 0.0, 'thinkingLevelMap' => ['off' => 'none', 'minimal' => null, 'low' => null, 'medium' => null, 'high' => 'high', 'xhigh' => null, 'max' => null]],
-        'scaledown/toolcall-fast' => ['ScaleDown: Toolcall Fast', Api::OpenAiCompletions, 100_000, 90_000, false, false, 0.04, 0.0, 0.0, 0.0],
         'scaledown/toolcall:free' => ['ScaleDown: Toolcall (free)', Api::OpenAiCompletions, 1_000_000, 900_000, false, false, 0.0, 0.0, 0.0, 0.0],
         'stepfun/step-3.7-flash' => ['StepFun: Step 3.7 Flash', Api::OpenAiCompletions, 256_000, 230_400, true, true, 0.2, 1.15, 0.04, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => null, 'max' => null]],
         'stepfun/step-5' => ['StepFun: Step 5', Api::OpenAiCompletions, 1_048_576, 943_718, true, true, 1.0, 2.7, 0.1, 0.0, 'thinkingLevelMap' => ['off' => null, 'minimal' => null, 'low' => 'low', 'medium' => 'medium', 'high' => 'high', 'xhigh' => 'xhigh', 'max' => 'max']],

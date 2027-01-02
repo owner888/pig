@@ -14748,32 +14748,6 @@
     },
     {
         "type": "chat",
-        "id": "scaledown/toolcall-fast",
-        "name": "ScaleDown: Toolcall Fast",
-        "api": "openai-completions",
-        "provider": "openrouter",
-        "baseUrl": "https://openrouter.ai/api/v1",
-        "reasoning": false,
-        "input": [
-            "text"
-        ],
-        "cost": {
-            "input": 0.04,
-            "output": 0.0,
-            "cacheRead": 0.0,
-            "cacheWrite": 0.0
-        },
-        "contextWindow": 100000,
-        "maxTokens": 90000,
-        "compat": {
-            "supportsDeveloperRole": false,
-            "supportsStrictMode": true,
-            "thinkingFormat": "openrouter",
-            "sendSessionAffinityHeaders": true
-        }
-    },
-    {
-        "type": "chat",
         "id": "scaledown/toolcall:free",
         "name": "ScaleDown: Toolcall (free)",
         "api": "openai-completions",
