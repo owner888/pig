@@ -3,22 +3,51 @@
 <main></main><output>pending</output>
 <script type="module">
 import { createScheduledPages, watchScheduledTasks } from '../../src/Web/assets/js/components/ScheduledTasks.js';
+import { t } from '../../src/Web/assets/js/i18n.js';
 const output = document.querySelector('output');
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 try {
-  const execution = { id: 'r1', status: 'needs_input', startedAt: 10 };
+  const execution = { id: 'r1', status: 'needs_input', startedAt: 10, cwd: '/old', sessionFile: '/sessions/run.jsonl' };
   const task = { id: 't1', name: 'Check', prompt: 'Read', enabled: true, running: true,
-    triggers: [], timezone: 'UTC', lastExecution: execution, lastRun: { id: 'r2', status: 'skipped', startedAt: 20 } };
+    cwd: '/new', sessionFile: '/sessions/current.jsonl', triggers: [], timezone: 'UTC', lastExecution: execution,
+    lastRun: { id: 'r2', status: 'skipped', startedAt: 20 } };
   window.fetch = async (url) => ({ status: 200, ok: true, json: async () => url === '/api/scheduled'
-    ? {tasks: [task], owner: true, problems: []} : {runs: [task.lastRun, execution]} });
+    ? {tasks: [task], owner: true, problems: []} : {runs: [task.lastRun, task.lastExecution]} });
   let waiting;
   const look = watchScheduledTasks({ onAttention: value => { waiting = value; } });
-  const pages = createScheduledPages({host: document.querySelector('main'), onShow() {}, onHide() {}});
+  const opened = [];
+  const pages = createScheduledPages({host: document.querySelector('main'), onShow() {}, onHide() {},
+    onOpenConversation: (cwd, file) => opened.push([cwd, file])});
   pages.openList();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const status = document.querySelector('.sp-card-title .sp-status-dot.needs_input');
-  if (!status || !waiting) throw new Error('Overlap skip hid a waiting execution');
-  pages.openTask(task.id);
-  if (document.querySelector('.sp-run-btn span').textContent !== status.title) throw new Error('Detail page lost the waiting state');
+  await tick();
+  if (!document.querySelector('button.sp-result.needs_input') || !waiting) throw new Error('Overlap skip hid a waiting execution');
+  document.querySelector('.sp-task-link').click();
+  if (document.querySelector('.sp-run-btn span').textContent !== t('sched_status_needs_input')) throw new Error('Detail page lost the waiting state');
+  pages.close();
+  for (const [status, selector] of [['needs_input', 'needs_input'], ['running', 'running'], ['done', 'unread']]) {
+    task.running = status !== 'done';
+    task.unread = true;
+    task.lastExecution = { ...execution, status };
+    pages.openList();
+    await tick();
+    document.querySelector(`button.sp-result.${selector}`).click();
+    if (pages.isOpen() || JSON.stringify(opened.pop()) !== '["/old","run.jsonl"]') throw new Error(`${status} opened the wrong conversation`);
+  }
+  task.lastExecution = { ...execution, status: 'error', error: 'Backup failed' };
+  pages.openList();
+  await tick();
+  document.querySelector('button.sp-result.error').click();
+  await tick();
+  const target = document.querySelector('.sp-run.target');
+  if (target?.querySelector('.sp-run-error')?.textContent !== 'Backup failed' || document.activeElement !== target) {
+    throw new Error('An unread failure must focus the failed run, not the later skip');
+  }
+  pages.close();
+  task.lastExecution = { ...execution, status: 'running', sessionFile: null };
+  pages.openList();
+  await tick();
+  if (document.querySelector('button.sp-result')) throw new Error('An old run without a session must not open the new folder');
+  pages.close();
   task.running = false;
   task.lastExecution = {...execution, status: 'done'};
   await look();

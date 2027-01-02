@@ -3989,19 +3989,39 @@
     .sp-search-input:focus { border-color: var(--color-primary); }
     .sp-note { margin-top: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--color-text-secondary); background: color-mix(in srgb, var(--color-text-primary) 5%, transparent); }
     .sp-note.error { color: var(--color-error); background: color-mix(in srgb, var(--color-error) 10%, transparent); }
-    .sp-cards { margin-top: var(--space-4); border: 1px solid var(--color-divider); border-radius: var(--radius-lg); background: var(--color-surface); }
-    .sp-card { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-5); width: 100%; padding: var(--space-3) var(--space-4); text-align: start; border: none; background: transparent; color: var(--color-text-primary); cursor: pointer; font: inherit; overflow-wrap: inherit; }
-    .sp-card + .sp-card { border-top: 1px solid var(--color-divider); }
-    .sp-card:first-child { border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
-    .sp-card:last-child { border-end-start-radius: var(--radius-lg); border-end-end-radius: var(--radius-lg); }
-    .sp-card:hover { background: var(--color-hover); }
-    .sp-card:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
-    .sp-card.off .sp-card-title { color: var(--color-text-secondary); }
-    .sp-card-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: 600; }
-    .sp-card-title > span:first-child, .sp-card-prompt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .sp-card-prompt { margin-top: var(--space-1); line-height: 1.5; color: var(--color-text-secondary); }
-    .sp-card-meta { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); line-height: 1.4; color: var(--color-text-secondary); }
-    .sp-card-meta svg { margin-top: 0.1em; }
+    /* Scheduled tasks: the name opens settings, a separate result button opens the run. */
+    .sp-list-page { font-variant-numeric: tabular-nums; }
+    .sp-list-page .sp-tools { gap: 0; }
+    .sp-new-btn { margin-inline-start: var(--space-1); }
+    .sp-count { margin-inline-start: var(--space-2); font: 400 var(--text-base) var(--font-sans); color: var(--color-text-secondary); vertical-align: middle; }
+    .sp-tasks { margin-top: var(--space-4); }
+    .sp-columns, .sp-project, .sp-next > span:first-child { display: none; }
+    .sp-task {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(48%);
+      align-items: center;
+      gap: 0 var(--space-2);
+      padding: var(--space-3) 0 var(--space-2);
+      border-top: 1px solid var(--color-divider);
+    }
+    .sp-task-link, .sp-result { border: none; background: transparent; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; }
+    .sp-task-link { grid-column: 1 / -1; font-size: var(--text-md); font-weight: 500; line-height: 1.5; cursor: pointer; }
+    .sp-task-link::after { content: ""; position: absolute; inset: 0; }
+    .sp-task-link:focus-visible { outline: none; }
+    .sp-task-link:focus-visible::after, button.sp-result:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+    .sp-task.off .sp-task-link, .sp-task.off .sp-next { color: var(--color-text-secondary); }
+    .sp-next, .sp-result { color: var(--color-text-subtle); font-size: var(--text-sm); line-height: 1.4; }
+    .sp-result { display: inline-flex; min-width: 0; align-items: center; justify-self: end; gap: var(--space-1); min-height: var(--control-md); }
+    button.sp-result { position: relative; cursor: pointer; }
+    .sp-result.needs_input { color: color-mix(in srgb, var(--color-warning) 80%, var(--color-text-primary)); }
+    .sp-result.running, .sp-result.unread { color: var(--color-primary-hover); }
+    .sp-result.error { color: var(--color-error); }
+    .sp-result.error svg:last-child { transform: rotate(-90deg); }
+    @media (hover: hover) {
+      .sp-task:hover { background: var(--color-hover); }
+      button.sp-result:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+    }
     .sp-status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-dim); }
     .sp-status-dot.running, .sp-status-dot.unread { background: var(--color-primary); }
     .sp-status-dot.needs_input { background: var(--color-warning); }
@@ -4029,6 +4049,7 @@
     .sp-run + .sp-run { border-top: 1px solid var(--color-divider); }
     .sp-run.openable { cursor: pointer; }
     .sp-run.openable:hover { background: var(--color-hover); }
+    .sp-run.target { background: color-mix(in srgb, var(--color-error) 10%, transparent); outline: 1px solid var(--color-error); outline-offset: -1px; }
     .sp-run-status { color: var(--color-text-secondary); }
     .sp-run-took { color: var(--color-dim); font-family: var(--font-mono); font-size: var(--text-xs); }
     .sp-run-error { grid-column: 2 / -1; color: var(--color-error); font-size: var(--text-sm); overflow-wrap: anywhere; }
@@ -4045,9 +4066,22 @@
       .sp-icon-btn { width: var(--control-lg); height: var(--control-lg); }
       .sp-new-btn, .sp-run-btn, .sp-back-btn { min-height: var(--control-lg); }
     }
-    @container schedule-page (min-width: 640px) {
+    @container schedule-page (min-width: 721px) {
       .sp { padding: var(--space-5) var(--space-6) var(--space-6); }
-      .sp-card { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); }
+      .sp-list-page { padding-top: var(--space-6); }
+      .sp-list-page .sp-tools { gap: var(--space-1); }
+      .sp-tasks { margin-top: var(--space-5); border: 1px solid var(--color-divider); border-radius: var(--radius-lg); overflow: hidden; }
+      .sp-columns, .sp-task { display: grid; grid-template-columns: minmax(0, 1fr) 22% max(18%, min(9rem, 30%)); gap: var(--space-3); padding: var(--space-4); }
+      .sp-columns { padding-block: var(--space-3); color: var(--color-text-subtle); font-size: var(--text-sm); background: var(--color-hover); }
+      .sp-columns svg { vertical-align: middle; margin-inline-start: var(--space-1); }
+      .sp-task-link { grid-column: auto; min-width: 0; }
+      .sp-project { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); color: var(--color-text-secondary); font-size: var(--text-sm); font-weight: 400; }
+      .sp-project span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .sp-next > span:first-child { display: inline; }
+      .sp-next > span:last-child { display: none; }
+      .sp-next, .sp-result { font-size: var(--text-base); }
+      .sp-result { justify-self: start; gap: var(--space-2); }
+      .sp-result svg { width: var(--icon-md); height: var(--icon-md); }
     }
     @container schedule-page (min-width: 760px) {
       .sp-cols { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--space-6); }

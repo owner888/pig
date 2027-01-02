@@ -1,4 +1,5 @@
 import { network } from "../network.js";
+import { folderName } from "../cwd.js";
 import { autoFocus, escapeHtml, openModal, apiFetch } from "../utils.js";
 import { t, currentLocale } from "../i18n.js";
 import { showNotification } from "../attention.js";
@@ -27,7 +28,13 @@ const FREQUENCIES = ["hourly", "daily", "weekdays", "weekly", "custom"];
 // The page's hint for "with pig": the Claude app's sentence, sent by the person, not by the page.
 export const CREATE_WITH_CHAT_PROMPT_KEY = "sched_chat_prompt";
 
+const glyph = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 const ICONS = {
+  folder: glyph("M3 5h7l2 2h9v12H3z"),
+  reply: glyph("M20 14a3 3 0 0 1-3 3H9l-5 4V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3zM8 8h8m-8 4h5"),
+  open: glyph("M6 18 18 6M7 6h11v11"),
+  error: glyph("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7.5v5m0 3.5v.1"),
+  running: glyph("M21 12a9 9 0 1 1-9-9m4 1 1 .5m3 3 .5 1"),
   search: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`,
   filter: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="4" x2="6" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line><line x1="18" y1="4" x2="18" y2="20"></line><circle cx="6" cy="9" r="2" fill="var(--color-background)"></circle><circle cx="12" cy="15" r="2" fill="var(--color-background)"></circle><circle cx="18" cy="8" r="2" fill="var(--color-background)"></circle></svg>`,
   sort: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16"></path><path d="m3 8 4-4 4 4"></path><path d="M17 20V4"></path><path d="m13 16 4 4 4-4"></path></svg>`,
@@ -81,15 +88,17 @@ function clock(hour, minute) {
 }
 
 /** "今天 7:52", "明天 7:52", or the date and the time — the Claude app's "下次运行". */
-export function formatMoment(ms) {
+export function formatMoment(ms, compact = false) {
   const d = new Date(ms);
-  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const time = clock(d.getHours(), d.getMinutes());
-  if (day === today) return t("sched_today_at", { time });
-  if (day === today + 86_400_000) return t("sched_tomorrow_at", { time });
-  if (day === today - 86_400_000) return t("sched_yesterday_at", { time });
+  // Compare local calendar dates, not the elapsed hours between two midnights across DST.
+  const day = (date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (day(d) - day(now)) / 86_400_000;
+  const time = compact ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : clock(d.getHours(), d.getMinutes());
+  if (days === 0) return t("sched_today_at", { time });
+  if (days === 1) return t("sched_tomorrow_at", { time });
+  if (days === -1) return t("sched_yesterday_at", { time });
+  if (compact && days > 1 && days < 7) return `${d.toLocaleDateString(dateLocale(), { weekday: "short" })} ${time}`;
   const date = new Intl.DateTimeFormat(dateLocale(), { month: "short", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }).format(d);
   return `${date} ${time}`;
 }
@@ -251,8 +260,9 @@ function openMenu(anchor, items, { align = "right", className = "" } = {}) {
  */
 export function createScheduledPages({ host, onShow, onHide, onOpenConversation, onCreateWithChat, onPageChange = () => {} }) {
   let state = { tasks: [], owner: true, problems: [] };
-  let view = null; // {name: "list"} | {name: "task", id}
+  let view = null; // {name: "list"} | {name: "task", id, runId?}
   let listScroll = 0;
+  let midnight;
   const prefs = { query: "", filter: "all", sort: "next" };
 
   const reload = async () => {
@@ -281,6 +291,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
   function close() {
     if (!view) return;
     view = null;
+    clearTimeout(midnight);
     listScroll = 0;
     host.replaceChildren();
     onPageChange(null);
@@ -289,6 +300,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
 
   function render() {
     if (!view) return;
+    clearTimeout(midnight);
     if (view.name === "list") renderList();
     else renderTask(state.tasks.find((x) => x.id === view.id));
   }
@@ -313,7 +325,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     host.innerHTML = `
       <div class="sp sp-list-page">
         <div class="sp-head">
-          <h1 class="sp-title">${escapeHtml(t("scheduled_tasks"))}</h1>
+          <h1 class="sp-title">${escapeHtml(t("scheduled_tasks"))}<span class="sp-count"></span></h1>
           <div class="sp-tools">
             <button class="sp-icon-btn sp-search-btn" title="${escapeHtml(t("sched_search"))}">${ICONS.search}</button>
             <button class="sp-icon-btn sp-filter-btn${prefs.filter !== "all" ? " on" : ""}" title="${escapeHtml(t("sched_filter"))}">${ICONS.filter}</button>
@@ -324,7 +336,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
         <div class="sp-search"${prefs.query ? "" : " hidden"}><input class="sp-search-input" placeholder="${escapeHtml(t("sched_search_placeholder"))}" value="${escapeHtml(prefs.query)}"></div>
         ${state.owner ? "" : `<div class="sp-note">${escapeHtml(t("sched_not_owner"))}</div>`}
         ${state.problems.map((p) => `<div class="sp-note error">${escapeHtml(p)}</div>`).join("")}
-        <div class="sp-cards"></div>
+        <div class="sp-tasks"></div>
       </div>
     `;
     const searchBox = host.querySelector(".sp-search");
@@ -332,55 +344,99 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     host.querySelector(".sp-search-btn").addEventListener("click", () => {
       searchBox.hidden = !searchBox.hidden;
       if (!searchBox.hidden) searchInput.focus();
-      else if (prefs.query) { prefs.query = ""; searchInput.value = ""; drawCards(); }
+      else if (prefs.query) { prefs.query = ""; searchInput.value = ""; drawTasks(); }
     });
-    searchInput.addEventListener("input", () => { prefs.query = searchInput.value; drawCards(); });
-    searchInput.addEventListener("keydown", (e) => { if (e.key === "Escape") { searchBox.hidden = true; prefs.query = ""; searchInput.value = ""; drawCards(); } });
+    searchInput.addEventListener("input", () => { prefs.query = searchInput.value; drawTasks(); });
+    searchInput.addEventListener("keydown", (e) => { if (e.key === "Escape") { searchBox.hidden = true; prefs.query = ""; searchInput.value = ""; drawTasks(); } });
 
     const filterBtn = host.querySelector(".sp-filter-btn");
     filterBtn.addEventListener("click", () => openMenu(filterBtn, ["all", "enabled", "paused"].map((f) => ({
       label: t("sched_filter_" + f),
       checked: prefs.filter === f,
-      onSelect: () => { prefs.filter = f; filterBtn.classList.toggle("on", f !== "all"); drawCards(); },
+      onSelect: () => { prefs.filter = f; filterBtn.classList.toggle("on", f !== "all"); drawTasks(); },
     }))));
     const sortBtn = host.querySelector(".sp-sort-btn");
     sortBtn.addEventListener("click", () => openMenu(sortBtn, ["next", "name", "created"].map((s) => ({
       label: t("sched_sort_" + s),
       checked: prefs.sort === s,
-      onSelect: () => { prefs.sort = s; drawCards(); },
+      onSelect: () => { prefs.sort = s; drawTasks(); },
     }))));
     const newBtn = host.querySelector(".sp-new-btn");
     newBtn.addEventListener("click", () => openMenu(newBtn, [
       { label: t("sched_create_with_chat"), icon: ICONS.chat, onSelect: () => { close(); onCreateWithChat(); } },
       { label: t("sched_create_manually"), icon: ICONS.gear, onSelect: () => openTaskForm(null) },
     ]));
-    drawCards();
+    drawTasks();
+    // The page can stay open overnight without a scheduled_update.
+    const now = new Date();
+    midnight = setTimeout(render, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) - now);
   }
 
-  function drawCards() {
-    const box = host.querySelector(".sp-cards");
+  function nextRunHtml(task) {
+    if (!task.enabled) return escapeHtml(t("sched_paused"));
+    if (task.nextRunAt == null) return escapeHtml(t(triggersOf(task).length ? "sched_no_next" : "sched_freq_manual"));
+    const when = formatMoment(task.nextRunAt, true);
+    return `<span>${escapeHtml(when)}</span><span>${escapeHtml(t("sched_next", { when }))}</span>`;
+  }
+
+  function drawTasks() {
+    const box = host.querySelector(".sp-tasks");
     if (!box) return;
-    box.replaceChildren();
     const tasks = visibleTasks();
+    host.querySelector(".sp-count").textContent = tasks.length;
     if (tasks.length === 0) {
       box.innerHTML = `<div class="sp-empty">${escapeHtml(t(state.tasks.length === 0 ? "sched_empty" : "sched_no_match"))}</div>`;
       return;
     }
+    box.innerHTML = `
+      <div class="sp-columns">
+        <span>${escapeHtml(t("sched_task"))}</span>
+        <span>${escapeHtml(t("sched_next_run"))}${prefs.sort === "next" ? ICONS.chevron : ""}</span>
+        <span>${escapeHtml(t("sched_recent"))}</span>
+      </div>`;
     for (const task of tasks) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "sp-card" + (task.enabled ? "" : " off");
-      const status = task.running ? task.lastExecution.status : (task.unread ? "unread" : null);
-      card.innerHTML = `
-        <span class="sp-card-main">
-          <span class="sp-card-title"><span>${escapeHtml(task.name)}</span>${status ? `<span class="sp-status-dot ${escapeHtml(status)}" title="${escapeHtml(status === "unread" ? t("sched_unread") : statusLabel(status))}"></span>` : ""}</span>
-          <span class="sp-card-prompt">${escapeHtml(task.prompt)}</span>
-        </span>
-        <span class="sp-card-meta">${ICONS.clock}<span>${escapeHtml(task.enabled ? describeSchedule(task) : t("sched_paused"))}</span></span>
-      `;
-      card.addEventListener("click", () => show({ name: "task", id: task.id }));
-      box.appendChild(card);
+      const row = document.createElement("div");
+      row.className = "sp-task" + (task.enabled ? "" : " off");
+      row.innerHTML = `
+        <button type="button" class="sp-task-link" title="${escapeHtml(task.cwd)}">
+          <span>${escapeHtml(task.name)}</span>
+          <span class="sp-project">${ICONS.folder}<span>${escapeHtml(folderName(task.cwd))}</span></span>
+        </button>
+        <span class="sp-next">${nextRunHtml(task)}</span>`;
+      row.querySelector(".sp-task-link").addEventListener("click", () => show({ name: "task", id: task.id }));
+      row.appendChild(executionStatus(task));
+      box.appendChild(row);
     }
+  }
+
+  function executionStatus(task) {
+    // An overlap skip is not a result. An unread failure still needs its error, not a blue dot.
+    const run = task.lastExecution;
+    const session = run?.sessionFile || (!run?.cwd || run.cwd === task.cwd ? task.sessionFile : null);
+    const status = run?.status === "done" && task.unread && session ? "unread" : run?.status;
+    const conversation = session && ["needs_input", "running", "unread"].includes(status);
+    const failed = status === "error";
+    const el = document.createElement(conversation || failed ? "button" : "span");
+    el.className = `sp-result ${status || "empty"}`;
+    let label, icon;
+    switch (status) {
+      case "needs_input": label = t("sched_answer"); icon = ICONS.reply; break;
+      case "running": label = statusLabel(status); icon = ICONS.running; break;
+      case "unread": label = t("sched_view_result"); icon = '<span class="sp-status-dot unread"></span>'; break;
+      case "error": label = t("sched_last_failed"); icon = ICONS.error; break;
+      case "done": label = statusLabel(status); icon = ICONS.check; break;
+      default: label = t("sched_never"); icon = "";
+    }
+    el.innerHTML = icon + `<span>${escapeHtml(label)}</span>` + (failed ? ICONS.chevron : conversation ? ICONS.open : "");
+    if (conversation || failed) {
+      el.type = "button";
+      el.setAttribute("aria-label", `${task.name}: ${label}`);
+      el.addEventListener("click", () => {
+        if (failed) show({ name: "task", id: task.id, runId: run.id });
+        else openConversation(run.cwd || task.cwd, session);
+      });
+    }
+    return el;
   }
 
   // ---- a task ------------------------------------------------------------------------------------
@@ -453,10 +509,10 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
       { label: t("sched_delete"), danger: true, onSelect: () => confirmDelete(task) },
     ]));
 
+    const box = host.querySelector(".sp-runs");
     let runs = [];
     try { runs = (await api("/api/scheduled/runs?id=" + encodeURIComponent(task.id))).runs; } catch (err) { runs = null; }
-    const box = host.querySelector(".sp-runs");
-    if (!box || view?.id !== task.id) return;
+    if (!host.contains(box)) return;
     if (runs === null) { box.innerHTML = `<div class="sp-empty-card error">${escapeHtml(t("sched_runs_failed"))}</div>`; return; }
     if (runs.length === 0) { box.innerHTML = `<div class="sp-empty-card">${escapeHtml(t("sched_no_runs"))}</div>`; return; }
     box.replaceChildren();
@@ -475,7 +531,17 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
         row.title = t("sched_open_conversation");
         row.addEventListener("click", () => openConversation(run.cwd || task.cwd, run.sessionFile));
       }
+      if (view.runId && run.id === view.runId) {
+        row.classList.add("target");
+        if (!run.sessionFile) row.tabIndex = -1;
+      }
       box.appendChild(row);
+    }
+    const target = box.querySelector(".target");
+    if (target) {
+      delete view.runId;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
     }
   }
 
@@ -511,7 +577,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     const note = document.createElement("div");
     note.className = "sp-note error";
     note.textContent = message;
-    page.querySelector(".sp-rule, .sp-cards")?.before(note);
+    page.querySelector(".sp-rule, .sp-tasks")?.before(note);
   }
 
   // ---- the form ----------------------------------------------------------------------------------

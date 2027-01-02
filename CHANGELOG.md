@@ -43,6 +43,12 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## [2.0.127] - 2027-01-02
+
+### Changed
+
+- Show each scheduled task's next run and latest execution together in Pig Web instead of a prompt preview. Open a waiting, running or unread conversation directly, or jump to the failed run in history.
+
 ## [2.0.126] - 2027-01-02
 
 ### Changed

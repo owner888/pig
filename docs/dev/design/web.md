@@ -309,9 +309,12 @@ overlap cannot hide a question or its eventual outcome. A question that wants a 
 `ask`, which is what runs did then.
 
 **The pages** (`ScheduledTasks.js`) replace the conversation in the main area (`#page-view`,
-`#main-view.page-mode`). A single list puts the schedule to the right when there is room and
-below the task summary otherwise. Search, filter, sort and the *New task* menu stay above it.
-The menu offers *Create with pig* (a new conversation with the Claude app's sentence in the
+`#main-view.page-mode`). Each task shows its next run separately from its latest execution.
+Wide layouts also show the folder; narrow ones put time and status below the name. The name
+opens the task. A separate button opens the run's conversation for a question, progress or an
+unread result. A failed run links to its history row by ID, even if later occurrences were skipped.
+Search still matches the instructions, which are no longer shown in the list.
+The *New task* menu offers *Create with pig* (a new conversation with the Claude app's sentence in the
 prompt, unsent) and *Set up manually*. A task opens its detail page from the list or sidebar,
 with history beside its settings in a wide main column and above them in a narrow one. The back
 button restores the list's scroll position. Run now and the switch stay at the top; edit, open

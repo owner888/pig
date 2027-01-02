@@ -26,7 +26,7 @@
 <output hidden>pending</output>
 <script type="module">
 import { createScheduledPages } from '../../src/Web/assets/js/components/ScheduledTasks.js';
-import { setLocale } from '../../src/Web/assets/js/i18n.js';
+import { setLocale, t } from '../../src/Web/assets/js/i18n.js';
 
 // The real page, in the app's flex shell. A wide viewport can still have a narrow main column.
 const params = new URLSearchParams(location.search);
@@ -36,19 +36,31 @@ if (params.has('width')) host.parentElement.style.maxWidth = `${Number(params.ge
 if (params.has('sidebar')) document.querySelector('#sidebar').classList.remove('collapsed');
 setLocale(params.get('lang') || 'zh-CN');
 const longPath = '/opt/example/' + 'backup-artifact-'.repeat(6) + 'abcdef'.repeat(44);
-const at = Date.parse('2030-04-15T09:00:00Z');
-const task = { id: 'backup', name: 'SQLite 低频维护（每 3 天备份、每月深检）', enabled: true, unread: true,
-  prompt: `检查数据库，记录完整性结果和备份大小。\n${longPath}`, cwd: '/example', nextRunAt: at,
-  timezone: 'Asia/Shanghai', permissionMode: 'auto', triggers: [{ type: 'cron', cron: '0 9 * * *' }] };
-const tasks = [task,
-  { ...task, id: 'release', name: '每日检查应用审核状态', unread: false, nextRunAt: at + 1000,
-    prompt: '读取当前版本的审核状态，仅在有变化时报告。' },
-  { ...task, id: 'report', name: '项目开发日报 · Asia/Phnom_Penh', enabled: false, unread: false,
-    nextRunAt: null, prompt: 'Summarize changes across the selected projects without editing any files.' },
-  { ...task, id: 'check', name: '每周检查文档链接', unread: false, nextRunAt: at + 2000,
-    prompt: '检查公开文档中的链接，记录失效条目。', triggers: [{ type: 'cron', cron: '30 10 * * 1' }] },
-  { ...task, id: 'notes', name: '整理发布记录', unread: false, nextRunAt: null, triggers: [],
-    prompt: '按版本归纳已完成的改动和待确认的项目。' }];
+const next = (days, hour, minute = 0) => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.setHours(hour, minute, 0, 0);
+};
+const at = next(0, 13);
+const task = { id: 'backup', name: 'SQLite 低频维护（每 3 天备份、每月深检）', enabled: true,
+  prompt: `检查数据库，记录完整性结果和备份大小。\n${longPath}`, cwd: '/example/pig', nextRunAt: next(2, 0, 15),
+  timezone: 'Asia/Shanghai', permissionMode: 'auto', triggers: [{ type: 'cron', cron: '0 9 * * *' }],
+  lastExecution: { id: 'ok', status: 'done' } };
+const tasks = [
+  { ...task, id: 'daily', name: '项目开发日报', cwd: '/example/assistant', nextRunAt: at,
+    running: true, lastExecution: { status: 'needs_input', sessionFile: '/sessions/daily.jsonl' } },
+  { ...task, id: 'weekly', name: '每周开发进展汇总', nextRunAt: next(0, 17, 30),
+    running: true, lastExecution: { status: 'running', sessionFile: '/sessions/weekly.jsonl' } },
+  { ...task, id: 'release', name: '每日检查应用审核状态', cwd: '/example/client', nextRunAt: next(1, 9),
+    unread: true, lastExecution: { status: 'done', sessionFile: '/sessions/release.jsonl' } },
+  { ...task, id: 'monitor', name: '站点每日访问监控', cwd: '/example/server', nextRunAt: next(1, 9, 30),
+    unread: true, lastExecution: { status: 'error', id: 'failed' } },
+  task,
+  { ...task, id: 'check', name: '检查文档中的失效链接', nextRunAt: next(2, 10, 30) },
+  { ...task, id: 'notes', name: '整理发布记录', nextRunAt: null, triggers: [], lastExecution: null },
+  { ...task, id: 'archive', name: '清理每月构建产物', nextRunAt: null, enabled: false, cwd: '/example/' + 'long'.repeat(60) },
+];
+for (const item of tasks) if (item !== task) item.prompt = 'Check for changes.';
 window.fetch = async url => ({ ok: true, status: 200, json: async () => {
   if (url === '/api/scheduled') return { tasks, owner: true, problems: [] };
   if (url.startsWith('/api/scheduled/runs?')) return { runs: [{ status: 'error', trigger: 'manual', startedAt: at,
@@ -70,23 +82,55 @@ function fits(el, selector) {
 try {
   pages.openList();
   await tick();
-  fits(host, '.sp-title, .sp-tools button, .sp-card, .sp-card-meta');
-  const cards = () => [...host.querySelectorAll('.sp-card')];
-  assert(cards().length === tasks.length, 'All tasks should be visible');
-  assert(cards().every(card => Math.abs(card.getBoundingClientRect().left - cards()[0].getBoundingClientRect().left) < 1), 'Task rows should share one left edge');
-  assert((getComputedStyle(cards()[0]).gridTemplateColumns.split(' ').length === 2) === (host.clientWidth >= 640), 'Schedule column must follow available width');
+  fits(host, '.sp-title, .sp-tools button, .sp-task, .sp-next, .sp-result');
+  const rows = () => [...host.querySelectorAll('.sp-task')];
+  const first = rows()[0];
+  const wide = host.clientWidth > 720;
+  assert(rows().length === tasks.length, 'All tasks should be visible');
+  assert(!host.textContent.includes(longPath), 'Instructions belong on the detail page');
+  assert(!!first.querySelector('.sp-project').offsetWidth === wide, 'Show folders only in wide layouts');
+  assert(first.querySelector('.sp-project').textContent === 'assistant', 'Show the project basename');
+  const folder = host.querySelector('.sp-task.off .sp-project span');
+  if (wide) assert(folder.scrollWidth > folder.clientWidth, 'A long folder must truncate inside the name column');
+  tasks.find(item => !item.enabled).cwd = '/example/toolkit';
+  assert(!!host.querySelector('.sp-columns').offsetWidth === wide, 'Use the main column, not the viewport');
+  const title = first.querySelector('.sp-task-link').getBoundingClientRect();
+  const time = first.querySelector('.sp-next').getBoundingClientRect();
+  assert(wide ? time.left >= title.right : time.top >= title.bottom, 'Stack the next run under narrow titles');
+  assert(first.querySelector('.sp-next').innerText.includes(t('sched_today_at', { time: '13:00' })), 'Display the actual next time');
+  assert(rows()[2].querySelector('.sp-next').innerText.includes(t('sched_tomorrow_at', { time: '09:00' })), 'Tomorrow uses local time');
+  for (const button of host.querySelectorAll('button.sp-result')) {
+    const rect = button.getBoundingClientRect();
+    if (rect.bottom > innerHeight) continue;
+    assert(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest('button') === button, 'Task hit area covered the result');
+  }
+  assert(host.querySelector('.sp-task.off .sp-next').textContent === t('sched_paused'), 'Paused is not manual');
+  assert(host.querySelector('.sp-result.empty').closest('.sp-task').querySelector('.sp-next').textContent === t('sched_freq_manual'), 'No trigger is manual');
+  const choose = async (selector, key) => {
+    host.querySelector(selector).click();
+    await tick();
+    const item = [...document.querySelectorAll('.sp-menu-item')].find(el => el.textContent === t(key));
+    item.click();
+  };
+  await choose('.sp-filter-btn', 'sched_filter_paused');
+  assert(rows().length === 1 && rows()[0].classList.contains('off'), 'Filter paused tasks');
+  await choose('.sp-filter-btn', 'sched_filter_all');
+  await choose('.sp-sort-btn', 'sched_sort_name');
+  assert(!host.querySelector('.sp-columns svg'), 'Name order must not mark the next-run column');
+  await choose('.sp-sort-btn', 'sched_sort_next');
+  assert(rows()[0].textContent.includes(tasks[0].name), 'Restore next-run order');
   host.querySelector('.sp-search-btn').click();
   const search = host.querySelector('.sp-search-input');
-  search.value = task.name;
+  search.value = longPath;
   search.dispatchEvent(new Event('input'));
-  assert(cards().length === 1, 'Search should filter the list');
+  assert(rows().length === 1 && host.querySelector('.sp-count').textContent === '1', 'Search still finds instructions and updates the count');
   host.querySelector('.sp-search-btn').click();
   if (!params.has('view')) {
     host.style.maxHeight = '260px';
     host.scrollTop = 48;
   }
   const listScroll = host.scrollTop;
-  cards()[0].click();
+  rows().find(row => row.textContent.includes(task.name)).querySelector('.sp-task-link').click();
   await tick();
   assert(host.scrollTop === 0, 'Detail should open at its top');
   fits(host, '.sp-title, .sp-tools button, .sp-cols, .sp-run');
@@ -102,9 +146,10 @@ try {
   if (params.get('view') !== 'edit') document.querySelector('.sf-cancel').click();
   if (!params.has('view')) {
     host.querySelector('.sp-back-btn').click();
-    assert(cards().length === tasks.length, 'Back should return to the list');
+    assert(rows().length === tasks.length, 'Back should return to the list');
     assert(listScroll > 0 && host.scrollTop === listScroll, 'Back should restore the list position');
     host.style.removeProperty('max-height');
+    host.scrollTop = 0;
   }
   output.textContent = `PASS (${host.clientWidth}px main column, ${window.innerWidth}px viewport)`;
 } catch (err) { output.textContent = `FAIL: ${err.message}`; }
