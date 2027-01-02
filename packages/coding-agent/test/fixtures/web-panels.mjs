@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 // The core provider account panel's actual blocks, drawn by the page's panels.js.
 const root = process.argv[2];
 const fixture = JSON.parse(Buffer.from(process.argv[3], 'base64').toString('utf8'));
-const { blocksToHtml, panelForCommand, placementOf } = await import(`${root}/panels.js`);
+const { blocksToHtml, createPanels, panelForCommand, placementOf } = await import(`${root}/panels.js`);
 
 const accounts = blocksToHtml(fixture.accounts);
 
@@ -69,5 +69,86 @@ assert.equal(placementOf({ id: 'b' }, {}), 'sidebar');
 assert.equal(placementOf({ id: 'b', placement: 'footer' }, { b: 'nowhere' }), 'sidebar', 'nonsense is neither');
 assert.equal(placementOf({ id: 'b' }, { b: 'header' }), 'header');
 assert.equal(placementOf(top, null), 'header');
+
+// A dialog can dismiss without changes or update just the lazy list. Both return the same tabs.
+const section = { dataset: { section: 'items' }, isConnected: true, closest: () => null };
+let click, refresh, redraws = 0, replacements = 0;
+const body = {
+  set innerHTML(html) { redraws++; this.html = html; },
+  addEventListener(type, fn) { if (type === 'click') click = fn; },
+  querySelectorAll(selector) { return selector === '.panel-lazy' && this.html.includes('panel-lazy') ? [section] : []; },
+};
+Object.defineProperty(section, 'innerHTML', { set(html) { replacements++; section.html = html; } });
+const layout = [{ type: 'tabs', tabs: [{ label: 'Items', blocks: [{ type: 'lazy', section: 'items' }] }] }];
+const requests = [];
+const textBlocks = text => [{ type: 'text', text }];
+let actionBlocks = layout;
+let panelResponse = () => ({ ok: true, blocks: layout });
+globalThis.document = { getElementById: () => null };
+globalThis.fetch = async url => ({
+  json: () => url.includes('section=')
+    ? new Promise(resolve => requests.push(text => resolve({ ok: true, blocks: textBlocks(text) })))
+    : url.startsWith('/api/panels?') ? { panels } : panelResponse(),
+});
+const page = createPanels({
+  locale: () => 'en', t: key => key,
+  openModal({ onOpen }) {
+    onOpen({
+      classList: { add() {} },
+      querySelector(s) {
+        if (s === '.panel-body') return body;
+        if (s === '.panel-refresh') return { addEventListener(_, fn) { refresh = fn; } };
+        return null;
+      },
+    });
+    return {};
+  },
+  act: async () => ({ ok: true, blocks: actionBlocks }),
+});
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const act = async () => {
+  const button = { dataset: { action: 'inspect' } };
+  click({ target: { closest: s => s === '.panel-action' ? button : null } });
+  await tick();
+  assert.equal(button.disabled, false);
+};
+await page.load();
+page.open(panels[0].id);
+await tick();
+requests.shift()('original');
+await tick();
+await act();
+requests.shift()('original');
+await tick();
+assert.deepEqual([redraws, replacements], [1, 1], 'a dismissed dialog keeps the list and its scroll container');
+await act();
+await act();
+const older = requests.shift();
+requests.shift()('updated');
+await tick();
+older('stale');
+await tick();
+assert.deepEqual([redraws, replacements], [1, 2], 'refresh only the changed section');
+assert.ok(section.html.includes('updated'), 'a slow section response cannot revert a newer edit');
+
+// A full refresh can finish after an action has already rendered a new layout.
+for (const fail of [false, true]) {
+  let finish;
+  panelResponse = () => new Promise((resolve, reject) => {
+    finish = () => fail ? reject(new Error('offline')) : resolve({ ok: true, blocks: textBlocks('old snapshot') });
+  });
+  const pending = refresh();
+  await tick();
+  actionBlocks = textBlocks('saved edit');
+  await act();
+  const updated = body.html;
+  assert.ok(updated.includes('saved edit'));
+  finish();
+  await pending;
+  assert.equal(body.html, updated, 'an older panel refresh cannot overwrite an action result');
+}
+panelResponse = () => ({ ok: true, blocks: textBlocks('latest snapshot') });
+await refresh();
+assert.ok(body.html.includes('latest snapshot'), 'a subsequent refresh still updates the panel');
 
 console.log('Web panels: passed');

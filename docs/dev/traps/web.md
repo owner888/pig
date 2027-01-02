@@ -1260,3 +1260,17 @@ the stream cases as well.
 of the image. Keep the image hittable for the browser's Copy Image command. `ImageLightbox.js`
 already sets `draggable = false` and pointer events bubble to the stage for gestures.
 `test/fixtures/web-gallery.html` checks the hit target.
+
+## Closing a panel dialog jumped to the top of the list
+
+A panel action returns blocks even when nothing changed. Rebuilding the tabs discarded the
+scroll container and replaced a loaded section with its placeholder. Identical outer blocks
+do not mean identical section data, though. `panels.js` compares the generated HTML separately
+for each target and revalidates visible sections in place. Ignore older replies for a reused
+element. `web-panels.mjs` exercises dismissal, an edit and reversed response order.
+
+## A slow panel refresh reverted a saved edit
+
+The full-panel GET and the action reply travel independently. Once an action returns, any
+pending GET may still hold the old layout. Invalidate it before drawing the action result;
+ignore stale GET errors too. `web-panels.mjs` tests both and checks that a later refresh still draws.

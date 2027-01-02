@@ -208,36 +208,57 @@ export function createPanels({ openModal, t, locale, act, onOpenConversation, on
     };
     const noticeHtml = (n) => `<div class="panel-text${tone(n.notifyType)}">${escapeText(n.message)}</div>`;
 
+    // Compare the descriptions, not live innerHTML: a tab selection or filled section changes the DOM.
+    const rendered = new WeakMap();
+    const paint = (el, html) => {
+      if (rendered.get(el) === html) return false;
+      el.innerHTML = html;
+      rendered.set(el, html);
+      return true;
+    };
+
     const draw = (blocks, error) => {
       if (!body) return;
-      body.innerHTML = notices.map(noticeHtml).join("")
+      const html = notices.map(noticeHtml).join("")
         + (error ? `<div class="panel-text tone-error">${escapeText(error)}</div>` : "") + blocksToHtml(blocks);
-      body.querySelectorAll(".panel-tabs").forEach((group, i) => {
-        if (chosenTabs[i] !== undefined && group.querySelector(`:scope > .panel-tabs-bar > [data-tab="${chosenTabs[i]}"]`)) showTab(group, chosenTabs[i]);
-      });
+      if (paint(body, html)) {
+        body.querySelectorAll(".panel-tabs").forEach((group, i) => {
+          if (chosenTabs[i] !== undefined && group.querySelector(`:scope > .panel-tabs-bar > [data-tab="${chosenTabs[i]}"]`)) showTab(group, chosenTabs[i]);
+        });
+      } else {
+        // A cancelled dialog can return the same layout as a successful edit. Recheck the data
+        // without replacing the visible list with a placeholder or resetting its scroll position.
+        body.querySelectorAll(".panel-lazy").forEach((el) => { delete el.dataset.filled; });
+      }
       body.querySelectorAll(".panel-lazy").forEach((el) => { if (!el.closest("[hidden]") && !el.dataset.filled) fill(el); });
     };
 
+    let nextFill = 0;
     const fill = async (el) => {
-      el.dataset.filled = "1";
+      const request = String(++nextFill);
+      el.dataset.filled = request;
+      let html;
       try {
         const res = await apiFetch(`${url}?locale=${encodeURIComponent(locale())}&section=${encodeURIComponent(el.dataset.section)}`);
         const d = await res.json();
-        if (!el.isConnected) return;
-        el.innerHTML = d.ok ? blocksToHtml(d.blocks) : `<div class="panel-text tone-error">${escapeText(d.error)}</div>`;
+        html = d.ok ? blocksToHtml(d.blocks) : `<div class="panel-text tone-error">${escapeText(d.error)}</div>`;
       } catch {
-        if (el.isConnected) el.innerHTML = `<div class="panel-text tone-error">${escapeText(t("panel_unreachable"))}</div>`;
+        html = `<div class="panel-text tone-error">${escapeText(t("panel_unreachable"))}</div>`;
       }
+      if (el.isConnected && el.dataset.filled === request) paint(el, html);
     };
 
+    let refreshVersion = 0;
     const refresh = async () => {
+      const version = ++refreshVersion;
       notices = [];
+      let d;
       try {
-        const d = await (await apiFetch(`${url}?locale=${encodeURIComponent(locale())}`)).json();
-        draw(d.ok ? d.blocks : [], d.ok ? null : d.error);
+        d = await (await apiFetch(`${url}?locale=${encodeURIComponent(locale())}`)).json();
       } catch {
-        draw([], t("panel_unreachable"));
+        d = { ok: false, error: t("panel_unreachable") };
       }
+      if (version === refreshVersion) draw(d.ok ? d.blocks : [], d.ok ? null : d.error);
     };
 
     const run = (button) => {
@@ -261,8 +282,11 @@ export function createPanels({ openModal, t, locale, act, onOpenConversation, on
       try {
         const d = await act(id, button.dataset.action, args, locale(), (notice) => {
           notices.push(notice);
+          rendered.delete(body);
           body?.insertAdjacentHTML("afterbegin", noticeHtml(notice));
         });
+        // A read started before the action finished may still carry the old layout.
+        refreshVersion++;
         if (d.ok && d.conversation) {
           if (body?.isConnected) {
             close();

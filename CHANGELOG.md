@@ -43,6 +43,13 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
+## Unreleased
+
+### Fixed
+
+- Keep the list and scroll position in Pig Web when dismissing an extension dialog. Lazy sections refresh in place instead of flashing a loading placeholder.
+- Ignore stale Pig Web panel refreshes so a slow reply cannot undo what a completed action shows.
+
 ## [2.0.125] - 2027-01-01
 
 ### Fixed
