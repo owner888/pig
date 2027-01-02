@@ -5,10 +5,9 @@ import { showNotification } from "../attention.js";
 import { attachSelectSheet } from "./SelectSheet.js";
 
 /**
- * Scheduled tasks, laid out as the Claude app lays its own out — the developer asked for the two to
- * match: a page in the main area with the tasks as cards (search, filter, sort and a "New task" menu
- * at the top), a page per task (its history on the left; instructions, schedule and permission on
- * the right; Run now and the switch at the top), and a dialog to create or change one.
+ * Scheduled tasks: a list in the main area with search, filter, sort and a "New task" menu;
+ * a detail page with history, instructions, schedule and permission; and a dialog to create or
+ * change a task. The layout follows the space left by the app's sidebar.
  *
  * A task has any number of triggers (`ScheduledTask::$triggers`), each a cron expression — every
  * frequency the form offers is written as one — or a single time; none is a task that runs only
@@ -253,6 +252,7 @@ function openMenu(anchor, items, { align = "right", className = "" } = {}) {
 export function createScheduledPages({ host, onShow, onHide, onOpenConversation, onCreateWithChat, onPageChange = () => {} }) {
   let state = { tasks: [], owner: true, problems: [] };
   let view = null; // {name: "list"} | {name: "task", id}
+  let listScroll = 0;
   const prefs = { query: "", filter: "all", sort: "next" };
 
   const reload = async () => {
@@ -268,16 +268,20 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
 
   function show(next) {
     const first = !view;
+    const changed = view?.name !== next.name || view?.id !== next.id;
+    if (view?.name === "list") listScroll = host.scrollTop;
     view = next;
     onShow();
     onPageChange(next.name === "task" ? next.id : null);
     render();
+    if (changed) host.scrollTop = next.name === "list" ? listScroll : 0;
     if (first) reload();
   }
 
   function close() {
     if (!view) return;
     view = null;
+    listScroll = 0;
     host.replaceChildren();
     onPageChange(null);
     onHide();
@@ -368,9 +372,11 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
       card.className = "sp-card" + (task.enabled ? "" : " off");
       const status = task.running ? task.lastExecution.status : (task.unread ? "unread" : null);
       card.innerHTML = `
-        <div class="sp-card-title"><span>${escapeHtml(task.name)}</span>${status ? `<span class="sp-status-dot ${escapeHtml(status)}" title="${escapeHtml(status === "unread" ? t("sched_unread") : statusLabel(status))}"></span>` : ""}</div>
-        <div class="sp-card-prompt">${escapeHtml(task.prompt)}</div>
-        <div class="sp-card-meta"><span>${escapeHtml(task.enabled ? describeSchedule(task) : t("sched_paused"))}</span><span class="sp-meta-sep">·</span><span class="sp-meta-icon" title="${escapeHtml(t("sched_needs_computer"))}">${ICONS.laptop}</span></div>
+        <span class="sp-card-main">
+          <span class="sp-card-title"><span>${escapeHtml(task.name)}</span>${status ? `<span class="sp-status-dot ${escapeHtml(status)}" title="${escapeHtml(status === "unread" ? t("sched_unread") : statusLabel(status))}"></span>` : ""}</span>
+          <span class="sp-card-prompt">${escapeHtml(task.prompt)}</span>
+        </span>
+        <span class="sp-card-meta">${ICONS.clock}<span>${escapeHtml(task.enabled ? describeSchedule(task) : t("sched_paused"))}</span></span>
       `;
       card.addEventListener("click", () => show({ name: "task", id: task.id }));
       box.appendChild(card);
@@ -388,6 +394,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
     const auto = task.permissionMode === "auto";
     host.innerHTML = `
       <div class="sp sp-task-page">
+        <button type="button" class="sp-back-btn">${ICONS.chevron}${escapeHtml(t("scheduled_tasks"))}</button>
         <div class="sp-head">
           <h1 class="sp-title">${escapeHtml(task.name)}</h1>
           <div class="sp-tools">
@@ -424,6 +431,7 @@ export function createScheduledPages({ host, onShow, onHide, onOpenConversation,
       </div>
     `;
 
+    host.querySelector(".sp-back-btn").addEventListener("click", () => show({ name: "list" }));
     host.querySelector(".sp-run-btn").addEventListener("click", async (e) => {
       e.currentTarget.disabled = true;
       try { await api("/api/scheduled/run", { id: task.id }); } catch (err) { showError(err.message); }

@@ -43,12 +43,17 @@ Every release entry strictly follows upstream pi's format with version date and 
 - **Sections**: Only include sections that have entries (`### New Features`, `### Added`, `### Changed`, `### Fixed`).
 - **Items**: Each bullet starts with a verb or clear subject (`Added ...`, `Changed ...`, `Fixed ...`), describing both the symptom and the resolution.
 
-## Unreleased
+## [2.0.126] - 2027-01-02
+
+### Changed
+
+- Arrange scheduled tasks in a single scannable list, with schedules alongside each task on desktop and below the summary in narrow windows.
 
 ### Fixed
 
 - Keep the list and scroll position in Pig Web when dismissing an extension dialog. Lazy sections refresh in place instead of flashing a loading placeholder.
 - Ignore stale Pig Web panel refreshes so a slow reply cannot undo what a completed action shows.
+- Keep scheduled task lists, details and the editor within the available space on phones and when the sidebar narrows the desktop view.
 
 ## [2.0.125] - 2027-01-01
 

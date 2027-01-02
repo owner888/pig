@@ -1,0 +1,111 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../../src/Web/assets/css/style.css">
+<link rel="stylesheet" href="/theme.css">
+<style>#sidebar { transition: none; }</style>
+<aside id="sidebar" class="collapsed">
+  <nav class="sidebar-scroll" aria-label="Sidebar">
+    <button class="sidebar-nav-item active">◷ 定时任务</button>
+    <div class="drawer-item"><span class="drawer-label">SQLite 低频维护</span></div>
+    <div class="drawer-item"><span class="drawer-label">每日检查应用审核状态</span></div>
+  </nav>
+</aside>
+<main id="main-view" class="page-mode">
+  <header class="top-header">
+    <button class="toggle-sidebar-btn panel-toggle" aria-label="Sidebar">›</button>
+    <div class="path-info"><div class="path-header-row"><span class="path-cwd">example</span> · <span class="path-title">检查项目工作区</span></div></div>
+    <button class="toggle-sidebar-btn more-btn" aria-label="More options">⋯</button>
+  </header>
+  <div class="session-tabs">
+    <div class="session-tab active"><span class="session-tab-label">检查项目工作区</span></div>
+    <div class="session-tab"><span class="session-tab-label">发布准备</span></div>
+  </div>
+  <div id="page-view" class="page-view"></div>
+</main>
+<output hidden>pending</output>
+<script type="module">
+import { createScheduledPages } from '../../src/Web/assets/js/components/ScheduledTasks.js';
+import { setLocale } from '../../src/Web/assets/js/i18n.js';
+
+// The real page, in the app's flex shell. A wide viewport can still have a narrow main column.
+const params = new URLSearchParams(location.search);
+const host = document.querySelector('#page-view');
+const output = document.querySelector('output');
+if (params.has('width')) host.parentElement.style.maxWidth = `${Number(params.get('width'))}px`;
+if (params.has('sidebar')) document.querySelector('#sidebar').classList.remove('collapsed');
+setLocale(params.get('lang') || 'zh-CN');
+const longPath = '/opt/example/' + 'backup-artifact-'.repeat(6) + 'abcdef'.repeat(44);
+const at = Date.parse('2030-04-15T09:00:00Z');
+const task = { id: 'backup', name: 'SQLite 低频维护（每 3 天备份、每月深检）', enabled: true, unread: true,
+  prompt: `检查数据库，记录完整性结果和备份大小。\n${longPath}`, cwd: '/example', nextRunAt: at,
+  timezone: 'Asia/Shanghai', permissionMode: 'auto', triggers: [{ type: 'cron', cron: '0 9 * * *' }] };
+const tasks = [task,
+  { ...task, id: 'release', name: '每日检查应用审核状态', unread: false, nextRunAt: at + 1000,
+    prompt: '读取当前版本的审核状态，仅在有变化时报告。' },
+  { ...task, id: 'report', name: '项目开发日报 · Asia/Phnom_Penh', enabled: false, unread: false,
+    nextRunAt: null, prompt: 'Summarize changes across the selected projects without editing any files.' },
+  { ...task, id: 'check', name: '每周检查文档链接', unread: false, nextRunAt: at + 2000,
+    prompt: '检查公开文档中的链接，记录失效条目。', triggers: [{ type: 'cron', cron: '30 10 * * 1' }] },
+  { ...task, id: 'notes', name: '整理发布记录', unread: false, nextRunAt: null, triggers: [],
+    prompt: '按版本归纳已完成的改动和待确认的项目。' }];
+window.fetch = async url => ({ ok: true, status: 200, json: async () => {
+  if (url === '/api/scheduled') return { tasks, owner: true, problems: [] };
+  if (url.startsWith('/api/scheduled/runs?')) return { runs: [{ status: 'error', trigger: 'manual', startedAt: at,
+    finishedAt: at + 12000, error: longPath }, { status: 'done', startedAt: at - 86400000, finishedAt: at - 86396000 }] };
+  if (url === '/api/models') return [];
+  return { workspaces: [] };
+} });
+const pages = createScheduledPages({ host, onShow() {}, onHide() {} });
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+function assert(ok, message) { if (!ok) throw new Error(message); }
+function fits(el, selector) {
+  const viewport = el.getBoundingClientRect();
+  assert(el.scrollWidth <= el.clientWidth + 1, `${el.id || el.className} overflows: ${el.scrollWidth} > ${el.clientWidth}`);
+  for (const item of el.querySelectorAll(selector)) {
+    const { left, right } = item.getBoundingClientRect();
+    assert(left >= viewport.left - 1 && right <= viewport.right + 1, `${item.className} is clipped`);
+  }
+}
+try {
+  pages.openList();
+  await tick();
+  fits(host, '.sp-title, .sp-tools button, .sp-card, .sp-card-meta');
+  const cards = () => [...host.querySelectorAll('.sp-card')];
+  assert(cards().length === tasks.length, 'All tasks should be visible');
+  assert(cards().every(card => Math.abs(card.getBoundingClientRect().left - cards()[0].getBoundingClientRect().left) < 1), 'Task rows should share one left edge');
+  assert((getComputedStyle(cards()[0]).gridTemplateColumns.split(' ').length === 2) === (host.clientWidth >= 640), 'Schedule column must follow available width');
+  host.querySelector('.sp-search-btn').click();
+  const search = host.querySelector('.sp-search-input');
+  search.value = task.name;
+  search.dispatchEvent(new Event('input'));
+  assert(cards().length === 1, 'Search should filter the list');
+  host.querySelector('.sp-search-btn').click();
+  if (!params.has('view')) {
+    host.style.maxHeight = '260px';
+    host.scrollTop = 48;
+  }
+  const listScroll = host.scrollTop;
+  cards()[0].click();
+  await tick();
+  assert(host.scrollTop === 0, 'Detail should open at its top');
+  fits(host, '.sp-title, .sp-tools button, .sp-cols, .sp-run');
+  const history = host.querySelector('.sp-history').getBoundingClientRect();
+  const details = host.querySelector('.sp-side').getBoundingClientRect();
+  assert((details.left > history.left) === (host.clientWidth >= 760), 'Detail columns must follow available width');
+  host.querySelector('.sp-instructions').click();
+  await tick();
+  const modal = document.querySelector('.sf-modal');
+  const modalBounds = modal.getBoundingClientRect();
+  assert(modalBounds.left >= 0 && modalBounds.right <= window.innerWidth, 'Editor must fit the viewport');
+  fits(modal.querySelector('.modal-body'), '.sf-label, .sf-chip, .sf-foot');
+  if (params.get('view') !== 'edit') document.querySelector('.sf-cancel').click();
+  if (!params.has('view')) {
+    host.querySelector('.sp-back-btn').click();
+    assert(cards().length === tasks.length, 'Back should return to the list');
+    assert(listScroll > 0 && host.scrollTop === listScroll, 'Back should restore the list position');
+    host.style.removeProperty('max-height');
+  }
+  output.textContent = `PASS (${host.clientWidth}px main column, ${window.innerWidth}px viewport)`;
+} catch (err) { output.textContent = `FAIL: ${err.message}`; }
+</script>

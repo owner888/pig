@@ -1274,3 +1274,11 @@ element. `web-panels.mjs` exercises dismissal, an edit and reversed response ord
 The full-panel GET and the action reply travel independently. Once an action returns, any
 pending GET may still hold the old layout. Invalidate it before drawing the action result;
 ignore stale GET errors too. `web-panels.mjs` tests both and checks that a later refresh still draws.
+
+## A long scheduled-task prompt pushed the whole list sideways
+
+The narrow layout used `1fr`, whose automatic minimum took the longest unbroken prompt as
+its width. Clamping the preview's lines did not change that minimum. Give the grid a
+zero-minimum track and let paths wrap; base columns on `.page-view`'s width, not the window,
+because the sidebar takes space. `test/fixtures/web-schedule-layout.html` checks list, detail
+and editor bounds with a long path, including a desktop-sized window with a narrow main column.

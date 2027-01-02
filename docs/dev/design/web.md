@@ -308,14 +308,15 @@ including skips; `lastExecution` is the latest non-skipped run, used by cards an
 overlap cannot hide a question or its eventual outcome. A question that wants a choice or some text waits in both. A task from before the choice existed is
 `ask`, which is what runs did then.
 
-**The pages** (`ScheduledTasks.js`), laid out as the Claude app lays its own out at the developer's
-request: the list is a page in the main area in place of the conversation (`#page-view`,
-`#main-view.page-mode`) — cards with search, filter and sort, and a "New task" menu of *Create with
-pig* (a new conversation with the Claude app's sentence in the prompt, unsent) and *Set up
-manually*; a task's own conversation in the sidebar opens the **task's page** (history on the left;
-instructions, schedule and permission on the right; Run now and the switch at the top; edit, open
-conversation and delete under "⋯"); the form is a dialog with the permission and the model in a
-bar under the instructions, a row per trigger, and the folder and thinking level under "Advanced".
+**The pages** (`ScheduledTasks.js`) replace the conversation in the main area (`#page-view`,
+`#main-view.page-mode`). A single list puts the schedule to the right when there is room and
+below the task summary otherwise. Search, filter, sort and the *New task* menu stay above it.
+The menu offers *Create with pig* (a new conversation with the Claude app's sentence in the
+prompt, unsent) and *Set up manually*. A task opens its detail page from the list or sidebar,
+with history beside its settings in a wide main column and above them in a narrow one. The back
+button restores the list's scroll position. Run now and the switch stay at the top; edit, open
+conversation and delete sit under "⋯". The form still has a permission and model bar under the
+instructions, a row per trigger, and the folder and thinking level under "Advanced".
 A `schedule` call's confirmation is a card in the conversation under the call
 (`scheduleConfirmCard()`, `drawScheduleCard()` in `app.js`): the arguments as sent, then task,
 schedule, where it runs, source and instructions, read from `ScheduleTool::summary()`'s lines; Esc
